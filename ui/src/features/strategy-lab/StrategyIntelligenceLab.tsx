@@ -366,7 +366,15 @@ export function StrategyIntelligenceLab() {
                   job={stream.job}
                   jobRunning={jobRunning}
                   connection={stream.connection}
-                  error={stream.error ?? submitGate.error?.message ?? cancelJob.error?.message ?? lifecycleQuery.error?.message ?? approveStrategy.error?.message ?? deployStrategy.error?.message ?? null}
+                  error={
+                    stream.error ??
+                    submitGate.error?.message ??
+                    cancelJob.error?.message ??
+                    lifecycleQuery.error?.message ??
+                    approveStrategy.error?.message ??
+                    deployStrategy.error?.message ??
+                    null
+                  }
                   submitting={submitGate.isPending}
                   cancelling={cancelJob.isPending}
                   onRun={() => void runGate()}
