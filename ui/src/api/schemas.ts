@@ -508,6 +508,44 @@ export type SelectionView = z.infer<typeof SelectionView>;
 export type SelectionCandidate = z.infer<typeof SelectionCandidate>;
 export type SelectionEvaluation = z.infer<typeof SelectionEvaluation>;
 
+/** Reusable long-running execution job snapshot and SSE event envelope. */
+export const ExecutionStage = z.object({
+  id: z.string(),
+  name: z.string(),
+  sequence: z.number().int(),
+  status: z.enum(["pending", "running", "completed", "failed", "skipped"]),
+  completed: z.number().int(),
+  total: z.number().int(),
+  message: z.string().nullable(),
+  startedAt: instant.nullable(),
+  finishedAt: instant.nullable(),
+});
+export const ExecutionJob = z.object({
+  id: z.string().uuid(),
+  type: z.string(),
+  displayName: z.string(),
+  status: z.enum(["QUEUED", "RUNNING", "COMPLETED", "FAILED", "CANCELLED"]),
+  stages: z.array(ExecutionStage),
+  currentStageId: z.string().nullable(),
+  progressCompleted: z.number().int(),
+  progressTotal: z.number().int(),
+  message: z.string().nullable(),
+  result: z.unknown().nullable(),
+  error: z.string().nullable(),
+  createdAt: instant,
+  startedAt: instant.nullable(),
+  finishedAt: instant.nullable(),
+});
+export type ExecutionJob = z.infer<typeof ExecutionJob>;
+export const ExecutionJobEvent = z.object({
+  eventId: z.number().int(),
+  jobId: z.string().uuid(),
+  type: z.string(),
+  timestamp: instant,
+  job: ExecutionJob,
+});
+export type ExecutionJobEvent = z.infer<typeof ExecutionJobEvent>;
+
 /** GateController View (GET /dev/strategies/{id}/gate) */
 const GateMetrics = z.object({
   trades: z.number().int(),
