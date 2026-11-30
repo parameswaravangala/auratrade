@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import clsx from "clsx";
 import { Ban, CheckCircle2, CircleAlert, LoaderCircle } from "lucide-react";
 import { PortfolioReport, type ExecutionJob } from "@/api/schemas";
