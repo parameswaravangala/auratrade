@@ -6,6 +6,7 @@ import com.auratrade.marketdata.CandleSeriesReader.Series;
 import com.auratrade.marketdata.Interval;
 import com.auratrade.marketdata.MarketDataProvider;
 import com.auratrade.marketdata.TradingCalendar;
+import com.auratrade.platform.jobs.ExecutionJobService;
 import com.auratrade.screener.Screen;
 import com.auratrade.screener.ScreenerService;
 import java.math.BigDecimal;
@@ -24,6 +25,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -113,7 +115,7 @@ public class PortfolioSimulationService {
   }
 
   /** Same portfolio simulation with optional truthful progress reporting for a background job. */
-  public Report run(Request r, com.auratrade.platform.jobs.ExecutionJobService.Reporter progress) {
+  public Report run(Request r, ExecutionJobService.Reporter progress) {
     if (r.to().isBefore(r.from()) || r.maxPositions() < 1 || r.initialCapital().signum() <= 0) {
       throw new IllegalArgumentException("check from, to, maxPositions and initialCapital");
     }
@@ -155,7 +157,7 @@ public class PortfolioSimulationService {
       LocalDate from,
       LocalDate requestedTo,
       int keepPerDay,
-      com.auratrade.platform.jobs.ExecutionJobService.Reporter progress) {
+      ExecutionJobService.Reporter progress) {
     if (progress != null) progress.stage("prepare", "Prepare historical data", 1, 1);
     Screen screen =
         screener.definitions().stream()
@@ -214,7 +216,7 @@ public class PortfolioSimulationService {
       progress.stage("candidate-bars", "Load candidate price histories", 3, candidates.size());
     }
     Map<Long, PriceTable> prices = new HashMap<>();
-    java.util.concurrent.atomic.AtomicInteger loaded = new java.util.concurrent.atomic.AtomicInteger();
+    AtomicInteger loaded = new AtomicInteger();
     reader.forEachInstrument(
         source,
         Interval.DAY,
@@ -226,7 +228,10 @@ public class PortfolioSimulationService {
           prices.put(s.instrumentId(), new PriceTable(s.symbol(), s.candles()));
           if (progress != null) {
             int done = loaded.incrementAndGet();
-            progress.progress(done, candidates.size(), "Loaded candidate history " + done + " of " + candidates.size());
+            progress.progress(
+                done,
+                candidates.size(),
+                "Loaded candidate history " + done + " of " + candidates.size());
           }
         });
     if (progress != null && candidates.isEmpty()) {
@@ -287,7 +292,7 @@ public class PortfolioSimulationService {
     Semaphore inFlight = new Semaphore(threads * 2);
     ExecutorService pool = Executors.newFixedThreadPool(threads);
     Map<String, String> errors = new ConcurrentHashMap<>();
-    java.util.concurrent.atomic.AtomicInteger completed = new java.util.concurrent.atomic.AtomicInteger();
+    AtomicInteger completed = new AtomicInteger();
     int total = progress == null ? 0 : reader.countShares(screener.series());
     try {
       reader.forEachShare(
@@ -310,7 +315,7 @@ public class PortfolioSimulationService {
                   if (progress != null) {
                     int done = completed.incrementAndGet();
                     progress.progress(
-                        done, total, "Replayed " + done + " of " + total + " shares");
+                        done, total, "Processed share " + done + " of " + total);
                   }
                 } finally {
                   inFlight.release();
