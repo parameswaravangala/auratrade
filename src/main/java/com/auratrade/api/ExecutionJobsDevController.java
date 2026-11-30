@@ -1,0 +1,73 @@
+package com.auratrade.api;
+
+import com.auratrade.backtest.GateRunService;
+import com.auratrade.platform.jobs.ExecutionJobService;
+import java.time.LocalDate;
+import java.util.UUID;
+import org.springframework.context.annotation.Profile;
+import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+/** Dev-only endpoints for the reusable execution-job framework and strategy validation job. */
+@RestController
+@Profile("dev")
+@RequestMapping("/dev")
+class ExecutionJobsDevController {
+
+  private final ExecutionJobService jobs;
+  private final GateRunService gate;
+
+  ExecutionJobsDevController(ExecutionJobService jobs, GateRunService gate) {
+    this.jobs = jobs;
+    this.gate = gate;
+  }
+
+  /** Submit a strategy gate without holding the HTTP request open. */
+  @PostMapping("/strategies/{id}/gate/jobs")
+  ExecutionJobService.Snapshot submitGate(
+      @PathVariable String id,
+      @RequestParam(defaultValue = "2019-01-01") LocalDate from,
+      @RequestParam(defaultValue = "2023-01-01") LocalDate oosStart,
+      @RequestParam(defaultValue = "2026-12-31") LocalDate to) {
+    GateRunService.Request request = new GateRunService.Request(id, from, oosStart, to);
+    return jobs.submit(
+        "STRATEGY_VALIDATION",
+        "Strategy validation · " + id,
+        reporter -> gate.run(request, reporter));
+  }
+
+  @GetMapping("/execution-jobs/{id}")
+  ExecutionJobService.Snapshot get(@PathVariable UUID id) {
+    return jobs.get(id);
+  }
+
+  /** Stream persisted events; Last-Event-ID replays any events missed during a disconnect. */
+  @GetMapping(path = "/execution-jobs/{id}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+  SseEmitter events(
+      @PathVariable UUID id,
+      @RequestHeader(name = "Last-Event-ID", required = false) String lastEventId) {
+    long after = 0;
+    if (lastEventId != null && !lastEventId.isBlank()) {
+      try {
+        after = Long.parseLong(lastEventId);
+      } catch (NumberFormatException e) {
+        throw new IllegalArgumentException("Last-Event-ID must be a numeric event id");
+      }
+    }
+    return jobs.subscribe(id, after);
+  }
+
+  @PostMapping("/execution-jobs/{id}/cancel")
+  CancelResult cancel(@PathVariable UUID id) {
+    return new CancelResult(jobs.cancel(id));
+  }
+
+  record CancelResult(boolean cancellationRequested) {}
+}
