@@ -38,7 +38,9 @@ export function StrategyValidationJob({
       stage.startedAt && stage.finishedAt
         ? `${Math.max(
             0,
-            Math.round((Date.parse(stage.finishedAt) - Date.parse(stage.startedAt)) / 1000),
+            Math.round(
+              (Date.parse(stage.finishedAt) - Date.parse(stage.startedAt)) / 1000,
+            ),
           )} sec`
         : undefined,
   }));
