@@ -20,14 +20,25 @@ class DiscoveryScorerTest {
     var result = DiscoveryScorer.score(share, Optional.of(benchmark)).orElseThrow();
 
     assertThat(result.discoveryScore()).isBetween(new BigDecimal("60"), new BigDecimal("100"));
-    assertThat(result.strategyPatterns()).contains(
-        "relative-strength-leadership", "volume-expansion", "52w-high-momentum");
-    assertThat(result.availableFactors()).extracting(DiscoveryScorer.Factor::id)
-        .contains("momentum-20d", "momentum-60d", "trend-alignment",
-            "volume-expansion", "52w-high-proximity", "relative-strength-60d", "market-context");
-    assertThat(result.unavailableFactors()).contains(
-        "fundamentals", "institutional-flows", "company-and-sector-news",
-        "historical-event-reaction", "sector-relative-strength");
+    assertThat(result.strategyPatterns())
+        .contains("relative-strength-leadership", "volume-expansion", "52w-high-momentum");
+    assertThat(result.availableFactors())
+        .extracting(DiscoveryScorer.Factor::id)
+        .contains(
+            "momentum-20d",
+            "momentum-60d",
+            "trend-alignment",
+            "volume-expansion",
+            "52w-high-proximity",
+            "relative-strength-60d",
+            "market-context");
+    assertThat(result.unavailableFactors())
+        .contains(
+            "fundamentals",
+            "institutional-flows",
+            "company-and-sector-news",
+            "historical-event-reaction",
+            "sector-relative-strength");
   }
 
   @Test
@@ -36,7 +47,8 @@ class DiscoveryScorerTest {
     var result = DiscoveryScorer.score(share, Optional.empty()).orElseThrow();
 
     assertThat(result.relativeStrength60d()).isNull();
-    assertThat(result.availableFactors()).extracting(DiscoveryScorer.Factor::id)
+    assertThat(result.availableFactors())
+        .extracting(DiscoveryScorer.Factor::id)
         .doesNotContain("relative-strength-60d", "market-context");
     assertThat(result.unavailableFactors()).contains("fundamentals", "institutional-flows");
   }

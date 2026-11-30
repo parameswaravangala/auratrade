@@ -428,7 +428,9 @@ export function useSubmitPortfolioJob() {
 export function useCancelExecutionJob() {
   return useMutation({
     mutationFn: (jobId: string) =>
-      getJson("/dev/execution-jobs/" + encodeURIComponent(jobId) + "/cancel", ExecutionJobCancel, { method: "POST" }),
+      getJson("/dev/execution-jobs/" + encodeURIComponent(jobId) + "/cancel", ExecutionJobCancel, {
+        method: "POST",
+      }),
   });
 }
 

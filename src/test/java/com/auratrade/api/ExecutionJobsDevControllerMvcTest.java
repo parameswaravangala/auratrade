@@ -61,7 +61,8 @@ class ExecutionJobsDevControllerMvcTest {
                     """))
         .andExpect(status().isAccepted());
 
-    ArgumentCaptor<ExecutionJobService.Task> task = ArgumentCaptor.forClass(ExecutionJobService.Task.class);
+    ArgumentCaptor<ExecutionJobService.Task> task =
+        ArgumentCaptor.forClass(ExecutionJobService.Task.class);
     verify(jobs)
         .submit(
             eq("PORTFOLIO_BACKTEST"),

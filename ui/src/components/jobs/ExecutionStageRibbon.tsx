@@ -28,32 +28,56 @@ export function ExecutionStageRibbon({ stages, label = "Execution stages" }: Pro
       <ol className="flex min-w-0 items-start gap-2 overflow-x-auto pb-1">
         {stages.map((stage, index) => {
           const Icon =
-            stage.status === "completed" ? CheckCircle2 :
-              stage.status === "running" ? LoaderCircle :
-                stage.status === "failed" ? AlertCircle :
-                  stage.status === "skipped" ? MinusCircle : Circle;
+            stage.status === "completed"
+              ? CheckCircle2
+              : stage.status === "running"
+                ? LoaderCircle
+                : stage.status === "failed"
+                  ? AlertCircle
+                  : stage.status === "skipped"
+                    ? MinusCircle
+                    : Circle;
           const tone =
-            stage.status === "completed" ? "text-up" :
-              stage.status === "running" ? "text-a" :
-                stage.status === "failed" ? "text-dn" : "text-tx3";
+            stage.status === "completed"
+              ? "text-up"
+              : stage.status === "running"
+                ? "text-a"
+                : stage.status === "failed"
+                  ? "text-dn"
+                  : "text-tx3";
           return (
-            <li key={stage.id} aria-current={stage.status === "running" ? "step" : undefined}
+            <li
+              key={stage.id}
+              aria-current={stage.status === "running" ? "step" : undefined}
               aria-label={`${stage.label}: ${stage.status}`}
-              className="flex min-w-[112px] flex-1 items-start gap-2">
+              className="flex min-w-[112px] flex-1 items-start gap-2"
+            >
               <div className="min-w-0 flex-1">
-                <div className={`mb-2 flex items-center gap-1.5 whitespace-nowrap text-[11px] font-medium ${tone}`}>
+                <div
+                  className={`mb-2 flex items-center gap-1.5 whitespace-nowrap text-[11px] font-medium ${tone}`}
+                >
                   <Icon size={14} className={stage.status === "running" ? "animate-spin" : ""} />
                   <span>{stage.label}</span>
                 </div>
                 <div className="h-1.5 overflow-hidden rounded-full bg-line">
                   <div
-                    className={"h-full rounded-full transition-all " + (stage.status === "completed" ? "bg-up" : stage.status === "running" ? "bg-a" : stage.status === "failed" ? "bg-dn" : "")}
+                    className={
+                      "h-full rounded-full transition-all " +
+                      (stage.status === "completed"
+                        ? "bg-up"
+                        : stage.status === "running"
+                          ? "bg-a"
+                          : stage.status === "failed"
+                            ? "bg-dn"
+                            : "")
+                    }
                     style={{
-                      width: stage.status === "completed" || stage.status === "failed"
-                        ? "100%"
-                        : stage.status === "running" && stage.progress !== undefined
-                          ? `${Math.max(0, Math.min(100, stage.progress))}%`
-                          : "0%",
+                      width:
+                        stage.status === "completed" || stage.status === "failed"
+                          ? "100%"
+                          : stage.status === "running" && stage.progress !== undefined
+                            ? `${Math.max(0, Math.min(100, stage.progress))}%`
+                            : "0%",
                     }}
                   />
                 </div>
@@ -64,7 +88,9 @@ export function ExecutionStageRibbon({ stages, label = "Execution stages" }: Pro
                   </div>
                 )}
               </div>
-              {index < stages.length - 1 && <span aria-hidden="true" className="mt-1.5 h-px w-3 shrink-0 bg-line2" />}
+              {index < stages.length - 1 && (
+                <span aria-hidden="true" className="mt-1.5 h-px w-3 shrink-0 bg-line2" />
+              )}
             </li>
           );
         })}

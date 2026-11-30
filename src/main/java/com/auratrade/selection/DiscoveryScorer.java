@@ -27,6 +27,7 @@ public final class DiscoveryScorer {
   private DiscoveryScorer() {}
 
   public record Factor(String id, BigDecimal score, BigDecimal weight, String evidence) {}
+
   public record Result(
       String symbol,
       String name,
@@ -65,25 +66,55 @@ public final class DiscoveryScorer {
     Optional<BigDecimal> market = benchmark.flatMap(b -> marketTrend(b));
 
     List<Factor> factors = new ArrayList<>();
-    r20.ifPresent(v -> factors.add(factor("momentum-20d", momentum(v), "10",
-        "20-session return " + pct(v) + "%")));
-    r60.ifPresent(v -> factors.add(factor("momentum-60d", momentum(v), "15",
-        "60-session return " + pct(v) + "%")));
+    r20.ifPresent(v ->
+        factors.add(
+            factor("momentum-20d", momentum(v), "10", "20-session return " + pct(v) + "%")));
+    r60.ifPresent(v ->
+        factors.add(
+            factor("momentum-60d", momentum(v), "15", "60-session return " + pct(v) + "%")));
     if (ema50.isPresent() && ema200.isPresent()) {
       BigDecimal trend = trendScore(close, ema50.get(), ema200.get());
-      factors.add(factor("trend-alignment", trend, "20",
-          "Close " + close + ", EMA50 " + ema50.get().setScale(2, RoundingMode.HALF_UP)
-              + ", EMA200 " + ema200.get().setScale(2, RoundingMode.HALF_UP)));
+      factors.add(
+          factor(
+              "trend-alignment",
+              trend,
+              "20",
+              "Close "
+                  + close
+                  + ", EMA50 "
+                  + ema50.get().setScale(2, RoundingMode.HALF_UP)
+                  + ", EMA200 "
+                  + ema200.get().setScale(2, RoundingMode.HALF_UP)));
     }
-    vol.ifPresent(v -> factors.add(factor("volume-expansion", volumeScore(v), "15",
-        "Volume / prior 20-session average " + v.setScale(2, RoundingMode.HALF_UP) + "x")));
+    vol.ifPresent(v ->
+        factors.add(
+            factor(
+                "volume-expansion",
+                volumeScore(v),
+                "15",
+                "Volume / prior 20-session average " + v.setScale(2, RoundingMode.HALF_UP) + "x")));
     Optional<BigDecimal> distance = high.map(h -> close.divide(h, MC).subtract(BigDecimal.ONE));
-    distance.ifPresent(v -> factors.add(factor("52w-high-proximity", proximityScore(v), "15",
-        "Close is " + pct(v) + "% vs prior 252-session high")));
-    relative.ifPresent(v -> factors.add(factor("relative-strength-60d", momentum(v), "15",
-        "60-session excess return vs benchmark " + pct(v) + "%")));
-    market.ifPresent(v -> factors.add(factor("market-context", v, "10",
-        "Benchmark trend score " + v.setScale(0, RoundingMode.HALF_UP))));
+    distance.ifPresent(v ->
+        factors.add(
+            factor(
+                "52w-high-proximity",
+                proximityScore(v),
+                "15",
+                "Close is " + pct(v) + "% vs prior 252-session high")));
+    relative.ifPresent(v ->
+        factors.add(
+            factor(
+                "relative-strength-60d",
+                momentum(v),
+                "15",
+                "60-session excess return vs benchmark " + pct(v) + "%")));
+    market.ifPresent(v ->
+        factors.add(
+            factor(
+                "market-context",
+                v,
+                "10",
+                "Benchmark trend score " + v.setScale(0, RoundingMode.HALF_UP))));
 
     BigDecimal weighted = ZERO;
     BigDecimal weights = ZERO;
@@ -98,10 +129,13 @@ public final class DiscoveryScorer {
     if (distance.map(v -> v.compareTo(new BigDecimal("-0.03")) >= 0).orElse(false)
         && vol.map(v -> v.compareTo(new BigDecimal("1.5")) >= 0).orElse(false))
       patterns.add("momentum-breakout");
-    if (ema50.isPresent() && close.compareTo(ema50.get()) > 0
-        && distance.map(v -> v.compareTo(new BigDecimal("-0.08")) < 0
-            && v.compareTo(new BigDecimal("-0.02")) >= 0).orElse(false))
-      patterns.add("pullback-continuation");
+    if (ema50.isPresent()
+        && close.compareTo(ema50.get()) > 0
+        && distance
+            .map(v ->
+                v.compareTo(new BigDecimal("-0.08")) < 0
+                    && v.compareTo(new BigDecimal("-0.02")) >= 0)
+            .orElse(false)) patterns.add("pullback-continuation");
     if (relative.map(v -> v.signum() > 0).orElse(false))
       patterns.add("relative-strength-leadership");
     if (vol.map(v -> v.compareTo(new BigDecimal("1.5")) >= 0).orElse(false))
@@ -109,16 +143,29 @@ public final class DiscoveryScorer {
     if (distance.map(v -> v.compareTo(new BigDecimal("-0.01")) >= 0).orElse(false))
       patterns.add("52w-high-momentum");
     if (rsi.map(v -> v.compareTo(new BigDecimal("35")) < 0).orElse(false)
-        && r20.map(v -> v.signum() > 0).orElse(false))
-      patterns.add("potential-trend-reversal");
+        && r20.map(v -> v.signum() > 0).orElse(false)) patterns.add("potential-trend-reversal");
 
-    List<String> unavailable = List.of(
-        "fundamentals", "institutional-flows", "company-and-sector-news",
-        "historical-event-reaction", "sector-relative-strength");
-    return Optional.of(new Result(
-        share.symbol(), share.name(), total, patterns, factors, unavailable,
-        r20.orElse(null), r60.orElse(null), relative.orElse(null), vol.orElse(null),
-        rsi.orElse(null), distance.orElse(null)));
+    List<String> unavailable =
+        List.of(
+            "fundamentals",
+            "institutional-flows",
+            "company-and-sector-news",
+            "historical-event-reaction",
+            "sector-relative-strength");
+    return Optional.of(
+        new Result(
+            share.symbol(),
+            share.name(),
+            total,
+            patterns,
+            factors,
+            unavailable,
+            r20.orElse(null),
+            r60.orElse(null),
+            relative.orElse(null),
+            vol.orElse(null),
+            rsi.orElse(null),
+            distance.orElse(null)));
   }
 
   private static Factor factor(String id, BigDecimal score, String weight, String evidence) {
@@ -130,8 +177,11 @@ public final class DiscoveryScorer {
   }
 
   private static BigDecimal volumeScore(BigDecimal ratio) {
-    return clamp(ratio.subtract(BigDecimal.ONE).multiply(new BigDecimal("50"), MC)
-        .add(new BigDecimal("50")));
+    return clamp(
+        ratio
+            .subtract(BigDecimal.ONE)
+            .multiply(new BigDecimal("50"), MC)
+            .add(new BigDecimal("50")));
   }
 
   private static BigDecimal proximityScore(BigDecimal distance) {
@@ -149,8 +199,11 @@ public final class DiscoveryScorer {
   private static Optional<BigDecimal> marketTrend(Series benchmark) {
     List<BigDecimal> closes = benchmark.candles().stream().map(Candle::close).toList();
     if (closes.size() < 200) return Optional.empty();
-    return Optional.of(trendScore(closes.get(closes.size() - 1),
-        Indicators.ema(closes, 50).orElseThrow(), Indicators.ema(closes, 200).orElseThrow()));
+    return Optional.of(
+        trendScore(
+            closes.get(closes.size() - 1),
+            Indicators.ema(closes, 50).orElseThrow(),
+            Indicators.ema(closes, 200).orElseThrow()));
   }
 
   private static Optional<BigDecimal> relativeStrength(

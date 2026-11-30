@@ -315,8 +315,7 @@ public class PortfolioSimulationService {
                 try {
                   if (progress != null) {
                     int done = completed.incrementAndGet();
-                    progress.progress(
-                        done, total, "Processed share " + done + " of " + total);
+                    progress.progress(done, total, "Processed share " + done + " of " + total);
                   }
                 } finally {
                   inFlight.release();

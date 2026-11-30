@@ -85,8 +85,16 @@ const scannerRoute = createRoute({
   component: StockScanner,
 });
 const gatesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/gates", component: StrategyGate });
-const strategyLabRoute = createRoute({ getParentRoute: () => rootRoute, path: "/strategy-lab", component: StrategyIntelligenceLab });
-const strategyCreateRoute = createRoute({ getParentRoute: () => rootRoute, path: "/strategy-create", component: StrategyCreationStudio });
+const strategyLabRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/strategy-lab",
+  component: StrategyIntelligenceLab,
+});
+const strategyCreateRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/strategy-create",
+  component: StrategyCreationStudio,
+});
 
 const calendarRoute = createRoute({
   getParentRoute: () => rootRoute,

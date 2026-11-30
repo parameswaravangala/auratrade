@@ -29,10 +29,14 @@ class DiscoveryDevController {
 
   /** Example: /dev/discovery?asOf=2026-11-27&limit=30 */
   @GetMapping("/discovery")
-  View run(@RequestParam Optional<LocalDate> asOf,
-      @RequestParam(defaultValue = "30") int limit) {
+  View run(@RequestParam Optional<LocalDate> asOf, @RequestParam(defaultValue = "30") int limit) {
     var r = discovery.run(asOf, limit);
-    return new View(r.asOf(), r.source(), r.evaluated(), r.skipped(), r.discovered(),
+    return new View(
+        r.asOf(),
+        r.source(),
+        r.evaluated(),
+        r.skipped(),
+        r.discovered(),
         r.candidates().stream().map(DiscoveryDevController::candidate).toList());
   }
 
@@ -47,20 +51,43 @@ class DiscoveryDevController {
   }
 
   private static CandidateView candidate(DiscoveryScorer.Result c) {
-    return new CandidateView(c.symbol(), c.name(), c.discoveryScore(), c.strategyPatterns(),
+    return new CandidateView(
+        c.symbol(),
+        c.name(),
+        c.discoveryScore(),
+        c.strategyPatterns(),
         c.availableFactors().stream()
-            .map(f -> new FactorView(f.id(), f.score(), f.weight(), f.evidence())).toList(),
-        c.unavailableFactors(), c.return20d(), c.return60d(), c.relativeStrength60d(),
-        c.volumeRatio20d(), c.rsi14(), c.distanceFrom52wHigh());
+            .map(f -> new FactorView(f.id(), f.score(), f.weight(), f.evidence()))
+            .toList(),
+        c.unavailableFactors(),
+        c.return20d(),
+        c.return60d(),
+        c.relativeStrength60d(),
+        c.volumeRatio20d(),
+        c.rsi14(),
+        c.distanceFrom52wHigh());
   }
 
-  record View(LocalDate asOf, String source, int evaluated, Map<String, Integer> skipped,
-      int discovered, List<CandidateView> candidates) {}
+  record View(
+      LocalDate asOf,
+      String source,
+      int evaluated,
+      Map<String, Integer> skipped,
+      int discovered,
+      List<CandidateView> candidates) {}
 
-  record CandidateView(String symbol, String name, BigDecimal discoveryScore,
-      List<String> strategyPatterns, List<FactorView> availableFactors,
-      List<String> unavailableFactors, BigDecimal return20d, BigDecimal return60d,
-      BigDecimal relativeStrength60d, BigDecimal volumeRatio20d, BigDecimal rsi14,
+  record CandidateView(
+      String symbol,
+      String name,
+      BigDecimal discoveryScore,
+      List<String> strategyPatterns,
+      List<FactorView> availableFactors,
+      List<String> unavailableFactors,
+      BigDecimal return20d,
+      BigDecimal return60d,
+      BigDecimal relativeStrength60d,
+      BigDecimal volumeRatio20d,
+      BigDecimal rsi14,
       BigDecimal distanceFrom52wHigh) {}
 
   record FactorView(String id, BigDecimal score, BigDecimal weight, String evidence) {}

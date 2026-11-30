@@ -8,7 +8,12 @@ describe("ExecutionStageRibbon", () => {
       <ExecutionStageRibbon
         stages={[
           { id: "prepare", label: "Prepare data", status: "completed" },
-          { id: "replay", label: "Historical replay", status: "running", detail: "Evaluating configuration 3" },
+          {
+            id: "replay",
+            label: "Historical replay",
+            status: "running",
+            detail: "Evaluating configuration 3",
+          },
           { id: "report", label: "Build report", status: "pending" },
         ]}
       />,

@@ -30,5 +30,4 @@ describe("Strategy Intelligence Lab", () => {
     expect(within(panel).getByRole("button", { name: "Run validation" })).toBeEnabled();
     expect(within(panel).getByText(/No validation run loaded/)).toBeInTheDocument();
   });
-  
 });

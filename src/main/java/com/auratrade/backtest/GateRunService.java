@@ -147,7 +147,8 @@ public class GateRunService {
     // Pass 1: replay each distinct signal-generating setting once.
     List<SignalKey> signalKeys = grid.stream().map(GateGrids::signalKey).distinct().toList();
     if (progress != null) {
-      progress.stage("signal-replay", "Replay signals across the share universe", 2, signalKeys.size());
+      progress.stage(
+          "signal-replay", "Replay signals across the share universe", 2, signalKeys.size());
     }
     int signalDone = 0;
     Map<SignalKey, Map<LocalDate, List<PlanPortfolioSimulator.Signal>>> byKey =
@@ -190,12 +191,13 @@ public class GateRunService {
         new ArrayList<>(candidates),
         s -> bars.put(s.instrumentId(), bars(s)));
     if (progress != null) {
-      progress.progress(
-          1, 1, "Loaded histories for " + bars.size() + " candidate instruments");
+      progress.progress(1, 1, "Loaded histories for " + bars.size() + " candidate instruments");
     }
 
     // Pass 3: each grid setting on the portfolio, then the gate.
-    if (progress != null) progress.stage("portfolio-simulation", "Simulate every parameter combination", 4, grid.size());
+    if (progress != null)
+      progress.stage(
+          "portfolio-simulation", "Simulate every parameter combination", 4, grid.size());
     var settings =
         new PlanPortfolioSimulator.Settings(
             CAPITAL,
