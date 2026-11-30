@@ -17,12 +17,13 @@ export function useExecutionJobStream(jobId: string | null) {
     }
 
     let active = true;
+    let receivedEvent = false;
     setConnection("connecting");
     setError(null);
 
     getJson("/dev/execution-jobs/" + encodeURIComponent(jobId), ExecutionJob)
       .then((snapshot) => {
-        if (active) setJob(snapshot);
+        if (active && !receivedEvent) setJob(snapshot);
       })
       .catch((cause: unknown) => {
         if (active) setError(cause instanceof Error ? cause.message : "Unable to load execution job");
@@ -41,6 +42,7 @@ export function useExecutionJobStream(jobId: string | null) {
         const payload: unknown = JSON.parse((raw as MessageEvent<string>).data);
         const parsed = ExecutionJobEvent.safeParse(payload);
         if (parsed.success) {
+          receivedEvent = true;
           setJob(parsed.data.job);
           setError(parsed.data.job.error);
           if (["COMPLETED", "FAILED", "CANCELLED"].includes(parsed.data.job.status)) {
