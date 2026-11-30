@@ -8,6 +8,7 @@ import com.auratrade.marketdata.CandleSeriesReader.Series;
 import com.auratrade.marketdata.Interval;
 import com.auratrade.marketdata.MarketDataProvider;
 import com.auratrade.marketdata.TradingCalendar;
+import com.auratrade.platform.jobs.ExecutionJobService;
 import com.auratrade.screener.ScreenerService;
 import com.auratrade.strategy.PlanExecutor.Bar;
 import com.auratrade.strategy.Strategy;
@@ -116,7 +117,13 @@ public class GateRunService {
   }
 
   public Run run(Request r) {
+    return run(r, null);
+  }
+
+  /** Same deterministic gate with optional truthful progress reporting for an execution job. */
+  public Run run(Request r, ExecutionJobService.Reporter progress) {
     long started = System.nanoTime();
+    if (progress != null) progress.stage("prepare", "Prepare historical data", 1, 4);
     Strategy strategy = registry.get(r.strategyId());
     List<Setting> grid = GateGrids.forStrategy(r.strategyId());
     String defaultId = GateGrids.defaultSettingId(r.strategyId());
@@ -137,9 +144,12 @@ public class GateRunService {
     Set<LocalDate> dates = new HashSet<>(sessions);
 
     // Pass 1: replay each distinct signal-generating setting once.
+    if (progress != null) progress.stage("signal-replay", "Replay signals across the share universe", 2, 4);
+    List<SignalKey> signalKeys = grid.stream().map(GateGrids::signalKey).distinct().toList();
+    int signalDone = 0;
     Map<SignalKey, Map<LocalDate, List<PlanPortfolioSimulator.Signal>>> byKey =
         new LinkedHashMap<>();
-    for (SignalKey key : grid.stream().map(GateGrids::signalKey).distinct().toList()) {
+    for (SignalKey key : signalKeys) {
       Map<String, BigDecimal> values = new java.util.TreeMap<>();
       key.params().forEach((name, text) -> values.put(name, new BigDecimal(text)));
       StrategyVersion version = StrategyVersion.of(strategy, "1.1.0", values);
@@ -152,9 +162,12 @@ public class GateRunService {
                   StrategyReplay.signals(
                       share, bench, benchIndex, version, strategy, dates, screener::guard)));
       byKey.put(key, keepTop(all));
+      signalDone++;
+      if (progress != null) progress.progress(signalDone, signalKeys.size(), "Signal configuration " + signalDone + " of " + signalKeys.size() + " replayed");
     }
 
     // Pass 2: compact bars for every instrument that was ever a candidate.
+    if (progress != null) progress.stage("candidate-bars", "Load candidate price histories", 3, 4);
     Set<Long> candidates = new HashSet<>();
     byKey
         .values()
@@ -168,8 +181,10 @@ public class GateRunService {
         HISTORY,
         new ArrayList<>(candidates),
         s -> bars.put(s.instrumentId(), bars(s)));
+    if (progress != null) progress.progress(1, 1, "Loaded histories for " + bars.size() + " candidate instruments");
 
     // Pass 3: each grid setting on the portfolio, then the gate.
+    if (progress != null) progress.stage("portfolio-simulation", "Simulate every parameter combination", 4, 5);
     var settings =
         new PlanPortfolioSimulator.Settings(
             CAPITAL,
@@ -179,6 +194,7 @@ public class GateRunService {
             SLIPPAGE_BPS,
             CostModel.zerodhaDelivery());
     List<GateEvaluator.SettingResult> results = new ArrayList<>();
+    int settingDone = 0;
     for (Setting s : grid) {
       List<PlanPortfolioSimulator.Signal> signals =
           byKey.get(GateGrids.signalKey(s)).values().stream()
@@ -189,8 +205,11 @@ public class GateRunService {
       PlanPortfolioSimulator.Outcome outcome =
           PlanPortfolioSimulator.run(sessions, bars, signals, settings);
       results.add(new GateEvaluator.SettingResult(s.id(), outcome.trades(), outcome.days()));
+      settingDone++;
+      if (progress != null) progress.progress(settingDone, grid.size(), "Simulated configuration " + settingDone + " of " + grid.size());
     }
 
+    if (progress != null) progress.stage("gate-evaluation", "Evaluate validation checks", 5, 5);
     var input =
         new GateEvaluator.Input(
             strategy.id() + "@1.1.0",
@@ -201,6 +220,7 @@ public class GateRunService {
             defaultId,
             niftyCagr(bench, r.oosStart()));
     GateEvaluator.Report report = GateEvaluator.evaluate(input);
+    if (progress != null) progress.progress(1, 1, "Validation checks calculated");
     long seconds = (System.nanoTime() - started) / 1_000_000_000L;
     return new Run(
         input.strategyRef(),
