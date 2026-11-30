@@ -7,7 +7,7 @@ describe("Backtest Studio", () => {
   it("renders the dedicated batch configuration and strategy list", async () => {
     renderApp("/playbooks");
     expect(await screen.findByRole("heading", { name: "Backtest Studio" })).toBeInTheDocument();
-    expect(await screen.findByText("Momentum Breakout")).toBeInTheDocument();
+    expect(await screen.findByText("relative-strength-leaders")).toBeInTheDocument();
     expect(screen.getByText("Simulation protocol")).toBeInTheDocument();
   });
 
