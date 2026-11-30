@@ -36,8 +36,7 @@ export function StrategyValidationJob({
     detail: stage.message ?? undefined,
     duration:
       stage.startedAt && stage.finishedAt
-        ? Math.max(0, Math.round((Date.parse(stage.finishedAt) - Date.parse(stage.startedAt)) / 1000)) +
-          " sec"
+        ? `${Math.max(0, Math.round((Date.parse(stage.finishedAt) - Date.parse(stage.startedAt)) / 1000))} sec`
         : undefined,
   }));
   const currentStage = job?.stages.find((stage) => stage.id === job.currentStageId);
@@ -89,7 +88,7 @@ export function StrategyValidationJob({
         <div className="h-1.5 overflow-hidden rounded-full bg-line">
           <div
             className="h-full rounded-full bg-a transition-all"
-            style={{ width: Math.min(100, (job.progressCompleted / job.progressTotal) * 100) + "%" }}
+            style={{ width: `${Math.min(100, (job.progressCompleted / job.progressTotal) * 100)}%` }}
           />
         </div>
       )}
