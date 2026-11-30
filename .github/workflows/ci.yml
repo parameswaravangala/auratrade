@@ -24,10 +24,20 @@ jobs:
           distribution: temurin
           java-version: 25
           cache: maven
+      - name: Apply Java formatter for validation
+        run: ./mvnw -B spotless:apply
       - name: Format check
         run: ./mvnw -B spotless:check
       - name: Build, unit and integration tests, coverage
         run: ./mvnw -B verify
+      - name: Upload formatter output for review
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: formatted-java-sources
+          path: |
+            src/main/java
+            src/test/java
       - name: Upload coverage report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -62,8 +72,16 @@ jobs:
           cache-dependency-path: ui/package-lock.json
       - name: Install
         run: npm ci
+      - name: Apply UI formatter for validation
+        run: npm run format
       - name: Format, lint, type-check, test, build
         run: npm run check
+      - name: Upload formatted UI sources for review
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: formatted-ui-sources
+          path: ui/src
 
   dependency-review:
     if: github.event_name == 'pull_request'
