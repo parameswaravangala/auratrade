@@ -337,7 +337,9 @@ export function StrategyIntelligenceLab() {
                   <button
                     key={t.id}
                     type="button"
-                    onClick={() => { setTab(t.id); }}
+                    onClick={() => {
+                      setTab(t.id);
+                    }}
                     className={clsx(
                       "border-b-2 px-3 py-2 text-xs transition",
                       tab === t.id ? "border-a text-a" : "border-transparent text-tx3 hover:text-tx2",
@@ -519,7 +521,9 @@ function Evolution({ strategy }: { strategy: Strategy }) {
           Diagnosis focus
           <select
             value={diagnosis}
-            onChange={(e) => { setDiagnosis(e.target.value); }}
+            onChange={(e) => {
+              setDiagnosis(e.target.value);
+            }}
             className="rounded-lg border border-line2 bg-s2 px-3 py-2 text-tx"
           >
             <option value="regime">Market-regime sensitivity</option>
@@ -532,7 +536,9 @@ function Evolution({ strategy }: { strategy: Strategy }) {
           Variant hypothesis
           <select
             value={variant}
-            onChange={(e) => { setVariant(e.target.value); }}
+            onChange={(e) => {
+              setVariant(e.target.value);
+            }}
             className="rounded-lg border border-line2 bg-s2 px-3 py-2 text-tx"
           >
             <option value="baseline">Parent baseline</option>

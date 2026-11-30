@@ -40,9 +40,11 @@ export function BacktestStudio() {
   const completed = Object.values(statuses).filter((s) => s === "COMPLETED").length;
   const failed = Object.values(statuses).filter((s) => s === "FAILED" || s === "CANCELLED").length;
 
-  const toggle = (name: string) => { setSelected((old) =>
+  const toggle = (name: string) => {
+    setSelected((old) =>
       old.includes(name) ? old.filter((x) => x !== name) : old.length < 4 ? [...old, name] : old,
-    ); };
+    );
+  };
 
   const onStatus = useCallback((id: string, status: ExecutionJob["status"]) => {
     setStatuses((old) => (old[id] === status ? old : { ...old, [id]: status }));
@@ -129,7 +131,9 @@ export function BacktestStudio() {
           <button
             key={t}
             type="button"
-            onClick={() => { setTab(t); }}
+            onClick={() => {
+              setTab(t);
+            }}
             className={`border-b-2 px-3 py-2 text-xs ${tab === t ? "border-a text-a" : "border-transparent text-tx3"}`}
           >
             {t === "overview" ? "Configure batch" : "Comparison & results"}
@@ -154,7 +158,9 @@ export function BacktestStudio() {
                   <button
                     key={s.name}
                     type="button"
-                    onClick={() => { toggle(s.name); }}
+                    onClick={() => {
+                      toggle(s.name);
+                    }}
                     className={`flex items-start gap-3 rounded-xl border p-3 text-left transition ${selected.includes(s.name) ? "border-a/50 bg-a/10" : "border-line bg-s2/30 hover:border-line2"}`}
                   >
                     <span
@@ -181,14 +187,18 @@ export function BacktestStudio() {
                 <input
                   type="date"
                   value={draft.from}
-                  onChange={(e) => { setDraft({ ...draft, from: e.target.value }); }}
+                  onChange={(e) => {
+                    setDraft({ ...draft, from: e.target.value });
+                  }}
                 />
               </Field>
               <Field label="End date">
                 <input
                   type="date"
                   value={draft.to || latestSession || ""}
-                  onChange={(e) => { setDraft({ ...draft, to: e.target.value }); }}
+                  onChange={(e) => {
+                    setDraft({ ...draft, to: e.target.value });
+                  }}
                 />
                 <span className="text-[10px]">
                   Default: latest available session{" "}
@@ -198,7 +208,9 @@ export function BacktestStudio() {
               <Field label="Stop · ATR(14)">
                 <select
                   value={draft.atrMultiple}
-                  onChange={(e) => { setDraft({ ...draft, atrMultiple: Number(e.target.value) }); }}
+                  onChange={(e) => {
+                    setDraft({ ...draft, atrMultiple: Number(e.target.value) });
+                  }}
                 >
                   <option value={1.5}>1.5×</option>
                   <option value={2}>2×</option>
@@ -209,7 +221,9 @@ export function BacktestStudio() {
               <Field label="Max holding">
                 <select
                   value={draft.maxHold}
-                  onChange={(e) => { setDraft({ ...draft, maxHold: Number(e.target.value) }); }}
+                  onChange={(e) => {
+                    setDraft({ ...draft, maxHold: Number(e.target.value) });
+                  }}
                 >
                   <option value={5}>5 sessions</option>
                   <option value={10}>10 sessions</option>
@@ -220,7 +234,9 @@ export function BacktestStudio() {
               <Field label="Risk per trade">
                 <select
                   value={draft.riskPct}
-                  onChange={(e) => { setDraft({ ...draft, riskPct: Number(e.target.value) }); }}
+                  onChange={(e) => {
+                    setDraft({ ...draft, riskPct: Number(e.target.value) });
+                  }}
                 >
                   <option value={0.5}>0.5%</option>
                   <option value={1}>1%</option>
@@ -230,7 +246,9 @@ export function BacktestStudio() {
               <Field label="Concurrent positions">
                 <select
                   value={draft.maxPositions}
-                  onChange={(e) => { setDraft({ ...draft, maxPositions: Number(e.target.value) }); }}
+                  onChange={(e) => {
+                    setDraft({ ...draft, maxPositions: Number(e.target.value) });
+                  }}
                 >
                   <option value={3}>3</option>
                   <option value={5}>5</option>
@@ -241,7 +259,9 @@ export function BacktestStudio() {
                 <input
                   type="checkbox"
                   checked={draft.costs}
-                  onChange={(e) => { setDraft({ ...draft, costs: e.target.checked }); }}
+                  onChange={(e) => {
+                    setDraft({ ...draft, costs: e.target.checked });
+                  }}
                 />{" "}
                 Include charges and slippage
               </label>
@@ -249,7 +269,9 @@ export function BacktestStudio() {
                 <input
                   type="checkbox"
                   checked={draft.regime}
-                  onChange={(e) => { setDraft({ ...draft, regime: e.target.checked }); }}
+                  onChange={(e) => {
+                    setDraft({ ...draft, regime: e.target.checked });
+                  }}
                 />{" "}
                 Apply Nifty 50 regime filter
               </label>
@@ -286,7 +308,13 @@ export function BacktestStudio() {
                 Independent simulations · live server-sent progress · no polling
               </p>
             </div>
-            <button type="button" className="btn" onClick={() => { setTab("overview"); }}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setTab("overview");
+              }}
+            >
               Edit batch
             </button>
           </div>

@@ -19,7 +19,8 @@ export function StrategyCreationStudio() {
   const [rules, setRules] = useState(initial);
   const [tab, setTab] = useState<"logic" | "risk" | "review">("logic");
   const [saved, setSaved] = useState(false);
-  const add = (group: "entry" | "exit") => { setRules((r) => [
+  const add = (group: "entry" | "exit") => {
+    setRules((r) => [
       ...r,
       {
         id: Math.max(0, ...r.map((x) => x.id)) + 1,
@@ -28,8 +29,11 @@ export function StrategyCreationStudio() {
         value: group === "entry" ? "55" : "45",
         group,
       },
-    ]); };
-  const update = (id: number, patch: Partial<Rule>) => { setRules((r) => r.map((x) => (x.id === id ? { ...x, ...patch } : x))); };
+    ]);
+  };
+  const update = (id: number, patch: Partial<Rule>) => {
+    setRules((r) => r.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+  };
   return (
     <div className="grid gap-4" data-testid="strategy-creation-studio">
       <section className="relative overflow-hidden rounded-2xl border border-a/20 bg-gradient-to-br from-a/10 via-s1 to-c/5 p-5">
@@ -76,21 +80,36 @@ export function StrategyCreationStudio() {
               </label>
               <div className="grid gap-3 sm:grid-cols-3">
                 <Field label="Universe">
-                  <select value={universe} onChange={(e) => { setUniverse(e.target.value); }}>
+                  <select
+                    value={universe}
+                    onChange={(e) => {
+                      setUniverse(e.target.value);
+                    }}
+                  >
                     <option>NIFTY 500</option>
                     <option>NIFTY 200</option>
                     <option>NIFTY 100</option>
                   </select>
                 </Field>
                 <Field label="Holding horizon">
-                  <select value={horizon} onChange={(e) => { setHorizon(e.target.value); }}>
+                  <select
+                    value={horizon}
+                    onChange={(e) => {
+                      setHorizon(e.target.value);
+                    }}
+                  >
                     <option>3–15 sessions</option>
                     <option>5–20 sessions</option>
                     <option>10–30 sessions</option>
                   </select>
                 </Field>
                 <Field label="Risk per trade">
-                  <select value={risk} onChange={(e) => { setRisk(e.target.value); }}>
+                  <select
+                    value={risk}
+                    onChange={(e) => {
+                      setRisk(e.target.value);
+                    }}
+                  >
                     <option value="0.5">0.5%</option>
                     <option value="1">1.0%</option>
                     <option value="1.5">1.5%</option>
@@ -106,7 +125,9 @@ export function StrategyCreationStudio() {
                   <button
                     key={t}
                     type="button"
-                    onClick={() => { setTab(t); }}
+                    onClick={() => {
+                      setTab(t);
+                    }}
                     className={`border-b-2 px-3 py-2 text-xs ${tab === t ? "border-a text-a" : "border-transparent text-tx3"}`}
                   >
                     {t === "logic"
@@ -124,16 +145,24 @@ export function StrategyCreationStudio() {
                     group="entry"
                     rules={rules}
                     onUpdate={update}
-                    onAdd={() => { add("entry"); }}
-                    onDelete={(id) => { setRules((r) => r.filter((x) => x.id !== id)); }}
+                    onAdd={() => {
+                      add("entry");
+                    }}
+                    onDelete={(id) => {
+                      setRules((r) => r.filter((x) => x.id !== id));
+                    }}
                   />
                   <RuleGroup
                     title="Exit conditions"
                     group="exit"
                     rules={rules}
                     onUpdate={update}
-                    onAdd={() => { add("exit"); }}
-                    onDelete={(id) => { setRules((r) => r.filter((x) => x.id !== id)); }}
+                    onAdd={() => {
+                      add("exit");
+                    }}
+                    onDelete={(id) => {
+                      setRules((r) => r.filter((x) => x.id !== id));
+                    }}
                   />
                   <div className="rounded-lg border border-line bg-s2/30 p-3 text-xs text-tx3">
                     Rule groups currently represent an AND condition. Advanced nested AND/OR groups and
@@ -175,7 +204,13 @@ export function StrategyCreationStudio() {
             <span className="text-[11px] text-tx3">
               Draft is held in this screen only; persistent versioning is not yet connected.
             </span>
-            <button type="button" className="btn btn-pri" onClick={() => { setSaved(true); }}>
+            <button
+              type="button"
+              className="btn btn-pri"
+              onClick={() => {
+                setSaved(true);
+              }}
+            >
               <Save size={14} /> Save local draft
             </button>
           </div>
@@ -257,7 +292,12 @@ function RuleGroup({
               key={r.id}
               className="grid gap-2 rounded-lg border border-line bg-s1 p-2 sm:grid-cols-[1fr_1fr_1fr_32px]"
             >
-              <select value={r.field} onChange={(e) => { onUpdate(r.id, { field: e.target.value }); }}>
+              <select
+                value={r.field}
+                onChange={(e) => {
+                  onUpdate(r.id, { field: e.target.value });
+                }}
+              >
                 <option>Close price</option>
                 <option>Volume</option>
                 <option>RSI(14)</option>
@@ -266,18 +306,30 @@ function RuleGroup({
                 <option>ATR(14)</option>
                 <option>Relative strength</option>
               </select>
-              <select value={r.operator} onChange={(e) => { onUpdate(r.id, { operator: e.target.value }); }}>
+              <select
+                value={r.operator}
+                onChange={(e) => {
+                  onUpdate(r.id, { operator: e.target.value });
+                }}
+              >
                 <option>is greater than</option>
                 <option>is less than</option>
                 <option>crosses above</option>
                 <option>crosses below</option>
               </select>
-              <input value={r.value} onChange={(e) => { onUpdate(r.id, { value: e.target.value }); }} />
+              <input
+                value={r.value}
+                onChange={(e) => {
+                  onUpdate(r.id, { value: e.target.value });
+                }}
+              />
               <button
                 type="button"
                 aria-label="Remove condition"
                 className="btn justify-center"
-                onClick={() => { onDelete(r.id); }}
+                onClick={() => {
+                  onDelete(r.id);
+                }}
               >
                 <Trash2 size={13} />
               </button>
