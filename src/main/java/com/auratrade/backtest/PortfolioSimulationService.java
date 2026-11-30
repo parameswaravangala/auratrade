@@ -122,7 +122,11 @@ public class PortfolioSimulationService {
     long started = System.nanoTime();
     Prepared p = prepare(r.screen(), r.from(), r.to(), r.maxPositions() * 3, progress);
     if (progress != null) {
-      progress.stage("portfolio-simulation", "Simulate portfolio and calculate metrics", 4, 1);
+      progress.stage(
+          "portfolio-simulation",
+          "Simulate portfolio and calculate metrics",
+          4,
+          p.sessions().size());
       progress.checkCancelled();
     }
     var settings =
@@ -139,11 +143,8 @@ public class PortfolioSimulationService {
             r.regimeFilter());
     var outcome =
         PortfolioSimulator.run(
-            p.sessions(), p.prices(), p.signalsByDate(), p.benchmark(), settings);
+            p.sessions(), p.prices(), p.signalsByDate(), p.benchmark(), settings, progress);
     var summary = PortfolioMetrics.of(outcome, r.initialCapital());
-    if (progress != null) {
-      progress.progress(1, 1, "Portfolio simulation and performance metrics complete");
-    }
     return report(r, p, outcome, summary, started);
   }
 
