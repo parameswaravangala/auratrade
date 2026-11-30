@@ -27,7 +27,7 @@ Introduce a shared execution-job platform capability:
 
 ## Initial implementation
 
-Strategy Validation is the first consumer. Its stages are:
+Strategy Validation is the first consumer. Backtest Studio is the second consumer, submitting up to four independent portfolio simulations as separate jobs. Its stages are:
 
 1. Prepare historical data
 2. Replay signals across the share universe
@@ -35,7 +35,7 @@ Strategy Validation is the first consumer. Its stages are:
 4. Simulate parameter combinations
 5. Evaluate validation checks
 
-The existing synchronous GET gate endpoint remains for compatibility. Strategy Lab submits a
+The existing synchronous GET gate endpoint remains for compatibility. Backtest Studio submits a portfolio run through `POST /dev/backtest/portfolio/jobs`; each strategy has an independent job ID and its own SSE stream. The portfolio simulator reports progress through share-universe replay, candidate-history loading and trading-session simulation. Strategy Lab submits a
 background job through `POST /dev/strategies/{id}/gate/jobs`, subscribes to
 `GET /dev/execution-jobs/{id}/events`, and retrieves the job snapshot from
 `GET /dev/execution-jobs/{id}`. Cancellation uses
