@@ -43,6 +43,10 @@ export function useExecutionJobStream(jobId: string | null) {
         if (parsed.success) {
           setJob(parsed.data.job);
           setError(parsed.data.job.error);
+          if (["COMPLETED", "FAILED", "CANCELLED"].includes(parsed.data.job.status)) {
+            setConnection("idle");
+            stream.close();
+          }
         } else {
           setError("Received an invalid execution progress event");
         }
