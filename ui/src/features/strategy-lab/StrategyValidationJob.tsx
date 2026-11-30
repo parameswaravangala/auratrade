@@ -1,6 +1,7 @@
 import clsx from "clsx";
-import { LockKeyhole, RefreshCw } from "lucide-react";
-import { GateView, type ExecutionJob } from "@/api/schemas";
+import { LockKeyhole, RefreshCw, ShieldCheck, Rocket } from "lucide-react";
+import { useState } from "react";
+import { GateView, type ExecutionJob, type StrategyLifecycle } from "@/api/schemas";
 import { ExecutionStageRibbon, type ExecutionStage } from "@/components/jobs/ExecutionStageRibbon";
 
 type Props = {
@@ -13,6 +14,11 @@ type Props = {
   cancelling: boolean;
   onRun: () => void;
   onCancel: () => void;
+  lifecycle: StrategyLifecycle[];
+  approving: boolean;
+  deploying: boolean;
+  onApprove: (approvedBy: string, note: string) => void;
+  onDeploy: (lifecycleId: string, deployedBy: string, note: string) => void;
 };
 
 export function StrategyValidationJob({
@@ -25,7 +31,14 @@ export function StrategyValidationJob({
   cancelling,
   onRun,
   onCancel,
+  lifecycle,
+  approving,
+  deploying,
+  onApprove,
+  onDeploy,
 }: Props) {
+  const [actor, setActor] = useState("");
+  const [decisionNote, setDecisionNote] = useState("");
   const parsed = GateView.safeParse(job?.result ?? null);
   const report = parsed.success ? parsed.data : null;
   const stages: ExecutionStage[] = (job?.stages ?? []).map((stage) => ({
@@ -164,6 +177,46 @@ export function StrategyValidationJob({
               ? "Eligible for a separate human approval review; not activated."
               : "Activation locked until all required checks pass and a human approves."}
           </div>
+          {report.passed && job?.status === "COMPLETED" && lifecycle.length === 0 && (
+            <div className="grid gap-2 rounded-xl border border-a/25 bg-a/5 p-3">
+              <div className="flex items-center gap-2 text-xs font-semibold"><ShieldCheck size={15} /> Human approval decision</div>
+              <p className="m-0 text-[11px] text-tx3">Review the report above. Approval records this immutable validated version; it does not place orders.</p>
+              <label className="grid gap-1 text-[11px] text-tx3">Approved by
+                <input value={actor} onChange={e => setActor(e.target.value)} className="rounded-lg border border-line2 bg-s2 px-3 py-2 text-xs text-tx" placeholder="Your name / reviewer ID" />
+              </label>
+              <label className="grid gap-1 text-[11px] text-tx3">Approval rationale
+                <textarea value={decisionNote} onChange={e => setDecisionNote(e.target.value)} className="rounded-lg border border-line2 bg-s2 px-3 py-2 text-xs text-tx" rows={2} placeholder="Why is this version approved?" />
+              </label>
+              <button type="button" disabled={approving || !actor.trim() || !decisionNote.trim()} onClick={() => onApprove(actor.trim(), decisionNote.trim())} className="btn btn-pri inline-flex items-center justify-center gap-2">
+                <ShieldCheck size={14} /> {approving ? "Recording approval…" : "Approve validated version"}
+              </button>
+            </div>
+          )}
+          {lifecycle.map(item => (
+            <div key={item.id} className="grid gap-2 rounded-xl border border-line bg-s2/30 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-semibold">{item.strategyRef}</div>
+                <span className="tag">{item.status.replace("_", " ")}</span>
+              </div>
+              <div className="text-[11px] text-tx3">Approved by {item.approvedBy} · {new Date(item.approvedAt).toLocaleString()}</div>
+              <p className="m-0 text-xs text-tx2">{item.approvalNote}</p>
+              {item.status === "APPROVED" && (
+                <div className="grid gap-2 border-t border-line pt-2">
+                  <p className="m-0 text-[11px] text-tx3">Register this approved version for paper-trading monitoring. This does not connect a broker or submit orders.</p>
+                  <label className="grid gap-1 text-[11px] text-tx3">Deployed by
+                    <input value={actor} onChange={e => setActor(e.target.value)} className="rounded-lg border border-line2 bg-s2 px-3 py-2 text-xs text-tx" placeholder="Your name / reviewer ID" />
+                  </label>
+                  <label className="grid gap-1 text-[11px] text-tx3">Deployment note
+                    <textarea value={decisionNote} onChange={e => setDecisionNote(e.target.value)} className="rounded-lg border border-line2 bg-s2 px-3 py-2 text-xs text-tx" rows={2} placeholder="Paper deployment rationale" />
+                  </label>
+                  <button type="button" disabled={deploying || !actor.trim() || !decisionNote.trim()} onClick={() => onDeploy(item.id, actor.trim(), decisionNote.trim())} className="btn btn-pri inline-flex items-center justify-center gap-2">
+                    <Rocket size={14} /> {deploying ? "Registering…" : "Register for paper trading"}
+                  </button>
+                </div>
+              )}
+              {item.status === "PAPER_TRADING" && <div className="text-xs text-up">Registered for paper trading. Strategy execution/monitoring adapter is a separate integration step.</div>}
+            </div>
+          ))}
         </div>
       )}
       {!job && !submitting && (
