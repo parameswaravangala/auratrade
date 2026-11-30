@@ -2,8 +2,8 @@ package com.auratrade.api;
 
 import com.auratrade.backtest.GateRunService;
 import com.auratrade.backtest.PortfolioSimulationService;
-import java.math.BigDecimal;
 import com.auratrade.platform.jobs.ExecutionJobService;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;
@@ -12,6 +12,7 @@ import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -50,8 +51,10 @@ class ExecutionJobsDevController {
         "Strategy validation · " + id,
         java.util.List.of(
             new ExecutionJobService.StageDefinition("prepare", "Prepare historical data", 1),
-            new ExecutionJobService.StageDefinition("signal-replay", "Replay signals across the share universe", 2),
-            new ExecutionJobService.StageDefinition("candidate-bars", "Load candidate price histories", 3),
+            new ExecutionJobService.StageDefinition(
+                "signal-replay", "Replay signals across the share universe", 2),
+            new ExecutionJobService.StageDefinition(
+                "candidate-bars", "Load candidate price histories", 3),
             new ExecutionJobService.StageDefinition("portfolio-simulation", "Simulate parameter combinations", 4),
             new ExecutionJobService.StageDefinition("gate-evaluation", "Evaluate validation checks", 5)),
         reporter -> gate.run(request, reporter));
@@ -60,7 +63,7 @@ class ExecutionJobsDevController {
   /** Submit one independent portfolio backtest as a background job. */
   @PostMapping("/backtest/portfolio/jobs")
   @ResponseStatus(HttpStatus.ACCEPTED)
-  ExecutionJobService.Snapshot submitPortfolio(@org.springframework.web.bind.annotation.RequestBody PortfolioJobRequest body) {
+  ExecutionJobService.Snapshot submitPortfolio(@RequestBody PortfolioJobRequest body) {
     PortfolioSimulationService.Request request =
         new PortfolioSimulationService.Request(
             body.screen(),
@@ -82,7 +85,8 @@ class ExecutionJobsDevController {
             new ExecutionJobService.StageDefinition("prepare", "Prepare historical data", 1),
             new ExecutionJobService.StageDefinition("signal-replay", "Replay signals across the share universe", 2),
             new ExecutionJobService.StageDefinition("candidate-bars", "Load candidate price histories", 3),
-            new ExecutionJobService.StageDefinition("portfolio-simulation", "Simulate portfolio and calculate metrics", 4)),
+            new ExecutionJobService.StageDefinition(
+                "portfolio-simulation", "Simulate portfolio and calculate metrics", 4)),
         reporter -> portfolio.run(request, reporter));
   }
 
