@@ -34,10 +34,22 @@ class StrategyLifecycleDevControllerMvcTest {
   void listsPersistedStrategyLifecycle() throws Exception {
     UUID id = UUID.randomUUID();
     UUID job = UUID.randomUUID();
-    when(service.list("momentum-breakout")).thenReturn(List.of(new Lifecycle(
-        id, "momentum-breakout", "momentum-breakout@1.1.0", job, "APPROVED",
-        "reviewer", "validated OOS evidence reviewed", Instant.parse("2026-11-30T10:00:00Z"),
-        null, null, null, Instant.parse("2026-11-30T10:00:00Z"))));
+    when(service.list("momentum-breakout"))
+        .thenReturn(
+            List.of(
+                new Lifecycle(
+                    id,
+                    "momentum-breakout",
+                    "momentum-breakout@1.1.0",
+                    job,
+                    "APPROVED",
+                    "reviewer",
+                    "validated OOS evidence reviewed",
+                    Instant.parse("2026-11-30T10:00:00Z"),
+                    null,
+                    null,
+                    null,
+                    Instant.parse("2026-11-30T10:00:00Z"))));
 
     mvc.perform(get("/dev/strategies/momentum-breakout/lifecycle"))
         .andExpect(status().isOk())
@@ -49,17 +61,31 @@ class StrategyLifecycleDevControllerMvcTest {
   void approvesOnlyThroughExplicitHumanDecisionRequest() throws Exception {
     UUID job = UUID.randomUUID();
     UUID lifecycle = UUID.randomUUID();
-    when(service.approve(eq("momentum-breakout"), eq(job), eq("reviewer"), eq("evidence reviewed")))
-        .thenReturn(new Lifecycle(lifecycle, "momentum-breakout", "momentum-breakout@1.1.0",
-            job, "APPROVED", "reviewer", "evidence reviewed",
-            Instant.parse("2026-11-30T10:00:00Z"), null, null, null,
-            Instant.parse("2026-11-30T10:00:00Z")));
+    when(service.approve(
+            eq("momentum-breakout"), eq(job), eq("reviewer"), eq("evidence reviewed")))
+        .thenReturn(
+            new Lifecycle(
+                lifecycle,
+                "momentum-breakout",
+                "momentum-breakout@1.1.0",
+                job,
+                "APPROVED",
+                "reviewer",
+                "evidence reviewed",
+                Instant.parse("2026-11-30T10:00:00Z"),
+                null,
+                null,
+                null,
+                Instant.parse("2026-11-30T10:00:00Z")));
 
-    mvc.perform(post("/dev/strategies/momentum-breakout/approve")
-            .contentType(MediaType.APPLICATION_JSON)
-            .content("""
-                {"validationJobId":"%s","approvedBy":"reviewer","note":"evidence reviewed"}
-                """.formatted(job)))
+    mvc.perform(
+            post("/dev/strategies/momentum-breakout/approve")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"validationJobId":"%s","approvedBy":"reviewer","note":"evidence reviewed"}
+                    """
+                        .formatted(job)))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.status").value("APPROVED"));
     verify(service).approve("momentum-breakout", job, "reviewer", "evidence reviewed");
@@ -70,16 +96,28 @@ class StrategyLifecycleDevControllerMvcTest {
     UUID lifecycle = UUID.randomUUID();
     UUID job = UUID.randomUUID();
     when(service.deploy(eq(lifecycle), eq("reviewer"), eq("paper monitoring approved")))
-        .thenReturn(new Lifecycle(lifecycle, "momentum-breakout", "momentum-breakout@1.1.0",
-            job, "PAPER_TRADING", "reviewer", "approved",
-            Instant.parse("2026-11-30T10:00:00Z"), "reviewer", "paper monitoring approved",
-            Instant.parse("2026-11-30T11:00:00Z"), Instant.parse("2026-11-30T11:00:00Z")));
+        .thenReturn(
+            new Lifecycle(
+                lifecycle,
+                "momentum-breakout",
+                "momentum-breakout@1.1.0",
+                job,
+                "PAPER_TRADING",
+                "reviewer",
+                "approved",
+                Instant.parse("2026-11-30T10:00:00Z"),
+                "reviewer",
+                "paper monitoring approved",
+                Instant.parse("2026-11-30T11:00:00Z"),
+                Instant.parse("2026-11-30T11:00:00Z")));
 
-    mvc.perform(post("/dev/strategies/lifecycle/" + lifecycle + "/paper-deploy")
-            .contentType(MediaType.APPLICATION_JSON)
-            .content("""
-                {"deployedBy":"reviewer","note":"paper monitoring approved"}
-                """))
+    mvc.perform(
+            post("/dev/strategies/lifecycle/" + lifecycle + "/paper-deploy")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"deployedBy":"reviewer","note":"paper monitoring approved"}
+                    """))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status").value("PAPER_TRADING"));
     verify(service).deploy(lifecycle, "reviewer", "paper monitoring approved");
