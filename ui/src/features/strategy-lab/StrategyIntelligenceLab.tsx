@@ -43,7 +43,7 @@ type Strategy = {
   evolution: string;
 };
 
-const STRATEGIES: Strategy[] = [
+const STRATEGIES: [Strategy, ...Strategy[]] = [
   {
     id: "momentum-breakout",
     name: "Momentum Breakout",
@@ -143,7 +143,6 @@ const STRATEGIES: Strategy[] = [
 ];
 
 const DEFAULT_STRATEGY = STRATEGIES[0];
-if (!DEFAULT_STRATEGY) throw new Error("Strategy Intelligence Lab requires at least one strategy");
 
 type Tab = "overview" | "dna" | "evolution" | "validation";
 const TABS: { id: Tab; label: string }[] = [
