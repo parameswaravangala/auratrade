@@ -142,13 +142,16 @@ function loadSavedJobs(): SubmittedJob[] {
   try {
     const raw: unknown = JSON.parse(localStorage.getItem("auratrade:backtest-studio:jobs") ?? "[]");
     if (!Array.isArray(raw)) return [];
-    return raw.filter((item): item is SubmittedJob =>
-      !!item &&
-      typeof item.id === "string" &&
-      typeof item.screen === "string" &&
-      typeof item.from === "string" &&
-      typeof item.to === "string",
-    );
+    return raw.filter((item: unknown): item is SubmittedJob => {
+      if (typeof item !== "object" || item === null) return false;
+      const candidate = item as Record<string, unknown>;
+      return (
+        typeof candidate.id === "string" &&
+        typeof candidate.screen === "string" &&
+        typeof candidate.from === "string" &&
+        typeof candidate.to === "string"
+      );
+    });
   } catch {
     return [];
   }
