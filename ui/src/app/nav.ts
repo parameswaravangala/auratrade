@@ -8,6 +8,7 @@ import {
   LineChart,
   ListOrdered,
   ShieldCheck,
+  BrainCircuit,
   Sparkles,
   type LucideIcon,
 } from "lucide-react";
@@ -23,7 +24,8 @@ export type NavItem = {
     | "/agents"
     | "/calendar"
     | "/scanner"
-    | "/gates";
+    | "/gates"
+    | "/strategy-lab";
   label: string;
   subtitle: string;
   icon: LucideIcon;
@@ -41,7 +43,8 @@ export const NAV: NavItem[] = [
     live: true,
   },
   { to: "/research", label: "Research desk", subtitle: "news, themes, theses", icon: Sparkles, live: false },
-  { to: "/playbooks", label: "Playbook lab", subtitle: "rules and backtests", icon: FileText, live: true },
+  { to: "/strategy-lab", label: "Strategy Intelligence Lab", subtitle: "DNA, evolution, validation", icon: BrainCircuit, live: true },
+  { to: "/playbooks", label: "Strategy creation studio", subtitle: "rules and backtests", icon: FileText, live: true },
   {
     to: "/approvals",
     label: "Approval queue",
