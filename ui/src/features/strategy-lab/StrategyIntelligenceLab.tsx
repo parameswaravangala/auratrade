@@ -4,9 +4,11 @@ import {
   Dna, FlaskConical, GitBranch, Layers3, LockKeyhole, Radar, RefreshCw,
   ShieldAlert, Sparkles, Target, TrendingUp, XCircle,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { useGate } from "@/api/queries";
+import { useCancelExecutionJob, useSubmitGateJob } from "@/api/queries";
+import { useExecutionJobStream } from "@/platform/jobs/useExecutionJobStream";
+import { StrategyValidationJob } from "./StrategyValidationJob";
 import { Panel } from "@/components/Panel";
 import { ExecutionStageRibbon, type ExecutionStage } from "@/components/jobs/ExecutionStageRibbon";
 import { ErrorState, Loading } from "@/components/States";
@@ -112,8 +114,22 @@ export function StrategyIntelligenceLab() {
   const [selectedId, setSelectedId] = useState(STRATEGIES[0]!.id);
   const [tab, setTab] = useState<Tab>("overview");
   const strategy = STRATEGIES.find((s) => s.id === selectedId) ?? STRATEGIES[0]!;
-  const gate = useGate(strategy.id);
-  const runGate = () => void gate.refetch();
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const submitGate = useSubmitGateJob();
+  const cancelJob = useCancelExecutionJob();
+  const stream = useExecutionJobStream(activeJobId);
+  const jobRunning = stream.job?.status === "QUEUED" || stream.job?.status === "RUNNING";
+  const runGate = async () => {
+    const submitted = await submitGate.mutateAsync({ strategyId: strategy.id });
+    setActiveJobId(submitted.id);
+    localStorage.setItem("auratrade:strategy-validation:" + strategy.id, submitted.id);
+  };
+  const stopGate = async () => {
+    if (activeJobId) await cancelJob.mutateAsync(activeJobId);
+  };
+  useEffect(() => {
+    setActiveJobId(localStorage.getItem("auratrade:strategy-validation:" + strategy.id));
+  }, [strategy.id]);
 
   return (
     <div className="grid gap-4" data-testid="strategy-intelligence-lab">
@@ -202,7 +218,7 @@ export function StrategyIntelligenceLab() {
               {tab === "overview" && <Overview strategy={strategy} />}
               {tab === "dna" && <DnaView strategy={strategy} />}
               {tab === "evolution" && <Evolution strategy={strategy} />}
-              {tab === "validation" && <Validation strategy={strategy} gate={gate} onRun={runGate} />}
+              {tab === "validation" && <StrategyValidationJob strategy={strategy} job={stream.job} jobRunning={jobRunning} connection={stream.connection} error={stream.error ?? submitGate.error?.message ?? null} submitting={submitGate.isPending} cancelling={cancelJob.isPending} onRun={runGate} onCancel={stopGate} />}
             </div>
           </Panel>
           <div className="grid gap-4 md:grid-cols-2">
