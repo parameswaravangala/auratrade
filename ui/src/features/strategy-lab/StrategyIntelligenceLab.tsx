@@ -20,7 +20,13 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { useApproveStrategy, useCancelExecutionJob, useDeployStrategyToPaper, useStrategyLifecycle, useSubmitGateJob } from "@/api/queries";
+import {
+  useApproveStrategy,
+  useCancelExecutionJob,
+  useDeployStrategyToPaper,
+  useStrategyLifecycle,
+  useSubmitGateJob,
+} from "@/api/queries";
 import { useExecutionJobStream } from "@/platform/jobs/useExecutionJobStream";
 import { StrategyValidationJob } from "./StrategyValidationJob";
 import { Panel } from "@/components/Panel";
