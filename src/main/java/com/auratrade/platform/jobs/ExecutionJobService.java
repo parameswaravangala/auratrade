@@ -151,6 +151,7 @@ public class ExecutionJobService implements AutoCloseable {
       Reporter reporter = new JobReporter(id);
       Object result = task.run(reporter);
       reporter.checkCancelled();
+      completeRunningStage(id);
       jdbc.sql("""
           update execution_job set status='COMPLETED', result_json=:result, finished_at=:at,
                  message='Completed'
@@ -164,6 +165,17 @@ public class ExecutionJobService implements AutoCloseable {
     } catch (Exception e) {
       finishFailure(id, Status.FAILED, safeMessage(e));
     }
+  }
+
+  private void completeRunningStage(UUID id) {
+    List<Stage> stages = get(id).stages().stream()
+        .map(s -> "running".equals(s.status())
+            ? new Stage(s.id(), s.name(), s.sequence(), "completed", s.total(), s.total(),
+                s.message(), s.startedAt(), Instant.now())
+            : s)
+        .toList();
+    jdbc.sql("update execution_job set stages_json=:stages, current_stage_id=null where id=:id")
+        .param("stages", write(stages)).param("id", id).update();
   }
 
   private void finishFailure(UUID id, Status status, String error) {
