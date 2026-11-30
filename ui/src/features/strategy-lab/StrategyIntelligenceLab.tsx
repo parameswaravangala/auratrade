@@ -175,7 +175,7 @@ export function StrategyIntelligenceLab() {
           <div className="mx-3 mb-3 rounded-xl border border-dashed border-line2 p-3">
             <div className="flex items-center gap-2 text-xs font-medium text-tx2"><Sparkles size={14} className="text-a" /> Create a new intelligence</div>
             <p className="mt-1 mb-2 text-[11px] leading-relaxed text-tx3">Define a strategy's behavior, DNA, constraints and validation plan.</p>
-            <Link to="/playbooks" className="text-xs font-medium text-a hover:underline">Start in Strategy Creation Studio →</Link>
+            <Link to="/strategy-create" className="text-xs font-medium text-a hover:underline">Start in Strategy Creation Studio →</Link>
           </div>
         </Panel>
 
