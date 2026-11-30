@@ -10,6 +10,8 @@ import {
   CalendarCoverage,
   Freshness,
   GateView,
+  ExecutionJob,
+  ExecutionJobCancel,
   Health,
   SelectionView,
   IngestionResult,
@@ -375,6 +377,31 @@ export function useSelection(limit = 10) {
     queryFn: ({ signal }) => getJson(`/dev/selection?limit=${limit}`, SelectionView, { signal }),
     refetchInterval: 5 * 60_000,
     retry: false,
+  });
+}
+
+/** Submit a long-running strategy validation job. Progress arrives over SSE, not polling. */
+export function useSubmitGateJob() {
+  return useMutation({
+    mutationFn: (p: { strategyId: string; from?: string; oosStart?: string; to?: string }) => {
+      const params = new URLSearchParams();
+      if (p.from) params.set("from", p.from);
+      if (p.oosStart) params.set("oosStart", p.oosStart);
+      if (p.to) params.set("to", p.to);
+      const suffix = params.size ? "?" + params.toString() : "";
+      return getJson(
+        "/dev/strategies/" + encodeURIComponent(p.strategyId) + "/gate/jobs" + suffix,
+        ExecutionJob,
+        { method: "POST" },
+      );
+    },
+  });
+}
+
+export function useCancelExecutionJob() {
+  return useMutation({
+    mutationFn: (jobId: string) =>
+      getJson("/dev/execution-jobs/" + encodeURIComponent(jobId) + "/cancel", ExecutionJobCancel, { method: "POST" }),
   });
 }
 
