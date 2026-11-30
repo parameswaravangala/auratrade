@@ -24,6 +24,7 @@ export function StrategyValidationJob({
     id: stage.id,
     label: stage.name,
     status: stage.status,
+    progress: stage.total > 0 ? (stage.completed / stage.total) * 100 : undefined,
     detail: stage.message ?? undefined,
     duration: stage.startedAt && stage.finishedAt
       ? Math.max(0, Math.round((Date.parse(stage.finishedAt) - Date.parse(stage.startedAt)) / 1000)) + " sec"
