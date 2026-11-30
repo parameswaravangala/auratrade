@@ -43,6 +43,21 @@ export const handlers = [
         ])
       : HttpResponse.json([]),
   ),
+  http.get("*/dev/strategies/:id/lifecycle", () => HttpResponse.json([])),
+  http.post("*/dev/strategies/:id/approve", () => HttpResponse.json({
+    id: "a2c4d76f-6ff9-4ee2-bf7b-ca22e5891b3d", strategyId: "momentum-breakout",
+    strategyRef: "momentum-breakout@1.1.0", validationJobId: "a2c4d76f-6ff9-4ee2-bf7b-ca22e5891b3d",
+    status: "APPROVED", approvedBy: "Test Reviewer", approvalNote: "Approved in test",
+    approvedAt: "2026-11-30T12:00:00Z", deployedBy: null, deploymentNote: null,
+    deployedAt: null, updatedAt: "2026-11-30T12:00:00Z",
+  })),
+  http.post("*/dev/strategies/lifecycle/:id/paper-deploy", () => HttpResponse.json({
+    id: "a2c4d76f-6ff9-4ee2-bf7b-ca22e5891b3d", strategyId: "momentum-breakout",
+    strategyRef: "momentum-breakout@1.1.0", validationJobId: "a2c4d76f-6ff9-4ee2-bf7b-ca22e5891b3d",
+    status: "PAPER_TRADING", approvedBy: "Test Reviewer", approvalNote: "Approved in test",
+    approvedAt: "2026-11-30T12:00:00Z", deployedBy: "Test Reviewer", deploymentNote: "Paper test",
+    deployedAt: "2026-11-30T12:01:00Z", updatedAt: "2026-11-30T12:01:00Z",
+  })),
   http.get("*/dev/screener/screens", () => HttpResponse.json(SCREENS)),
   http.get("*/dev/screener/:name", ({ params }) =>
     HttpResponse.json({ ...SHORTLIST, screen: String(params.name) }),
