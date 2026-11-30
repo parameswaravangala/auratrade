@@ -1,6 +1,7 @@
 package com.auratrade.backtest;
 
 import com.auratrade.indicators.Indicators;
+import com.auratrade.platform.jobs.ExecutionJobService;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
@@ -101,6 +102,16 @@ final class PortfolioSimulator {
       Map<LocalDate, List<Signal>> signalsByDate,
       PriceTable benchmark,
       Settings s) {
+    return run(sessions, prices, signalsByDate, benchmark, s, null);
+  }
+
+  static Outcome run(
+      List<LocalDate> sessions,
+      Map<Long, PriceTable> prices,
+      Map<LocalDate, List<Signal>> signalsByDate,
+      PriceTable benchmark,
+      Settings s,
+      ExecutionJobService.Reporter progress) {
     BigDecimal cash = s.initialCapital();
     Map<Long, Position> open = new LinkedHashMap<>();
     List<Trade> trades = new ArrayList<>();
@@ -111,6 +122,13 @@ final class PortfolioSimulator {
     BigDecimal benchBase = null;
 
     for (int d = 0; d < sessions.size(); d++) {
+      if (progress != null && (d % 10 == 0 || d == sessions.size() - 1)) {
+        progress.checkCancelled();
+        progress.progress(
+            d + 1,
+            sessions.size(),
+            "Simulated trading session " + (d + 1) + " of " + sessions.size());
+      }
       LocalDate today = sessions.get(d);
 
       // 1. Exits.
