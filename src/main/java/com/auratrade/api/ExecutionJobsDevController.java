@@ -40,6 +40,12 @@ class ExecutionJobsDevController {
     return jobs.submit(
         "STRATEGY_VALIDATION",
         "Strategy validation · " + id,
+        java.util.List.of(
+            new ExecutionJobService.StageDefinition("prepare", "Prepare historical data", 1),
+            new ExecutionJobService.StageDefinition("signal-replay", "Replay signals across the share universe", 2),
+            new ExecutionJobService.StageDefinition("candidate-bars", "Load candidate price histories", 3),
+            new ExecutionJobService.StageDefinition("portfolio-simulation", "Simulate parameter combinations", 4),
+            new ExecutionJobService.StageDefinition("gate-evaluation", "Evaluate validation checks", 5)),
         reporter -> gate.run(request, reporter));
   }
 
