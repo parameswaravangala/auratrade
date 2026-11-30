@@ -1,6 +1,8 @@
 package com.auratrade.api;
 
 import com.auratrade.backtest.GateRunService;
+import com.auratrade.backtest.PortfolioSimulationService;
+import java.math.BigDecimal;
 import com.auratrade.platform.jobs.ExecutionJobService;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -25,10 +27,13 @@ class ExecutionJobsDevController {
 
   private final ExecutionJobService jobs;
   private final GateRunService gate;
+  private final PortfolioSimulationService portfolio;
 
-  ExecutionJobsDevController(ExecutionJobService jobs, GateRunService gate) {
+  ExecutionJobsDevController(
+      ExecutionJobService jobs, GateRunService gate, PortfolioSimulationService portfolio) {
     this.jobs = jobs;
     this.gate = gate;
+    this.portfolio = portfolio;
   }
 
   /** Submit a strategy gate without holding the HTTP request open. */
@@ -51,6 +56,49 @@ class ExecutionJobsDevController {
             new ExecutionJobService.StageDefinition("gate-evaluation", "Evaluate validation checks", 5)),
         reporter -> gate.run(request, reporter));
   }
+
+  /** Submit one independent portfolio backtest as a background job. */
+  @PostMapping("/backtest/portfolio/jobs")
+  @ResponseStatus(HttpStatus.ACCEPTED)
+  ExecutionJobService.Snapshot submitPortfolio(@org.springframework.web.bind.annotation.RequestBody PortfolioJobRequest body) {
+    PortfolioSimulationService.Request request =
+        new PortfolioSimulationService.Request(
+            body.screen(),
+            body.from(),
+            body.to(),
+            body.initialCapital(),
+            body.maxPositions(),
+            body.riskPct(),
+            body.maxPositionPct(),
+            body.atrMultiple(),
+            body.maxHold(),
+            body.slippageBps(),
+            body.costs(),
+            body.regime());
+    return jobs.submit(
+        "PORTFOLIO_BACKTEST",
+        "Portfolio backtest · " + body.screen(),
+        java.util.List.of(
+            new ExecutionJobService.StageDefinition("prepare", "Prepare historical data", 1),
+            new ExecutionJobService.StageDefinition("signal-replay", "Replay signals across the share universe", 2),
+            new ExecutionJobService.StageDefinition("candidate-bars", "Load candidate price histories", 3),
+            new ExecutionJobService.StageDefinition("portfolio-simulation", "Simulate portfolio and calculate metrics", 4)),
+        reporter -> portfolio.run(request, reporter));
+  }
+
+  record PortfolioJobRequest(
+      String screen,
+      LocalDate from,
+      LocalDate to,
+      BigDecimal initialCapital,
+      int maxPositions,
+      BigDecimal riskPct,
+      BigDecimal maxPositionPct,
+      BigDecimal atrMultiple,
+      int maxHold,
+      int slippageBps,
+      boolean costs,
+      boolean regime) {}
 
   @GetMapping("/execution-jobs/{id}")
   ExecutionJobService.Snapshot get(@PathVariable UUID id) {
