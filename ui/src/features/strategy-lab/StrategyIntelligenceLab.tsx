@@ -218,7 +218,7 @@ export function StrategyIntelligenceLab() {
               {tab === "overview" && <Overview strategy={strategy} />}
               {tab === "dna" && <DnaView strategy={strategy} />}
               {tab === "evolution" && <Evolution strategy={strategy} />}
-              {tab === "validation" && <StrategyValidationJob strategy={strategy} job={stream.job} jobRunning={jobRunning} connection={stream.connection} error={stream.error ?? submitGate.error?.message ?? null} submitting={submitGate.isPending} cancelling={cancelJob.isPending} onRun={runGate} onCancel={stopGate} />}
+              {tab === "validation" && <StrategyValidationJob strategyName={strategy.name} job={stream.job} jobRunning={jobRunning} connection={stream.connection} error={stream.error ?? submitGate.error?.message ?? null} submitting={submitGate.isPending} cancelling={cancelJob.isPending} onRun={runGate} onCancel={stopGate} />}
             </div>
           </Panel>
           <div className="grid gap-4 md:grid-cols-2">
