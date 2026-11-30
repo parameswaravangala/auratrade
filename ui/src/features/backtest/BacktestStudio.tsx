@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Activity, CalendarDays, CheckCircle2, FlaskConical, Layers3, Play, ShieldCheck } from "lucide-react";
-import { useScreens, usePortfolio, type PortfolioParams } from "@/api/queries";
+import { useScreens, useShortlist, usePortfolio, type PortfolioParams } from "@/api/queries";
 import { Panel } from "@/components/Panel";
 import { ErrorState, Loading } from "@/components/States";
 import { BacktestResult } from "@/features/playbooks/BacktestResult";
@@ -11,6 +11,8 @@ type Draft = typeof DEFAULTS & { to: string };
 export function BacktestStudio() {
   const screens = useScreens();
   const available = screens.data ?? [];
+  const dateProbe = useShortlist(selected[0]);
+  const latestSession = dateProbe.data?.asOf;
   const [selected, setSelected] = useState<string[]>([]);
   const [draft, setDraft] = useState<Draft>({ ...DEFAULTS, to: "" });
   const [submitted, setSubmitted] = useState<PortfolioParams[]>([]);
@@ -23,7 +25,7 @@ export function BacktestStudio() {
   const failed = queries.filter((q, i) => submitted[i] && q.isError).length;
   const toggle = (name: string) => setSelected((old) => old.includes(name) ? old.filter((x) => x !== name) : old.length < 4 ? [...old, name] : old);
   const run = () => {
-    const to = draft.to || available[0]?.name && new Date().toISOString().slice(0, 10);
+    const to = draft.to || latestSession;
     if (!to || selected.length === 0) return;
     setSubmitted(selected.map((screen) => ({ screen, from: draft.from, to, atrMultiple: draft.atrMultiple, maxHold: draft.maxHold, regime: draft.regime, riskPct: draft.riskPct, maxPositions: draft.maxPositions, costs: draft.costs })));
     setTab("results");
@@ -67,7 +69,7 @@ export function BacktestStudio() {
       <Panel title="Simulation protocol" badge={<span className="tag tag-g">Shared assumptions</span>}>
         <div className="grid grid-cols-2 gap-3 p-4">
           <Field label="Start date"><input type="date" value={draft.from} onChange={e=>setDraft({...draft,from:e.target.value})}/></Field>
-          <Field label="End date"><input type="date" value={draft.to} onChange={e=>setDraft({...draft,to:e.target.value})}/></Field>
+          <Field label="End date"><input type="date" value={draft.to || latestSession || ""} onChange={e=>setDraft({...draft,to:e.target.value})}/><span className="text-[10px]">Default: latest available session {latestSession ?? (dateProbe.isFetching?"loading…":"not available")}</span></Field>
           <Field label="Stop · ATR(14)"><select value={draft.atrMultiple} onChange={e=>setDraft({...draft,atrMultiple:Number(e.target.value)})}><option value={1.5}>1.5×</option><option value={2}>2×</option><option value={2.5}>2.5×</option><option value={3}>3×</option></select></Field>
           <Field label="Max holding"><select value={draft.maxHold} onChange={e=>setDraft({...draft,maxHold:Number(e.target.value)})}><option value={5}>5 sessions</option><option value={10}>10 sessions</option><option value={15}>15 sessions</option><option value={20}>20 sessions</option></select></Field>
           <Field label="Risk per trade"><select value={draft.riskPct} onChange={e=>setDraft({...draft,riskPct:Number(e.target.value)})}><option value={0.5}>0.5%</option><option value={1}>1%</option><option value={2}>2%</option></select></Field>
@@ -75,7 +77,7 @@ export function BacktestStudio() {
           <label className="col-span-2 flex items-center gap-2 text-xs text-tx2"><input type="checkbox" checked={draft.costs} onChange={e=>setDraft({...draft,costs:e.target.checked})}/> Include charges and slippage</label>
           <label className="col-span-2 flex items-center gap-2 text-xs text-tx2"><input type="checkbox" checked={draft.regime} onChange={e=>setDraft({...draft,regime:e.target.checked})}/> Apply Nifty 50 regime filter</label>
           <div className="col-span-2 rounded-lg border border-line bg-s2/30 p-3 text-[11px] leading-relaxed text-tx3"><ShieldCheck size={13} className="mr-1 inline text-a"/> Identical assumptions are applied to every selected strategy. Simulations are research-only; no orders or paper positions are created.</div>
-          <button type="button" disabled={selected.length===0||!draft.from} onClick={run} className="btn btn-pri col-span-2 justify-center"><Play size={14}/> Run {selected.length} {selected.length===1?"strategy":"strategies"} in parallel</button>
+          <button type="button" disabled={selected.length===0||!draft.from||!toDateReady(draft.to,latestSession)} onClick={run} className="btn btn-pri col-span-2 justify-center"><Play size={14}/> Run {selected.length} {selected.length===1?"strategy":"strategies"} in parallel</button>
         </div>
       </Panel>
     </div> : <div className="grid gap-4">
@@ -88,5 +90,6 @@ export function BacktestStudio() {
   </div>;
 }
 
+function toDateReady(explicit:string,latest:string|undefined){return Boolean(explicit||latest)}
 function Metric({label,value,note}:{label:string;value:string;note:string}){return <div className="rounded-xl border border-line bg-s1/60 p-3"><div className="text-[10px] text-tx3">{label}</div><div className="mt-1 text-xl font-semibold num">{value}</div><div className="text-[10px] text-tx3">{note}</div></div>}
 function Field({label,children}:{label:string;children:React.ReactNode}){return <label className="grid gap-1 text-[11px] text-tx3">{label}{children}</label>}
