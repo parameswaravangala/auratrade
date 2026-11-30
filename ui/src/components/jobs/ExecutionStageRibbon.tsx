@@ -52,7 +52,7 @@ export function ExecutionStageRibbon({ stages, label = "Execution stages" }: Pro
                       width: stage.status === "completed" || stage.status === "failed"
                         ? "100%"
                         : stage.status === "running" && stage.progress !== undefined
-                          ? Math.max(0, Math.min(100, stage.progress)) + "%"
+                          ? `${Math.max(0, Math.min(100, stage.progress))}%`
                           : "0%",
                     }}
                   />
