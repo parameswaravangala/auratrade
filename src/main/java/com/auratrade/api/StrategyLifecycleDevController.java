@@ -1,7 +1,7 @@
 package com.auratrade.api;
 
-import com.auratrade.strategy.StrategyLifecycleService;
-import com.auratrade.strategy.StrategyLifecycleService.Lifecycle;
+import com.auratrade.platform.lifecycle.StrategyLifecycleService;
+import com.auratrade.platform.lifecycle.StrategyLifecycleService.Lifecycle;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;
