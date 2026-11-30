@@ -8,6 +8,7 @@ import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useGate } from "@/api/queries";
 import { Panel } from "@/components/Panel";
+import { ExecutionStageRibbon, type ExecutionStage } from "@/components/jobs/ExecutionStageRibbon";
 import { ErrorState, Loading } from "@/components/States";
 
 type Strategy = {
@@ -309,6 +310,11 @@ function Evolution({ strategy }: { strategy: Strategy }) {
 
 function Validation({ strategy, gate, onRun }: { strategy: Strategy; gate: ReturnType<typeof useGate>; onRun: () => void }) {
   const report = gate.data;
+  const stages: ExecutionStage[] = [
+    { id: "request", label: "Request", status: gate.isFetching || report || gate.isError ? "completed" : "pending", detail: "Validation request" },
+    { id: "replay", label: "Historical replay", status: gate.isFetching ? "running" : gate.isError ? "failed" : report ? "completed" : "pending", detail: gate.isFetching ? "Backend is replaying the strategy grid" : gate.isError ? "Replay did not complete" : undefined },
+    { id: "report", label: "Validation report", status: report ? "completed" : gate.isError ? "skipped" : "pending", detail: report ? "Checks and metrics received" : undefined },
+  ];
   return <div className="grid gap-3">
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-s2/30 p-3">
       <div><div className="text-xs font-semibold text-tx">Pre-registered strategy gate</div><div className="mt-0.5 text-[11px] text-tx3">Out-of-sample, walk-forward and risk checks</div></div>
@@ -316,6 +322,12 @@ function Validation({ strategy, gate, onRun }: { strategy: Strategy; gate: Retur
         <RefreshCw size={14} className={gate.isFetching ? "animate-spin" : ""} /> {gate.isFetching ? "Running gate…" : "Run validation"}
       </button>
     </div>
+    <ExecutionStageRibbon stages={stages} label="Strategy validation stages" />
+    {(gate.isFetching || gate.isError) && (
+      <p className="m-0 text-[11px] text-tx3">
+        Stage status reflects the current synchronous validation request. Detailed replay progress will appear here when the backend job/SSE execution endpoint is connected; no percentage is estimated.
+      </p>
+    )}
     {gate.isFetching && <Loading label="Replaying historical data; this may take several minutes" />}
     {gate.isError && <ErrorState error={gate.error} onRetry={onRun} />}
     {report && <div className="grid gap-3">
