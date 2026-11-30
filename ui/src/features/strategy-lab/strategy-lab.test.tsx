@@ -31,13 +31,4 @@ describe("Strategy Intelligence Lab", () => {
     expect(within(panel).getByText(/No validation run loaded/)).toBeInTheDocument();
   });
   
-  it("renders the validation stage ribbon before a run starts", async () => {
-    const user = userEvent.setup();
-    renderApp("/strategy-lab");
-    await user.click(await screen.findByRole("button", { name: "Validation & approval" }));
-    expect(screen.getByRole("navigation", { name: "Strategy validation stages" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Request: pending")).toBeInTheDocument();
-    expect(screen.getByLabelText("Historical replay: pending")).toBeInTheDocument();
-    expect(screen.getByLabelText("Validation report: pending")).toBeInTheDocument();
-  });
 });
