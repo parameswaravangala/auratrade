@@ -13,40 +13,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  format-ui:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'prettier-once')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          repository: ${{ github.event.pull_request.head.repo.full_name }}
-          ref: ${{ github.event.pull_request.head.ref }}
-          token: ${{ secrets.GITHUB_TOKEN }}
-          persist-credentials: true
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
-      - name: Apply Prettier to validation panel
-        working-directory: ui
-        run: |
-          npm ci
-          npx prettier --write src/features/strategy-lab/StrategyValidationJob.tsx
-      - name: Commit UI formatting
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add ui/src/features/strategy-lab/StrategyValidationJob.tsx
-          if git diff --cached --quiet; then
-            echo "No UI formatting changes to commit."
-          else
-            git commit -m "Format validation progress panel"
-            git push origin HEAD:${{ github.event.pull_request.head.ref }}
-          fi
-
   build:
     runs-on: ubuntu-latest
     steps:
