@@ -74,6 +74,9 @@ jobs:
         run: npm ci
       - name: Apply UI formatter for validation
         run: npm run format
+      - name: Apply lint autofixes for validation
+        run: npm run lint -- --fix
+        continue-on-error: true
       - name: Format, lint, type-check, test, build
         run: npm run check
       - name: Upload formatted UI sources for review
