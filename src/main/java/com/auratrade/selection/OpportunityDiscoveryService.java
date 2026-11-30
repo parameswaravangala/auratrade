@@ -40,7 +40,10 @@ public class OpportunityDiscoveryService {
         .orElseThrow(() -> new IllegalStateException("no candles from " + source + " yet"));
     Optional<Series> benchmark =
         reader.index(source, Interval.DAY, screener.benchmark(), date, LOOKBACK);
-    if (benchmark.isPresent() && !date.equals(benchmark.get().lastDate())) benchmark = Optional.empty();
+    if (benchmark.isPresent() && !date.equals(benchmark.get().lastDate())) {
+      benchmark = Optional.empty();
+    }
+    final Optional<Series> benchmarkSeries = benchmark;
 
     List<DiscoveryScorer.Result> candidates = new ArrayList<>();
     Map<String, Integer> skipped = new TreeMap<>();
@@ -52,7 +55,7 @@ public class OpportunityDiscoveryService {
         return;
       }
       evaluated[0]++;
-      DiscoveryScorer.score(share, benchmark).ifPresent(candidates::add);
+      DiscoveryScorer.score(share, benchmarkSeries).ifPresent(candidates::add);
     });
     candidates.sort(Comparator.comparing(DiscoveryScorer.Result::discoveryScore).reversed()
         .thenComparing(DiscoveryScorer.Result::symbol));
