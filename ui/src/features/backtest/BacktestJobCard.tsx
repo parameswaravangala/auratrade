@@ -33,9 +33,10 @@ export function BacktestJobCard({ id, screen, dateRange, onStatus }: Props) {
   }));
   const currentStage = job?.stages.find((stage) => stage.id === job.currentStageId);
 
+  const status = job?.status;
   useEffect(() => {
-    if (job) onStatus(id, job.status);
-  }, [id, job?.status, onStatus]);
+    if (status) onStatus(id, status);
+  }, [id, status, onStatus]);
 
   return (
     <section className="overflow-hidden rounded-xl border border-line bg-s1" aria-label={screen + " backtest job"}>
