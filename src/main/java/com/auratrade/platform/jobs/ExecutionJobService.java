@@ -28,6 +28,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 public class ExecutionJobService implements AutoCloseable {
   public enum Status { QUEUED, RUNNING, COMPLETED, FAILED, CANCELLED }
 
+  public record StageDefinition(String id, String name, int sequence) {}
+
   public record Stage(
       String id, String name, int sequence, String status, int completed, int total,
       String message, Instant startedAt, Instant finishedAt) {}
@@ -71,13 +73,20 @@ public class ExecutionJobService implements AutoCloseable {
   }
 
   public Snapshot submit(String type, String displayName, Task task) {
+    return submit(type, displayName, List.of(), task);
+  }
+
+  public Snapshot submit(String type, String displayName, List<StageDefinition> plan, Task task) {
     UUID id = UUID.randomUUID();
     Instant now = Instant.now();
+    List<Stage> initialStages = plan.stream()
+        .map(s -> new Stage(s.id(), s.name(), s.sequence(), "pending", 0, 0, null, null, null))
+        .toList();
     jdbc.sql("""
-        insert into execution_job(id, job_type, display_name, status, created_at)
-        values (:id, :type, :name, 'QUEUED', :created)
+        insert into execution_job(id, job_type, display_name, status, stages_json, created_at)
+        values (:id, :type, :name, 'QUEUED', :stages, :created)
         """).param("id", id).param("type", type).param("name", displayName)
-        .param("created", Timestamp.from(now)).update();
+        .param("stages", write(initialStages)).param("created", Timestamp.from(now)).update();
     cancellations.put(id, new AtomicBoolean());
     append(id, "JOB_QUEUED");
     workers.execute(() -> execute(id, task));
