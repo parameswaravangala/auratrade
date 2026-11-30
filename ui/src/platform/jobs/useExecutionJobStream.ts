@@ -1,0 +1,61 @@
+import { useEffect, useState } from "react";
+import { getJson } from "@/api/client";
+import { ExecutionJob, ExecutionJobEvent, type ExecutionJob as ExecutionJobSnapshot } from "@/api/schemas";
+
+/** Subscribe to a persisted execution job over SSE. EventSource reconnects automatically. */
+export function useExecutionJobStream(jobId: string | null) {
+  const [job, setJob] = useState<ExecutionJobSnapshot | null>(null);
+  const [connection, setConnection] = useState<"idle" | "connecting" | "connected" | "reconnecting">("idle");
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!jobId) {
+      setJob(null);
+      setConnection("idle");
+      setError(null);
+      return;
+    }
+
+    let active = true;
+    setConnection("connecting");
+    setError(null);
+
+    getJson("/dev/execution-jobs/" + encodeURIComponent(jobId), ExecutionJob)
+      .then((snapshot) => {
+        if (active) setJob(snapshot);
+      })
+      .catch((cause: unknown) => {
+        if (active) setError(cause instanceof Error ? cause.message : "Unable to load execution job");
+      });
+
+    const stream = new EventSource("/dev/execution-jobs/" + encodeURIComponent(jobId) + "/events");
+    stream.onopen = () => {
+      if (active) setConnection("connected");
+    };
+    stream.onerror = () => {
+      if (active) setConnection("reconnecting");
+    };
+    stream.addEventListener("job", (raw) => {
+      if (!active) return;
+      try {
+        const payload: unknown = JSON.parse((raw as MessageEvent<string>).data);
+        const parsed = ExecutionJobEvent.safeParse(payload);
+        if (parsed.success) {
+          setJob(parsed.data.job);
+          setError(parsed.data.job.error);
+        } else {
+          setError("Received an invalid execution progress event");
+        }
+      } catch {
+        setError("Could not parse execution progress event");
+      }
+    });
+
+    return () => {
+      active = false;
+      stream.close();
+    };
+  }, [jobId]);
+
+  return { job, connection, error };
+}
