@@ -17,7 +17,8 @@ import { ComingSoon } from "@/features/coming/ComingSoon";
 import { Dossier } from "@/features/dossier/Dossier";
 import { ApprovalQueue } from "@/features/paper/ApprovalQueue";
 import { PaperPortfolio } from "@/features/paper/PaperPortfolio";
-import { PlaybookLab } from "@/features/playbooks/PlaybookLab";
+import { BacktestStudio } from "@/features/backtest/BacktestStudio";
+import { StrategyCreationStudio } from "@/features/strategy-create/StrategyCreationStudio";
 import { StrategyIntelligenceLab } from "@/features/strategy-lab/StrategyIntelligenceLab";
 import { RANGES, type RangeKey } from "@/lib/candles";
 
@@ -61,7 +62,7 @@ const playbooksRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/playbooks",
   validateSearch: (s) => PlaybookSearch.parse(s),
-  component: PlaybookLab,
+  component: BacktestStudio,
 });
 
 const PaperSearch = z.object({ account: z.coerce.number().int().positive().optional().catch(undefined) });
@@ -85,6 +86,7 @@ const scannerRoute = createRoute({
 });
 const gatesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/gates", component: StrategyGate });
 const strategyLabRoute = createRoute({ getParentRoute: () => rootRoute, path: "/strategy-lab", component: StrategyIntelligenceLab });
+const strategyCreateRoute = createRoute({ getParentRoute: () => rootRoute, path: "/strategy-create", component: StrategyCreationStudio });
 
 const calendarRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -109,6 +111,7 @@ const routeTree = rootRoute.addChildren([
   scannerRoute,
   gatesRoute,
   strategyLabRoute,
+  strategyCreateRoute,
   aboutRoute,
 ]);
 
