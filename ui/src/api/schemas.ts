@@ -578,3 +578,21 @@ export const GateView = z.object({
   caveats: z.array(z.string()),
 });
 export type GateView = z.infer<typeof GateView>;
+
+/** Persistent human approval and paper-trading registration lifecycle. */
+export const StrategyLifecycle = z.object({
+  id: z.uuid(),
+  strategyId: z.string(),
+  strategyRef: z.string(),
+  validationJobId: z.uuid(),
+  status: z.enum(["APPROVED", "PAPER_TRADING", "PAUSED", "RETIRED"]),
+  approvedBy: z.string(),
+  approvalNote: z.string(),
+  approvedAt: instant,
+  deployedBy: z.string().nullable(),
+  deploymentNote: z.string().nullable(),
+  deployedAt: instant.nullable(),
+  updatedAt: instant,
+});
+export type StrategyLifecycle = z.infer<typeof StrategyLifecycle>;
+export const StrategyLifecycles = z.array(StrategyLifecycle);
