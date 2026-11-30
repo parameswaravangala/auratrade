@@ -270,13 +270,16 @@ public class ExecutionJobService implements AutoCloseable {
     @Override
     public void progress(int completed, int total, String message) {
       checkCancelled();
-      jdbc.sql("""
-          update execution_job set progress_completed=:completed, progress_total=:total,
-            message=:message, stages_json=:stages where id=:id
-          """).param("completed", completed).param("total", total).param("message", message)
-          .param("stages", write(updateCurrentStage(get(id).stages(), completed, total, message)))
-          .param("id", id).update();
-      append(id, "PROGRESS");
+      Channel channel = channels.computeIfAbsent(id, ignored -> new Channel());
+      synchronized (channel) {
+        jdbc.sql("""
+            update execution_job set progress_completed=:completed, progress_total=:total,
+              message=:message, stages_json=:stages where id=:id
+            """).param("completed", completed).param("total", total).param("message", message)
+            .param("stages", write(updateCurrentStage(get(id).stages(), completed, total, message)))
+            .param("id", id).update();
+        append(id, "PROGRESS");
+      }
     }
 
     @Override
