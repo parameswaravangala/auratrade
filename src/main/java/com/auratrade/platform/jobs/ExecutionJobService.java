@@ -1,8 +1,8 @@
 package com.auratrade.platform.jobs;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -280,7 +280,7 @@ public class ExecutionJobService implements AutoCloseable {
       String payload;
       try {
         payload = mapper.writeValueAsString(new Event(0, id, type, Instant.now(), snapshot));
-      } catch (JsonProcessingException e) {
+      } catch (JacksonException e) {
         throw new IllegalStateException("cannot serialize job event", e);
       }
       long eventId = jdbc.sql("""
