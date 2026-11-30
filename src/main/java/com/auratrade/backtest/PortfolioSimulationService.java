@@ -303,13 +303,18 @@ public class PortfolioSimulationService {
                 if (progress != null) progress.checkCancelled();
                 work.accept(share);
               } catch (RuntimeException e) {
+                if (progress != null) progress.checkCancelled();
                 errors.put(share.symbol(), e.toString());
               } finally {
-                if (progress != null) {
-                  int done = completed.incrementAndGet();
-                  progress.progress(done, total, "Replayed " + done + " of " + total + " shares");
+                try {
+                  if (progress != null) {
+                    int done = completed.incrementAndGet();
+                    progress.progress(
+                        done, total, "Replayed " + done + " of " + total + " shares");
+                  }
+                } finally {
+                  inFlight.release();
                 }
-                inFlight.release();
               }
             });
           });
