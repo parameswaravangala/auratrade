@@ -1,12 +1,14 @@
-import { useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { CheckCircle2, FlaskConical, Layers3, Play, ShieldCheck } from "lucide-react";
-import { useScreens, useShortlist, usePortfolio, type PortfolioParams } from "@/api/queries";
+import { useScreens, useShortlist, useSubmitPortfolioJob, type PortfolioJobParams } from "@/api/queries";
+import type { ExecutionJob } from "@/api/schemas";
 import { Panel } from "@/components/Panel";
 import { ErrorState, Loading } from "@/components/States";
-import { BacktestResult } from "@/features/playbooks/BacktestResult";
+import { BacktestJobCard } from "./BacktestJobCard";
 
 const DEFAULTS = { from: "2021-01-01", atrMultiple: 2, maxHold: 15, riskPct: 0.5, maxPositions: 3, regime: false, costs: true };
 type Draft = typeof DEFAULTS & { to: string };
+type SubmittedJob = { id: string; screen: string; from: string; to: string };
 
 export function BacktestStudio() {
   const screens = useScreens();
@@ -15,20 +17,58 @@ export function BacktestStudio() {
   const dateProbe = useShortlist(selected[0]);
   const latestSession = dateProbe.data?.asOf;
   const [draft, setDraft] = useState<Draft>({ ...DEFAULTS, to: "" });
-  const [submitted, setSubmitted] = useState<PortfolioParams[]>([]);
+  const [submitted, setSubmitted] = useState<SubmittedJob[]>([]);
+  const [statuses, setStatuses] = useState<Record<string, ExecutionJob["status"]>>({});
+  const [submissionErrors, setSubmissionErrors] = useState<string[]>([]);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [tab, setTab] = useState<"overview" | "results">("overview");
-  const params = [0, 1, 2, 3].map((i) => submitted[i] ?? null);
-  const q0 = usePortfolio(params[0]), q1 = usePortfolio(params[1]), q2 = usePortfolio(params[2]), q3 = usePortfolio(params[3]);
-  const queries = [q0, q1, q2, q3];
-  const running = queries.some((q, i) => submitted[i] && q.isFetching);
-  const completed = queries.filter((q, i) => submitted[i] && q.isSuccess).length;
-  const failed = queries.filter((q, i) => submitted[i] && q.isError).length;
-  const toggle = (name: string) => setSelected((old) => old.includes(name) ? old.filter((x) => x !== name) : old.length < 4 ? [...old, name] : old);
-  const run = () => {
+  const submitJob = useSubmitPortfolioJob();
+
+  const running = Object.values(statuses).filter((s) => s === "QUEUED" || s === "RUNNING").length;
+  const completed = Object.values(statuses).filter((s) => s === "COMPLETED").length;
+  const failed = Object.values(statuses).filter((s) => s === "FAILED" || s === "CANCELLED").length;
+
+  const toggle = (name: string) =>
+    setSelected((old) => old.includes(name) ? old.filter((x) => x !== name) : old.length < 4 ? [...old, name] : old);
+
+  const onStatus = useCallback((id: string, status: ExecutionJob["status"]) => {
+    setStatuses((old) => old[id] === status ? old : { ...old, [id]: status });
+  }, []);
+
+  const run = async () => {
     const to = draft.to || latestSession;
-    if (!to || selected.length === 0) return;
-    setSubmitted(selected.map((screen) => ({ screen, from: draft.from, to, atrMultiple: draft.atrMultiple, maxHold: draft.maxHold, regime: draft.regime, riskPct: draft.riskPct, maxPositions: draft.maxPositions, costs: draft.costs })));
+    if (!to || selected.length === 0 || isSubmitting) return;
+    setIsSubmitting(true);
+    setSubmissionErrors([]);
+    setSubmitted([]);
+    setStatuses({});
     setTab("results");
+
+    const requests = selected.map(async (screen) => {
+      const params: PortfolioJobParams = {
+        screen,
+        from: draft.from,
+        to,
+        initialCapital: 1_000_000,
+        maxPositions: draft.maxPositions,
+        riskPct: draft.riskPct,
+        maxPositionPct: 20,
+        atrMultiple: draft.atrMultiple,
+        maxHold: draft.maxHold,
+        slippageBps: 5,
+        costs: draft.costs,
+        regime: draft.regime,
+      };
+      try {
+        const job = await submitJob.mutateAsync(params);
+        setSubmitted((old) => [...old, { id: job.id, screen, from: draft.from, to }]);
+        setStatuses((old) => ({ ...old, [job.id]: job.status }));
+      } catch (error) {
+        setSubmissionErrors((old) => [...old, screen + ": " + (error instanceof Error ? error.message : "Submission failed")]);
+      }
+    });
+    await Promise.all(requests);
+    setIsSubmitting(false);
   };
 
   return <div className="grid gap-4" data-testid="backtest-studio">
@@ -40,13 +80,13 @@ export function BacktestStudio() {
           <h2 className="m-0 text-2xl font-semibold tracking-tight">Backtest Studio</h2>
           <p className="mt-2 mb-0 text-sm leading-relaxed text-tx2">Run independent strategy simulations against the same historical window. Compare performance, drawdown and consistency before a strategy enters validation.</p>
         </div>
-        <div className="rounded-xl border border-line bg-s1/70 px-4 py-3"><div className="text-[10px] text-tx3">Execution model</div><div className="mt-1 flex items-center gap-2 text-sm font-semibold"><Layers3 size={15} className="text-a"/> Parallel batch</div><div className="mt-1 text-[10px] text-tx3">Up to 4 concurrent runs</div></div>
+        <div className="rounded-xl border border-line bg-s1/70 px-4 py-3"><div className="text-[10px] text-tx3">Execution model</div><div className="mt-1 flex items-center gap-2 text-sm font-semibold"><Layers3 size={15} className="text-a"/> SSE job batch</div><div className="mt-1 text-[10px] text-tx3">Up to 4 independent background jobs</div></div>
       </div>
       <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Metric label="Selected" value={String(selected.length)} note="strategies"/>
         <Metric label="Completed" value={String(completed)} note="runs"/>
-        <Metric label="Running" value={String(queries.filter((q,i)=>submitted[i]&&q.isFetching).length)} note="in parallel"/>
-        <Metric label="Failed" value={String(failed)} note="runs"/>
+        <Metric label="Running" value={String(running + (isSubmitting ? selected.length - submitted.length - submissionErrors.length : 0))} note="background jobs"/>
+        <Metric label="Failed" value={String(failed + submissionErrors.length)} note="runs / submissions"/>
       </div>
     </section>
 
@@ -58,7 +98,7 @@ export function BacktestStudio() {
       <Panel title="Strategy selection" badge={<span className="tag">{available.length} available</span>}>
         {screens.isPending ? <Loading/> : screens.isError ? <ErrorState error={screens.error} onRetry={()=>void screens.refetch()}/> :
           <div className="grid gap-2 p-4">
-            <p className="m-0 text-xs text-tx3">Select up to four registered screens. Each runs independently with identical portfolio assumptions and dates.</p>
+            <p className="m-0 text-xs text-tx3">Select up to four registered screens. Each becomes an independent background job and streams its own progress.</p>
             {available.map((s)=> <button key={s.name} type="button" onClick={()=>toggle(s.name)} className={`flex items-start gap-3 rounded-xl border p-3 text-left transition ${selected.includes(s.name)?"border-a/50 bg-a/10":"border-line bg-s2/30 hover:border-line2"}`}>
               <span className={`mt-0.5 grid size-5 place-items-center rounded-md border ${selected.includes(s.name)?"border-a bg-a text-white":"border-line2"}`}>{selected.includes(s.name)&&<CheckCircle2 size={13}/>}</span>
               <span className="min-w-0 flex-1"><span className="block text-sm font-semibold">{s.name}</span><span className="mt-1 block text-xs leading-relaxed text-tx3">{s.description}</span><span className="mt-2 block text-[10px] text-tx3">Lookback: {s.lookback} sessions</span></span>
@@ -77,16 +117,16 @@ export function BacktestStudio() {
           <label className="col-span-2 flex items-center gap-2 text-xs text-tx2"><input type="checkbox" checked={draft.costs} onChange={e=>setDraft({...draft,costs:e.target.checked})}/> Include charges and slippage</label>
           <label className="col-span-2 flex items-center gap-2 text-xs text-tx2"><input type="checkbox" checked={draft.regime} onChange={e=>setDraft({...draft,regime:e.target.checked})}/> Apply Nifty 50 regime filter</label>
           <div className="col-span-2 rounded-lg border border-line bg-s2/30 p-3 text-[11px] leading-relaxed text-tx3"><ShieldCheck size={13} className="mr-1 inline text-a"/> Identical assumptions are applied to every selected strategy. Simulations are research-only; no orders or paper positions are created.</div>
-          <button type="button" disabled={selected.length===0||!draft.from||!toDateReady(draft.to,latestSession)} onClick={run} className="btn btn-pri col-span-2 justify-center"><Play size={14}/> Run {selected.length} {selected.length===1?"strategy":"strategies"} in parallel</button>
+          <button type="button" disabled={selected.length===0||!draft.from||!toDateReady(draft.to,latestSession)||isSubmitting} onClick={()=>void run()} className="btn btn-pri col-span-2 justify-center"><Play size={14}/> {isSubmitting?"Submitting jobs…":`Run ${selected.length} ${selected.length===1?"strategy":"strategies"} in parallel`}</button>
         </div>
       </Panel>
     </div> : <div className="grid gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="m-0 text-base font-semibold">Batch comparison</h3><p className="m-0 mt-1 text-xs text-tx3">Each strategy has its own isolated simulation and result.</p></div><button type="button" className="btn" onClick={()=>setTab("overview")}>Edit batch</button></div>
-      {submitted.length===0 ? <div className="rounded-xl border border-dashed border-line2 p-8 text-center text-sm text-tx3">Configure a batch and start parallel validation to see results here.</div> : submitted.map((p,i)=> <Panel key={p.screen} title={p.screen} badge={<span className={`tag ${queries[i].isError?"tag-r":queries[i].isSuccess?"tag-g":"tag-a"}`}>{queries[i].isFetching?"Running":queries[i].isError?"Failed":queries[i].isSuccess?"Complete":"Queued"}</span>} aside={`${p.from} → ${p.to}`}>
-        {queries[i].isPending ? <Loading label="Simulation running in backend"/> : queries[i].isError ? <ErrorState error={queries[i].error} onRetry={()=>void queries[i].refetch()}/> : queries[i].data ? <BacktestResult report={queries[i].data}/> : null}
-      </Panel>)}
+      <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="m-0 text-base font-semibold">Batch comparison</h3><p className="m-0 mt-1 text-xs text-tx3">Independent simulations · live server-sent progress · no polling</p></div><button type="button" className="btn" onClick={()=>setTab("overview")}>Edit batch</button></div>
+      {isSubmitting && <div role="status" className="rounded-lg border border-a/30 bg-a/5 p-3 text-xs text-tx2">Submitting independent jobs…</div>}
+      {submissionErrors.map((error) => <div key={error} role="alert" className="rounded-lg border border-dn/30 bg-dn/5 p-3 text-xs text-dn">{error}</div>)}
+      {submitted.length===0 && !isSubmitting ? <div className="rounded-xl border border-dashed border-line2 p-8 text-center text-sm text-tx3">Configure a batch and start simulations to see their live progress and results here.</div> : null}
+      {submitted.map((job) => <BacktestJobCard key={job.id} id={job.id} screen={job.screen} dateRange={job.from + " → " + job.to} onStatus={onStatus}/>)}
     </div>}
-    {running&&<div role="status" className="fixed right-6 bottom-6 z-20 rounded-xl border border-a/30 bg-s1 px-4 py-3 text-xs shadow-xl"><span className="dot dot-live mr-2"/>Parallel validation in progress…</div>}
   </div>;
 }
 
