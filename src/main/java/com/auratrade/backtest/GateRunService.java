@@ -123,7 +123,7 @@ public class GateRunService {
   /** Same deterministic gate with optional truthful progress reporting for an execution job. */
   public Run run(Request r, ExecutionJobService.Reporter progress) {
     long started = System.nanoTime();
-    if (progress != null) progress.stage("prepare", "Prepare historical data", 1, 4);
+    if (progress != null) progress.stage("prepare", "Prepare historical data", 1, 1);
     Strategy strategy = registry.get(r.strategyId());
     List<Setting> grid = GateGrids.forStrategy(r.strategyId());
     String defaultId = GateGrids.defaultSettingId(r.strategyId());
@@ -142,10 +142,13 @@ public class GateRunService {
     Map<LocalDate, Integer> benchIndex = StrategyReplay.indexOf(bench);
     List<LocalDate> sessions = calendar.tradingDaysBetween(r.from(), to);
     Set<LocalDate> dates = new HashSet<>(sessions);
+    if (progress != null) progress.progress(1, 1, "Loaded benchmark and trading sessions");
 
     // Pass 1: replay each distinct signal-generating setting once.
-    if (progress != null) progress.stage("signal-replay", "Replay signals across the share universe", 2, 4);
     List<SignalKey> signalKeys = grid.stream().map(GateGrids::signalKey).distinct().toList();
+    if (progress != null) {
+      progress.stage("signal-replay", "Replay signals across the share universe", 2, signalKeys.size());
+    }
     int signalDone = 0;
     Map<SignalKey, Map<LocalDate, List<PlanPortfolioSimulator.Signal>>> byKey =
         new LinkedHashMap<>();
@@ -167,7 +170,7 @@ public class GateRunService {
     }
 
     // Pass 2: compact bars for every instrument that was ever a candidate.
-    if (progress != null) progress.stage("candidate-bars", "Load candidate price histories", 3, 4);
+    if (progress != null) progress.stage("candidate-bars", "Load candidate price histories", 3, 1);
     Set<Long> candidates = new HashSet<>();
     byKey
         .values()
@@ -184,7 +187,7 @@ public class GateRunService {
     if (progress != null) progress.progress(1, 1, "Loaded histories for " + bars.size() + " candidate instruments");
 
     // Pass 3: each grid setting on the portfolio, then the gate.
-    if (progress != null) progress.stage("portfolio-simulation", "Simulate every parameter combination", 4, 5);
+    if (progress != null) progress.stage("portfolio-simulation", "Simulate every parameter combination", 4, grid.size());
     var settings =
         new PlanPortfolioSimulator.Settings(
             CAPITAL,
@@ -209,7 +212,7 @@ public class GateRunService {
       if (progress != null) progress.progress(settingDone, grid.size(), "Simulated configuration " + settingDone + " of " + grid.size());
     }
 
-    if (progress != null) progress.stage("gate-evaluation", "Evaluate validation checks", 5, 5);
+    if (progress != null) progress.stage("gate-evaluation", "Evaluate validation checks", 5, 1);
     var input =
         new GateEvaluator.Input(
             strategy.id() + "@1.1.0",
