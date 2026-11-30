@@ -205,23 +205,30 @@ public class ExecutionJobService implements AutoCloseable {
     public void stage(String stageId, String name, int sequence, int total) {
       synchronized (channels.computeIfAbsent(id, ignored -> new Channel())) {
         Snapshot current = get(id);
-        List<Stage> stages = new ArrayList<>(current.stages());
+        List<Stage> stages = new ArrayList<>();
         Instant now = Instant.now();
-        for (int i = 0; i < stages.size(); i++) {
-          Stage old = stages.get(i);
+        boolean found = false;
+        for (Stage old : current.stages()) {
           if ("running".equals(old.status())) {
-            stages.set(i, new Stage(old.id(), old.name(), old.sequence(), "completed",
+            stages.add(new Stage(old.id(), old.name(), old.sequence(), "completed",
                 old.total(), old.total(), old.message(), old.startedAt(), now));
+          } else if (old.id().equals(stageId)) {
+            stages.add(new Stage(old.id(), old.name(), old.sequence(), "running",
+                0, total, null, now, null));
+            found = true;
+          } else {
+            stages.add(old);
           }
         }
-        stages.removeIf(s -> s.id().equals(stageId));
-        stages.add(new Stage(stageId, name, sequence, "running", 0, 0, null, now, null));
+        if (!found) {
+          stages.add(new Stage(stageId, name, sequence, "running", 0, total, null, now, null));
+        }
         stages.sort(java.util.Comparator.comparingInt(Stage::sequence));
         jdbc.sql("""
             update execution_job set stages_json=:stages, current_stage_id=:stage,
-              progress_completed=0, progress_total=0, message=:message where id=:id
+              progress_completed=0, progress_total=:total, message=:message where id=:id
             """).param("stages", write(stages)).param("stage", stageId)
-            .param("message", name).param("id", id).update();
+            .param("total", total).param("message", name).param("id", id).update();
         append(id, "STAGE_STARTED");
       }
       checkCancelled();
