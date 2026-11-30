@@ -137,7 +137,10 @@ public class ExecutionJobService implements AutoCloseable {
       return false;
     }
     AtomicBoolean token = cancellations.get(id);
-    if (token != null) token.set(true);
+    if (token == null) {
+      return false;
+    }
+    token.set(true);
     updateMessage(id, "Cancellation requested");
     append(id, "JOB_CANCEL_REQUESTED");
     return true;
