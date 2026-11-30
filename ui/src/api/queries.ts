@@ -398,6 +398,33 @@ export function useSubmitGateJob() {
   });
 }
 
+export type PortfolioJobParams = {
+  screen: string;
+  from: string;
+  to: string;
+  initialCapital: number;
+  maxPositions: number;
+  riskPct: number;
+  maxPositionPct: number;
+  atrMultiple: number;
+  maxHold: number;
+  slippageBps: number;
+  costs: boolean;
+  regime: boolean;
+};
+
+/** Submit a portfolio backtest; results and progress are delivered through the shared execution-job stream. */
+export function useSubmitPortfolioJob() {
+  return useMutation({
+    mutationFn: (params: PortfolioJobParams) =>
+      getJson("/dev/backtest/portfolio/jobs", ExecutionJob, {
+        method: "POST",
+        body: JSON.stringify(params),
+        contentType: "application/json",
+      }),
+  });
+}
+
 export function useCancelExecutionJob() {
   return useMutation({
     mutationFn: (jobId: string) =>
