@@ -3,6 +3,7 @@ package com.auratrade.platform.jobs;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import jakarta.annotation.PostConstruct;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -91,6 +92,17 @@ public class ExecutionJobService implements AutoCloseable {
     append(id, "JOB_QUEUED");
     workers.execute(() -> execute(id, task));
     return get(id);
+  }
+
+  /** A local worker queue cannot resume arbitrary Java lambdas after a process restart. */
+  @PostConstruct
+  void markInterruptedJobs() {
+    List<UUID> interrupted = jdbc.sql(
+            "select id from execution_job where status in ('QUEUED', 'RUNNING')")
+        .query(UUID.class).list();
+    for (UUID id : interrupted) {
+      finishFailure(id, Status.FAILED, "Server restarted before this job completed; submit it again.");
+    }
   }
 
   public Snapshot get(UUID id) {
