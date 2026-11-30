@@ -166,7 +166,12 @@ public class GateRunService {
                       share, bench, benchIndex, version, strategy, dates, screener::guard)));
       byKey.put(key, keepTop(all));
       signalDone++;
-      if (progress != null) progress.progress(signalDone, signalKeys.size(), "Signal configuration " + signalDone + " of " + signalKeys.size() + " replayed");
+      if (progress != null) {
+        progress.progress(
+            signalDone,
+            signalKeys.size(),
+            "Signal configuration " + signalDone + " of " + signalKeys.size() + " replayed");
+      }
     }
 
     // Pass 2: compact bars for every instrument that was ever a candidate.
@@ -184,7 +189,10 @@ public class GateRunService {
         HISTORY,
         new ArrayList<>(candidates),
         s -> bars.put(s.instrumentId(), bars(s)));
-    if (progress != null) progress.progress(1, 1, "Loaded histories for " + bars.size() + " candidate instruments");
+    if (progress != null) {
+      progress.progress(
+          1, 1, "Loaded histories for " + bars.size() + " candidate instruments");
+    }
 
     // Pass 3: each grid setting on the portfolio, then the gate.
     if (progress != null) progress.stage("portfolio-simulation", "Simulate every parameter combination", 4, grid.size());
@@ -209,7 +217,12 @@ public class GateRunService {
           PlanPortfolioSimulator.run(sessions, bars, signals, settings);
       results.add(new GateEvaluator.SettingResult(s.id(), outcome.trades(), outcome.days()));
       settingDone++;
-      if (progress != null) progress.progress(settingDone, grid.size(), "Simulated configuration " + settingDone + " of " + grid.size());
+      if (progress != null) {
+        progress.progress(
+            settingDone,
+            grid.size(),
+            "Simulated configuration " + settingDone + " of " + grid.size());
+      }
     }
 
     if (progress != null) progress.stage("gate-evaluation", "Evaluate validation checks", 5, 1);
