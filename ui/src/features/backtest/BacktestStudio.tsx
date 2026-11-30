@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { CheckCircle2, FlaskConical, Layers3, Play, ShieldCheck } from "lucide-react";
 import { useScreens, useShortlist, useSubmitPortfolioJob, type PortfolioJobParams } from "@/api/queries";
 import type { ExecutionJob } from "@/api/schemas";
@@ -17,12 +17,16 @@ export function BacktestStudio() {
   const dateProbe = useShortlist(selected[0]);
   const latestSession = dateProbe.data?.asOf;
   const [draft, setDraft] = useState<Draft>({ ...DEFAULTS, to: "" });
-  const [submitted, setSubmitted] = useState<SubmittedJob[]>([]);
+  const [submitted, setSubmitted] = useState<SubmittedJob[]>(loadSavedJobs);
   const [statuses, setStatuses] = useState<Record<string, ExecutionJob["status"]>>({});
   const [submissionErrors, setSubmissionErrors] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [tab, setTab] = useState<"overview" | "results">("overview");
   const submitJob = useSubmitPortfolioJob();
+
+  useEffect(() => {
+    localStorage.setItem("auratrade:backtest-studio:jobs", JSON.stringify(submitted));
+  }, [submitted]);
 
   const running = Object.values(statuses).filter((s) => s === "QUEUED" || s === "RUNNING").length;
   const completed = Object.values(statuses).filter((s) => s === "COMPLETED").length;
@@ -133,3 +137,19 @@ export function BacktestStudio() {
 function toDateReady(explicit:string,latest:string|undefined){return Boolean(explicit||latest)}
 function Metric({label,value,note}:{label:string;value:string;note:string}){return <div className="rounded-xl border border-line bg-s1/60 p-3"><div className="text-[10px] text-tx3">{label}</div><div className="mt-1 text-xl font-semibold num">{value}</div><div className="text-[10px] text-tx3">{note}</div></div>}
 function Field({label,children}:{label:string;children:ReactNode}){return <label className="grid gap-1 text-[11px] text-tx3">{label}{children}</label>}
+
+function loadSavedJobs(): SubmittedJob[] {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem("auratrade:backtest-studio:jobs") ?? "[]");
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((item): item is SubmittedJob =>
+      !!item &&
+      typeof item.id === "string" &&
+      typeof item.screen === "string" &&
+      typeof item.from === "string" &&
+      typeof item.to === "string",
+    );
+  } catch {
+    return [];
+  }
+}
