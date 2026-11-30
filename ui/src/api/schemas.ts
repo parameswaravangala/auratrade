@@ -546,6 +546,7 @@ export const ExecutionJobEvent = z.object({
 });
 export type ExecutionJobEvent = z.infer<typeof ExecutionJobEvent>;
 
+export const ExecutionJobCancel = z.object({ cancellationRequested: z.boolean() });
 /** GateController View (GET /dev/strategies/{id}/gate) */
 const GateMetrics = z.object({
   trades: z.number().int(),
