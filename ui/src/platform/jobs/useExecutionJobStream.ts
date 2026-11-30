@@ -18,6 +18,7 @@ export function useExecutionJobStream(jobId: string | null) {
 
     let active = true;
     let receivedEvent = false;
+    setJob(null);
     setConnection("connecting");
     setError(null);
 
