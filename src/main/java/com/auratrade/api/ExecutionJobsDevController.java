@@ -62,34 +62,68 @@ class ExecutionJobsDevController {
         reporter -> gateView(gate.run(request, reporter)));
   }
 
-
   private static GateView gateView(GateRunService.Run run) {
     var report = run.report();
     return new GateView(
-        report.strategyRef(), report.passed(), run.from(), run.oosStart(), run.to(),
-        run.source(), run.benchmark(), run.settings(), run.candidateShares(), run.seconds(),
+        report.strategyRef(),
+        report.passed(),
+        run.from(),
+        run.oosStart(),
+        run.to(),
+        run.source(),
+        run.benchmark(),
+        run.settings(),
+        run.candidateShares(),
+        run.seconds(),
         report.chosenSettingId(),
         report.checks().stream()
             .map(x -> new GateCheck(x.name(), x.passed(), x.value(), x.threshold()))
             .toList(),
-        metrics(report.outOfSample()), metrics(report.walkForward()),
-        report.settingsBeatingNifty(), report.settingCount(), report.defaultMaxDrawdown(),
+        metrics(report.outOfSample()),
+        metrics(report.walkForward()),
+        report.settingsBeatingNifty(),
+        report.settingCount(),
+        report.defaultMaxDrawdown(),
         run.caveats());
   }
 
-  private static GateMetrics metrics(com.auratrade.backtest.GateEvaluator.Metrics m) {
-    return new GateMetrics(m.trades(), m.winRate(), m.expectancy(),
-        m.profitFactor().orElse(null), m.totalNet());
+  private static GateMetrics metrics(com.auratrade.backtest.GateEvaluator.Metrics metrics) {
+    return new GateMetrics(
+        metrics.trades(),
+        metrics.winRate(),
+        metrics.expectancy(),
+        metrics.profitFactor().orElse(null),
+        metrics.totalNet());
   }
 
-  record GateView(String strategy, boolean passed, LocalDate from, LocalDate oosStart,
-      LocalDate to, String source, String benchmark, int settings, int candidateShares,
-      long seconds, String chosenSetting, java.util.List<GateCheck> checks,
-      GateMetrics outOfSample, GateMetrics walkForward, int settingsBeatingNifty,
-      int settingCount, BigDecimal defaultMaxDrawdown, java.util.List<String> caveats) {}
+  record GateView(
+      String strategy,
+      boolean passed,
+      LocalDate from,
+      LocalDate oosStart,
+      LocalDate to,
+      String source,
+      String benchmark,
+      int settings,
+      int candidateShares,
+      long seconds,
+      String chosenSetting,
+      java.util.List<GateCheck> checks,
+      GateMetrics outOfSample,
+      GateMetrics walkForward,
+      int settingsBeatingNifty,
+      int settingCount,
+      BigDecimal defaultMaxDrawdown,
+      java.util.List<String> caveats) {}
+
   record GateCheck(String name, boolean passed, String value, String threshold) {}
-  record GateMetrics(int trades, BigDecimal winRate, BigDecimal expectancy,
-      BigDecimal profitFactor, BigDecimal totalNet) {}
+
+  record GateMetrics(
+      int trades,
+      BigDecimal winRate,
+      BigDecimal expectancy,
+      BigDecimal profitFactor,
+      BigDecimal totalNet) {}
 
   /** Submit one independent portfolio backtest as a background job. */
   @PostMapping("/backtest/portfolio/jobs")
