@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { LockKeyhole, RefreshCw, ShieldCheck, Rocket } from "lucide-react";
+import { LockKeyhole, RefreshCw, Rocket, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { GateView, type ExecutionJob, type StrategyLifecycle } from "@/api/schemas";
 import { ExecutionStageRibbon, type ExecutionStage } from "@/components/jobs/ExecutionStageRibbon";
@@ -179,16 +179,40 @@ export function StrategyValidationJob({
           </div>
           {report.passed && job?.status === "COMPLETED" && lifecycle.length === 0 && (
             <div className="grid gap-2 rounded-xl border border-a/25 bg-a/5 p-3">
-              <div className="flex items-center gap-2 text-xs font-semibold"><ShieldCheck size={15} /> Human approval decision</div>
-              <p className="m-0 text-[11px] text-tx3">Review the report above. Approval records this immutable validated version; it does not place orders.</p>
-              <label className="grid gap-1 text-[11px] text-tx3">Approved by
-                <input value={actor} onChange={e => setActor(e.target.value)} className="rounded-lg border border-line2 bg-s2 px-3 py-2 text-xs text-tx" placeholder="Your name / reviewer ID" />
+              <div className="flex items-center gap-2 text-xs font-semibold">
+                <ShieldCheck size={15} /> Human approval decision
+              </div>
+              <p className="m-0 text-[11px] text-tx3">
+                Review the report above. Approval records this immutable validated version; it does
+                not place orders.
+              </p>
+              <label className="grid gap-1 text-[11px] text-tx3">
+                Approved by
+                <input
+                  value={actor}
+                  onChange={(e) => setActor(e.target.value)}
+                  className="rounded-lg border border-line2 bg-s2 px-3 py-2 text-xs text-tx"
+                  placeholder="Your name / reviewer ID"
+                />
               </label>
-              <label className="grid gap-1 text-[11px] text-tx3">Approval rationale
-                <textarea value={decisionNote} onChange={e => setDecisionNote(e.target.value)} className="rounded-lg border border-line2 bg-s2 px-3 py-2 text-xs text-tx" rows={2} placeholder="Why is this version approved?" />
+              <label className="grid gap-1 text-[11px] text-tx3">
+                Approval rationale
+                <textarea
+                  value={decisionNote}
+                  onChange={(e) => setDecisionNote(e.target.value)}
+                  className="rounded-lg border border-line2 bg-s2 px-3 py-2 text-xs text-tx"
+                  rows={2}
+                  placeholder="Why is this version approved?"
+                />
               </label>
-              <button type="button" disabled={approving || !actor.trim() || !decisionNote.trim()} onClick={() => onApprove(actor.trim(), decisionNote.trim())} className="btn btn-pri inline-flex items-center justify-center gap-2">
-                <ShieldCheck size={14} /> {approving ? "Recording approval…" : "Approve validated version"}
+              <button
+                type="button"
+                disabled={approving || !actor.trim() || !decisionNote.trim()}
+                onClick={() => onApprove(actor.trim(), decisionNote.trim())}
+                className="btn btn-pri inline-flex items-center justify-center gap-2"
+              >
+                <ShieldCheck size={14} />
+                {approving ? "Recording approval…" : "Approve validated version"}
               </button>
             </div>
           )}
