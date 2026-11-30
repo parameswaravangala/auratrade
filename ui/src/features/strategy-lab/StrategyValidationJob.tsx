@@ -271,26 +271,6 @@ export function StrategyValidationJob({
             </div>
           ))}
         </div>
-              <div className="text-[11px] text-tx3">Approved by {item.approvedBy} · {new Date(item.approvedAt).toLocaleString()}</div>
-              <p className="m-0 text-xs text-tx2">{item.approvalNote}</p>
-              {item.status === "APPROVED" && (
-                <div className="grid gap-2 border-t border-line pt-2">
-                  <p className="m-0 text-[11px] text-tx3">Register this approved version for paper-trading monitoring. This does not connect a broker or submit orders.</p>
-                  <label className="grid gap-1 text-[11px] text-tx3">Deployed by
-                    <input value={actor} onChange={e => setActor(e.target.value)} className="rounded-lg border border-line2 bg-s2 px-3 py-2 text-xs text-tx" placeholder="Your name / reviewer ID" />
-                  </label>
-                  <label className="grid gap-1 text-[11px] text-tx3">Deployment note
-                    <textarea value={decisionNote} onChange={e => setDecisionNote(e.target.value)} className="rounded-lg border border-line2 bg-s2 px-3 py-2 text-xs text-tx" rows={2} placeholder="Paper deployment rationale" />
-                  </label>
-                  <button type="button" disabled={deploying || !actor.trim() || !decisionNote.trim()} onClick={() => onDeploy(item.id, actor.trim(), decisionNote.trim())} className="btn btn-pri inline-flex items-center justify-center gap-2">
-                    <Rocket size={14} /> {deploying ? "Registering…" : "Register for paper trading"}
-                  </button>
-                </div>
-              )}
-              {item.status === "PAPER_TRADING" && <div className="text-xs text-up">Registered for paper trading. Strategy execution/monitoring adapter is a separate integration step.</div>}
-            </div>
-          ))}
-        </div>
       )}
       {!job && !submitting && (
         <div className="rounded-xl border border-dashed border-line2 p-4 text-center text-xs text-tx3">
