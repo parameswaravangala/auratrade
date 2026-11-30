@@ -1,7 +1,7 @@
 import clsx from "clsx";
 import {
   Activity, ArrowUpRight, BrainCircuit, CheckCircle2, ChevronRight, CircleDot,
-  Dna, FlaskConical, GitBranch, Layers3, LockKeyhole, Radar, RefreshCw,
+  Dna, FlaskConical, GitBranch, Layers3, LockKeyhole, Radar,
   ShieldAlert, Sparkles, Target, TrendingUp, XCircle,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -10,8 +10,6 @@ import { useCancelExecutionJob, useSubmitGateJob } from "@/api/queries";
 import { useExecutionJobStream } from "@/platform/jobs/useExecutionJobStream";
 import { StrategyValidationJob } from "./StrategyValidationJob";
 import { Panel } from "@/components/Panel";
-import { ExecutionStageRibbon, type ExecutionStage } from "@/components/jobs/ExecutionStageRibbon";
-import { ErrorState, Loading } from "@/components/States";
 
 type Strategy = {
   id: string;
@@ -324,51 +322,6 @@ function Evolution({ strategy }: { strategy: Strategy }) {
   </div>;
 }
 
-function Validation({ strategy, gate, onRun }: { strategy: Strategy; gate: ReturnType<typeof useGate>; onRun: () => void }) {
-  const report = gate.data;
-  const stages: ExecutionStage[] = [
-    { id: "request", label: "Request", status: gate.isFetching || report || gate.isError ? "completed" : "pending", detail: "Validation request" },
-    { id: "replay", label: "Historical replay", status: gate.isFetching ? "running" : gate.isError ? "failed" : report ? "completed" : "pending", detail: gate.isFetching ? "Backend is replaying the strategy grid" : gate.isError ? "Replay did not complete" : undefined },
-    { id: "report", label: "Validation report", status: report ? "completed" : gate.isError ? "skipped" : "pending", detail: report ? "Checks and metrics received" : undefined },
-  ];
-  return <div className="grid gap-3">
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-s2/30 p-3">
-      <div><div className="text-xs font-semibold text-tx">Pre-registered strategy gate</div><div className="mt-0.5 text-[11px] text-tx3">Out-of-sample, walk-forward and risk checks</div></div>
-      <button type="button" onClick={onRun} disabled={gate.isFetching} className="btn btn-pri inline-flex items-center gap-2">
-        <RefreshCw size={14} className={gate.isFetching ? "animate-spin" : ""} /> {gate.isFetching ? "Running gate…" : "Run validation"}
-      </button>
-    </div>
-    <ExecutionStageRibbon stages={stages} label="Strategy validation stages" />
-    {(gate.isFetching || gate.isError) && (
-      <p className="m-0 text-[11px] text-tx3">
-        Stage status reflects the current synchronous validation request. Detailed replay progress will appear here when the backend job/SSE execution endpoint is connected; no percentage is estimated.
-      </p>
-    )}
-    {gate.isFetching && <Loading label="Replaying historical data; this may take several minutes" />}
-    {gate.isError && <ErrorState error={gate.error} onRetry={onRun} />}
-    {report && <div className="grid gap-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className={clsx("tag", report.passed ? "tag-g" : "tag-r")}>{report.passed ? "Gate passed" : "Not approved"}</span>
-        <span className="text-[11px] text-tx3">As of {report.to} · {report.source} · {report.seconds.toFixed(0)} sec</span>
-      </div>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <MiniStat label="OOS trades" value={String(report.outOfSample.trades)} />
-        <MiniStat label="Win rate" value={(report.outOfSample.winRate * 100).toFixed(1) + "%"} />
-        <MiniStat label="Expectancy" value={report.outOfSample.expectancy.toFixed(2)} />
-        <MiniStat label="Profit factor" value={report.outOfSample.profitFactor?.toFixed(2) ?? "—"} />
-      </div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-xs"><thead className="text-left text-tx3"><tr><th className="py-1 font-normal">Validation check</th><th className="py-1 font-normal">Observed</th><th className="py-1 font-normal">Threshold</th><th className="py-1 font-normal">Result</th></tr></thead>
-          <tbody>{report.checks.map((c) => <tr key={c.name} className="border-t border-line"><td className="py-2 text-tx2">{c.name}</td><td className="num">{c.value}</td><td className="num">{c.threshold}</td><td>{c.passed ? <span className="text-up">Pass</span> : <span className="text-dn">Fail</span>}</td></tr>)}</tbody></table>
-      </div>
-      {report.caveats.length > 0 && <ul className="m-0 grid gap-1 pl-4 text-[11px] text-tx3">{report.caveats.map((c) => <li key={c}>{c}</li>)}</ul>}
-      <div className="flex items-center gap-2 rounded-lg border border-line p-3 text-xs">
-        <LockKeyhole size={15} className="text-warn" /> {report.passed ? "Eligible for a separate human approval review; not activated." : "Activation locked until all required checks pass and a human approves."}
-      </div>
-    </div>}
-    {!report && !gate.isFetching && !gate.isError && <div className="rounded-xl border border-dashed border-line2 p-4 text-center text-xs text-tx3">No validation run loaded. Run the gate to see measured evidence for {strategy.name}.</div>}
-  </div>;
-}
 
 function InfoBlock({ icon: Icon, title, body }: { icon: typeof Activity; title: string; body: string }) {
   return <div className="rounded-xl border border-line bg-s2/30 p-3">
