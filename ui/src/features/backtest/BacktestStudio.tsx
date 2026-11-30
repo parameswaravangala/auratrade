@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Activity, CalendarDays, CheckCircle2, FlaskConical, Layers3, Play, ShieldCheck } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { CheckCircle2, FlaskConical, Layers3, Play, ShieldCheck } from "lucide-react";
 import { useScreens, useShortlist, usePortfolio, type PortfolioParams } from "@/api/queries";
 import { Panel } from "@/components/Panel";
 import { ErrorState, Loading } from "@/components/States";
@@ -92,4 +92,4 @@ export function BacktestStudio() {
 
 function toDateReady(explicit:string,latest:string|undefined){return Boolean(explicit||latest)}
 function Metric({label,value,note}:{label:string;value:string;note:string}){return <div className="rounded-xl border border-line bg-s1/60 p-3"><div className="text-[10px] text-tx3">{label}</div><div className="mt-1 text-xl font-semibold num">{value}</div><div className="text-[10px] text-tx3">{note}</div></div>}
-function Field({label,children}:{label:string;children:React.ReactNode}){return <label className="grid gap-1 text-[11px] text-tx3">{label}{children}</label>}
+function Field({label,children}:{label:string;children:ReactNode}){return <label className="grid gap-1 text-[11px] text-tx3">{label}{children}</label>}
