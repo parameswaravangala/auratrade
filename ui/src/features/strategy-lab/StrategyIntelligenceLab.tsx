@@ -100,6 +100,9 @@ const STRATEGIES: Strategy[] = [
   },
 ];
 
+const DEFAULT_STRATEGY = STRATEGIES[0];
+if (!DEFAULT_STRATEGY) throw new Error("Strategy Intelligence Lab requires at least one strategy");
+
 type Tab = "overview" | "dna" | "evolution" | "validation";
 const TABS: { id: Tab; label: string }[] = [
   { id: "overview", label: "Intelligence overview" },
@@ -109,25 +112,26 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 
 export function StrategyIntelligenceLab() {
-  const [selectedId, setSelectedId] = useState(STRATEGIES[0]!.id);
+  const [selectedId, setSelectedId] = useState(DEFAULT_STRATEGY.id);
   const [tab, setTab] = useState<Tab>("overview");
-  const strategy = STRATEGIES.find((s) => s.id === selectedId) ?? STRATEGIES[0]!;
-  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const strategy = STRATEGIES.find((s) => s.id === selectedId) ?? DEFAULT_STRATEGY;
+  const [jobIds, setJobIds] = useState<Record<string, string>>(loadSavedValidationJobs);
+  const activeJobId = jobIds[strategy.id] ?? null;
   const submitGate = useSubmitGateJob();
   const cancelJob = useCancelExecutionJob();
   const stream = useExecutionJobStream(activeJobId);
   const jobRunning = !!activeJobId && (!stream.job || stream.job.status === "QUEUED" || stream.job.status === "RUNNING");
   const runGate = async () => {
     const submitted = await submitGate.mutateAsync({ strategyId: strategy.id });
-    setActiveJobId(submitted.id);
+    setJobIds((previous) => ({ ...previous, [strategy.id]: submitted.id }));
     localStorage.setItem("auratrade:strategy-validation:" + strategy.id, submitted.id);
   };
   const stopGate = async () => {
     if (activeJobId) await cancelJob.mutateAsync(activeJobId);
   };
   useEffect(() => {
-    setActiveJobId(localStorage.getItem("auratrade:strategy-validation:" + strategy.id));
-  }, [strategy.id]);
+    localStorage.setItem("auratrade:strategy-validation-jobs", JSON.stringify(jobIds));
+  }, [jobIds]);
 
   return (
     <div className="grid gap-4" data-testid="strategy-intelligence-lab">
@@ -216,7 +220,7 @@ export function StrategyIntelligenceLab() {
               {tab === "overview" && <Overview strategy={strategy} />}
               {tab === "dna" && <DnaView strategy={strategy} />}
               {tab === "evolution" && <Evolution strategy={strategy} />}
-              {tab === "validation" && <StrategyValidationJob strategyName={strategy.name} job={stream.job} jobRunning={jobRunning} connection={stream.connection} error={stream.error ?? submitGate.error?.message ?? null} submitting={submitGate.isPending} cancelling={cancelJob.isPending} onRun={runGate} onCancel={stopGate} />}
+              {tab === "validation" && <StrategyValidationJob strategyName={strategy.name} job={stream.job} jobRunning={jobRunning} connection={stream.connection} error={stream.error ?? submitGate.error?.message ?? null} submitting={submitGate.isPending} cancelling={cancelJob.isPending} onRun={() => void runGate()} onCancel={() => void stopGate()} />}
             </div>
           </Panel>
           <div className="grid gap-4 md:grid-cols-2">
@@ -277,7 +281,7 @@ function DnaView({ strategy }: { strategy: Strategy }) {
     <div className="flex items-center gap-2 text-xs text-tx2"><Dna size={15} className="text-a" /> Factor composition · configured hypothesis, not measured performance</div>
     {strategy.factors.map((f) => <div key={f.name} className="grid grid-cols-[minmax(110px,150px)_1fr_42px] items-center gap-3">
       <div><div className="text-xs font-medium text-tx2">{f.name}</div><div className="text-[10px] text-tx3">{f.note}</div></div>
-      <div className="h-2 overflow-hidden rounded-full bg-line"><div className="h-full rounded-full bg-gradient-to-r from-a to-b" style={{ width: f.weight + "%" }} /></div>
+      <div className="h-2 overflow-hidden rounded-full bg-line"><div className="h-full rounded-full bg-gradient-to-r from-a to-b" style={{ width: `${f.weight}%` }} /></div>
       <div className="num text-right text-xs text-tx">{f.weight}%</div>
     </div>)}
     <div className="mt-1 grid gap-2 sm:grid-cols-3">
@@ -332,6 +336,12 @@ function InfoBlock({ icon: Icon, title, body }: { icon: typeof Activity; title: 
 function Guard({ icon: Icon, text }: { icon: typeof Activity; text: string }) {
   return <div className="flex items-start gap-2"><Icon size={14} className="mt-0.5 shrink-0 text-up" /><span>{text}</span></div>;
 }
-function MiniStat({ label, value }: { label: string; value: string }) {
-  return <div className="rounded-lg border border-line bg-s2/40 p-2"><div className="text-[10px] text-tx3">{label}</div><div className="num mt-1 text-sm font-semibold text-tx">{value}</div></div>;
+
+function loadSavedValidationJobs(): Record<string, string> {
+  const jobs: Record<string, string> = {};
+  for (const strategy of STRATEGIES) {
+    const id = localStorage.getItem("auratrade:strategy-validation:" + strategy.id);
+    if (id) jobs[strategy.id] = id;
+  }
+  return jobs;
 }
