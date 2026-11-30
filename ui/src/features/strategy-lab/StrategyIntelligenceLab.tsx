@@ -116,7 +116,7 @@ export function StrategyIntelligenceLab() {
   const submitGate = useSubmitGateJob();
   const cancelJob = useCancelExecutionJob();
   const stream = useExecutionJobStream(activeJobId);
-  const jobRunning = stream.job?.status === "QUEUED" || stream.job?.status === "RUNNING";
+  const jobRunning = !!activeJobId && (!stream.job || stream.job.status === "QUEUED" || stream.job.status === "RUNNING");
   const runGate = async () => {
     const submitted = await submitGate.mutateAsync({ strategyId: strategy.id });
     setActiveJobId(submitted.id);
