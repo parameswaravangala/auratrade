@@ -384,7 +384,12 @@ export function StrategyIntelligenceLab() {
                   deploying={deployStrategy.isPending}
                   onApprove={(approvedBy, note) => {
                     if (!activeJobId) return;
-                    approveStrategy.mutate({ strategyId: strategy.id, validationJobId: activeJobId, approvedBy, note });
+                    approveStrategy.mutate({
+                      strategyId: strategy.id,
+                      validationJobId: activeJobId,
+                      approvedBy,
+                      note,
+                    });
                   }}
                   onDeploy={(lifecycleId, deployedBy, note) => {
                     deployStrategy.mutate({ lifecycleId, deployedBy, note, strategyId: strategy.id });

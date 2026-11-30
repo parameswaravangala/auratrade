@@ -456,11 +456,9 @@ export function useStrategyLifecycle(strategyId: string) {
   return useQuery({
     queryKey: ["strategy-lifecycle", strategyId] as const,
     queryFn: ({ signal }) =>
-      getJson(
-        "/dev/strategies/" + encodeURIComponent(strategyId) + "/lifecycle",
-        StrategyLifecycles,
-        { signal },
-      ),
+      getJson("/dev/strategies/" + encodeURIComponent(strategyId) + "/lifecycle", StrategyLifecycles, {
+        signal,
+      }),
     staleTime: 5_000,
   });
 }
@@ -468,43 +466,26 @@ export function useStrategyLifecycle(strategyId: string) {
 export function useApproveStrategy() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (p: {
-      strategyId: string;
-      validationJobId: string;
-      approvedBy: string;
-      note: string;
-    }) =>
-      getJson(
-        "/dev/strategies/" + encodeURIComponent(p.strategyId) + "/approve",
-        StrategyLifecycle,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            validationJobId: p.validationJobId,
-            approvedBy: p.approvedBy,
-            note: p.note,
-          }),
-          contentType: "application/json",
-        },
-      ),
-    onSuccess: (_data, p) =>
-      qc.invalidateQueries({ queryKey: ["strategy-lifecycle", p.strategyId] }),
+    mutationFn: (p: { strategyId: string; validationJobId: string; approvedBy: string; note: string }) =>
+      getJson("/dev/strategies/" + encodeURIComponent(p.strategyId) + "/approve", StrategyLifecycle, {
+        method: "POST",
+        body: JSON.stringify({
+          validationJobId: p.validationJobId,
+          approvedBy: p.approvedBy,
+          note: p.note,
+        }),
+        contentType: "application/json",
+      }),
+    onSuccess: (_data, p) => qc.invalidateQueries({ queryKey: ["strategy-lifecycle", p.strategyId] }),
   });
 }
 
 export function useDeployStrategyToPaper() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (p: {
-      lifecycleId: string;
-      deployedBy: string;
-      note: string;
-      strategyId: string;
-    }) =>
+    mutationFn: (p: { lifecycleId: string; deployedBy: string; note: string; strategyId: string }) =>
       getJson(
-        "/dev/strategies/lifecycle/" +
-          encodeURIComponent(p.lifecycleId) +
-          "/paper-deploy",
+        "/dev/strategies/lifecycle/" + encodeURIComponent(p.lifecycleId) + "/paper-deploy",
         StrategyLifecycle,
         {
           method: "POST",
@@ -512,7 +493,6 @@ export function useDeployStrategyToPaper() {
           contentType: "application/json",
         },
       ),
-    onSuccess: (_data, p) =>
-      qc.invalidateQueries({ queryKey: ["strategy-lifecycle", p.strategyId] }),
+    onSuccess: (_data, p) => qc.invalidateQueries({ queryKey: ["strategy-lifecycle", p.strategyId] }),
   });
 }

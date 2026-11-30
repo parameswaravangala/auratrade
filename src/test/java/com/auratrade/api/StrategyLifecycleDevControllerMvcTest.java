@@ -61,8 +61,7 @@ class StrategyLifecycleDevControllerMvcTest {
   void approvesOnlyThroughExplicitHumanDecisionRequest() throws Exception {
     UUID job = UUID.randomUUID();
     UUID lifecycle = UUID.randomUUID();
-    when(service.approve(
-            eq("momentum-breakout"), eq(job), eq("reviewer"), eq("evidence reviewed")))
+    when(service.approve(eq("momentum-breakout"), eq(job), eq("reviewer"), eq("evidence reviewed")))
         .thenReturn(
             new Lifecycle(
                 lifecycle,

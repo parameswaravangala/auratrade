@@ -183,8 +183,8 @@ export function StrategyValidationJob({
                 <ShieldCheck size={15} /> Human approval decision
               </div>
               <p className="m-0 text-[11px] text-tx3">
-                Review the report above. Approval records this immutable validated version; it does
-                not place orders.
+                Review the report above. Approval records this immutable validated version; it does not place
+                orders.
               </p>
               <label className="grid gap-1 text-[11px] text-tx3">
                 Approved by
@@ -229,8 +229,8 @@ export function StrategyValidationJob({
               {item.status === "APPROVED" && (
                 <div className="grid gap-2 border-t border-line pt-2">
                   <p className="m-0 text-[11px] text-tx3">
-                    Register this approved version for paper-trading monitoring. This does not
-                    connect a broker or submit orders.
+                    Register this approved version for paper-trading monitoring. This does not connect a
+                    broker or submit orders.
                   </p>
                   <label className="grid gap-1 text-[11px] text-tx3">
                     Deployed by

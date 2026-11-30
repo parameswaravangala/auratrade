@@ -43,21 +43,20 @@ public class StrategyLifecycleService {
             from strategy_lifecycle where strategy_id=:strategy order by updated_at desc
             """)
         .param("strategy", strategyId)
-        .query(
-            (rs, n) ->
-                new Lifecycle(
-                    rs.getObject(1, UUID.class),
-                    rs.getString(2),
-                    rs.getString(3),
-                    rs.getObject(4, UUID.class),
-                    rs.getString(5),
-                    rs.getString(6),
-                    rs.getString(7),
-                    rs.getTimestamp(8).toInstant(),
-                    rs.getString(9),
-                    rs.getString(10),
-                    rs.getTimestamp(11) == null ? null : rs.getTimestamp(11).toInstant(),
-                    rs.getTimestamp(12).toInstant()))
+        .query((rs, n) ->
+            new Lifecycle(
+                rs.getObject(1, UUID.class),
+                rs.getString(2),
+                rs.getString(3),
+                rs.getObject(4, UUID.class),
+                rs.getString(5),
+                rs.getString(6),
+                rs.getString(7),
+                rs.getTimestamp(8).toInstant(),
+                rs.getString(9),
+                rs.getString(10),
+                rs.getTimestamp(11) == null ? null : rs.getTimestamp(11).toInstant(),
+                rs.getTimestamp(12).toInstant()))
         .list();
   }
 
@@ -69,8 +68,7 @@ public class StrategyLifecycleService {
     if (!"STRATEGY_VALIDATION".equals(job.type())
         || job.status() != ExecutionJobService.Status.COMPLETED
         || job.result() == null) {
-      throw new IllegalStateException(
-          "Approval requires a completed strategy-validation job.");
+      throw new IllegalStateException("Approval requires a completed strategy-validation job.");
     }
     JsonNode result = job.result();
     JsonNode passed = result.get("passed");
@@ -101,10 +99,7 @@ public class StrategyLifecycleService {
         .param("now", Timestamp.from(now))
         .update();
     event(id, null, "APPROVED", actor, note, now);
-    return list(strategyId).stream()
-        .filter(x -> x.id().equals(id))
-        .findFirst()
-        .orElseThrow();
+    return list(strategyId).stream().filter(x -> x.id().equals(id)).findFirst().orElseThrow();
   }
 
   @Transactional
@@ -130,8 +125,7 @@ public class StrategyLifecycleService {
             .param("id", lifecycleId)
             .update();
     if (changed != 1) {
-      throw new IllegalStateException(
-          "Strategy lifecycle changed; refresh and retry.");
+      throw new IllegalStateException("Strategy lifecycle changed; refresh and retry.");
     }
     event(lifecycleId, "APPROVED", "PAPER_TRADING", actor, note, now);
     return find(lifecycleId);
@@ -145,24 +139,22 @@ public class StrategyLifecycleService {
             from strategy_lifecycle where id=:id
             """)
         .param("id", id)
-        .query(
-            (rs, n) ->
-                new Lifecycle(
-                    rs.getObject(1, UUID.class),
-                    rs.getString(2),
-                    rs.getString(3),
-                    rs.getObject(4, UUID.class),
-                    rs.getString(5),
-                    rs.getString(6),
-                    rs.getString(7),
-                    rs.getTimestamp(8).toInstant(),
-                    rs.getString(9),
-                    rs.getString(10),
-                    rs.getTimestamp(11) == null ? null : rs.getTimestamp(11).toInstant(),
-                    rs.getTimestamp(12).toInstant()))
+        .query((rs, n) ->
+            new Lifecycle(
+                rs.getObject(1, UUID.class),
+                rs.getString(2),
+                rs.getString(3),
+                rs.getObject(4, UUID.class),
+                rs.getString(5),
+                rs.getString(6),
+                rs.getString(7),
+                rs.getTimestamp(8).toInstant(),
+                rs.getString(9),
+                rs.getString(10),
+                rs.getTimestamp(11) == null ? null : rs.getTimestamp(11).toInstant(),
+                rs.getTimestamp(12).toInstant()))
         .optional()
-        .orElseThrow(
-            () -> new IllegalArgumentException("Unknown strategy lifecycle " + id));
+        .orElseThrow(() -> new IllegalArgumentException("Unknown strategy lifecycle " + id));
   }
 
   private void event(UUID id, String from, String to, String actor, String note, Instant at) {
