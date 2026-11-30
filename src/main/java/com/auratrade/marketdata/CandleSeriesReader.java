@@ -53,11 +53,6 @@ public class CandleSeriesReader {
         .map(t -> t.toInstant().atZone(MarketZones.IST).toLocalDate());
   }
 
-  /**
-   * Hands over the last {@code lookback} candles up to {@code asOf} for every active company share
-   * in {@code series}, one instrument at a time. Fund units (ETFs) are not company shares and are
-   * left out, though the provider lists them in series EQ.
-   */
   /** Number of active company shares in the same universe used by {@link #forEachShare}. */
   public int countShares(List<String> series) {
     return jdbc.sql(
@@ -75,6 +70,11 @@ public class CandleSeriesReader {
         .single();
   }
 
+  /**
+   * Hands over the last {@code lookback} candles up to {@code asOf} for every active company share
+   * in {@code series}, one instrument at a time. Fund units (ETFs) are not company shares and are
+   * left out, though the provider lists them in series EQ.
+   */
   public void forEachShare(
       String source,
       Interval interval,
