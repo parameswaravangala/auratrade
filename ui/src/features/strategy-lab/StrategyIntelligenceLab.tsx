@@ -122,12 +122,21 @@ export function StrategyIntelligenceLab() {
   const stream = useExecutionJobStream(activeJobId);
   const jobRunning = !!activeJobId && (!stream.job || stream.job.status === "QUEUED" || stream.job.status === "RUNNING");
   const runGate = async () => {
-    const submitted = await submitGate.mutateAsync({ strategyId: strategy.id });
-    setJobIds((previous) => ({ ...previous, [strategy.id]: submitted.id }));
-    localStorage.setItem("auratrade:strategy-validation:" + strategy.id, submitted.id);
+    try {
+      const submitted = await submitGate.mutateAsync({ strategyId: strategy.id });
+      setJobIds((previous) => ({ ...previous, [strategy.id]: submitted.id }));
+      localStorage.setItem("auratrade:strategy-validation:" + strategy.id, submitted.id);
+    } catch {
+      // The mutation error is rendered in the validation panel.
+    }
   };
   const stopGate = async () => {
-    if (activeJobId) await cancelJob.mutateAsync(activeJobId);
+    if (!activeJobId) return;
+    try {
+      await cancelJob.mutateAsync(activeJobId);
+    } catch {
+      // The cancellation error is rendered in the validation panel.
+    }
   };
   useEffect(() => {
     localStorage.setItem("auratrade:strategy-validation-jobs", JSON.stringify(jobIds));
@@ -220,7 +229,7 @@ export function StrategyIntelligenceLab() {
               {tab === "overview" && <Overview strategy={strategy} />}
               {tab === "dna" && <DnaView strategy={strategy} />}
               {tab === "evolution" && <Evolution strategy={strategy} />}
-              {tab === "validation" && <StrategyValidationJob strategyName={strategy.name} job={stream.job} jobRunning={jobRunning} connection={stream.connection} error={stream.error ?? submitGate.error?.message ?? null} submitting={submitGate.isPending} cancelling={cancelJob.isPending} onRun={() => void runGate()} onCancel={() => void stopGate()} />}
+              {tab === "validation" && <StrategyValidationJob strategyName={strategy.name} job={stream.job} jobRunning={jobRunning} connection={stream.connection} error={stream.error ?? submitGate.error?.message ?? cancelJob.error?.message ?? null} submitting={submitGate.isPending} cancelling={cancelJob.isPending} onRun={() => void runGate()} onCancel={() => void stopGate()} />}
             </div>
           </Panel>
           <div className="grid gap-4 md:grid-cols-2">
