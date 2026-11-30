@@ -14,8 +14,8 @@ describe("Backtest Studio", () => {
   it("allows selecting multiple strategies and opens the comparison workspace", async () => {
     const user = userEvent.setup();
     renderApp("/playbooks");
-    await user.click(await screen.findByRole("button", { name: /Momentum Breakout/ }));
-    await user.click(screen.getByRole("button", { name: /20 EMA Pullback/ }));
+    await user.click(await screen.findByRole("button", { name: /relative-strength-leaders/ }));
+    await user.click(screen.getByRole("button", { name: /pullback-to-50dma/ }));
     expect(screen.getByText("Selected")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Comparison & results" }));
     expect(screen.getByRole("heading", { name: "Batch comparison" })).toBeInTheDocument();
@@ -28,7 +28,7 @@ describe("Strategy Creation Studio", () => {
     renderApp("/strategy-create");
     expect(await screen.findByRole("heading", { name: "Strategy Creation Studio" })).toBeInTheDocument();
     expect(screen.getByLabelText("Strategy name")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Add condition" }));
+    await user.click(screen.getAllByRole("button", { name: "Add condition" })[0]);
     expect(screen.getAllByText("RSI(14)").length).toBeGreaterThan(0);
     await user.click(screen.getByRole("button", { name: "Save local draft" }));
     expect(screen.getByText(/not been persisted to the server/i)).toBeInTheDocument();
