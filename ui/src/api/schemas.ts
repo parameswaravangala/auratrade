@@ -521,7 +521,7 @@ export const ExecutionStage = z.object({
   finishedAt: instant.nullable(),
 });
 export const ExecutionJob = z.object({
-  id: z.string().uuid(),
+  id: z.uuid(),
   type: z.string(),
   displayName: z.string(),
   status: z.enum(["QUEUED", "RUNNING", "COMPLETED", "FAILED", "CANCELLED"]),
@@ -539,7 +539,7 @@ export const ExecutionJob = z.object({
 export type ExecutionJob = z.infer<typeof ExecutionJob>;
 export const ExecutionJobEvent = z.object({
   eventId: z.number().int(),
-  jobId: z.string().uuid(),
+  jobId: z.uuid(),
   type: z.string(),
   timestamp: instant,
   job: ExecutionJob,
