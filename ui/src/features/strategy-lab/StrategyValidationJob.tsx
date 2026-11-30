@@ -190,7 +190,9 @@ export function StrategyValidationJob({
                 Approved by
                 <input
                   value={actor}
-                  onChange={(e) => setActor(e.target.value)}
+                  onChange={(e) => {
+                    setActor(e.target.value);
+                  }}
                   className="rounded-lg border border-line2 bg-s2 px-3 py-2 text-xs text-tx"
                   placeholder="Your name / reviewer ID"
                 />
@@ -199,7 +201,9 @@ export function StrategyValidationJob({
                 Approval rationale
                 <textarea
                   value={decisionNote}
-                  onChange={(e) => setDecisionNote(e.target.value)}
+                  onChange={(e) => {
+                    setDecisionNote(e.target.value);
+                  }}
                   className="rounded-lg border border-line2 bg-s2 px-3 py-2 text-xs text-tx"
                   rows={2}
                   placeholder="Why is this version approved?"
