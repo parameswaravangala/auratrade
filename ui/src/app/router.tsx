@@ -18,6 +18,7 @@ import { Dossier } from "@/features/dossier/Dossier";
 import { ApprovalQueue } from "@/features/paper/ApprovalQueue";
 import { PaperPortfolio } from "@/features/paper/PaperPortfolio";
 import { PlaybookLab } from "@/features/playbooks/PlaybookLab";
+import { StrategyIntelligenceLab } from "@/features/strategy-lab/StrategyIntelligenceLab";
 import { RANGES, type RangeKey } from "@/lib/candles";
 
 const rootRoute = createRootRoute({ component: Shell });
@@ -83,6 +84,7 @@ const scannerRoute = createRoute({
   component: StockScanner,
 });
 const gatesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/gates", component: StrategyGate });
+const strategyLabRoute = createRoute({ getParentRoute: () => rootRoute, path: "/strategy-lab", component: StrategyIntelligenceLab });
 
 const calendarRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -106,6 +108,7 @@ const routeTree = rootRoute.addChildren([
   calendarRoute,
   scannerRoute,
   gatesRoute,
+  strategyLabRoute,
   aboutRoute,
 ]);
 
