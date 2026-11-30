@@ -8,6 +8,7 @@ export type ExecutionStage = {
   status: ExecutionStageStatus;
   detail?: string;
   duration?: string;
+  progress?: number;
 };
 
 type Props = {
@@ -45,7 +46,16 @@ export function ExecutionStageRibbon({ stages, label = "Execution stages" }: Pro
                   <span>{stage.label}</span>
                 </div>
                 <div className="h-1.5 overflow-hidden rounded-full bg-line">
-                  <div className={`h-full rounded-full transition-all ${stage.status === "completed" ? "w-full bg-up" : stage.status === "running" ? "w-1/2 bg-a" : stage.status === "failed" ? "w-full bg-dn" : "w-0"}`} />
+                  <div
+                    className={"h-full rounded-full transition-all " + (stage.status === "completed" ? "bg-up" : stage.status === "running" ? "bg-a" : stage.status === "failed" ? "bg-dn" : "")}
+                    style={{
+                      width: stage.status === "completed" || stage.status === "failed"
+                        ? "100%"
+                        : stage.status === "running" && stage.progress !== undefined
+                          ? Math.max(0, Math.min(100, stage.progress)) + "%"
+                          : "0%",
+                    }}
+                  />
                 </div>
                 {(stage.detail || stage.duration) && (
                   <div className="mt-1.5 flex flex-col gap-0.5 text-[10px] text-tx3">
