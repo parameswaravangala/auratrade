@@ -11,9 +11,9 @@ type Draft = typeof DEFAULTS & { to: string };
 export function BacktestStudio() {
   const screens = useScreens();
   const available = screens.data ?? [];
+  const [selected, setSelected] = useState<string[]>([]);
   const dateProbe = useShortlist(selected[0]);
   const latestSession = dateProbe.data?.asOf;
-  const [selected, setSelected] = useState<string[]>([]);
   const [draft, setDraft] = useState<Draft>({ ...DEFAULTS, to: "" });
   const [submitted, setSubmitted] = useState<PortfolioParams[]>([]);
   const [tab, setTab] = useState<"overview" | "results">("overview");
