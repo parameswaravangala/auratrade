@@ -208,7 +208,11 @@ export function StrategyValidationJob({
               <button
                 type="button"
                 disabled={approving || !actor.trim() || !decisionNote.trim()}
-                onClick={() => onApprove(actor.trim(), decisionNote.trim())}
+                onClick={() => {
+                  onApprove(actor.trim(), decisionNote.trim());
+                  setActor("");
+                  setDecisionNote("");
+                }}
                 className="btn btn-pri inline-flex items-center justify-center gap-2"
               >
                 <ShieldCheck size={14} />
@@ -254,7 +258,11 @@ export function StrategyValidationJob({
                   <button
                     type="button"
                     disabled={deploying || !actor.trim() || !decisionNote.trim()}
-                    onClick={() => onDeploy(item.id, actor.trim(), decisionNote.trim())}
+                    onClick={() => {
+                      onDeploy(item.id, actor.trim(), decisionNote.trim());
+                      setActor("");
+                      setDecisionNote("");
+                    }}
                     className="btn btn-pri inline-flex items-center justify-center gap-2"
                   >
                     <Rocket size={14} />
