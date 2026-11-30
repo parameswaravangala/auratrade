@@ -4,7 +4,6 @@ import {
   CalendarRange,
   CircleCheckBig,
   Cpu,
-  FileText,
   LineChart,
   ListOrdered,
   ShieldCheck,
