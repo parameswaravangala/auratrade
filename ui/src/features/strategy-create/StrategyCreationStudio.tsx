@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { ArrowDown, ArrowUp, Braces, Check, GitBranch, Plus, Save, Sparkles, Target, Trash2 } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Braces, Check, GitBranch, Plus, Save, Sparkles, Target, Trash2 } from "lucide-react";
 import { Panel } from "@/components/Panel";
 
 type Rule = { id:number; field:string; operator:string; value:string; group:"entry"|"exit" };
@@ -43,6 +43,6 @@ export function StrategyCreationStudio(){
  </div>;
 }
 function RuleGroup({title,group,rules,onUpdate,onAdd,onDelete}:{title:string;group:"entry"|"exit";rules:Rule[];onUpdate:(id:number,p:Partial<Rule>)=>void;onAdd:()=>void;onDelete:(id:number)=>void}){return <section className="rounded-xl border border-line bg-s2/20 p-3"><div className="mb-3 flex items-center justify-between"><h3 className="m-0 text-xs font-semibold">{title}</h3><button type="button" className="btn" onClick={onAdd}><Plus size={13}/> Add condition</button></div><div className="grid gap-2">{rules.filter(r=>r.group===group).map(r=><div key={r.id} className="grid gap-2 rounded-lg border border-line bg-s1 p-2 sm:grid-cols-[1fr_1fr_1fr_32px]"><select value={r.field} onChange={e=>onUpdate(r.id,{field:e.target.value})}><option>Close price</option><option>Volume</option><option>RSI(14)</option><option>MACD</option><option>EMA(20)</option><option>ATR(14)</option><option>Relative strength</option></select><select value={r.operator} onChange={e=>onUpdate(r.id,{operator:e.target.value})}><option>is greater than</option><option>is less than</option><option>crosses above</option><option>crosses below</option></select><input value={r.value} onChange={e=>onUpdate(r.id,{value:e.target.value})}/><button type="button" aria-label="Remove condition" className="btn justify-center" onClick={()=>onDelete(r.id)}><Trash2 size={13}/></button></div>)}</div><div className="mt-2 text-[10px] text-tx3">All conditions in this group must be true (AND).</div></section>}
-function Field({label,children}:{label:string;children:React.ReactNode}){return <label className="grid gap-1 text-[11px] text-tx3">{label}{children}</label>}
+function Field({label,children}:{label:string;children:ReactNode}){return <label className="grid gap-1 text-[11px] text-tx3">{label}{children}</label>}
 function Info({label,value}:{label:string;value:string}){return <div className="rounded-lg border border-line bg-s2/30 p-3"><div className="text-[10px] text-tx3">{label}</div><div className="mt-1 text-xs font-medium text-tx">{value}</div></div>}
 function Step({n,title,detail,active=false}:{n:string;title:string;detail:string;active?:boolean}){return <div className="flex gap-2"><span className={`grid size-7 shrink-0 place-items-center rounded-lg border text-[10px] ${active?"border-a/40 bg-a/10 text-a":"border-line text-tx3"}`}>{n}</span><div><div className="font-medium">{title}</div><div className="text-[10px] text-tx3">{detail}</div></div></div>}
