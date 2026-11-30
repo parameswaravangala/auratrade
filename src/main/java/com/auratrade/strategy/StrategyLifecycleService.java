@@ -61,9 +61,8 @@ public class StrategyLifecycleService {
       throw new IllegalStateException("Approval requires a completed strategy-validation job.");
     }
     JsonNode result = job.result();
-    JsonNode report = result.get("report");
-    JsonNode passed = report == null ? null : report.get("passed");
-    JsonNode strategyRefNode = result.get("strategyRef");
+    JsonNode passed = result.get("passed");
+    JsonNode strategyRefNode = result.get("strategy");
     String strategyRef = strategyRefNode == null ? null : strategyRefNode.asString();
     if (passed == null || !passed.asBoolean(false)) {
       throw new IllegalStateException("This validation report did not pass the strategy gate.");
