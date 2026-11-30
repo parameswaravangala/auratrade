@@ -188,10 +188,19 @@ public class ExecutionJobService implements AutoCloseable {
   }
 
   private void finishFailure(UUID id, Status status, String error) {
+    List<Stage> finalStages = get(id).stages().stream()
+        .map(s -> "running".equals(s.status())
+            ? new Stage(s.id(), s.name(), s.sequence(), status == Status.FAILED ? "failed" : "skipped",
+                s.completed(), s.total(), error, s.startedAt(), Instant.now())
+            : "pending".equals(s.status())
+                ? new Stage(s.id(), s.name(), s.sequence(), "skipped", 0, 0, error, null, Instant.now())
+                : s)
+        .toList();
     jdbc.sql("""
-        update execution_job set status=:status, error=:error, message=:message, finished_at=:at
-        where id=:id
+        update execution_job set status=:status, error=:error, message=:message,
+          stages_json=:stages, finished_at=:at where id=:id
         """).param("status", status.name()).param("error", error).param("message", error)
+        .param("stages", write(finalStages))
         .param("at", Timestamp.from(Instant.now())).param("id", id).update();
     cancellations.remove(id);
     append(id, status == Status.CANCELLED ? "JOB_CANCELLED" : "JOB_FAILED");
