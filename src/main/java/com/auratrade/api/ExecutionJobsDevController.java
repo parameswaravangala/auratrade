@@ -5,6 +5,7 @@ import com.auratrade.platform.jobs.ExecutionJobService;
 import java.time.LocalDate;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -12,6 +13,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -31,6 +33,7 @@ class ExecutionJobsDevController {
 
   /** Submit a strategy gate without holding the HTTP request open. */
   @PostMapping("/strategies/{id}/gate/jobs")
+  @ResponseStatus(HttpStatus.ACCEPTED)
   ExecutionJobService.Snapshot submitGate(
       @PathVariable String id,
       @RequestParam(defaultValue = "2019-01-01") LocalDate from,
