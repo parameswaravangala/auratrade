@@ -91,7 +91,7 @@ public class ExecutionJobService implements AutoCloseable {
                created_at, started_at, finished_at
         from execution_job where id = :id
         """).param("id", id).query((rs, n) -> {
-          JsonNode result = rs.getString(10) == null ? null : mapper.readTree(rs.getString(10));
+          JsonNode result = readResult(rs.getString(10));
           return new Snapshot(
               rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3),
               Status.valueOf(rs.getString(4)), readStages(rs.getString(5)), rs.getString(6),
@@ -123,7 +123,7 @@ public class ExecutionJobService implements AutoCloseable {
           select id, payload from execution_job_event
           where job_id = :job and id > :after order by id
           """).param("job", id).param("after", afterEventId)
-          .query((rs, n) -> mapper.readValue(rs.getString(2), Event.class)).list();
+          .query((rs, n) -> readEvent(rs.getString(2))).list();
       try {
         for (Event event : missed) send(emitter, event);
         Snapshot snapshot = get(id);
@@ -275,8 +275,28 @@ public class ExecutionJobService implements AutoCloseable {
   }
 
   private List<Stage> readStages(String json) {
-    try { return mapper.readValue(json, mapper.getTypeFactory().constructCollectionType(List.class, Stage.class)); }
-    catch (Exception e) { throw new IllegalStateException("invalid persisted job stages", e); }
+    try {
+      return mapper.readValue(
+          json, mapper.getTypeFactory().constructCollectionType(List.class, Stage.class));
+    } catch (Exception e) {
+      throw new IllegalStateException("invalid persisted job stages", e);
+    }
+  }
+
+  private JsonNode readResult(String json) {
+    try {
+      return json == null ? null : mapper.readTree(json);
+    } catch (Exception e) {
+      throw new IllegalStateException("invalid persisted job result", e);
+    }
+  }
+
+  private Event readEvent(String json) {
+    try {
+      return mapper.readValue(json, Event.class);
+    } catch (Exception e) {
+      throw new IllegalStateException("invalid persisted job event", e);
+    }
   }
 
   private String write(Object value) {
