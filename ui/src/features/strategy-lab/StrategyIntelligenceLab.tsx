@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { useCancelExecutionJob, useSubmitGateJob } from "@/api/queries";
+import { useApproveStrategy, useCancelExecutionJob, useDeployStrategyToPaper, useStrategyLifecycle, useSubmitGateJob } from "@/api/queries";
 import { useExecutionJobStream } from "@/platform/jobs/useExecutionJobStream";
 import { StrategyValidationJob } from "./StrategyValidationJob";
 import { Panel } from "@/components/Panel";
@@ -160,6 +160,9 @@ export function StrategyIntelligenceLab() {
   const activeJobId = jobIds[strategy.id] ?? null;
   const submitGate = useSubmitGateJob();
   const cancelJob = useCancelExecutionJob();
+  const lifecycleQuery = useStrategyLifecycle(strategy.id);
+  const approveStrategy = useApproveStrategy();
+  const deployStrategy = useDeployStrategyToPaper();
   const stream = useExecutionJobStream(activeJobId);
   const jobRunning =
     !!activeJobId && (!stream.job || stream.job.status === "QUEUED" || stream.job.status === "RUNNING");
@@ -357,11 +360,21 @@ export function StrategyIntelligenceLab() {
                   job={stream.job}
                   jobRunning={jobRunning}
                   connection={stream.connection}
-                  error={stream.error ?? submitGate.error?.message ?? cancelJob.error?.message ?? null}
+                  error={stream.error ?? submitGate.error?.message ?? cancelJob.error?.message ?? lifecycleQuery.error?.message ?? approveStrategy.error?.message ?? deployStrategy.error?.message ?? null}
                   submitting={submitGate.isPending}
                   cancelling={cancelJob.isPending}
                   onRun={() => void runGate()}
                   onCancel={() => void stopGate()}
+                  lifecycle={lifecycleQuery.data ?? []}
+                  approving={approveStrategy.isPending}
+                  deploying={deployStrategy.isPending}
+                  onApprove={(approvedBy, note) => {
+                    if (!activeJobId) return;
+                    approveStrategy.mutate({ strategyId: strategy.id, validationJobId: activeJobId, approvedBy, note });
+                  }}
+                  onDeploy={(lifecycleId, deployedBy, note) => {
+                    deployStrategy.mutate({ lifecycleId, deployedBy, note, strategyId: strategy.id });
+                  }}
                 />
               )}
             </div>
