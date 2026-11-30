@@ -12,6 +12,9 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -56,10 +59,16 @@ public class ExecutionJobService implements AutoCloseable {
 
   private static final class Channel {
     final List<SseEmitter> emitters = new ArrayList<>();
+    ScheduledFuture<?> keepalive;
   }
 
   private final JdbcClient jdbc;
   private final ObjectMapper mapper;
+  private final ScheduledExecutorService keepalives = Executors.newSingleThreadScheduledExecutor(r -> {
+    Thread t = new Thread(r, "aura-execution-sse-heartbeat");
+    t.setDaemon(true);
+    return t;
+  });
   private final ExecutorService workers = Executors.newFixedThreadPool(3, r -> {
     Thread t = new Thread(r, "aura-execution-job");
     t.setDaemon(true);
@@ -153,6 +162,9 @@ public class ExecutionJobService implements AutoCloseable {
           return emitter;
         }
         channel.emitters.add(emitter);
+        if (channel.keepalive == null) {
+          channel.keepalive = keepalives.scheduleAtFixedRate(() -> heartbeat(channel), 15, 15, TimeUnit.SECONDS);
+        }
       } catch (Exception e) {
         emitter.completeWithError(e);
         return emitter;
@@ -320,7 +332,30 @@ public class ExecutionJobService implements AutoCloseable {
   }
 
   private void remove(Channel channel, SseEmitter emitter) {
-    synchronized (channel) { channel.emitters.remove(emitter); }
+    synchronized (channel) {
+      channel.emitters.remove(emitter);
+      if (channel.emitters.isEmpty() && channel.keepalive != null) {
+        channel.keepalive.cancel(false);
+        channel.keepalive = null;
+      }
+    }
+  }
+
+  private void heartbeat(Channel channel) {
+    synchronized (channel) {
+      for (SseEmitter emitter : List.copyOf(channel.emitters)) {
+        try {
+          emitter.send(SseEmitter.event().comment("keepalive"));
+        } catch (Exception e) {
+          channel.emitters.remove(emitter);
+          emitter.completeWithError(e);
+        }
+      }
+      if (channel.emitters.isEmpty() && channel.keepalive != null) {
+        channel.keepalive.cancel(false);
+        channel.keepalive = null;
+      }
+    }
   }
 
   private List<Stage> readStages(String json) {
@@ -365,5 +400,8 @@ public class ExecutionJobService implements AutoCloseable {
   private static final class Cancelled extends RuntimeException {}
 
   @Override
-  public void close() { workers.shutdownNow(); }
+  public void close() {
+    workers.shutdownNow();
+    keepalives.shutdownNow();
+  }
 }
