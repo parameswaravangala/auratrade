@@ -293,7 +293,7 @@ public class ExecutionJobService implements AutoCloseable {
         String finalPayload = mapper.writeValueAsString(event);
         jdbc.sql("update execution_job_event set payload=:payload where id=:id")
             .param("payload", finalPayload).param("id", eventId).update();
-      } catch (JsonProcessingException e) {
+      } catch (JacksonException e) {
         throw new IllegalStateException(e);
       }
       for (SseEmitter emitter : List.copyOf(channel.emitters)) {
@@ -338,7 +338,7 @@ public class ExecutionJobService implements AutoCloseable {
 
   private String write(Object value) {
     try { return mapper.writeValueAsString(value); }
-    catch (JsonProcessingException e) { throw new IllegalStateException(e); }
+    catch (JacksonException e) { throw new IllegalStateException(e); }
   }
 
   private static boolean terminal(Status status) {
