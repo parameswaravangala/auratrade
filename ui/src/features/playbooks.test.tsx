@@ -14,7 +14,7 @@ describe("BacktestResult", () => {
 
     const headline = screen.getByLabelText("Headline numbers");
     expect(headline).toHaveTextContent("+12.3%");
-    expect(headline).toHaveTextContent("NIFTY +8.7%");
+    expect(headline).toHaveTextContent("Nifty +8.7%");
     expect(headline).toHaveTextContent("−31.4%");
     expect(screen.getByRole("table", { name: "Returns by year" })).toHaveTextContent("2024+30.1%+8.8%yes");
     expect(screen.getByRole("table", { name: "Worst trades" })).toHaveTextContent("Gapped through stop");
