@@ -142,7 +142,9 @@ describe("Strategy Creation Studio", () => {
     renderApp("/strategy-create");
     expect(await screen.findByRole("heading", { name: "Strategy Creation Studio" })).toBeInTheDocument();
     expect(screen.getByLabelText("Strategy name")).toBeInTheDocument();
-    await user.click(screen.getAllByRole("button", { name: "Add condition" })[0]);
+    const addConditionButton = screen.getAllByRole("button", { name: "Add condition" })[0];
+    if (!addConditionButton) throw new Error("Add condition button was not rendered");
+    await user.click(addConditionButton);
     expect(screen.getAllByText("RSI(14)").length).toBeGreaterThan(0);
     await user.click(screen.getByRole("button", { name: "Save local draft" }));
     expect(screen.getByText(/not been persisted to the server/i)).toBeInTheDocument();
