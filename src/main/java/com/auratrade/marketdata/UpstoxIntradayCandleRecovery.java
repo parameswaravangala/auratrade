@@ -102,10 +102,7 @@ public final class UpstoxIntradayCandleRecovery implements SmartLifecycle {
       if (rows == null || !rows.isArray() || rows.isEmpty()) return;
 
       Instant currentMinute =
-          clock.instant()
-              .atZone(MarketZones.IST)
-              .truncatedTo(ChronoUnit.MINUTES)
-              .toInstant();
+          clock.instant().atZone(MarketZones.IST).truncatedTo(ChronoUnit.MINUTES).toInstant();
       List<Candle> recovered = new ArrayList<>();
       for (JsonNode row : rows) {
         if (!row.isArray() || row.size() < 6) continue;
@@ -128,8 +125,7 @@ public final class UpstoxIntradayCandleRecovery implements SmartLifecycle {
       List<LiveCandleUpdate> qualityUpdates =
           recovered.stream()
               .map(candle ->
-                  new LiveCandleUpdate(
-                      instrumentId, Interval.MINUTE_1, candle, true, true))
+                  new LiveCandleUpdate(instrumentId, Interval.MINUTE_1, candle, true, true))
               .toList();
       quality.upsert(instrumentId, Interval.MINUTE_1, SOURCE, qualityUpdates, recordedAt);
       gaps.clear(instrumentId);
