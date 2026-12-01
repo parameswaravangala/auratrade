@@ -190,7 +190,9 @@ export function StrategyValidationJob({
                 type="button"
                 aria-expanded={failureIntelligenceExpanded}
                 aria-controls="failure-intelligence-content"
-                onClick={() => setFailureIntelligenceExpanded((expanded) => !expanded)}
+                onClick={() => {
+                  setFailureIntelligenceExpanded((expanded) => !expanded);
+                }}
                 className="flex w-full flex-wrap items-center justify-between gap-2 p-3 text-left transition-colors hover:bg-s2/50"
               >
                 <span className="flex min-w-0 items-center gap-2">
