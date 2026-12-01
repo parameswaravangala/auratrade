@@ -51,6 +51,10 @@ candles are excluded to prevent look-ahead after the market closes.
 - Poll the candidate queue at a modest interval; context is fetched on selection and cached briefly.
 - Do not imply that an evidence score is a probability or a buy recommendation.
 
+## Delivery status
+
+The first implementation slice provides the Opportunity Radar queue, selected-opportunity evidence dossier, point-in-time context API and NIFTY 50 prior-session regime view. Market Pulse heatmaps, sector rotation charts, richer instrument financial charts, news impact analysis and portfolio visual analytics are subsequent UI slices.
+
 ## Constraints and caveats
 
 - Context adapters currently read the observation ledger; they do not ingest FII/DII, corporate
