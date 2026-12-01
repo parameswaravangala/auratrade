@@ -55,9 +55,8 @@ public class DatabaseDiagnosticsService {
   public Report inspect() {
     DatabaseIdentity identity =
         jdbc.sql("select current_database(), current_user, version()")
-            .query(
-                (rs, row) ->
-                    new DatabaseIdentity(rs.getString(1), rs.getString(2), rs.getString(3)))
+            .query((rs, row) ->
+                new DatabaseIdentity(rs.getString(1), rs.getString(2), rs.getString(3)))
             .single();
 
     MigrationStatus migrations =
@@ -70,9 +69,7 @@ public class DatabaseDiagnosticsService {
                          where success order by installed_rank desc limit 1)
                   from flyway_schema_history
                 """)
-            .query(
-                (rs, row) ->
-                    new MigrationStatus(rs.getInt(1), rs.getString(2), rs.getString(3)))
+            .query((rs, row) -> new MigrationStatus(rs.getInt(1), rs.getString(2), rs.getString(3)))
             .single();
 
     List<CandleCoverage> candles =
@@ -88,15 +85,14 @@ public class DatabaseDiagnosticsService {
                  group by bar_interval
                  order by bar_interval
                 """)
-            .query(
-                (rs, row) ->
-                    new CandleCoverage(
-                        rs.getString(1),
-                        rs.getLong(2),
-                        rs.getLong(3),
-                        rs.getObject(4, LocalDate.class),
-                        rs.getObject(5, LocalDate.class),
-                        rs.getLong(6)))
+            .query((rs, row) ->
+                new CandleCoverage(
+                    rs.getString(1),
+                    rs.getLong(2),
+                    rs.getLong(3),
+                    rs.getObject(4, LocalDate.class),
+                    rs.getObject(5, LocalDate.class),
+                    rs.getLong(6)))
             .list();
 
     List<IndexCoverage> indexes =
@@ -118,14 +114,13 @@ public class DatabaseDiagnosticsService {
                  group by ic.index_code, ic.snapshot_date
                  order by ic.snapshot_date desc, ic.index_code
                 """)
-            .query(
-                (rs, row) ->
-                    new IndexCoverage(
-                        rs.getString(1),
-                        rs.getObject(2, LocalDate.class),
-                        rs.getLong(3),
-                        rs.getLong(4),
-                        rs.getLong(5)))
+            .query((rs, row) ->
+                new IndexCoverage(
+                    rs.getString(1),
+                    rs.getObject(2, LocalDate.class),
+                    rs.getLong(3),
+                    rs.getLong(4),
+                    rs.getLong(5)))
             .list();
 
     List<TableCount> counts =
