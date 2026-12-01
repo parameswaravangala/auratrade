@@ -1,8 +1,26 @@
 import { getRouteApi, Link } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useState, type ReactNode } from "react";
-import { useFeedMonitorStatus, useIntradayOpportunities, usePaperAccount, usePaperAccounts, usePaperOrders, usePaperSignalSnapshots, usePaperTrades, usePaperLiveValuation } from "@/api/queries";
-import type { FeedMonitorStatus, IntradayOpportunity, PaperAccount, PaperAccountView, PaperOrder, PaperSignalSnapshot, PaperTrade, PaperLiveValuation } from "@/api/schemas";
+import {
+  useFeedMonitorStatus,
+  useIntradayOpportunities,
+  usePaperAccount,
+  usePaperAccounts,
+  usePaperLiveValuation,
+  usePaperOrders,
+  usePaperSignalSnapshots,
+  usePaperTrades,
+} from "@/api/queries";
+import type {
+  FeedMonitorStatus,
+  IntradayOpportunity,
+  PaperAccount,
+  PaperAccountView,
+  PaperLiveValuation,
+  PaperOrder,
+  PaperSignalSnapshot,
+  PaperTrade,
+} from "@/api/schemas";
 import { Panel } from "@/components/Panel";
 import { Empty, ErrorState, Loading } from "@/components/States";
 import { EquityChart } from "@/features/playbooks/EquityChart";
@@ -457,16 +475,6 @@ function Rules({ account: a }: { account: PaperAccount }) {
           {a.goLiveCriteria ?? "None recorded."}
         </p>
       </section>
-    </div>
-  );
-}
-
-function Stat(props: { name: string; value: string; sub: string; cls?: string }) {
-  return (
-    <div className="rounded-xl border border-line bg-s2/40 px-3 py-2">
-      <div className="text-[10px] tracking-[.1em] text-tx3 uppercase">{props.name}</div>
-      <div className={clsx("num text-lg font-medium", props.cls)}>{props.value}</div>
-      <div className="num text-[11px] text-tx3">{props.sub}</div>
     </div>
   );
 }
