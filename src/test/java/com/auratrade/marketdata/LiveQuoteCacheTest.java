@@ -15,8 +15,15 @@ class LiveQuoteCacheTest {
   void keepsNewestReceivedTickAndMarksOldQuotesStale() {
     LiveQuoteCache cache = new LiveQuoteCache(Clock.fixed(NOW.plusSeconds(31), ZoneOffset.UTC));
     cache.onTick(new LiveMarketTick(7, "NSE_EQ|INE000A01001", NOW, NOW, NOW, 125.5, 10_000L));
-    cache.onTick(new LiveMarketTick(7, "NSE_EQ|INE000A01001", NOW.minusSeconds(1),
-        NOW.minusSeconds(1), NOW.minusSeconds(1), 124.5, 9_000L));
+    cache.onTick(
+        new LiveMarketTick(
+            7,
+            "NSE_EQ|INE000A01001",
+            NOW.minusSeconds(1),
+            NOW.minusSeconds(1),
+            NOW.minusSeconds(1),
+            124.5,
+            9_000L));
 
     var quote = cache.quotes(List.of(7L)).getFirst();
     assertThat(quote.lastPrice()).isEqualTo(125.5);
