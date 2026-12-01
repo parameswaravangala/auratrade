@@ -13,8 +13,7 @@ final class LiveMarketTickIngestion {
   private final IntradayCandleAggregator candles;
   private final ApplicationEventPublisher events;
 
-  LiveMarketTickIngestion(
-      IntradayCandleAggregator candles, ApplicationEventPublisher events) {
+  LiveMarketTickIngestion(IntradayCandleAggregator candles, ApplicationEventPublisher events) {
     this.candles = candles;
     this.events = events;
   }
