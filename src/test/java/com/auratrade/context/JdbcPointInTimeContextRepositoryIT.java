@@ -110,25 +110,9 @@ class JdbcPointInTimeContextRepositoryIT extends PostgresIntegrationTest {
   @Test
   void unknownAndDateOnlyTimestampsAreNotEligibleForHistoricalReplay() {
     observation(
-        "NSE:TESTCO-UNKNOWN",
-        "article-3",
-        1,
-        AVAILABLE,
-        "DATE_ONLY",
-        "VALID",
-        false,
-        null,
-        null);
+        "NSE:TESTCO-UNKNOWN", "article-3", 1, AVAILABLE, "DATE_ONLY", "VALID", false, null, null);
     observation(
-        "NSE:TESTCO-UNKNOWN",
-        "article-4",
-        1,
-        AVAILABLE,
-        "UNKNOWN",
-        "VALID",
-        false,
-        null,
-        null);
+        "NSE:TESTCO-UNKNOWN", "article-4", 1, AVAILABLE, "UNKNOWN", "VALID", false, null, null);
 
     var result = news.asOf("NSE:TESTCO-UNKNOWN", DECISION);
 
