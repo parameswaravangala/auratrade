@@ -1,6 +1,8 @@
 package com.auratrade.marketdata;
 
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -165,7 +167,7 @@ public class InstrumentRepository {
                     .addValue("symbol", c.symbol())
                     .addValue("company", c.companyName())
                     .addValue("snapshotDate", sourceAsOf)
-                    .addValue("loadedAt", loadedAt))
+                    .addValue("loadedAt", OffsetDateTime.ofInstant(loadedAt, ZoneOffset.UTC), java.sql.Types.TIMESTAMP_WITH_TIMEZONE))
             .toArray(SqlParameterSource[]::new);
     batch.batchUpdate(
         """
