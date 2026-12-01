@@ -241,6 +241,25 @@ export function StrategyValidationJob({
                   rows={report.diagnostics.byMarketRegimeAtSignal}
                 />
               </div>
+              <div className="grid gap-2 rounded-lg border border-line bg-s2/30 p-3">
+                <div className="text-xs font-semibold text-tx">Signal-time context coverage</div>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <div>
+                    <div className="text-[10px] font-medium text-tx2">Available in this historical run</div>
+                    <div className="mt-1 text-[11px] text-tx3">
+                      OHLCV momentum, RSI, volume ratio, ATR, moving-average extension, 52-week-high distance,
+                      NIFTY 20-session return, relative strength and NIFTY SMA200 regime
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-medium text-tx2">Not captured in this run</div>
+                    <div className="mt-1 text-[11px] text-tx3">
+                      Sector breadth/rotation, FII/DII and promoter disclosures, point-in-time fundamentals,
+                      company news and regulatory events. These are shown as unavailable, not treated as zero.
+                    </div>
+                  </div>
+                </div>
+              </div>
               <div className="grid gap-2">
                 <div>
                   <div className="text-xs font-semibold text-tx">Exit-policy counterfactuals</div>
