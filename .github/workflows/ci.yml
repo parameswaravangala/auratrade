@@ -62,12 +62,6 @@ jobs:
           cache-dependency-path: ui/package-lock.json
       - name: Install
         run: npm ci
-      - name: Temporary Prettier diagnostic for LiveFeedMonitor
-        run: |
-          npx prettier --write src/features/command-center/LiveFeedMonitor.tsx
-          echo '--- PRETTIER_FORMATTED_LIVEFEEDMONITOR_BEGIN ---'
-          cat src/features/command-center/LiveFeedMonitor.tsx
-          echo '--- PRETTIER_FORMATTED_LIVEFEEDMONITOR_END ---'
       - name: Format, lint, type-check, test, build
         run: npm run check
 
