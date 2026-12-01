@@ -10,6 +10,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 @Configuration(proxyBeanMethods = false)
 @EnableAsync
 class IntradayOpportunityAsyncConfig {
+
   @Bean(name = "intradayOpportunityExecutor")
   ThreadPoolTaskExecutor intradayOpportunityExecutor() {
     ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
