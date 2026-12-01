@@ -49,3 +49,7 @@
 .ic-topbar{padding-left:20px;padding-right:20px}
 .ic-main{padding-left:15px;padding-right:14px}
 .ic-mountain{mask-image:none}
+
+.ic-strategy .ic-mini-bars{left:auto;right:10px;top:105px}
+.ic-stock-card.chosen{border-color:#174267;box-shadow:none}
+.ic-stock-card:hover,.ic-stock-card.chosen:hover{border-color:#2879b3;box-shadow:0 0 15px #008bff18}
