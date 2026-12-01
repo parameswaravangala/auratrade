@@ -172,6 +172,11 @@ class MarketDataConfig {
   }
 
   @Bean
+  IntradayCandleAggregator intradayCandleAggregator() {
+    return new IntradayCandleAggregator();
+  }
+
+  @Bean
   CandleSeriesReader candleSeriesReader(JdbcClient jdbc) {
     return new CandleSeriesReader(jdbc);
   }
