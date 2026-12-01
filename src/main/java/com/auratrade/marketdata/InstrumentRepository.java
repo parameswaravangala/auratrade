@@ -220,9 +220,8 @@ public class InstrumentRepository {
               on p.instrument_id = i.id and p.provider = 'UPSTOX'
             where c.index_code = 'NIFTY500'
             """)
-        .query(
-            (rs, row) ->
-                new Nifty500MappingCounts(rs.getLong("constituents"), rs.getLong("mapped")))
+        .query((rs, row) ->
+            new Nifty500MappingCounts(rs.getLong("constituents"), rs.getLong("mapped")))
         .single();
   }
 
