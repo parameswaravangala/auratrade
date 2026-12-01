@@ -72,7 +72,9 @@ public class IntradayOpportunityContextService {
         regime(opportunity.sessionDate()));
   }
 
-  private RegimeView regime(LocalDate asOf) {
+  private RegimeView regime(LocalDate sessionDate) {
+    // An intraday decision must never consume that session's eventual daily close.
+    LocalDate asOf = sessionDate.minusDays(1);
     for (MarketDataProvider provider : providers) {
       if (!provider.supportedIntervals().contains(Interval.DAY)) continue;
       Optional<CandleSeriesReader.Series> series =
