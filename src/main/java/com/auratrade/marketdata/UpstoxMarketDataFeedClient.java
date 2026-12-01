@@ -214,6 +214,9 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
       connecting.set(false);
       webSocket.request(1);
       sendSubscriptionDelta(webSocket);
+      // Reconcile the current session after every process start or reconnect before relying on
+      // newly streamed candles; the V3 intraday endpoint supplies authoritative 1m bars.
+      gaps.markAll(subscriptions.values());
       log.info("Upstox feed socket opened; desired subscriptions={}", subscriptions.size());
     }
 
