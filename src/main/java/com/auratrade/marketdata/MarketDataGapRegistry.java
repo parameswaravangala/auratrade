@@ -2,6 +2,7 @@ package com.auratrade.marketdata;
 
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.stereotype.Component;
 
 /** Tracks instruments whose live candle stream needs authoritative REST reconciliation. */
 @Component
