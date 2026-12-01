@@ -2,7 +2,7 @@ import { getRouteApi, Link } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useState, type ReactNode } from "react";
 import { useFeedMonitorStatus, useIntradayOpportunities, usePaperAccount, usePaperAccounts, usePaperOrders, usePaperSignalSnapshots, usePaperTrades, usePaperLiveValuation } from "@/api/queries";
-import type { FeedMonitorStatus, IntradayOpportunity, PaperAccount, PaperAccountView, PaperOrder, PaperSignalSnapshot, PaperTrade } from "@/api/schemas";
+import type { FeedMonitorStatus, IntradayOpportunity, PaperAccount, PaperAccountView, PaperOrder, PaperSignalSnapshot, PaperTrade, PaperLiveValuation } from "@/api/schemas";
 import { Panel } from "@/components/Panel";
 import { Empty, ErrorState, Loading } from "@/components/States";
 import { EquityChart } from "@/features/playbooks/EquityChart";
