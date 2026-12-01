@@ -42,41 +42,60 @@ public final class Nifty500SubscriptionManager {
 
   /** Downloads the authoritative list, atomically persists it, then replaces the live key set. */
   public synchronized RefreshResult refresh() {
+    boolean sourceStale = false;
     List<Nifty500ConstituentFeed.Constituent> members;
     try {
       members = feed.fetch();
+      LocalDate snapshotDate = LocalDate.now(clock.withZone(MarketZones.IST));
+      transactions.executeWithoutResult(
+          status ->
+              instruments.replaceNifty500Constituents(members, snapshotDate, clock.instant()));
     } catch (IOException error) {
-      log.warn("NIFTY 500 universe refresh failed; retaining previous snapshot: {}", error.getMessage());
-      lastResult =
-          new RefreshResult("SOURCE_ERROR", 0, liveFeed.status().activeSubscriptions(), 0,
-              clock.instant(), error.getMessage());
-      return lastResult;
+      sourceStale = true;
+      log.warn(
+          "NIFTY 500 source refresh failed; using last-known-good snapshot: {}",
+          error.getMessage());
     }
 
-    LocalDate asOf = LocalDate.now(clock.withZone(MarketZones.IST));
-    transactions.executeWithoutResult(
-        status -> instruments.replaceNifty500Constituents(members, asOf, clock.instant()));
-
+    int constituentCount = instruments.nifty500ConstituentCount();
     Map<String, Long> desired = instruments.nifty500UpstoxSubscriptions();
     if (desired.isEmpty()) {
+      String state = sourceStale ? "SOURCE_ERROR" : "WAITING_FOR_INSTRUMENT_MASTER";
+      String detail =
+          sourceStale
+              ? "NSE source unavailable and no previously mapped constituents are available"
+              : "No NIFTY 500 constituents currently map to active NSE EQ Upstox instruments";
       lastResult =
-          new RefreshResult("WAITING_FOR_INSTRUMENT_MASTER", members.size(), 0,
-              members.size(), clock.instant(),
-              "No NIFTY 500 constituents currently map to active NSE EQ Upstox instruments");
-      log.warn("NIFTY 500 snapshot loaded ({} members) but no Upstox instrument mappings exist yet",
-          members.size());
+          new RefreshResult(
+              state,
+              constituentCount,
+              liveFeed.status().activeSubscriptions(),
+              constituentCount,
+              clock.instant(),
+              detail);
+      log.warn("NIFTY 500 has {} constituents but no active Upstox mappings", constituentCount);
       return lastResult;
     }
 
     liveFeed.replaceSubscriptions(desired);
-    int unmapped = members.size() - desired.size();
-    String state = unmapped == 0 ? "READY" : "PARTIALLY_MAPPED";
-    String detail = unmapped == 0 ? "All constituents mapped" :
-        unmapped + " constituents have no active NSE EQ Upstox mapping";
+    int unmapped = Math.max(0, constituentCount - desired.size());
+    String state =
+        sourceStale ? "SOURCE_STALE" : unmapped == 0 ? "READY" : "PARTIALLY_MAPPED";
+    String detail =
+        sourceStale
+            ? "Using last-known-good NSE constituent snapshot"
+            : unmapped == 0
+                ? "All constituents mapped"
+                : unmapped + " constituents have no active NSE EQ Upstox mapping";
     lastResult =
-        new RefreshResult(state, members.size(), desired.size(), unmapped, clock.instant(), detail);
-    log.info("NIFTY 500 subscriptions reconciled: {} constituents, {} mapped, {} unmapped",
-        members.size(), desired.size(), unmapped);
+        new RefreshResult(
+            state, constituentCount, desired.size(), unmapped, clock.instant(), detail);
+    log.info(
+        "NIFTY 500 subscriptions reconciled: {} constituents, {} mapped, {} unmapped{}",
+        constituentCount,
+        desired.size(),
+        unmapped,
+        sourceStale ? " (last-known-good snapshot)" : "");
     return lastResult;
   }
 
