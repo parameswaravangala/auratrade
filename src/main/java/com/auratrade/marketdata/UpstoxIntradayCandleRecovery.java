@@ -36,6 +36,7 @@ public final class UpstoxIntradayCandleRecovery implements SmartLifecycle {
   private final boolean enabled;
   private final Clock clock;
   private final CandleRepository candles;
+  private final CandleQualityRepository quality;
   private final MarketDataGapRegistry gaps;
   private final UpstoxMarketDataFeedClient feed;
   private final RestClient http = RestClient.create();
@@ -51,12 +52,14 @@ public final class UpstoxIntradayCandleRecovery implements SmartLifecycle {
       @Value("${auratrade.marketdata.upstox.recovery.enabled:true}") boolean enabled,
       Clock clock,
       CandleRepository candles,
+      CandleQualityRepository quality,
       MarketDataGapRegistry gaps,
       UpstoxMarketDataFeedClient feed) {
     this.token = token == null ? "" : token.trim();
     this.enabled = enabled;
     this.clock = clock;
     this.candles = candles;
+    this.quality = quality;
     this.gaps = gaps;
     this.feed = feed;
   }
@@ -120,7 +123,15 @@ public final class UpstoxIntradayCandleRecovery implements SmartLifecycle {
       }
       recovered.sort(Comparator.comparing(Candle::ts));
       if (recovered.isEmpty()) return;
-      candles.upsert(instrumentId, Interval.MINUTE_1, SOURCE, recovered, clock.instant());
+      Instant recordedAt = clock.instant();
+      candles.upsert(instrumentId, Interval.MINUTE_1, SOURCE, recovered, recordedAt);
+      List<LiveCandleUpdate> qualityUpdates =
+          recovered.stream()
+              .map(candle ->
+                  new LiveCandleUpdate(
+                      instrumentId, Interval.MINUTE_1, candle, true, true))
+              .toList();
+      quality.upsert(instrumentId, Interval.MINUTE_1, SOURCE, qualityUpdates, recordedAt);
       gaps.clear(instrumentId);
       log.info(
           "Reconciled {} completed 1m candles for instrument {} from Upstox",
