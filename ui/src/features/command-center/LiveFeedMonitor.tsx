@@ -76,6 +76,18 @@ export function LiveFeedMonitor() {
               <span>Last disconnect: {time(query.data.feed.lastDisconnectedAt)}</span>
               <span>Last reconnect: {time(query.data.feed.lastReconnectAt)}</span>
             </div>
+            {query.data.feed.state === "MISCONFIGURED" && (
+              <div className="mt-3 rounded-lg border border-[var(--danger)]/40 bg-[var(--danger)]/5 p-3">
+                <div className="text-sm font-semibold text-[var(--danger)]">
+                  Missing Upstox access token
+                </div>
+                <p className="mt-1 text-xs text-[var(--muted)]">
+                  The backend process has no UPSTOX_ACCESS_TOKEN value. Add a valid Upstox
+                  access token to the backend environment or run configuration, then restart
+                  the Spring Boot application. The token is intentionally never shown here.
+                </p>
+              </div>
+            )}
             {query.data.feed.lastError && (
               <p className="mt-3 break-words text-xs text-[var(--danger)]">
                 Latest feed error: {query.data.feed.lastError}
