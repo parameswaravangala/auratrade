@@ -217,134 +217,171 @@ export function StrategyValidationJob({
               </button>
               {failureIntelligenceExpanded && (
                 <div id="failure-intelligence-content" className="grid gap-3 border-t border-line p-3">
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <MiniStat label="Net P&L" value={money(report.diagnostics.totalNet)} />
-                <MiniStat label="Expectancy / trade" value={money(report.diagnostics.expectancy)} />
-                <MiniStat label="Profit factor" value={report.diagnostics.profitFactor.toFixed(2)} />
-                <MiniStat
-                  label="Top 5 winner share"
-                  value={report.diagnostics.topFiveWinnerSharePct.toFixed(1) + "%"}
-                />
-              </div>
-              <div className="grid gap-3 md:grid-cols-2">
-                <CohortTable title="Exit reason" rows={report.diagnostics.byExitReason} />
-                <CohortTable title="Holding period" rows={report.diagnostics.byHoldingPeriod} />
-                <CohortTable title="Invalidation rule" rows={report.diagnostics.byInvalidationRule} />
-              </div>
-              <div className="grid gap-3 md:grid-cols-2">
-                <CohortTable title="RSI at signal" rows={report.diagnostics.byRsiAtSignal} />
-                <CohortTable title="Volume ratio at signal" rows={report.diagnostics.byVolumeRatioAtSignal} />
-                <CohortTable
-                  title="Entry extension vs 20DMA"
-                  rows={report.diagnostics.byBreakoutExtensionAtSignal}
-                />
-                <CohortTable
-                  title="Market regime at signal"
-                  rows={report.diagnostics.byMarketRegimeAtSignal}
-                />
-              </div>
-              <div className="grid gap-2 rounded-lg border border-line bg-s2/30 p-3">
-                <div className="text-xs font-semibold text-tx">Signal-time context coverage</div>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <div>
-                    <div className="text-[10px] font-medium text-tx2">Available in this historical run</div>
-                    <div className="mt-1 text-[11px] text-tx3">
-                      OHLCV momentum, RSI, volume ratio, ATR, moving-average extension, 52-week-high distance,
-                      NIFTY 20-session return, relative strength and NIFTY SMA200 regime
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    <MiniStat label="Net P&L" value={money(report.diagnostics.totalNet)} />
+                    <MiniStat label="Expectancy / trade" value={money(report.diagnostics.expectancy)} />
+                    <MiniStat label="Profit factor" value={report.diagnostics.profitFactor.toFixed(2)} />
+                    <MiniStat
+                      label="Top 5 winner share"
+                      value={report.diagnostics.topFiveWinnerSharePct.toFixed(1) + "%"}
+                    />
+                  </div>
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <CohortTable title="Exit reason" rows={report.diagnostics.byExitReason} />
+                    <CohortTable title="Holding period" rows={report.diagnostics.byHoldingPeriod} />
+                    <CohortTable title="Invalidation rule" rows={report.diagnostics.byInvalidationRule} />
+                  </div>
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <CohortTable title="RSI at signal" rows={report.diagnostics.byRsiAtSignal} />
+                    <CohortTable
+                      title="Volume ratio at signal"
+                      rows={report.diagnostics.byVolumeRatioAtSignal}
+                    />
+                    <CohortTable
+                      title="Entry extension vs 20DMA"
+                      rows={report.diagnostics.byBreakoutExtensionAtSignal}
+                    />
+                    <CohortTable
+                      title="Market regime at signal"
+                      rows={report.diagnostics.byMarketRegimeAtSignal}
+                    />
+                  </div>
+                  <div className="grid gap-2 rounded-lg border border-line bg-s2/30 p-3">
+                    <div className="text-xs font-semibold text-tx">Signal-time context coverage</div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <div>
+                        <div className="text-[10px] font-medium text-tx2">
+                          Available in this historical run
+                        </div>
+                        <div className="mt-1 text-[11px] text-tx3">
+                          OHLCV momentum, RSI, volume ratio, ATR, moving-average extension, 52-week-high
+                          distance, NIFTY 20-session return, relative strength and NIFTY SMA200 regime
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-medium text-tx2">Not captured in this run</div>
+                        <div className="mt-1 text-[11px] text-tx3">
+                          Sector breadth/rotation, FII/DII and promoter disclosures, point-in-time
+                          fundamentals, company news and regulatory events. These are shown as unavailable,
+                          not treated as zero.
+                        </div>
+                      </div>
                     </div>
                   </div>
-                  <div>
-                    <div className="text-[10px] font-medium text-tx2">Not captured in this run</div>
-                    <div className="mt-1 text-[11px] text-tx3">
-                      Sector breadth/rotation, FII/DII and promoter disclosures, point-in-time fundamentals,
-                      company news and regulatory events. These are shown as unavailable, not treated as zero.
+                  <div className="grid gap-2">
+                    <div>
+                      <div className="text-xs font-semibold text-tx">Exit-policy counterfactuals</div>
+                      <p className="m-0 mt-1 text-[10px] text-tx3">
+                        The portfolio replay starts every policy with equal OOS capital, but quantities and
+                        admitted entries can differ as cash, equity and slots change. The matched comparison
+                        below uses only trades admitted by the original OOS portfolio, with identical entry
+                        dates and quantities; counterfactual open positions are marked at the OOS end. This
+                        matched cohort excludes baseline positions that were still open at the OOS end. These
+                        are exploratory diagnostics, not approved settings; do not select a policy from these
+                        OOS results.
+                      </p>
+                    </div>
+                    <div className="overflow-x-auto rounded-lg border border-line">
+                      <table className="w-full min-w-[1120px] text-[11px]">
+                        <thead className="bg-s2/50 text-left text-tx3">
+                          <tr>
+                            <th className="p-2 font-normal">Exit policy</th>
+                            <th className="p-2 text-right font-normal">Signals</th>
+                            <th className="p-2 text-right font-normal">Trades</th>
+                            <th className="p-2 text-right font-normal">Expectancy</th>
+                            <th className="p-2 text-right font-normal">PF</th>
+                            <th className="p-2 text-right font-normal">Max DD</th>
+                            <th className="p-2 text-right font-normal">OOS start equity</th>
+                            <th className="p-2 text-right font-normal">Final equity</th>
+                            <th className="p-2 text-right font-normal">Avg positions</th>
+                            <th className="p-2 text-right font-normal">Peak / limit</th>
+                            <th className="p-2 text-right font-normal">Open at end</th>
+                            <th className="p-2 text-right font-normal">Matched N</th>
+                            <th className="p-2 text-right font-normal">Matched closed / open</th>
+                            <th className="p-2 text-right font-normal">Matched net</th>
+                            <th className="p-2 text-right font-normal">Matched expectancy</th>
+                            <th className="p-2 text-right font-normal">Matched PF</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {report.diagnostics.exitPolicyCounterfactuals.map((row) => (
+                            <tr key={row.policy} className="border-t border-line">
+                              <td className="p-2">
+                                <div className="font-medium text-tx">{row.policy.replaceAll("_", " ")}</div>
+                                <div className="max-w-[280px] text-[10px] text-tx3">{row.description}</div>
+                              </td>
+                              <td className="num p-2 text-right">{row.eligibleSignals}</td>
+                              <td className="num p-2 text-right">{row.closedTrades}</td>
+                              <td
+                                className={clsx(
+                                  "num p-2 text-right",
+                                  row.expectancy < 0 ? "text-dn" : "text-up",
+                                )}
+                              >
+                                {money(row.expectancy)}
+                              </td>
+                              <td className="num p-2 text-right">
+                                {row.profitFactor > 0 ? row.profitFactor.toFixed(2) : "—"}
+                              </td>
+                              <td className="num p-2 text-right">{row.maxDrawdownPct.toFixed(1)}%</td>
+                              <td className="num p-2 text-right">{money(row.oosStartEquity)}</td>
+                              <td className="num p-2 text-right">{money(row.finalEquity)}</td>
+                              <td className="num p-2 text-right">{row.averageOpenPositions.toFixed(2)}</td>
+                              <td
+                                className={clsx(
+                                  "num p-2 text-right",
+                                  row.maxOpenPositions > row.positionLimit ? "text-dn" : "text-tx2",
+                                )}
+                              >
+                                {row.maxOpenPositions} / {row.positionLimit}
+                              </td>
+                              <td className="num p-2 text-right">{row.openAtEnd}</td>
+                              <td className="num p-2 text-right">{row.matchedTrades}</td>
+                              <td className="num p-2 text-right">
+                                {row.matchedClosedTrades} / {row.matchedOpenAtEnd}
+                              </td>
+                              <td
+                                className={clsx(
+                                  "num p-2 text-right",
+                                  row.matchedTotalNet < 0 ? "text-dn" : "text-up",
+                                )}
+                              >
+                                {money(row.matchedTotalNet)}
+                              </td>
+                              <td
+                                className={clsx(
+                                  "num p-2 text-right",
+                                  row.matchedExpectancy < 0 ? "text-dn" : "text-up",
+                                )}
+                              >
+                                {money(row.matchedExpectancy)}
+                              </td>
+                              <td className="num p-2 text-right">
+                                {row.matchedProfitFactor > 0 ? row.matchedProfitFactor.toFixed(2) : "—"}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
                   </div>
-                </div>
-              </div>
-              <div className="grid gap-2">
-                <div>
-                  <div className="text-xs font-semibold text-tx">Exit-policy counterfactuals</div>
-                  <p className="m-0 mt-1 text-[10px] text-tx3">
-                    The portfolio replay starts every policy with equal OOS capital, but quantities and admitted
-                    entries can differ as cash, equity and slots change. The matched comparison below uses only
-                    trades admitted by the original OOS portfolio, with identical entry dates and quantities;
-                    counterfactual open positions are marked at the OOS end. This matched cohort excludes
-                    baseline positions that were still open at the OOS end. These are exploratory diagnostics,
-                    not approved settings; do not select a policy from these OOS results.
-                  </p>
-                </div>
-                <div className="overflow-x-auto rounded-lg border border-line">
-                  <table className="w-full min-w-[1120px] text-[11px]">
-                    <thead className="bg-s2/50 text-left text-tx3">
-                      <tr>
-                        <th className="p-2 font-normal">Exit policy</th>
-                        <th className="p-2 text-right font-normal">Signals</th>
-                        <th className="p-2 text-right font-normal">Trades</th>
-                        <th className="p-2 text-right font-normal">Expectancy</th>
-                        <th className="p-2 text-right font-normal">PF</th>
-                        <th className="p-2 text-right font-normal">Max DD</th>
-                        <th className="p-2 text-right font-normal">OOS start equity</th>
-                        <th className="p-2 text-right font-normal">Final equity</th>
-                        <th className="p-2 text-right font-normal">Avg positions</th>
-                        <th className="p-2 text-right font-normal">Peak / limit</th>
-                        <th className="p-2 text-right font-normal">Open at end</th>
-                        <th className="p-2 text-right font-normal">Matched N</th>
-                        <th className="p-2 text-right font-normal">Matched closed / open</th>
-                        <th className="p-2 text-right font-normal">Matched net</th>
-                        <th className="p-2 text-right font-normal">Matched expectancy</th>
-                        <th className="p-2 text-right font-normal">Matched PF</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {report.diagnostics.exitPolicyCounterfactuals.map((row) => (
-                        <tr key={row.policy} className="border-t border-line">
-                          <td className="p-2">
-                            <div className="font-medium text-tx">{row.policy.replaceAll("_", " ")}</div>
-                            <div className="max-w-[280px] text-[10px] text-tx3">{row.description}</div>
-                          </td>
-                          <td className="num p-2 text-right">{row.eligibleSignals}</td>
-                          <td className="num p-2 text-right">{row.closedTrades}</td>
-                          <td className={clsx("num p-2 text-right", row.expectancy < 0 ? "text-dn" : "text-up")}>
-                            {money(row.expectancy)}
-                          </td>
-                          <td className="num p-2 text-right">{row.profitFactor > 0 ? row.profitFactor.toFixed(2) : "—"}</td>
-                          <td className="num p-2 text-right">{row.maxDrawdownPct.toFixed(1)}%</td>
-                          <td className="num p-2 text-right">{money(row.oosStartEquity)}</td>
-                          <td className="num p-2 text-right">{money(row.finalEquity)}</td>
-                          <td className="num p-2 text-right">{row.averageOpenPositions.toFixed(2)}</td>
-                          <td className={clsx("num p-2 text-right", row.maxOpenPositions > row.positionLimit ? "text-dn" : "text-tx2")}>
-                            {row.maxOpenPositions} / {row.positionLimit}
-                          </td>
-                          <td className="num p-2 text-right">{row.openAtEnd}</td>
-                          <td className="num p-2 text-right">{row.matchedTrades}</td>
-                          <td className="num p-2 text-right">{row.matchedClosedTrades} / {row.matchedOpenAtEnd}</td>
-                          <td className={clsx("num p-2 text-right", row.matchedTotalNet < 0 ? "text-dn" : "text-up")}>{money(row.matchedTotalNet)}</td>
-                          <td className={clsx("num p-2 text-right", row.matchedExpectancy < 0 ? "text-dn" : "text-up")}>{money(row.matchedExpectancy)}</td>
-                          <td className="num p-2 text-right">{row.matchedProfitFactor > 0 ? row.matchedProfitFactor.toFixed(2) : "—"}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-              <div className="grid gap-3 md:grid-cols-2">
-                <TradeList title="Largest losses" rows={report.diagnostics.worstTrades} />
-                <TradeList title="Largest winners" rows={report.diagnostics.bestTrades} />
-              </div>
-              <TradeLedger rows={report.diagnostics.allTrades} />
-              {report.diagnostics.interpretationLimits.some((item) => item.trim().length > 0) && (
-                <details className="text-[11px] text-tx3">
-                  <summary className="cursor-pointer">Interpretation limits</summary>
-                  <ul className="mt-2 grid gap-1 pl-4">
-                    {report.diagnostics.interpretationLimits
-                      .filter((item) => item.trim().length > 0)
-                      .map((item) => (
-                        <li key={item}>{item}</li>
-                      ))}
-                  </ul>
-                </details>
-              )}
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <TradeList title="Largest losses" rows={report.diagnostics.worstTrades} />
+                    <TradeList title="Largest winners" rows={report.diagnostics.bestTrades} />
+                  </div>
+                  <TradeLedger rows={report.diagnostics.allTrades} />
+                  {report.diagnostics.interpretationLimits.some((item) => item.trim().length > 0) && (
+                    <details className="text-[11px] text-tx3">
+                      <summary className="cursor-pointer">Interpretation limits</summary>
+                      <ul className="mt-2 grid gap-1 pl-4">
+                        {report.diagnostics.interpretationLimits
+                          .filter((item) => item.trim().length > 0)
+                          .map((item) => (
+                            <li key={item}>{item}</li>
+                          ))}
+                      </ul>
+                    </details>
+                  )}
                 </div>
               )}
             </section>
@@ -634,7 +671,13 @@ type TradeExample = {
   invalidationLevel?: number | null;
   invalidationClose?: number | null;
   finalExitPrice?: number | null;
-  postExitReturns?: { sessions: number; date: string | null; close: number | null; returnPct: number | null; status: string }[];
+  postExitReturns?: {
+    sessions: number;
+    date: string | null;
+    close: number | null;
+    returnPct: number | null;
+    status: string;
+  }[];
 };
 
 function TradeLedger({ rows }: { rows: TradeExample[] }) {
@@ -648,8 +691,42 @@ function TradeLedger({ rows }: { rows: TradeExample[] }) {
         <table className="w-full min-w-[1480px] text-[10px]">
           <thead className="bg-s2/50 text-left text-tx3">
             <tr>
-              {["Symbol","Signal date","Entry date","Entry type","Entry","Trigger / max","Qty","Stop","Stop reason","Stop distance","Stop / ATR","Planned R:R","MAE","MFE","Net P&L","Net R","Exit","Hold","Score","Return 20d","Return 60d","RSI","Volume x","ATR %","20DMA extension","50DMA extension","52w high distance","NIFTY 20d","Relative strength","NIFTY regime","Post exit +5s / +10s / +15s"].map((label) => (
-                <th key={label} className="p-2 font-normal">{label}</th>
+              {[
+                "Symbol",
+                "Signal date",
+                "Entry date",
+                "Entry type",
+                "Entry",
+                "Trigger / max",
+                "Qty",
+                "Stop",
+                "Stop reason",
+                "Stop distance",
+                "Stop / ATR",
+                "Planned R:R",
+                "MAE",
+                "MFE",
+                "Net P&L",
+                "Net R",
+                "Exit",
+                "Hold",
+                "Score",
+                "Return 20d",
+                "Return 60d",
+                "RSI",
+                "Volume x",
+                "ATR %",
+                "20DMA extension",
+                "50DMA extension",
+                "52w high distance",
+                "NIFTY 20d",
+                "Relative strength",
+                "NIFTY regime",
+                "Post exit +5s / +10s / +15s",
+              ].map((label) => (
+                <th key={label} className="p-2 font-normal">
+                  {label}
+                </th>
               ))}
             </tr>
           </thead>
@@ -661,41 +738,108 @@ function TradeLedger({ rows }: { rows: TradeExample[] }) {
                 <td className="num p-2">{trade.entryDate}</td>
                 <td className="p-2">{trade.entryType ?? "—"}</td>
                 <td className="num p-2">{trade.entryPrice?.toFixed(2) ?? "—"}</td>
-                <td className="num p-2">{trade.entryTriggerPrice != null && trade.maxEntryPrice != null ? `${trade.entryTriggerPrice.toFixed(2)} / ${trade.maxEntryPrice.toFixed(2)}` : "—"}</td>
+                <td className="num p-2">
+                  {trade.entryTriggerPrice != null && trade.maxEntryPrice != null
+                    ? `${trade.entryTriggerPrice.toFixed(2)} / ${trade.maxEntryPrice.toFixed(2)}`
+                    : "—"}
+                </td>
                 <td className="num p-2">{trade.quantity ?? "—"}</td>
                 <td className="num p-2">{trade.plannedStopPrice?.toFixed(2) ?? "—"}</td>
                 <td className="p-2">{trade.stopReason ?? "—"}</td>
-                <td className="num p-2">{trade.stopDistancePct != null ? `${trade.stopDistancePct.toFixed(2)}%` : "—"}</td>
-                <td className="num p-2">{trade.stopDistancePct != null && trade.signalFeatures?.atrPct14 != null && trade.signalFeatures.atrPct14 > 0 ? `${((trade.stopDistancePct / 100) / trade.signalFeatures.atrPct14).toFixed(2)}x` : "—"}</td>
-                <td className="num p-2">{trade.plannedRewardRisk != null ? `${trade.plannedRewardRisk.toFixed(2)}R` : "—"}</td>
-                <td className="num p-2 text-dn">{trade.maePct != null ? `${trade.maePct.toFixed(2)}%` : "—"}</td>
-                <td className="num p-2 text-up">{trade.mfePct != null ? `${trade.mfePct.toFixed(2)}%` : "—"}</td>
-                <td className={clsx("num p-2", trade.netPnl < 0 ? "text-dn" : "text-up")}>{money(trade.netPnl)}</td>
-                <td className="num p-2">{trade.netRealizedR != null ? trade.netRealizedR.toFixed(2) : "—"}</td>
+                <td className="num p-2">
+                  {trade.stopDistancePct != null ? `${trade.stopDistancePct.toFixed(2)}%` : "—"}
+                </td>
+                <td className="num p-2">
+                  {trade.stopDistancePct != null &&
+                  trade.signalFeatures?.atrPct14 != null &&
+                  trade.signalFeatures.atrPct14 > 0
+                    ? `${(trade.stopDistancePct / 100 / trade.signalFeatures.atrPct14).toFixed(2)}x`
+                    : "—"}
+                </td>
+                <td className="num p-2">
+                  {trade.plannedRewardRisk != null ? `${trade.plannedRewardRisk.toFixed(2)}R` : "—"}
+                </td>
+                <td className="num p-2 text-dn">
+                  {trade.maePct != null ? `${trade.maePct.toFixed(2)}%` : "—"}
+                </td>
+                <td className="num p-2 text-up">
+                  {trade.mfePct != null ? `${trade.mfePct.toFixed(2)}%` : "—"}
+                </td>
+                <td className={clsx("num p-2", trade.netPnl < 0 ? "text-dn" : "text-up")}>
+                  {money(trade.netPnl)}
+                </td>
+                <td className="num p-2">
+                  {trade.netRealizedR != null ? trade.netRealizedR.toFixed(2) : "—"}
+                </td>
                 <td className="p-2">
                   <details>
                     <summary className="cursor-pointer text-a">Why?</summary>
-                    <p className="mt-1 min-w-[260px] whitespace-normal text-[10px] text-tx3">{trade.assessment ?? "Assessment unavailable for this historical report."}</p>
+                    <p className="mt-1 min-w-[260px] whitespace-normal text-[10px] text-tx3">
+                      {trade.assessment ?? "Assessment unavailable for this historical report."}
+                    </p>
                   </details>
                   <span className="text-[10px] text-tx3">{trade.exitReason}</span>
                 </td>
                 <td className="num p-2">{trade.sessionsHeld}</td>
                 <td className="num p-2">{trade.signalFeatures?.signalScore?.toFixed(1) ?? "—"}</td>
-                <td className="num p-2">{trade.signalFeatures?.return20 != null ? `${(trade.signalFeatures.return20 * 100).toFixed(2)}%` : "—"}</td>
-                <td className="num p-2">{trade.signalFeatures?.return60 != null ? `${(trade.signalFeatures.return60 * 100).toFixed(2)}%` : "—"}</td>
+                <td className="num p-2">
+                  {trade.signalFeatures?.return20 != null
+                    ? `${(trade.signalFeatures.return20 * 100).toFixed(2)}%`
+                    : "—"}
+                </td>
+                <td className="num p-2">
+                  {trade.signalFeatures?.return60 != null
+                    ? `${(trade.signalFeatures.return60 * 100).toFixed(2)}%`
+                    : "—"}
+                </td>
                 <td className="num p-2">{trade.signalFeatures?.rsi14?.toFixed(1) ?? "—"}</td>
-                <td className="num p-2">{trade.signalFeatures?.volumeRatio20 != null ? `${trade.signalFeatures.volumeRatio20.toFixed(2)}x` : "—"}</td>
-                <td className="num p-2">{trade.signalFeatures?.atrPct14 != null ? `${(trade.signalFeatures.atrPct14 * 100).toFixed(2)}%` : "—"}</td>
-                <td className="num p-2">{trade.signalFeatures?.priceVsSma20 != null ? `${(trade.signalFeatures.priceVsSma20 * 100).toFixed(2)}%` : "—"}</td>
-                <td className="num p-2">{trade.signalFeatures?.priceVsSma50 != null ? `${(trade.signalFeatures.priceVsSma50 * 100).toFixed(2)}%` : "—"}</td>
-                <td className="num p-2">{trade.signalFeatures?.distanceFrom52wHigh != null ? `${(trade.signalFeatures.distanceFrom52wHigh * 100).toFixed(2)}%` : "—"}</td>
-                <td className="num p-2">{trade.signalFeatures?.benchmarkReturn20 != null ? `${(trade.signalFeatures.benchmarkReturn20 * 100).toFixed(2)}%` : "—"}</td>
-                <td className="num p-2">{trade.signalFeatures?.relativeStrength20 != null ? `${(trade.signalFeatures.relativeStrength20 * 100).toFixed(2)}%` : "—"}</td>
+                <td className="num p-2">
+                  {trade.signalFeatures?.volumeRatio20 != null
+                    ? `${trade.signalFeatures.volumeRatio20.toFixed(2)}x`
+                    : "—"}
+                </td>
+                <td className="num p-2">
+                  {trade.signalFeatures?.atrPct14 != null
+                    ? `${(trade.signalFeatures.atrPct14 * 100).toFixed(2)}%`
+                    : "—"}
+                </td>
+                <td className="num p-2">
+                  {trade.signalFeatures?.priceVsSma20 != null
+                    ? `${(trade.signalFeatures.priceVsSma20 * 100).toFixed(2)}%`
+                    : "—"}
+                </td>
+                <td className="num p-2">
+                  {trade.signalFeatures?.priceVsSma50 != null
+                    ? `${(trade.signalFeatures.priceVsSma50 * 100).toFixed(2)}%`
+                    : "—"}
+                </td>
+                <td className="num p-2">
+                  {trade.signalFeatures?.distanceFrom52wHigh != null
+                    ? `${(trade.signalFeatures.distanceFrom52wHigh * 100).toFixed(2)}%`
+                    : "—"}
+                </td>
+                <td className="num p-2">
+                  {trade.signalFeatures?.benchmarkReturn20 != null
+                    ? `${(trade.signalFeatures.benchmarkReturn20 * 100).toFixed(2)}%`
+                    : "—"}
+                </td>
+                <td className="num p-2">
+                  {trade.signalFeatures?.relativeStrength20 != null
+                    ? `${(trade.signalFeatures.relativeStrength20 * 100).toFixed(2)}%`
+                    : "—"}
+                </td>
                 <td className="p-2">{trade.signalFeatures?.marketRegime ?? "UNKNOWN"}</td>
                 <td className="p-2">
-                  {([5,10,15] as const).map((h) => {
+                  {([5, 10, 15] as const).map((h) => {
                     const point = trade.postExitReturns?.find((item) => item.sessions === h);
-                    return <span key={h} className="mr-2 whitespace-nowrap">{h}s {point?.status === "AVAILABLE" && point.returnPct != null ? `${point.returnPct >= 0 ? "+" : ""}${point.returnPct.toFixed(1)}%` : "n/a"}</span>;
+                    return (
+                      <span key={h} className="mr-2 whitespace-nowrap">
+                        {h}s{" "}
+                        {point?.status === "AVAILABLE" && point.returnPct != null
+                          ? `${point.returnPct >= 0 ? "+" : ""}${point.returnPct.toFixed(1)}%`
+                          : "n/a"}
+                      </span>
+                    );
                   })}
                 </td>
               </tr>
@@ -704,7 +848,9 @@ function TradeLedger({ rows }: { rows: TradeExample[] }) {
         </table>
       </div>
       <p className="m-0 border-t border-line p-2 text-[10px] text-tx3">
-        MAE/MFE include daily-bar highs/lows through the exit session; intraday ordering is unknown. Stop distance and net R are calculated from the actual slippage-adjusted entry fill. Missing signal features and post-exit bars are shown as unavailable.
+        MAE/MFE include daily-bar highs/lows through the exit session; intraday ordering is unknown. Stop
+        distance and net R are calculated from the actual slippage-adjusted entry fill. Missing signal
+        features and post-exit bars are shown as unavailable.
       </p>
     </details>
   );
@@ -732,7 +878,8 @@ function TradeList({ title, rows }: { title: string; rows: TradeExample[] }) {
               </div>
               {trade.invalidationRule && (
                 <div className="text-[10px] text-warn">
-                  Invalidated {trade.invalidationObservedDate ?? "date unavailable"} · {trade.invalidationRule}
+                  Invalidated {trade.invalidationObservedDate ?? "date unavailable"} ·{" "}
+                  {trade.invalidationRule}
                   {trade.invalidationLevel != null && trade.invalidationClose != null
                     ? ` · close ${trade.invalidationClose.toFixed(2)} below level ${trade.invalidationLevel.toFixed(2)}`
                     : ""}
@@ -742,7 +889,8 @@ function TradeList({ title, rows }: { title: string; rows: TradeExample[] }) {
                 <div className="mt-1 flex flex-wrap gap-x-2 text-[10px] text-tx3">
                   {trade.postExitReturns.map((point) => (
                     <span key={point.sessions}>
-                      +{point.sessions}s: {point.status === "AVAILABLE" && point.returnPct != null
+                      +{point.sessions}s:{" "}
+                      {point.status === "AVAILABLE" && point.returnPct != null
                         ? `${point.returnPct >= 0 ? "+" : ""}${point.returnPct.toFixed(1)}%`
                         : "n/a"}
                     </span>

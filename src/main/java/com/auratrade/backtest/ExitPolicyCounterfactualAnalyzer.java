@@ -73,7 +73,8 @@ public final class ExitPolicyCounterfactualAnalyzer {
       String runId,
       String settingId) {
     List<Result> results = new ArrayList<>();
-    List<LocalDate> oosSessions = sessions.stream().filter(date -> !date.isBefore(oosStart)).toList();
+    List<LocalDate> oosSessions =
+        sessions.stream().filter(date -> !date.isBefore(oosStart)).toList();
     List<Signal> oosSignals =
         originalSignals.stream().filter(signal -> !signal.date().isBefore(oosStart)).toList();
     if (oosSessions.isEmpty()) return List.of();
@@ -102,8 +103,7 @@ public final class ExitPolicyCounterfactualAnalyzer {
             settings.initialCapital(),
             settings.maxPositions(),
             matchedSummary(
-                Policy.ORIGINAL, matchedBaselineTrades, oosSignals, bars, oosSessions,
-                settings)));
+                Policy.ORIGINAL, matchedBaselineTrades, oosSignals, bars, oosSessions, settings)));
     for (Policy policy : Policy.values()) {
       if (policy == Policy.ORIGINAL) continue;
       List<Signal> policySignals =
@@ -310,8 +310,10 @@ public final class ExitPolicyCounterfactualAnalyzer {
       Signal signal = signalByKey.get(new MatchedKey(baseline.symbol(), baseline.signalDate()));
       if (signal == null) {
         throw new IllegalStateException(
-            "Missing source signal for matched trade " + baseline.symbol()
-                + " on " + baseline.signalDate());
+            "Missing source signal for matched trade "
+                + baseline.symbol()
+                + " on "
+                + baseline.signalDate());
       }
       List<Bar> instrumentBars =
           bars.get(signal.instrumentId()).stream()
@@ -332,16 +334,19 @@ public final class ExitPolicyCounterfactualAnalyzer {
           PlanExecutor.execute(withPolicy(signal, policy).plan(), instrumentBars, signalIndex);
       if (execution.status() == PlanExecutor.Status.NOT_FILLED) {
         throw new IllegalStateException(
-            "Exit policy changed entry eligibility for " + baseline.symbol()
-                + " on " + baseline.signalDate());
+            "Exit policy changed entry eligibility for "
+                + baseline.symbol()
+                + " on "
+                + baseline.signalDate());
       }
-      BigDecimal expectedEntryPrice =
-          execution.entryPrice().multiply(BigDecimal.ONE.add(slip), MC);
+      BigDecimal expectedEntryPrice = execution.entryPrice().multiply(BigDecimal.ONE.add(slip), MC);
       if (!execution.entryDate().orElseThrow().equals(baseline.entryDate())
           || expectedEntryPrice.compareTo(baseline.entryPrice()) != 0) {
         throw new IllegalStateException(
-            "Exit policy changed entry fill for " + baseline.symbol()
-                + " on " + baseline.signalDate());
+            "Exit policy changed entry fill for "
+                + baseline.symbol()
+                + " on "
+                + baseline.signalDate());
       }
 
       long quantity = baseline.quantity();
@@ -379,7 +384,9 @@ public final class ExitPolicyCounterfactualAnalyzer {
         }
         if (lastBar != null) {
           BigDecimal mark =
-              lastBar.close().multiply(BigDecimal.ONE.subtract(slip), MC)
+              lastBar
+                  .close()
+                  .multiply(BigDecimal.ONE.subtract(slip), MC)
                   .multiply(BigDecimal.valueOf(remaining), MC);
           proceeds = proceeds.add(mark);
           sellCosts = sellCosts.add(settings.costs().sellCost(mark));

@@ -83,12 +83,10 @@ class ExitPolicyCounterfactualAnalyzerTest {
     assertThat(changed.invalidation()).isEqualTo(original.invalidation());
     assertThat(changed.maxHoldSessions()).isEqualTo(original.maxHoldSessions());
   }
+
   @Test
   void outOfSamplePoliciesStartWithEqualCapitalAndReportConfiguredPositionLimit() {
-    var sessions =
-        List.of(
-            java.time.LocalDate.of(2024, 1, 2),
-            java.time.LocalDate.of(2024, 1, 3));
+    var sessions = List.of(java.time.LocalDate.of(2024, 1, 2), java.time.LocalDate.of(2024, 1, 3));
     var settings =
         new PlanPortfolioSimulator.Settings(
             new BigDecimal("100000"),
@@ -110,8 +108,8 @@ class ExitPolicyCounterfactualAnalyzerTest {
             "test-setting");
 
     assertThat(results).hasSize(5);
-    assertThat(results).allSatisfy(
-        result -> {
+    assertThat(results)
+        .allSatisfy(result -> {
           assertThat(result.oosStartEquity()).isEqualByComparingTo("100000");
           assertThat(result.finalEquity()).isEqualByComparingTo("100000");
           assertThat(result.positionLimit()).isEqualTo(3);
@@ -130,13 +128,22 @@ class ExitPolicyCounterfactualAnalyzerTest {
             1L,
             List.of(
                 new com.auratrade.strategy.PlanExecutor.Bar(
-                    d1, new BigDecimal("99"), new BigDecimal("101"), new BigDecimal("98"),
+                    d1,
+                    new BigDecimal("99"),
+                    new BigDecimal("101"),
+                    new BigDecimal("98"),
                     new BigDecimal("100")),
                 new com.auratrade.strategy.PlanExecutor.Bar(
-                    d2, new BigDecimal("100"), new BigDecimal("102"), new BigDecimal("99"),
+                    d2,
+                    new BigDecimal("100"),
+                    new BigDecimal("102"),
+                    new BigDecimal("99"),
                     new BigDecimal("101")),
                 new com.auratrade.strategy.PlanExecutor.Bar(
-                    d3, new BigDecimal("102"), new BigDecimal("106"), new BigDecimal("101"),
+                    d3,
+                    new BigDecimal("102"),
+                    new BigDecimal("106"),
+                    new BigDecimal("101"),
                     new BigDecimal("105"))));
     var settings =
         new PlanPortfolioSimulator.Settings(
@@ -149,23 +156,17 @@ class ExitPolicyCounterfactualAnalyzerTest {
     var plan =
         new TradePlan(
             new TradePlan.Entry(
-                TradePlan.EntryType.NEXT_OPEN,
-                new BigDecimal("100"),
-                new BigDecimal("110"),
-                1),
+                TradePlan.EntryType.NEXT_OPEN, new BigDecimal("100"), new BigDecimal("110"), 1),
             new BigDecimal("90"),
             "Initial stop",
             List.of(),
             new TradePlan.TrailingRule.None(),
             new TradePlan.Invalidation.None(),
             1);
-    var signal =
-        new PlanPortfolioSimulator.Signal(
-            d1, 1L, "TEST", plan, BigDecimal.ONE);
+    var signal = new PlanPortfolioSimulator.Signal(d1, 1L, "TEST", plan, BigDecimal.ONE);
     var marketData = PlanPortfolioSimulator.index(bars);
     var baseline =
-        PlanPortfolioSimulator.run(
-            sessions, bars, List.of(signal), settings, marketData);
+        PlanPortfolioSimulator.run(sessions, bars, List.of(signal), settings, marketData);
     assertThat(baseline.trades()).hasSize(1);
 
     var results =
@@ -182,10 +183,17 @@ class ExitPolicyCounterfactualAnalyzerTest {
 
     assertThat(results).hasSize(5);
     assertThat(results).allSatisfy(result -> assertThat(result.matchedTrades()).isEqualTo(1));
-    assertThat(results.stream().filter(result -> result.policy().equals("TIME_BASED"))
-            .findFirst().orElseThrow().matchedOpenAtEnd()).isEqualTo(1);
-    assertThat(results.stream().filter(result -> !result.policy().equals("TIME_BASED"))
-            .allMatch(result -> result.matchedClosedTrades() == 1)).isTrue();
+    assertThat(
+            results.stream()
+                .filter(result -> result.policy().equals("TIME_BASED"))
+                .findFirst()
+                .orElseThrow()
+                .matchedOpenAtEnd())
+        .isEqualTo(1);
+    assertThat(
+            results.stream()
+                .filter(result -> !result.policy().equals("TIME_BASED"))
+                .allMatch(result -> result.matchedClosedTrades() == 1))
+        .isTrue();
   }
-
 }

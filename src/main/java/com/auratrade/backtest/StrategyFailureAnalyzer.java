@@ -93,15 +93,12 @@ public final class StrategyFailureAnalyzer {
     }
   }
 
-
-
   public static Report analyze(List<Trade> trades) {
     return analyze(trades, List.of());
   }
 
   public static Report analyze(
-      List<Trade> trades,
-      List<ExitPolicyCounterfactualAnalyzer.Result> exitPolicyCounterfactuals) {
+      List<Trade> trades, List<ExitPolicyCounterfactualAnalyzer.Result> exitPolicyCounterfactuals) {
     List<Trade> input = List.copyOf(trades);
     int n = input.size();
     int wins = (int) input.stream().filter(t -> t.netPnl().signum() > 0).count();
@@ -264,9 +261,7 @@ public final class StrategyFailureAnalyzer {
             "Exit-policy counterfactuals are diagnostic only, not strategy recommendations or"
                 + " approved settings."),
         grouped(
-            input.stream()
-                .filter(t -> "INVALIDATED".equals(t.finalExitReason()))
-                .toList(),
+            input.stream().filter(t -> "INVALIDATED".equals(t.finalExitReason())).toList(),
             t ->
                 t.evidence() == null || t.evidence().invalidationRule() == null
                     ? "Invalidation rule unavailable"
@@ -323,8 +318,8 @@ public final class StrategyFailureAnalyzer {
   }
 
   /**
-   * Produces a factual, rule-based explanation from recorded execution events.
-   * It deliberately does not claim that any single feature caused the outcome.
+   * Produces a factual, rule-based explanation from recorded execution events. It deliberately does
+   * not claim that any single feature caused the outcome.
    */
   private static String assessment(Trade trade) {
     Trade evidenceTrade = trade;
@@ -337,16 +332,25 @@ public final class StrategyFailureAnalyzer {
     String excursion =
         evidence == null || evidence.maePct() == null || evidence.mfePct() == null
             ? "MAE/MFE unavailable"
-            : "observed MAE " + evidence.maePct().toPlainString()
-                + "% and MFE " + evidence.mfePct().toPlainString() + "%";
+            : "observed MAE "
+                + evidence.maePct().toPlainString()
+                + "% and MFE "
+                + evidence.mfePct().toPlainString()
+                + "%";
     String realized =
         evidence == null || evidence.netRealizedR() == null
             ? "net R unavailable"
             : "net result " + evidence.netRealizedR().toPlainString() + "R after costs";
     return switch (exit) {
       case "STOP", "STOP_GAP" ->
-          "The position exited by " + exit + " against the initial risk plan (" + stop + "). "
-              + excursion + "; " + realized
+          "The position exited by "
+              + exit
+              + " against the initial risk plan ("
+              + stop
+              + "). "
+              + excursion
+              + "; "
+              + realized
               + ". Daily OHLC does not establish the intraday order of the high and low.";
       case "INVALIDATED" ->
           "The configured close-based invalidation rule triggered"
@@ -357,24 +361,42 @@ public final class StrategyFailureAnalyzer {
                   ? ""
                   : " at level " + evidence.invalidationLevel().toPlainString())
               + "; the execution model exits on the following session. "
-              + excursion + "; " + realized + ".";
+              + excursion
+              + "; "
+              + realized
+              + ".";
       case "HOLDING_LIMIT" ->
           "The remaining position reached its configured maximum holding period and was closed "
               + "at that session's close. Any partial targets before this exit remain reflected in "
-              + "the net result. " + excursion + "; " + realized + ".";
+              + "the net result. "
+              + excursion
+              + "; "
+              + realized
+              + ".";
       case "TARGET", "TARGET_GAP" ->
-          "A configured profit target was filled (" + exit + "). Partial exits, execution "
+          "A configured profit target was filled ("
+              + exit
+              + "). Partial exits, execution "
               + "slippage and transaction costs are reflected in net P&L. "
-              + excursion + "; " + realized + ".";
+              + excursion
+              + "; "
+              + realized
+              + ".";
       default ->
-          "The final recorded exit reason is " + exit + ". " + stop + "; "
-              + excursion + "; " + realized + ".";
+          "The final recorded exit reason is "
+              + exit
+              + ". "
+              + stop
+              + "; "
+              + excursion
+              + "; "
+              + realized
+              + ".";
     };
   }
 
   private static TradeExample example(Trade t) {
-    String outcome =
-        t.netPnl().signum() > 0 ? "PROFIT" : t.netPnl().signum() < 0 ? "LOSS" : "FLAT";
+    String outcome = t.netPnl().signum() > 0 ? "PROFIT" : t.netPnl().signum() < 0 ? "LOSS" : "FLAT";
     return new TradeExample(
         t.symbol(),
         t.signalDate(),

@@ -84,9 +84,20 @@ final class PlanPortfolioSimulator {
         int sessionsHeld,
         String finalExitReason,
         SignalFeatures signalFeatures) {
-      this(symbol, signalDate, entryDate, entryPrice, quantity, exitDate, netPnl, sessionsHeld,
-          finalExitReason, signalFeatures, null);
+      this(
+          symbol,
+          signalDate,
+          entryDate,
+          entryPrice,
+          quantity,
+          exitDate,
+          netPnl,
+          sessionsHeld,
+          finalExitReason,
+          signalFeatures,
+          null);
     }
+
     Trade(
         String symbol,
         LocalDate entryDate,
@@ -153,9 +164,25 @@ final class PlanPortfolioSimulator {
         String invalidationRule,
         BigDecimal finalExitPrice,
         List<PostExitReturn> postExitReturns) {
-      this(maePct, mfePct, invalidationObservedDate, invalidationLevel, invalidationClose,
-          invalidationRule, finalExitPrice, postExitReturns, null, null, null, null, null,
-          null, null, null, null, null);
+      this(
+          maePct,
+          mfePct,
+          invalidationObservedDate,
+          invalidationLevel,
+          invalidationClose,
+          invalidationRule,
+          finalExitPrice,
+          postExitReturns,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null);
     }
   }
 
@@ -175,8 +202,7 @@ final class PlanPortfolioSimulator {
   private PlanPortfolioSimulator() {}
 
   record MarketDataIndex(
-      Map<Long, Map<LocalDate, Integer>> indexByDate,
-      Map<Long, Map<LocalDate, Bar>> barByDate) {}
+      Map<Long, Map<LocalDate, Integer>> indexByDate, Map<Long, Map<LocalDate, Bar>> barByDate) {}
 
   /** Builds immutable lookup indexes once so parameter-grid runs can reuse them. */
   static MarketDataIndex index(Map<Long, List<Bar>> bars) {
@@ -245,15 +271,18 @@ final class PlanPortfolioSimulator {
       candidates.add(new Candidate(sig, r));
     }
     long executionPhaseNanos = System.nanoTime() - executionStarted;
-    log.atInfo().addKeyValue("event", "strategy_validation.plan_execution_completed")
-        .addKeyValue("runId", runId).addKeyValue("settingId", settingId)
-        .addKeyValue("inputSignals", signals.size()).addKeyValue("executorCalls", executorCalls)
-        .addKeyValue("notFilled", notFilled).addKeyValue("executableCandidates", candidates.size())
+    log.atInfo()
+        .addKeyValue("event", "strategy_validation.plan_execution_completed")
+        .addKeyValue("runId", runId)
+        .addKeyValue("settingId", settingId)
+        .addKeyValue("inputSignals", signals.size())
+        .addKeyValue("executorCalls", executorCalls)
+        .addKeyValue("notFilled", notFilled)
+        .addKeyValue("executableCandidates", candidates.size())
         .addKeyValue("rejectedMissingBar", rejected - notFilled)
         .addKeyValue("executorTotalMs", executorNanos / 1_000_000)
         .addKeyValue(
-            "executorAverageMicros",
-            executorCalls == 0 ? 0 : executorNanos / executorCalls / 1_000)
+            "executorAverageMicros", executorCalls == 0 ? 0 : executorNanos / executorCalls / 1_000)
         .addKeyValue("phaseElapsedMs", executionPhaseNanos / 1_000_000)
         .log("Trade-plan execution phase completed");
     long portfolioStarted = System.nanoTime();
@@ -359,12 +388,18 @@ final class PlanPortfolioSimulator {
       days.add(new Day(d, equity, open.size()));
     }
     long portfolioNanos = System.nanoTime() - portfolioStarted;
-    log.atInfo().addKeyValue("event", "strategy_validation.portfolio_accounting_completed")
-        .addKeyValue("runId", runId).addKeyValue("settingId", settingId)
-        .addKeyValue("sessions", sessions.size()).addKeyValue("candidates", candidates.size())
-        .addKeyValue("tradesClosed", trades.size()).addKeyValue("rejectedTotal", rejected)
-        .addKeyValue("openAtEnd", open.size()).addKeyValue("totalCosts", totalCosts)
-        .addKeyValue("finalEquity", equityPrev).addKeyValue("elapsedMs", portfolioNanos / 1_000_000)
+    log.atInfo()
+        .addKeyValue("event", "strategy_validation.portfolio_accounting_completed")
+        .addKeyValue("runId", runId)
+        .addKeyValue("settingId", settingId)
+        .addKeyValue("sessions", sessions.size())
+        .addKeyValue("candidates", candidates.size())
+        .addKeyValue("tradesClosed", trades.size())
+        .addKeyValue("rejectedTotal", rejected)
+        .addKeyValue("openAtEnd", open.size())
+        .addKeyValue("totalCosts", totalCosts)
+        .addKeyValue("finalEquity", equityPrev)
+        .addKeyValue("elapsedMs", portfolioNanos / 1_000_000)
         .log("Portfolio day-by-day accounting completed");
     return new Outcome(trades, days, rejected, open.size(), totalCosts, equityPrev);
   }
@@ -457,7 +492,8 @@ final class PlanPortfolioSimulator {
         continue;
       }
       BigDecimal pct =
-          future.close()
+          future
+              .close()
               .subtract(p.lastExitPrice)
               .multiply(hundred, MC)
               .divide(p.lastExitPrice, MC);
@@ -467,20 +503,29 @@ final class PlanPortfolioSimulator {
     BigDecimal actualRisk = p.price.subtract(plannedStop);
     BigDecimal plannedRisk = p.c.signal().plan().riskPerShare();
     BigDecimal stopDistancePct =
-        p.price.signum() <= 0
-            ? null
-            : actualRisk.multiply(hundred, MC).divide(p.price, MC);
-    BigDecimal netPnl =
-        p.proceeds.subtract(p.sellCosts).subtract(p.buyValue).subtract(p.buyCost);
+        p.price.signum() <= 0 ? null : actualRisk.multiply(hundred, MC).divide(p.price, MC);
+    BigDecimal netPnl = p.proceeds.subtract(p.sellCosts).subtract(p.buyValue).subtract(p.buyCost);
     BigDecimal riskCapital = actualRisk.multiply(BigDecimal.valueOf(p.qty), MC);
-    BigDecimal netRealizedR =
-        riskCapital.signum() <= 0 ? null : netPnl.divide(riskCapital, MC);
+    BigDecimal netRealizedR = riskCapital.signum() <= 0 ? null : netPnl.divide(riskCapital, MC);
     TradePlan plan = p.c.signal().plan();
     return new TradeEvidence(
-        mae, mfe, invalidationDate, invalidationLevel, invalidationClose, invalidationRule,
-        p.lastExitPrice, List.copyOf(forward), plannedStop, plannedRisk, actualRisk,
-        stopDistancePct, netRealizedR, plan.entry().type().name(), plan.entry().trigger(),
-        plan.entry().maxPrice(), plan.stopReason(),
+        mae,
+        mfe,
+        invalidationDate,
+        invalidationLevel,
+        invalidationClose,
+        invalidationRule,
+        p.lastExitPrice,
+        List.copyOf(forward),
+        plannedStop,
+        plannedRisk,
+        actualRisk,
+        stopDistancePct,
+        netRealizedR,
+        plan.entry().type().name(),
+        plan.entry().trigger(),
+        plan.entry().maxPrice(),
+        plan.stopReason(),
         plan.plannedRewardRisk().orElse(null));
   }
 

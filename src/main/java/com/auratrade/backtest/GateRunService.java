@@ -129,10 +129,14 @@ public class GateRunService {
   public Run run(Request r, ExecutionJobService.Reporter progress) {
     long started = System.nanoTime();
     String runId = UUID.randomUUID().toString();
-    log.atInfo().addKeyValue("event", "strategy_validation.started")
-        .addKeyValue("runId", runId).addKeyValue("strategyId", r.strategyId())
-        .addKeyValue("from", r.from()).addKeyValue("oosStart", r.oosStart())
-        .addKeyValue("requestedTo", r.to()).log("Strategy validation started");
+    log.atInfo()
+        .addKeyValue("event", "strategy_validation.started")
+        .addKeyValue("runId", runId)
+        .addKeyValue("strategyId", r.strategyId())
+        .addKeyValue("from", r.from())
+        .addKeyValue("oosStart", r.oosStart())
+        .addKeyValue("requestedTo", r.to())
+        .log("Strategy validation started");
     if (progress != null) progress.stage("prepare", "Prepare historical data", 1, 1);
     Strategy strategy = registry.get(r.strategyId());
     List<Setting> grid = GateGrids.forStrategy(r.strategyId());
@@ -154,9 +158,12 @@ public class GateRunService {
     List<LocalDate> sessions = calendar.tradingDaysBetween(r.from(), to);
     Set<LocalDate> dates = new HashSet<>(sessions);
     long prepareNanos = System.nanoTime() - prepareStarted;
-    log.atInfo().addKeyValue("event", "strategy_validation.data_prepared")
-        .addKeyValue("runId", runId).addKeyValue("source", source)
-        .addKeyValue("latestDataDate", latest).addKeyValue("effectiveTo", to)
+    log.atInfo()
+        .addKeyValue("event", "strategy_validation.data_prepared")
+        .addKeyValue("runId", runId)
+        .addKeyValue("source", source)
+        .addKeyValue("latestDataDate", latest)
+        .addKeyValue("effectiveTo", to)
         .addKeyValue("benchmark", screener.benchmark())
         .addKeyValue("benchmarkBars", bench.candles().size())
         .addKeyValue("tradingSessions", sessions.size())
@@ -181,27 +188,29 @@ public class GateRunService {
       signalsByKey.put(key, new SignalAccumulator());
     }
     long replayStarted = System.nanoTime();
-    ReplayStats replayStats = parallelOverShares(
-        source,
-        latest,
-        progress,
-        share -> {
-          // Each share is already in memory; evaluate every declared configuration before moving
-          // to the next share. This preserves each configuration's exact lookback and guard.
-          for (SignalKey key : signalKeys) {
-            signalsByKey
-                .get(key)
-                .addAll(
-                    StrategyReplay.signals(
-                        share,
-                        bench,
-                        benchIndex,
-                        versions.get(key),
-                        strategy,
-                        dates,
-                        screener::guard));
-          }
-        });
+    ReplayStats replayStats =
+        parallelOverShares(
+            source,
+            latest,
+            progress,
+            share -> {
+              // Each share is already in memory; evaluate every declared configuration before
+              // moving
+              // to the next share. This preserves each configuration's exact lookback and guard.
+              for (SignalKey key : signalKeys) {
+                signalsByKey
+                    .get(key)
+                    .addAll(
+                        StrategyReplay.signals(
+                            share,
+                            bench,
+                            benchIndex,
+                            versions.get(key),
+                            strategy,
+                            dates,
+                            screener::guard));
+              }
+            });
     long replayNanos = System.nanoTime() - replayStarted;
     Map<SignalKey, Map<LocalDate, List<PlanPortfolioSimulator.Signal>>> byKey =
         new LinkedHashMap<>();
@@ -210,13 +219,18 @@ public class GateRunService {
           signalsByKey.get(key).snapshot();
       byKey.put(key, snapshot);
       int signalCount = snapshot.values().stream().mapToInt(List::size).sum();
-      log.atInfo().addKeyValue("event", "strategy_validation.signal_configuration_completed")
-          .addKeyValue("runId", runId).addKeyValue("signalKey", key.params())
-          .addKeyValue("signalDates", snapshot.size()).addKeyValue("retainedSignals", signalCount)
+      log.atInfo()
+          .addKeyValue("event", "strategy_validation.signal_configuration_completed")
+          .addKeyValue("runId", runId)
+          .addKeyValue("signalKey", key.params())
+          .addKeyValue("signalDates", snapshot.size())
+          .addKeyValue("retainedSignals", signalCount)
           .log("Signal configuration replay completed");
     }
-    log.atInfo().addKeyValue("event", "strategy_validation.signal_replay_completed")
-        .addKeyValue("runId", runId).addKeyValue("sharesRead", replayStats.sharesRead())
+    log.atInfo()
+        .addKeyValue("event", "strategy_validation.signal_replay_completed")
+        .addKeyValue("runId", runId)
+        .addKeyValue("sharesRead", replayStats.sharesRead())
         .addKeyValue("sharesProcessed", replayStats.sharesProcessed())
         .addKeyValue("shareFailures", replayStats.failures())
         .addKeyValue("workerThreads", replayStats.threads())
@@ -248,9 +262,12 @@ public class GateRunService {
         s -> bars.put(s.instrumentId(), bars(s)));
     long candidateBarsNanos = System.nanoTime() - candidateBarsStarted;
     long totalBars = bars.values().stream().mapToLong(List::size).sum();
-    log.atInfo().addKeyValue("event", "strategy_validation.candidate_histories_loaded")
-        .addKeyValue("runId", runId).addKeyValue("candidateInstruments", candidates.size())
-        .addKeyValue("historiesLoaded", bars.size()).addKeyValue("dailyBars", totalBars)
+    log.atInfo()
+        .addKeyValue("event", "strategy_validation.candidate_histories_loaded")
+        .addKeyValue("runId", runId)
+        .addKeyValue("candidateInstruments", candidates.size())
+        .addKeyValue("historiesLoaded", bars.size())
+        .addKeyValue("dailyBars", totalBars)
         .addKeyValue("elapsedMs", candidateBarsNanos / 1_000_000)
         .log("Candidate price histories loaded");
     if (progress != null) {
@@ -273,9 +290,12 @@ public class GateRunService {
     long indexStarted = System.nanoTime();
     PlanPortfolioSimulator.MarketDataIndex marketDataIndex = PlanPortfolioSimulator.index(bars);
     long indexNanos = System.nanoTime() - indexStarted;
-    log.atInfo().addKeyValue("event", "strategy_validation.market_index_built")
-        .addKeyValue("runId", runId).addKeyValue("indexedInstruments", bars.size())
-        .addKeyValue("elapsedMs", indexNanos / 1_000_000).log("Reusable market-data index built");
+    log.atInfo()
+        .addKeyValue("event", "strategy_validation.market_index_built")
+        .addKeyValue("runId", runId)
+        .addKeyValue("indexedInstruments", bars.size())
+        .addKeyValue("elapsedMs", indexNanos / 1_000_000)
+        .log("Reusable market-data index built");
     List<GateEvaluator.SettingResult> results = new ArrayList<>();
     int settingDone = 0;
     for (Setting s : grid) {
@@ -291,8 +311,10 @@ public class GateRunService {
               sessions, bars, signals, settings, marketDataIndex, runId, s.id());
       results.add(new GateEvaluator.SettingResult(s.id(), outcome.trades(), outcome.days()));
       long settingNanos = System.nanoTime() - settingStarted;
-      log.atInfo().addKeyValue("event", "strategy_validation.portfolio_setting_completed")
-          .addKeyValue("runId", runId).addKeyValue("settingId", s.id())
+      log.atInfo()
+          .addKeyValue("event", "strategy_validation.portfolio_setting_completed")
+          .addKeyValue("runId", runId)
+          .addKeyValue("settingId", s.id())
           .addKeyValue("signalCount", signals.size())
           .addKeyValue("tradesClosed", outcome.trades().size())
           .addKeyValue("rejected", outcome.rejected())
@@ -352,15 +374,13 @@ public class GateRunService {
             r.oosStart(),
             (completed, policy) -> {
               if (progress != null) {
-                progress.progress(
-                    completed,
-                    4,
-                    "Compared exit policy " + policy);
+                progress.progress(completed, 4, "Compared exit policy " + policy);
               }
             },
             runId,
             selected.id());
-    log.atInfo().addKeyValue("event", "strategy_validation.exit_counterfactuals_completed")
+    log.atInfo()
+        .addKeyValue("event", "strategy_validation.exit_counterfactuals_completed")
         .addKeyValue("runId", runId)
         .addKeyValue("settingId", selected.id())
         .addKeyValue("policies", counterfactuals.size())
@@ -372,9 +392,12 @@ public class GateRunService {
       progress.progress(1, 1, "Validation checks and failure diagnostics calculated");
     long totalNanos = System.nanoTime() - started;
     long seconds = totalNanos / 1_000_000_000L;
-    log.atInfo().addKeyValue("event", "strategy_validation.completed")
-        .addKeyValue("runId", runId).addKeyValue("strategyId", r.strategyId())
-        .addKeyValue("settings", grid.size()).addKeyValue("candidateShares", candidates.size())
+    log.atInfo()
+        .addKeyValue("event", "strategy_validation.completed")
+        .addKeyValue("runId", runId)
+        .addKeyValue("strategyId", r.strategyId())
+        .addKeyValue("settings", grid.size())
+        .addKeyValue("candidateShares", candidates.size())
         .addKeyValue("tradingSessions", sessions.size())
         .addKeyValue("closedTrades", oosTrades.size())
         .addKeyValue("durationMs", totalNanos / 1_000_000)
@@ -405,9 +428,9 @@ public class GateRunService {
   }
 
   /**
-   * Retains only the portfolio's top signals per day while the universe is replayed. Keeping
-   * every match for every parameter set in memory would trade database savings for unbounded
-   * signal retention.
+   * Retains only the portfolio's top signals per day while the universe is replayed. Keeping every
+   * match for every parameter set in memory would trade database savings for unbounded signal
+   * retention.
    */
   private static final class SignalAccumulator {
     private static final Comparator<PlanPortfolioSimulator.Signal> WORST_FIRST =
@@ -507,10 +530,14 @@ public class GateRunService {
     int threads = Math.max(1, Runtime.getRuntime().availableProcessors());
     int totalShares = reader.countShares(screener.series());
     long scanStarted = System.nanoTime();
-    log.atInfo().addKeyValue("event", "strategy_validation.share_scan_started")
-        .addKeyValue("source", source).addKeyValue("expectedShares", totalShares)
-        .addKeyValue("workerThreads", threads).addKeyValue("maxInFlight", threads * 2)
-        .addKeyValue("historyLimit", HISTORY).log("Historical share scan started");
+    log.atInfo()
+        .addKeyValue("event", "strategy_validation.share_scan_started")
+        .addKeyValue("source", source)
+        .addKeyValue("expectedShares", totalShares)
+        .addKeyValue("workerThreads", threads)
+        .addKeyValue("maxInFlight", threads * 2)
+        .addKeyValue("historyLimit", HISTORY)
+        .log("Historical share scan started");
     int reportEvery = Math.max(1, totalShares / 20);
     java.util.concurrent.atomic.AtomicInteger completedShares =
         new java.util.concurrent.atomic.AtomicInteger();
@@ -565,14 +592,17 @@ public class GateRunService {
       throw progressFailure.get();
     }
     long scanNanos = System.nanoTime() - scanStarted;
-    log.atInfo().addKeyValue("event", "strategy_validation.share_scan_completed")
+    log.atInfo()
+        .addKeyValue("event", "strategy_validation.share_scan_completed")
         .addKeyValue("expectedShares", totalShares)
         .addKeyValue("processedShares", completedShares.get())
-        .addKeyValue("failedShares", errors.size()).addKeyValue("workerThreads", threads)
+        .addKeyValue("failedShares", errors.size())
+        .addKeyValue("workerThreads", threads)
         .addKeyValue("elapsedMs", scanNanos / 1_000_000)
         .log("Historical share scan completed");
     if (!errors.isEmpty()) {
-      log.atError().addKeyValue("event", "strategy_validation.share_scan_failed")
+      log.atError()
+          .addKeyValue("event", "strategy_validation.share_scan_failed")
           .addKeyValue("failedShares", errors.size())
           .addKeyValue("firstFailure", errors.entrySet().iterator().next())
           .log("Share replay failed; validation aborted");

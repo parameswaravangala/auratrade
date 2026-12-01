@@ -624,13 +624,17 @@ const FailureTradeExample = z.object({
   invalidationLevel: dec.optional(),
   invalidationClose: dec.optional(),
   finalExitPrice: dec.optional(),
-  postExitReturns: z.array(z.object({
-    sessions: z.number().int(),
-    date: isoDate.nullable(),
-    close: dec,
-    returnPct: dec,
-    status: z.enum(["AVAILABLE", "MISSING_BAR", "INSUFFICIENT_HISTORY"]),
-  })).optional(),
+  postExitReturns: z
+    .array(
+      z.object({
+        sessions: z.number().int(),
+        date: isoDate.nullable(),
+        close: dec,
+        returnPct: dec,
+        status: z.enum(["AVAILABLE", "MISSING_BAR", "INSUFFICIENT_HISTORY"]),
+      }),
+    )
+    .optional(),
 });
 const ExitPolicyCounterfactual = z.object({
   policy: z.string(),
