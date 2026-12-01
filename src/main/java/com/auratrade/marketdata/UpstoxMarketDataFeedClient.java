@@ -98,6 +98,7 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
     String state;
     if (!enabled) state = "DISABLED";
     else if (accessToken.isBlank()) state = "MISCONFIGURED";
+    else if (connected && subscriptions.isEmpty()) state = "CONNECTED_UNSUBSCRIBED";
     else if (connected && lastTickAt == null) state = "CONNECTED_IDLE";
     else if (connected
         && lastTickAt != null
