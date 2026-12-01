@@ -228,7 +228,7 @@ describe("paper portfolio", () => {
     renderApp("/portfolio");
     const numbers = await screen.findByLabelText("Portfolio summary");
     expect(numbers).toHaveTextContent(/\+1\.23%(?!%)/);
-    expect(numbers).toHaveTextContent("at the 2026-11-26 close");
+    expect(numbers).toHaveTextContent("Marked at 2026-11-26 close");
     expect(screen.getByTestId("equity-chart")).toHaveTextContent("3 closes");
     expect(screen.getByRole("link", { name: /2 proposed orders wait/ })).toHaveAttribute(
       "href",
