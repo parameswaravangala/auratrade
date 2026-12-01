@@ -118,7 +118,6 @@ class InstrumentLoaderIT extends PostgresIntegrationTest {
     return jdbc.sql("select count(*) from " + table).query(Long.class).single();
   }
 
-
   @Test
   void nifty500SnapshotPreservesLoadedAtInstantInTimestamptz() {
     Instant loadedAt = Instant.parse("2026-12-01T10:15:30Z");
