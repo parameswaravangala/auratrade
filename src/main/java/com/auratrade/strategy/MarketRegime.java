@@ -77,5 +77,4 @@ public final class MarketRegime {
         .benchmark()
         .flatMap(b -> classify(b.candles().stream().map(Candle::close).toList()));
   }
-
 }
