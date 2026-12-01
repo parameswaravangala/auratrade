@@ -816,6 +816,8 @@ export const FeedMonitorStatus = z.object({
     ]),
     activeSubscriptions: z.number().int(),
     receivedTicks: z.number().int(),
+    ticksLastMinute: z.number().int(),
+    averageTicksPerSecond: z.number(),
     lastConnectedAt: instant.nullable(),
     lastDisconnectedAt: instant.nullable(),
     lastFrameAt: instant.nullable(),
