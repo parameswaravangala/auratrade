@@ -91,7 +91,7 @@ public final class LiveCandlePersistenceWorker implements SmartLifecycle, Health
 
   private void persistWithRetry(List<LiveCandleUpdate> batch) {
     long delayMillis = 250;
-    while (running.get()) {
+    while (true) {
       try {
         Map<SeriesKey, List<Candle>> grouped = new LinkedHashMap<>();
         for (LiveCandleUpdate update : batch) {
@@ -114,9 +114,10 @@ public final class LiveCandlePersistenceWorker implements SmartLifecycle, Health
         try {
           Thread.sleep(delayMillis);
         } catch (InterruptedException interrupted) {
-          if (!running.get()) return;
-          Thread.currentThread().interrupt();
-          return;
+          if (!running.get()) {
+            Thread.currentThread().interrupt();
+            return;
+          }
         }
         delayMillis = Math.min(delayMillis * 2, Duration.ofSeconds(30).toMillis());
       }
@@ -131,9 +132,9 @@ public final class LiveCandlePersistenceWorker implements SmartLifecycle, Health
     running.set(false);
     Thread current = worker;
     if (current != null) {
-      current.interrupt();
       try {
         current.join(10_000);
+        if (current.isAlive()) current.interrupt();
       } catch (InterruptedException interrupted) {
         Thread.currentThread().interrupt();
       }
