@@ -56,8 +56,7 @@ class LiveCandlePersistenceWorkerTest {
         Thread.sleep(10);
       }
       assertEquals(1, worker.persistedCount());
-      verify(repository)
-          .upsert(eq(42L), eq(Interval.MINUTE_1), eq("UPSTOX_LIVE"), any(), any());
+      verify(repository).upsert(eq(42L), eq(Interval.MINUTE_1), eq("UPSTOX_LIVE"), any(), any());
     } finally {
       worker.stop();
     }
@@ -72,7 +71,6 @@ class LiveCandlePersistenceWorkerTest {
             new BigDecimal("99.00"),
             new BigDecimal("100.50"),
             120);
-    return new LiveCandleUpdate(
-        instrumentId, Interval.MINUTE_1, candle, completed, true);
+    return new LiveCandleUpdate(instrumentId, Interval.MINUTE_1, candle, completed, true);
   }
 }
