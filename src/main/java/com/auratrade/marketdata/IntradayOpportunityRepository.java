@@ -15,19 +15,37 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class IntradayOpportunityRepository {
   public record Opportunity(
-      long id, long instrumentId, String symbol, String name, IntradaySignal.Type signalType,
-      Instant candleTime, LocalDate sessionDate, BigDecimal close, BigDecimal observedVwap,
-      BigDecimal referencePrice, BigDecimal relativeVolume, int score, String rationale,
-      String state, long version, Instant createdAt, Instant updatedAt) {}
+      long id,
+      long instrumentId,
+      String symbol,
+      String name,
+      IntradaySignal.Type signalType,
+      Instant candleTime,
+      LocalDate sessionDate,
+      BigDecimal close,
+      BigDecimal observedVwap,
+      BigDecimal referencePrice,
+      BigDecimal relativeVolume,
+      int score,
+      String rationale,
+      String state,
+      long version,
+      Instant createdAt,
+      Instant updatedAt) {}
+
+  public record TransitionAudit(
+      long id,
+      String fromState,
+      String toState,
+      String actor,
+      String note,
+      Instant transitionedAt) {}
 
   private static final String COLUMNS =
       "o.id, o.instrument_id, i.trading_symbol, i.name, o.signal_type, o.candle_time, "
           + "o.session_date, o.close_price, o.observed_vwap, o.reference_price, "
           + "o.relative_volume, o.score, o.rationale, o.state, o.version, "
           + "o.created_at, o.updated_at";
-
-  public record TransitionAudit(
-      long id, String fromState, String toState, String actor, String note, Instant transitionedAt) {}
 
   private final JdbcClient jdbc;
 
@@ -37,7 +55,8 @@ public class IntradayOpportunityRepository {
 
   /** Idempotent on instrument, signal type and candle timestamp. */
   public boolean save(IntradaySignal signal, LocalDate sessionDate, Instant capturedAt) {
-    return jdbc.sql("""
+    return jdbc.sql(
+            """
             insert into intraday_opportunity
               (instrument_id, signal_type, candle_time, session_date, close_price,
                observed_vwap, reference_price, relative_volume, score, rationale,
@@ -57,64 +76,107 @@ public class IntradayOpportunityRepository {
         .param("score", signal.score())
         .param("rationale", signal.rationale())
         .param("captured", Timestamp.from(capturedAt))
-        .update() == 1;
+        .update()
+        == 1;
   }
 
   public List<Opportunity> findAll(String state, int limit) {
-    return jdbc.sql("select " + COLUMNS + " from intraday_opportunity o "
-            + "join instrument i on i.id = o.instrument_id "
-            + "where (cast(:state as text) is null or o.state = cast(:state as text)) "
-            + "order by o.candle_time desc, o.id desc limit :limit")
-        .param("state", state).param("limit", limit)
-        .query(IntradayOpportunityRepository::map).list();
+    return jdbc.sql(
+            "select "
+                + COLUMNS
+                + " from intraday_opportunity o "
+                + "join instrument i on i.id = o.instrument_id "
+                + "where (cast(:state as text) is null or o.state = cast(:state as text)) "
+                + "order by o.candle_time desc, o.id desc limit :limit")
+        .param("state", state)
+        .param("limit", limit)
+        .query(IntradayOpportunityRepository::map)
+        .list();
   }
 
   public Optional<Opportunity> findById(long id) {
-    return jdbc.sql("select " + COLUMNS + " from intraday_opportunity o "
-            + "join instrument i on i.id = o.instrument_id where o.id = :id")
-        .param("id", id).query(IntradayOpportunityRepository::map).optional();
+    return jdbc.sql(
+            "select "
+                + COLUMNS
+                + " from intraday_opportunity o "
+                + "join instrument i on i.id = o.instrument_id where o.id = :id")
+        .param("id", id)
+        .query(IntradayOpportunityRepository::map)
+        .optional();
   }
 
   /** Compare-and-set state update plus audit insert; caller supplies the transaction boundary. */
-  public boolean transition(long id, String expected, String target, String actor, String note, Instant at) {
-    int updated = jdbc.sql("""
-            update intraday_opportunity
-               set state = :target, version = version + 1, updated_at = :at
-             where id = :id and state = :expected
-            """)
-        .param("target", target).param("at", Timestamp.from(at))
-        .param("id", id).param("expected", expected).update();
+  public boolean transition(
+      long id, String expected, String target, String actor, String note, Instant at) {
+    int updated =
+        jdbc.sql(
+                """
+                update intraday_opportunity
+                   set state = :target, version = version + 1, updated_at = :at
+                 where id = :id and state = :expected
+                """)
+            .param("target", target)
+            .param("at", Timestamp.from(at))
+            .param("id", id)
+            .param("expected", expected)
+            .update();
     if (updated != 1) return false;
-    jdbc.sql("""
+
+    jdbc.sql(
+            """
             insert into intraday_opportunity_transition
               (opportunity_id, from_state, to_state, actor, note, transitioned_at)
             values (:id, :from, :to, :actor, :note, :at)
             """)
-        .param("id", id).param("from", expected).param("to", target)
-        .param("actor", actor).param("note", note).param("at", Timestamp.from(at)).update();
+        .param("id", id)
+        .param("from", expected)
+        .param("to", target)
+        .param("actor", actor)
+        .param("note", note)
+        .param("at", Timestamp.from(at))
+        .update();
     return true;
   }
 
   public List<TransitionAudit> transitions(long opportunityId) {
-    return jdbc.sql("""
+    return jdbc.sql(
+            """
             select id, from_state, to_state, actor, note, transitioned_at
               from intraday_opportunity_transition
              where opportunity_id = :id
              order by id
             """)
         .param("id", opportunityId)
-        .query((rs, row) -> new TransitionAudit(
-            rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4),
-            rs.getString(5), rs.getTimestamp(6).toInstant()))
+        .query(
+            (rs, row) ->
+                new TransitionAudit(
+                    rs.getLong(1),
+                    rs.getString(2),
+                    rs.getString(3),
+                    rs.getString(4),
+                    rs.getString(5),
+                    rs.getTimestamp(6).toInstant()))
         .list();
   }
 
   private static Opportunity map(ResultSet rs, int row) throws SQLException {
-    return new Opportunity(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getString(4),
-        IntradaySignal.Type.valueOf(rs.getString(5)), rs.getTimestamp(6).toInstant(),
-        rs.getObject(7, LocalDate.class), rs.getBigDecimal(8), rs.getBigDecimal(9),
-        rs.getBigDecimal(10), rs.getBigDecimal(11), rs.getInt(12), rs.getString(13),
-        rs.getString(14), rs.getLong(15), rs.getTimestamp(16).toInstant(),
+    return new Opportunity(
+        rs.getLong(1),
+        rs.getLong(2),
+        rs.getString(3),
+        rs.getString(4),
+        IntradaySignal.Type.valueOf(rs.getString(5)),
+        rs.getTimestamp(6).toInstant(),
+        rs.getObject(7, LocalDate.class),
+        rs.getBigDecimal(8),
+        rs.getBigDecimal(9),
+        rs.getBigDecimal(10),
+        rs.getBigDecimal(11),
+        rs.getInt(12),
+        rs.getString(13),
+        rs.getString(14),
+        rs.getLong(15),
+        rs.getTimestamp(16).toInstant(),
         rs.getTimestamp(17).toInstant());
   }
 }
