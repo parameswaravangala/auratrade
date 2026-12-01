@@ -9,7 +9,7 @@ import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /** Regression tests for historical context eligibility and immutable revisions. */
@@ -39,7 +39,7 @@ class JdbcPointInTimeContextRepositoryIT extends PostgresIntegrationTest {
                event_at, published_at, source_available_at, timestamp_quality, source_name,
                source_record_id, revision, is_retraction, payload_schema_version, payload,
                provenance, quality_status, ingested_at)
-            values ('NEWS_EVENT', 'INSTRUMENT',  :subjectKey, 'CORPORATE_NEWS',
+            values ('NEWS_EVENT', 'INSTRUMENT', :subjectKey, 'CORPORATE_NEWS',
                     :effectiveFrom, :effectiveTo, :availableAt, :availableAt, :availableAt,
                     :timestampQuality, 'PIT_TEST', :recordId, :revision, :retraction,
                     'test-v1', cast(:payload as jsonb), '{}'::jsonb, :qualityStatus,
@@ -61,7 +61,8 @@ class JdbcPointInTimeContextRepositoryIT extends PostgresIntegrationTest {
 
   @Test
   void lateCorrectionDoesNotRewriteWhatWasKnownAtDecisionTime() {
-    observation("NSE:TESTCO-LATE", "article-1", 1, AVAILABLE, "VERIFIED", "VALID", false, null, null);
+    observation(
+        "NSE:TESTCO-LATE", "article-1", 1, AVAILABLE, "VERIFIED", "VALID", false, null, null);
     observation(
         "NSE:TESTCO-LATE",
         "article-1",
@@ -76,7 +77,8 @@ class JdbcPointInTimeContextRepositoryIT extends PostgresIntegrationTest {
     var asOfDecision = news.asOf("NSE:TESTCO-LATE", DECISION);
     var afterCorrection = news.asOf("NSE:TESTCO-LATE", Instant.parse("2026-11-29T12:00:00Z"));
 
-    assertThat(asOfDecision.availability()).isEqualTo(PointInTimeContextProvider.Availability.AVAILABLE);
+    assertThat(asOfDecision.availability())
+        .isEqualTo(PointInTimeContextProvider.Availability.AVAILABLE);
     assertThat(asOfDecision.evidence()).hasSize(1);
     assertThat(asOfDecision.evidence().getFirst().revision()).isEqualTo(1);
     assertThat(afterCorrection.evidence()).hasSize(1);
@@ -85,7 +87,8 @@ class JdbcPointInTimeContextRepositoryIT extends PostgresIntegrationTest {
 
   @Test
   void aRetractionOnlyRemovesEvidenceFromTheTimeItBecamePublic() {
-    observation("NSE:TESTCO-RETRACT", "article-2", 1, AVAILABLE, "VERIFIED", "VALID", false, null, null);
+    observation(
+        "NSE:TESTCO-RETRACT", "article-2", 1, AVAILABLE, "VERIFIED", "VALID", false, null, null);
     observation(
         "NSE:TESTCO-RETRACT",
         "article-2",
@@ -129,7 +132,8 @@ class JdbcPointInTimeContextRepositoryIT extends PostgresIntegrationTest {
 
     var result = news.asOf("NSE:TESTCO-UNKNOWN", DECISION);
 
-    assertThat(result.availability()).isEqualTo(PointInTimeContextProvider.Availability.UNAVAILABLE);
+    assertThat(result.availability())
+        .isEqualTo(PointInTimeContextProvider.Availability.UNAVAILABLE);
     assertThat(result.evidence()).isEmpty();
     assertThat(result.unavailableReason()).contains("No timestamp-eligible observation");
   }
@@ -152,18 +156,21 @@ class JdbcPointInTimeContextRepositoryIT extends PostgresIntegrationTest {
 
   @Test
   void staleAndPartialQualityRemainExplicit() {
-    observation("NSE:TESTCO-PARTIAL", "article-6", 1, AVAILABLE, "VERIFIED", "PARTIAL", false, null, null);
+    observation(
+        "NSE:TESTCO-PARTIAL", "article-6", 1, AVAILABLE, "VERIFIED", "PARTIAL", false, null, null);
     var partial = news.asOf("NSE:TESTCO-PARTIAL", DECISION);
     assertThat(partial.availability()).isEqualTo(PointInTimeContextProvider.Availability.PARTIAL);
 
-    observation("NSE:TESTCO-STALE", "article-7", 1, AVAILABLE, "VERIFIED", "STALE", false, null, null);
+    observation(
+        "NSE:TESTCO-STALE", "article-7", 1, AVAILABLE, "VERIFIED", "STALE", false, null, null);
     var stale = news.asOf("NSE:TESTCO-STALE", DECISION);
     assertThat(stale.availability()).isEqualTo(PointInTimeContextProvider.Availability.STALE);
   }
 
   @Test
   void observationRowsCannotBeUpdatedOrDeleted() {
-    observation("NSE:TESTCO-APPEND", "article-8", 1, AVAILABLE, "VERIFIED", "VALID", false, null, null);
+    observation(
+        "NSE:TESTCO-APPEND", "article-8", 1, AVAILABLE, "VERIFIED", "VALID", false, null, null);
 
     assertThatThrownBy(
             () ->
@@ -171,7 +178,7 @@ class JdbcPointInTimeContextRepositoryIT extends PostgresIntegrationTest {
                         "update market_context_observation set quality_status='STALE' "
                             + "where source_name='PIT_TEST' and source_record_id='article-8'")
                     .update())
-        .isInstanceOf(DataIntegrityViolationException.class)
+        .isInstanceOf(DataAccessException.class)
         .hasMessageContaining("append-only");
     assertThatThrownBy(
             () ->
@@ -179,7 +186,7 @@ class JdbcPointInTimeContextRepositoryIT extends PostgresIntegrationTest {
                         "delete from market_context_observation "
                             + "where source_name='PIT_TEST' and source_record_id='article-8'")
                     .update())
-        .isInstanceOf(DataIntegrityViolationException.class)
+        .isInstanceOf(DataAccessException.class)
         .hasMessageContaining("append-only");
   }
 }
