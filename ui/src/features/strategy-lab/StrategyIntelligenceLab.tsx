@@ -407,7 +407,7 @@ export function StrategyIntelligenceLab() {
                           note,
                         });
                       }}
-                      onDeploy={(lifecycleId, deployedBy, note) => {
+                      onDeploy={(lifecycleId, paperAccountId, deployedBy, note) => {
                         deployStrategy.mutate({
                           lifecycleId,
                           deployedBy,
