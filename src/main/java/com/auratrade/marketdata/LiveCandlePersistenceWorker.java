@@ -93,7 +93,8 @@ public final class LiveCandlePersistenceWorker implements SmartLifecycle, Health
         persistWithRetry(batch);
         if (!persistenceBlocked.get()) inFlight.set(0);
       } catch (InterruptedException interrupted) {
-        if (!running.get()) break;
+        if (!running.get() && queue.isEmpty()) break;
+        // Do not abandon queued candles merely because shutdown was requested.
       }
     }
   }
@@ -135,11 +136,9 @@ public final class LiveCandlePersistenceWorker implements SmartLifecycle, Health
           Thread.sleep(delayMillis);
         } catch (InterruptedException interrupted) {
           if (!running.get()) {
-            log.error(
-                "Persistence worker stopped with {} completed candles still in its in-flight batch",
+            log.warn(
+                "Shutdown requested while {} completed candles are in-flight; retaining batch and retrying",
                 batch.size());
-            Thread.currentThread().interrupt();
-            return;
           }
         }
         delayMillis = Math.min(delayMillis * 2, Duration.ofSeconds(30).toMillis());
@@ -154,13 +153,12 @@ public final class LiveCandlePersistenceWorker implements SmartLifecycle, Health
     if (current != null) {
       try {
         current.join(10_000);
-        if (current.isAlive()) current.interrupt();
       } catch (InterruptedException interrupted) {
         Thread.currentThread().interrupt();
       }
       if (current.isAlive()) {
         log.error(
-            "Persistence worker did not drain before shutdown; queue depth={} (restart recovery required)",
+            "Persistence worker has not drained within the shutdown grace period; it was not interrupted to avoid discarding the in-flight batch. queue depth={} (restart REST reconciliation remains required)",
             queue.size());
       }
     }
