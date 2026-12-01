@@ -36,7 +36,7 @@ class InstrumentLoaderIT extends PostgresIntegrationTest {
   void clean() {
     jdbc.sql(
             "truncate paper_review, paper_equity, paper_signal_snapshot, paper_trade, paper_position, paper_order, paper_account,"
-                + " candle, backfill_item, backfill_request, instrument_alias,"
+                + " candle_quality, candle, backfill_item, backfill_request, instrument_alias,"
                 + " instrument_provider_key, instrument"
                 + " restart identity")
         .update();
