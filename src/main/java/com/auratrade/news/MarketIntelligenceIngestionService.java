@@ -162,7 +162,7 @@ public class MarketIntelligenceIngestionService {
                 values (:sourceId, :eventType, :materiality, :subject, :resolution, :instrument,
                         jsonb_build_object('outcome',:outcome,'detail',:detail),
                         cast(:facts as jsonb), :eventAt, :published, :available,
-                        case when :available is null then 'QUARANTINED' else 'NOT_REQUESTED' end)
+                        case when cast(:available as timestamptz) is null then 'QUARANTINED' else 'NOT_REQUESTED' end)
                 on conflict (source_document_id, subject_name) do nothing
                 returning id
                 """)
