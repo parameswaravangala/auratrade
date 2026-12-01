@@ -62,8 +62,6 @@ jobs:
           cache-dependency-path: ui/package-lock.json
       - name: Install
         run: npm ci
-      - name: Temporary Prettier diff capture
-        run: npx prettier --write src/features/strategy-lab/StrategyValidationJob.tsx && git diff -- src/features/strategy-lab/StrategyValidationJob.tsx
       - name: Format, lint, type-check, test, build
         run: npm run check
 
