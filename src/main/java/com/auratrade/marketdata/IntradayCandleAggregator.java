@@ -32,10 +32,14 @@ public final class IntradayCandleAggregator {
 
     int minuteOffset = (int) Duration.between(OPEN, time).toMinutes();
     Instant minuteStart =
-        local.toLocalDate().atTime(OPEN).plusMinutes(minuteOffset)
-            .atZone(MarketZones.IST).toInstant();
+        local.toLocalDate()
+            .atTime(OPEN)
+            .plusMinutes(minuteOffset)
+            .atZone(MarketZones.IST)
+            .toInstant();
 
-    InstrumentState state = states.computeIfAbsent(tick.instrumentId(), ignored -> new InstrumentState());
+    InstrumentState state =
+        states.computeIfAbsent(tick.instrumentId(), ignored -> new InstrumentState());
     synchronized (state) {
       if (state.sessionDate != null && local.toLocalDate().isBefore(state.sessionDate)) {
         state.outOfOrderTicks++;
@@ -52,8 +56,13 @@ public final class IntradayCandleAggregator {
       List<LiveCandleUpdate> updates = new ArrayList<>(6);
       if (state.minute != null && minuteStart.isAfter(state.minute.start)) {
         Candle completed = state.minute.toCandle();
-        updates.add(new LiveCandleUpdate(tick.instrumentId(), Interval.MINUTE_1, completed, true,
-            state.minute.volumeComplete));
+        updates.add(
+            new LiveCandleUpdate(
+                tick.instrumentId(),
+                Interval.MINUTE_1,
+                completed,
+                true,
+                state.minute.volumeComplete));
         appendDerived(tick.instrumentId(), state, completed, state.minute.volumeComplete, updates);
         state.minute = null;
       }
@@ -77,8 +86,13 @@ public final class IntradayCandleAggregator {
         state.minute.update(tick.lastPrice(), volumeDelta, volumeComplete);
       }
       state.lastEventTime = tick.eventTime();
-      updates.add(new LiveCandleUpdate(tick.instrumentId(), Interval.MINUTE_1,
-          state.minute.toCandle(), false, state.minute.volumeComplete));
+      updates.add(
+          new LiveCandleUpdate(
+              tick.instrumentId(),
+              Interval.MINUTE_1,
+              state.minute.toCandle(),
+              false,
+              state.minute.volumeComplete));
       return List.copyOf(updates);
     }
   }
@@ -92,16 +106,23 @@ public final class IntradayCandleAggregator {
         if (state.minute != null
             && state.minute.start.atZone(MarketZones.IST).toLocalDate().equals(session)) {
           Candle completed = state.minute.toCandle();
-          updates.add(new LiveCandleUpdate(entry.getKey(), Interval.MINUTE_1, completed, true,
-              state.minute.volumeComplete));
+          updates.add(
+              new LiveCandleUpdate(
+                  entry.getKey(),
+                  Interval.MINUTE_1,
+                  completed,
+                  true,
+                  state.minute.volumeComplete));
           appendDerived(entry.getKey(), state, completed, state.minute.volumeComplete, updates);
           state.minute = null;
         }
         for (Interval interval : DERIVED) {
           MutableBar partial = state.derived.remove(interval);
-          if (partial != null && partial.start.atZone(MarketZones.IST).toLocalDate().equals(session)) {
-            updates.add(new LiveCandleUpdate(entry.getKey(), interval, partial.toCandle(), false,
-                partial.volumeComplete));
+          if (partial != null
+              && partial.start.atZone(MarketZones.IST).toLocalDate().equals(session)) {
+            updates.add(
+                new LiveCandleUpdate(
+                    entry.getKey(), interval, partial.toCandle(), false, partial.volumeComplete));
           } else if (partial != null) {
             state.derived.put(interval, partial);
           }
@@ -119,12 +140,17 @@ public final class IntradayCandleAggregator {
     }
   }
 
-  private static void appendDerived(long id, InstrumentState state, Candle minute,
-      boolean volumeComplete, List<LiveCandleUpdate> updates) {
+  private static void appendDerived(
+      long id,
+      InstrumentState state,
+      Candle minute,
+      boolean volumeComplete,
+      List<LiveCandleUpdate> updates) {
     for (Interval interval : DERIVED) {
       int width = Math.toIntExact(interval.duration().toMinutes());
       var local = minute.ts().atZone(MarketZones.IST);
-      Instant sessionOpen = local.toLocalDate().atTime(OPEN).atZone(MarketZones.IST).toInstant();
+      Instant sessionOpen =
+          local.toLocalDate().atTime(OPEN).atZone(MarketZones.IST).toInstant();
       int offset = (int) Duration.between(sessionOpen, minute.ts()).toMinutes();
       int bucket = offset / width;
       Instant start = sessionOpen.plus(Duration.ofMinutes((long) bucket * width));
@@ -141,7 +167,8 @@ public final class IntradayCandleAggregator {
         bar.add(minute, volumeComplete);
       }
       if (bar.minuteCount == width && bar.contiguous) {
-        updates.add(new LiveCandleUpdate(id, interval, bar.toCandle(), true, bar.volumeComplete));
+        updates.add(
+            new LiveCandleUpdate(id, interval, bar.toCandle(), true, bar.volumeComplete));
         state.derived.remove(interval);
       }
     }
@@ -204,8 +231,13 @@ public final class IntradayCandleAggregator {
     }
 
     private Candle toCandle() {
-      return new Candle(start, BigDecimal.valueOf(open), BigDecimal.valueOf(high),
-          BigDecimal.valueOf(low), BigDecimal.valueOf(close), volume);
+      return new Candle(
+          start,
+          BigDecimal.valueOf(open),
+          BigDecimal.valueOf(high),
+          BigDecimal.valueOf(low),
+          BigDecimal.valueOf(close),
+          volume);
     }
   }
 }
