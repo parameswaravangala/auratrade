@@ -199,40 +199,71 @@ function OrderActivity({ orders }: { orders: PaperOrder[] }) {
 function Overview({ view }: { view: PaperAccountView }) {
   const a = view.account;
   const s = summarise(view);
+  const last = view.equity.at(-1);
+  const openRisk = view.positions.reduce((total, p) => total + Math.max(0, riskToStop(p)), 0);
+  const invested = view.positions.reduce((total, p) => total + p.entryPrice * p.quantity + p.entryCosts, 0);
+  const cashPct = s.equity > 0 ? (a.cash / s.equity) * 100 : 0;
+  const investedPct = s.equity > 0 ? (invested / s.equity) * 100 : 0;
+  const riskPct = a.initialCapital > 0 ? (openRisk / a.initialCapital) * 100 : 0;
   const days = view.equity.map((e) => ({ ...e, benchmark: null }));
   return (
-    <div className="grid gap-4 px-4 pt-3 pb-4">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5" aria-label="Account numbers">
-        <Stat
-          name="Equity"
-          value={formatPrice(s.equity)}
-          sub={s.asOf ? `at the ${s.asOf} close` : "no session processed yet"}
-        />
-        <Stat
-          name="Since start"
-          value={formatSigned(s.returnPct, 2)}
-          cls={tone(s.returnPct)}
-          sub={`from ${formatPrice(a.initialCapital)} on ${a.startedOn}`}
-        />
-        <Stat name="Cash" value={formatPrice(a.cash)} sub={`${formatPrice(s.invested)} invested`} />
-        <Stat
-          name="Positions"
-          value={`${String(s.openPositions)} / ${String(a.maxPositions)}`}
-          sub={`${String(view.proposed.length)} orders awaiting you`}
-        />
-        <Stat
-          name="Sessions recorded"
-          value={formatInt(view.equity.length)}
-          sub="equity marked at each close"
-        />
+    <div className="grid gap-4 px-4 pt-4 pb-4">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Portfolio summary">
+        <div className="rounded-xl border border-line bg-s2/60 p-3">
+          <div className="flex items-center justify-between gap-2"><span className="text-[10px] uppercase tracking-[.12em] text-tx3">Net liquidation value</span><span className="tag tag-b">PAPER</span></div>
+          <div className="num mt-2 text-2xl font-semibold tracking-tight text-tx">{formatPrice(s.equity)}</div>
+          <div className="mt-1 text-[10px] text-tx3">{last ? `Marked at ${last.date} close` : "Awaiting first account valuation"}</div>
+        </div>
+        <div className="rounded-xl border border-line bg-s2/60 p-3">
+          <div className="text-[10px] uppercase tracking-[.12em] text-tx3">Total return</div>
+          <div className={clsx("num mt-2 text-2xl font-semibold tracking-tight", tone(s.returnPct))}>{formatSigned(s.returnPct, 2)}%</div>
+          <div className="mt-1 text-[10px] text-tx3">Since inception · capital {formatPrice(a.initialCapital)}</div>
+        </div>
+        <div className="rounded-xl border border-line bg-s2/60 p-3">
+          <div className="text-[10px] uppercase tracking-[.12em] text-tx3">Available cash</div>
+          <div className="num mt-2 text-2xl font-semibold tracking-tight text-tx">{formatPrice(a.cash)}</div>
+          <div className="mt-1 text-[10px] text-tx3">{cashPct.toFixed(1)}% of marked equity</div>
+        </div>
+        <div className="rounded-xl border border-line bg-s2/60 p-3">
+          <div className="text-[10px] uppercase tracking-[.12em] text-tx3">Deployed at entry</div>
+          <div className="num mt-2 text-2xl font-semibold tracking-tight text-tx">{formatPrice(invested)}</div>
+          <div className="mt-1 text-[10px] text-tx3">{view.positions.length} open positions · {investedPct.toFixed(1)}% of marked equity</div>
+        </div>
       </div>
-      {view.proposed.length > 0 && (
-        <Link to="/approvals" search={{ account: a.id }} className="text-xs text-a hover:underline">
-          {view.proposed.length} proposed {view.proposed.length === 1 ? "order waits" : "orders wait"} for
-          your decision →
-        </Link>
-      )}
 
+      <div className="grid gap-3 xl:grid-cols-[minmax(0,1.35fr)_minmax(280px,.65fr)]">
+        <section className="rounded-xl border border-line bg-s2/30 p-3" aria-label="Capital allocation">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div><h3 className="m-0 text-xs font-semibold text-tx">Capital allocation</h3><p className="m-0 mt-1 text-[10px] text-tx3">Entry-cost basis versus available cash</p></div>
+            <span className="text-[10px] text-tx3">Account limit {formatPrice(a.initialCapital)}</span>
+          </div>
+          <div className="mt-4 flex h-3 overflow-hidden rounded-full bg-s3" role="img" aria-label={`Cash ${cashPct.toFixed(1)} percent; deployed ${investedPct.toFixed(1)} percent`}>
+            <div className="bg-a transition-all" style={{ width: `${Math.max(0, Math.min(100, investedPct))}%` }} />
+            <div className="bg-up/70 transition-all" style={{ width: `${Math.max(0, Math.min(100 - investedPct, cashPct))}%` }} />
+          </div>
+          <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-[11px]">
+            <span className="inline-flex items-center gap-2 text-tx2"><i className="h-2 w-2 rounded-sm bg-a" /> Deployed <b className="num font-medium text-tx">{formatPrice(invested)}</b></span>
+            <span className="inline-flex items-center gap-2 text-tx2"><i className="h-2 w-2 rounded-sm bg-up/70" /> Cash <b className="num font-medium text-tx">{formatPrice(a.cash)}</b></span>
+          </div>
+        </section>
+        <section className="rounded-xl border border-line bg-s2/30 p-3" aria-label="Portfolio risk">
+          <div className="flex items-center justify-between gap-2"><h3 className="m-0 text-xs font-semibold text-tx">Open risk to stops</h3><span className="tag tag-w">{riskPct.toFixed(2)}% of capital</span></div>
+          <div className="num mt-3 text-xl font-semibold text-tx">{formatPrice(openRisk)}</div>
+          <div className="mt-2 h-2 overflow-hidden rounded-full bg-s3"><div className="h-full rounded-full bg-dn/80" style={{ width: `${Math.max(0, Math.min(100, riskPct / Math.max(a.riskPerTrade * 100, 1) * 100))}%` }} /></div>
+          <div className="mt-2 flex justify-between gap-2 text-[10px] text-tx3"><span>{view.positions.length} active positions</span><span>Limit {a.maxPositions}</span></div>
+        </section>
+      </div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <MiniMetric label="Open positions" value={`${view.positions.length} / ${a.maxPositions}`} />
+        <MiniMetric label="Risk / trade" value={`${(a.riskPerTrade * 100).toFixed(2)}% of equity`} />
+        <MiniMetric label="Pending decisions" value={formatInt(view.proposed.length)} />
+        <MiniMetric label="Sessions recorded" value={formatInt(view.equity.length)} />
+      </div>
+      <div className="rounded-lg border border-line/80 bg-s2/30 px-3 py-2 text-[10px] leading-relaxed text-tx3">
+        Live market value, unrealised P&amp;L and day P&amp;L are intentionally not estimated here: the current paper-account API supplies entry prices and end-of-session equity, but no live quote valuation. These fields will appear when the shared quote stream is connected to the portfolio API.
+      </div>
+      {view.proposed.length > 0 && <Link to="/approvals" search={{ account: a.id }} className="text-xs text-a hover:underline">{view.proposed.length} proposed {view.proposed.length === 1 ? "order waits" : "orders wait"} for your decision →</Link>}
+      {days.length >= 2 && <div className="rounded-xl border border-line bg-s2/20 px-3 pt-3 pb-2"><div className="mb-2 flex items-center justify-between"><h3 className="m-0 text-xs font-semibold text-tx">Portfolio equity curve</h3><span className="text-[10px] text-tx3">{days.length} sessions</span></div><div className="h-[210px]"><EquityChart days={days} /></div></div>}
     </div>
   );
 }
@@ -240,48 +271,32 @@ function Overview({ view }: { view: PaperAccountView }) {
 function Positions({ view }: { view: PaperAccountView }) {
   if (view.positions.length === 0) return <Empty title="No open positions" />;
   const maxHold = view.account.maxHoldSessions;
+  const totalInvested = view.positions.reduce((total, p) => total + p.entryPrice * p.quantity + p.entryCosts, 0);
+  const totalRisk = view.positions.reduce((total, p) => total + Math.max(0, riskToStop(p)), 0);
   return (
-    <div className="overflow-x-auto px-4 pt-2 pb-4">
-      <table className="w-full border-collapse text-xs" aria-label="Open positions">
-        <thead>
-          <tr className="text-left text-[11px] text-tx3">
-            <Th>Share</Th>
-            <Th right>Qty</Th>
-            <Th>Entered</Th>
-            <Th right>Entry</Th>
-            <Th right>Stop</Th>
-            <Th right>Risk to stop</Th>
-            <Th right>Held</Th>
-          </tr>
-        </thead>
-        <tbody>
-          {view.positions.map((p) => (
-            <tr key={p.instrumentId} className="border-t border-line">
-              <td className="py-1.5">
-                <Link
-                  to="/dossier"
-                  search={{ symbol: p.symbol }}
-                  className="num font-semibold text-tx hover:text-a"
-                >
-                  {p.symbol}
-                </Link>
-              </td>
-              <Td>{formatInt(p.quantity)}</Td>
-              <td className="num text-tx2">{p.entryDate}</td>
-              <Td>{formatPrice(p.entryPrice)}</Td>
-              <Td>{formatPrice(p.stopPrice)}</Td>
-              <Td>{formatPrice(riskToStop(p))}</Td>
-              <Td>
-                {p.sessionsHeld} / {maxHold}
-              </Td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="mt-2 mb-0 text-[11px] text-tx3">
-        Stops are checked at the close: a low at or below the stop proposes a sell for the next open, so the
-        exit is usually worse than the stop (ADR 0024).
-      </p>
+    <div className="min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
+        <div><div className="text-xs font-semibold text-tx">Current holdings</div><div className="mt-1 text-[10px] text-tx3">Entry-cost basis · {view.positions.length} active {view.positions.length === 1 ? "position" : "positions"}</div></div>
+        <div className="flex gap-4 text-right"><div><div className="text-[9px] uppercase tracking-wider text-tx3">Invested</div><div className="num text-xs font-semibold text-tx">{formatPrice(totalInvested)}</div></div><div><div className="text-[9px] uppercase tracking-wider text-tx3">Risk to stops</div><div className="num text-xs font-semibold text-dn">{formatPrice(totalRisk)}</div></div></div>
+      </div>
+      <div className="overflow-x-auto px-4 pt-2 pb-3">
+        <table className="w-full min-w-[760px] border-collapse text-xs" aria-label="Open positions">
+          <thead><tr className="border-b border-line text-left text-[10px] uppercase tracking-wider text-tx3">
+            <Th>Instrument</Th><Th right>Qty</Th><Th>Entry date</Th><Th right>Avg. entry</Th><Th right>Invested</Th><Th right>Stop loss</Th><Th right>Risk</Th><Th right>Holding</Th>
+          </tr></thead>
+          <tbody>{view.positions.map((p) => {
+            const deployed = p.entryPrice * p.quantity + p.entryCosts;
+            const risk = Math.max(0, riskToStop(p));
+            return <tr key={p.instrumentId} className="border-b border-line/70 transition-colors hover:bg-s2/50">
+              <td className="py-2.5"><Link to="/dossier" search={{ symbol: p.symbol }} className="font-semibold text-tx hover:text-a">{p.symbol}</Link><div className="mt-0.5 text-[9px] text-tx3">NSE · CASH</div></td>
+              <Td>{formatInt(p.quantity)}</Td><td className="num text-tx2">{p.entryDate}</td><Td>{formatPrice(p.entryPrice)}</Td><Td>{formatPrice(deployed)}</Td><Td>{formatPrice(p.stopPrice)}</Td><Td cls="text-dn">{formatPrice(risk)}</Td><Td>{p.sessionsHeld} / {maxHold} sessions</Td>
+            </tr>;
+          })}</tbody>
+        </table>
+      </div>
+      <div className="mx-4 mb-3 rounded-lg border border-line/80 bg-s2/30 px-3 py-2 text-[10px] leading-relaxed text-tx3">
+        Stop risk is calculated from entry price to stop price before slippage, costs and overnight gaps. Live LTP, market value and unrealised P&amp;L will be shown once portfolio positions consume the shared Upstox quote stream; no stale or synthetic prices are displayed.
+      </div>
     </div>
   );
 }
