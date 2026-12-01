@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -89,10 +90,10 @@ public final class UpstoxIntradayCandleRecovery implements SmartLifecycle {
       JsonNode response =
           http.get()
               .uri(
-              URI.create(
-                  "https://api.upstox.com/v3/historical-candle/intraday/"
-                      + encodedKey
-                      + "/minutes/1"))
+                  URI.create(
+                      "https://api.upstox.com/v3/historical-candle/intraday/"
+                          + encodedKey
+                          + "/minutes/1"))
               .header("Authorization", "Bearer " + token)
               .header("Accept", "application/json")
               .retrieve()
@@ -101,10 +102,9 @@ public final class UpstoxIntradayCandleRecovery implements SmartLifecycle {
       if (rows == null || !rows.isArray() || rows.isEmpty()) return;
 
       Instant currentMinute =
-          clock
-              .instant()
+          clock.instant()
               .atZone(MarketZones.IST)
-              .truncatedTo(java.time.temporal.ChronoUnit.MINUTES)
+              .truncatedTo(ChronoUnit.MINUTES)
               .toInstant();
       List<Candle> recovered = new ArrayList<>();
       for (JsonNode row : rows) {
