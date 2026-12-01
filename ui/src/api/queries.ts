@@ -35,6 +35,7 @@ import {
   StrategyLifecycles,
   IntradayOpportunities,
   OpportunityContextBundle,
+  FeedMonitorStatus,
 } from "./schemas";
 
 export const JOBS = ["instrument-master", "eod-candles"] as const;
@@ -535,6 +536,18 @@ export function useIntradayOpportunityContext(id: number | null) {
       getJson(`/api/v1/opportunities/intraday/${id}/context`, OpportunityContextBundle, { signal }),
     enabled: id !== null,
     staleTime: 30_000,
+    retry: false,
+  });
+}
+
+
+/** WebSocket, tick-reception and candle-persistence health; deliberately polled separately. */
+export function useFeedMonitorStatus() {
+  return useQuery({
+    queryKey: ["marketdata", "feed-status"] as const,
+    queryFn: ({ signal }) =>
+      getJson("/api/v1/marketdata/feed-status", FeedMonitorStatus, { signal }),
+    refetchInterval: 3_000,
     retry: false,
   });
 }
