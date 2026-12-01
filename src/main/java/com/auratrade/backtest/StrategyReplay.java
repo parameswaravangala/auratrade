@@ -70,7 +70,12 @@ final class StrategyReplay {
       if (e.status() == EvaluationStatus.PASSED) {
         out.add(
             new PlanPortfolioSimulator.Signal(
-                date, share.instrumentId(), share.symbol(), e.plan().orElseThrow(), e.score()));
+                date,
+                share.instrumentId(),
+                share.symbol(),
+                e.plan().orElseThrow(),
+                e.score(),
+                SignalFeatures.capture(share, i, benchmark, benchIndex.get(date), e.score())));
       }
     }
     return out;

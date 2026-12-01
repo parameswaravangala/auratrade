@@ -6,6 +6,7 @@ import com.auratrade.marketdata.CandleSeriesReader.Series;
 import com.auratrade.marketdata.Interval;
 import com.auratrade.marketdata.MarketDataProvider;
 import com.auratrade.marketdata.TradingCalendar;
+import com.auratrade.platform.jobs.ExecutionJobService;
 import com.auratrade.screener.Screen;
 import com.auratrade.screener.ScreenerService;
 import java.math.BigDecimal;
@@ -24,6 +25,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -109,11 +111,24 @@ public class PortfolioSimulationService {
       int candidateShares) {}
 
   public Report run(Request r) {
+    return run(r, null);
+  }
+
+  /** Same portfolio simulation with optional truthful progress reporting for a background job. */
+  public Report run(Request r, ExecutionJobService.Reporter progress) {
     if (r.to().isBefore(r.from()) || r.maxPositions() < 1 || r.initialCapital().signum() <= 0) {
       throw new IllegalArgumentException("check from, to, maxPositions and initialCapital");
     }
     long started = System.nanoTime();
-    Prepared p = prepare(r.screen(), r.from(), r.to(), r.maxPositions() * 3);
+    Prepared p = prepare(r.screen(), r.from(), r.to(), r.maxPositions() * 3, progress);
+    if (progress != null) {
+      progress.stage(
+          "portfolio-simulation",
+          "Simulate portfolio and calculate metrics",
+          4,
+          p.sessions().size());
+      progress.checkCancelled();
+    }
     var settings =
         new PortfolioSimulator.Settings(
             r.initialCapital(),
@@ -128,13 +143,23 @@ public class PortfolioSimulationService {
             r.regimeFilter());
     var outcome =
         PortfolioSimulator.run(
-            p.sessions(), p.prices(), p.signalsByDate(), p.benchmark(), settings);
+            p.sessions(), p.prices(), p.signalsByDate(), p.benchmark(), settings, progress);
     var summary = PortfolioMetrics.of(outcome, r.initialCapital());
     return report(r, p, outcome, summary, started);
   }
 
   public Prepared prepare(
       String screenName, LocalDate from, LocalDate requestedTo, int keepPerDay) {
+    return prepare(screenName, from, requestedTo, keepPerDay, null);
+  }
+
+  public Prepared prepare(
+      String screenName,
+      LocalDate from,
+      LocalDate requestedTo,
+      int keepPerDay,
+      ExecutionJobService.Reporter progress) {
+    if (progress != null) progress.stage("prepare", "Prepare historical data", 1, 1);
     Screen screen =
         screener.definitions().stream()
             .filter(s -> s.name().equals(screenName))
@@ -153,13 +178,20 @@ public class PortfolioSimulationService {
                 () -> new IllegalStateException("load " + screener.benchmark() + " first"));
     List<LocalDate> sessions = calendar.tradingDaysBetween(from, to);
     Set<LocalDate> dates = new HashSet<>(sessions);
+    if (progress != null) {
+      progress.progress(1, 1, "Loaded benchmark and " + sessions.size() + " trading sessions");
+      int totalShares = reader.countShares(screener.series());
+      progress.stage("signal-replay", "Replay signals across the share universe", 2, totalShares);
+    }
 
     // Pass 1: signals, keeping the best few per day.
     List<Signal> all = Collections.synchronizedList(new ArrayList<>());
     parallelOverShares(
         source,
         latest,
-        share -> all.addAll(ScreenReplay.signals(share, bench, screen, dates, screener::guard)));
+        share -> all.addAll(ScreenReplay.signals(share, bench, screen, dates, screener::guard)),
+        progress);
+    if (progress != null) progress.checkCancelled();
     int keep = keepPerDay;
     Map<LocalDate, List<Signal>> byDate = new TreeMap<>();
     all.stream()
@@ -181,14 +213,31 @@ public class PortfolioSimulationService {
             .collect(Collectors.toSet());
 
     // Pass 2: compact prices for candidates only.
+    if (progress != null) {
+      progress.stage("candidate-bars", "Load candidate price histories", 3, candidates.size());
+    }
     Map<Long, PriceTable> prices = new HashMap<>();
+    AtomicInteger loaded = new AtomicInteger();
     reader.forEachInstrument(
         source,
         Interval.DAY,
         latest,
         HISTORY,
         new ArrayList<>(candidates),
-        s -> prices.put(s.instrumentId(), new PriceTable(s.symbol(), s.candles())));
+        s -> {
+          if (progress != null) progress.checkCancelled();
+          prices.put(s.instrumentId(), new PriceTable(s.symbol(), s.candles()));
+          if (progress != null) {
+            int done = loaded.incrementAndGet();
+            progress.progress(
+                done,
+                candidates.size(),
+                "Loaded candidate history " + done + " of " + candidates.size());
+          }
+        });
+    if (progress != null && candidates.isEmpty()) {
+      progress.progress(1, 1, "No candidate price histories were required");
+    }
     PriceTable benchTable = new PriceTable(bench.symbol(), bench.candles());
     return new Prepared(screenName, sessions, prices, byDate, benchTable, candidates.size());
   }
@@ -236,11 +285,16 @@ public class PortfolioSimulationService {
   }
 
   private void parallelOverShares(
-      String source, LocalDate latest, java.util.function.Consumer<Series> work) {
+      String source,
+      LocalDate latest,
+      java.util.function.Consumer<Series> work,
+      com.auratrade.platform.jobs.ExecutionJobService.Reporter progress) {
     int threads = Math.max(1, Runtime.getRuntime().availableProcessors());
     Semaphore inFlight = new Semaphore(threads * 2);
     ExecutorService pool = Executors.newFixedThreadPool(threads);
     Map<String, String> errors = new ConcurrentHashMap<>();
+    AtomicInteger completed = new AtomicInteger();
+    int total = progress == null ? 0 : reader.countShares(screener.series());
     try {
       reader.forEachShare(
           source,
@@ -252,11 +306,20 @@ public class PortfolioSimulationService {
             inFlight.acquireUninterruptibly();
             pool.execute(() -> {
               try {
+                if (progress != null) progress.checkCancelled();
                 work.accept(share);
               } catch (RuntimeException e) {
+                if (progress != null) progress.checkCancelled();
                 errors.put(share.symbol(), e.toString());
               } finally {
-                inFlight.release();
+                try {
+                  if (progress != null) {
+                    int done = completed.incrementAndGet();
+                    progress.progress(done, total, "Processed share " + done + " of " + total);
+                  }
+                } finally {
+                  inFlight.release();
+                }
               }
             });
           });
@@ -271,6 +334,7 @@ public class PortfolioSimulationService {
         throw new IllegalStateException("simulation interrupted", e);
       }
     }
+    if (progress != null) progress.checkCancelled();
     if (!errors.isEmpty()) {
       log.warn(
           "Signal replay skipped {} shares, for example {}",

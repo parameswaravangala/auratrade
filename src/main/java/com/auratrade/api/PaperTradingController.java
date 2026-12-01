@@ -108,6 +108,12 @@ class PaperTradingController {
     return repo.trades(id);
   }
 
+  /** Point-in-time entry evidence for BUY proposals, linked to closed trades when available. */
+  @GetMapping("/accounts/{id}/signal-snapshots")
+  List<PaperRepository.SignalSnapshot> signalSnapshots(@PathVariable long id) {
+    return repo.signalSnapshots(id);
+  }
+
   /**
    * @param quantity optional, BUY only: 1 up to the proposed quantity
    * @param limitPrice optional: most to pay on a BUY, least to accept on a SELL

@@ -3,6 +3,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  redirect,
   type RouterHistory,
 } from "@tanstack/react-router";
 import { z } from "zod";
@@ -17,7 +18,9 @@ import { ComingSoon } from "@/features/coming/ComingSoon";
 import { Dossier } from "@/features/dossier/Dossier";
 import { ApprovalQueue } from "@/features/paper/ApprovalQueue";
 import { PaperPortfolio } from "@/features/paper/PaperPortfolio";
-import { PlaybookLab } from "@/features/playbooks/PlaybookLab";
+import { BacktestStudio } from "@/features/backtest/BacktestStudio";
+import { StrategyCreationStudio } from "@/features/strategy-create/StrategyCreationStudio";
+import { StrategyIntelligenceLab } from "@/features/strategy-lab/StrategyIntelligenceLab";
 import { RANGES, type RangeKey } from "@/lib/candles";
 
 const rootRoute = createRootRoute({ component: Shell });
@@ -60,7 +63,7 @@ const playbooksRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/playbooks",
   validateSearch: (s) => PlaybookSearch.parse(s),
-  component: PlaybookLab,
+  component: BacktestStudio,
 });
 
 const PaperSearch = z.object({ account: z.coerce.number().int().positive().optional().catch(undefined) });
@@ -83,6 +86,21 @@ const scannerRoute = createRoute({
   component: StockScanner,
 });
 const gatesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/gates", component: StrategyGate });
+const strategyLabRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/strategy-lab",
+  component: StrategyIntelligenceLab,
+});
+const strategyDecisionsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/strategy-decisions",
+  beforeLoad: () => redirect({ to: "/strategy-lab", replace: true }),
+});
+const strategyCreateRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/strategy-create",
+  component: StrategyCreationStudio,
+});
 
 const calendarRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -106,6 +124,9 @@ const routeTree = rootRoute.addChildren([
   calendarRoute,
   scannerRoute,
   gatesRoute,
+  strategyLabRoute,
+  strategyDecisionsRoute,
+  strategyCreateRoute,
   aboutRoute,
 ]);
 

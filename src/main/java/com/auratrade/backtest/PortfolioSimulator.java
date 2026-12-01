@@ -1,6 +1,7 @@
 package com.auratrade.backtest;
 
 import com.auratrade.indicators.Indicators;
+import com.auratrade.platform.jobs.ExecutionJobService;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
@@ -31,7 +32,17 @@ final class PortfolioSimulator {
   static final BigDecimal MAX_GAP = new BigDecimal("0.40");
 
   /** One candidate entry: signalled at the close of {@code date}. */
-  record Signal(LocalDate date, long instrumentId, String symbol, BigDecimal score) {}
+  record Signal(
+      LocalDate date,
+      long instrumentId,
+      String symbol,
+      BigDecimal score,
+      String screen,
+      SignalFeatures features) {
+    Signal(LocalDate date, long instrumentId, String symbol, BigDecimal score) {
+      this(date, instrumentId, symbol, score, "UNKNOWN", null);
+    }
+  }
 
   record Settings(
       BigDecimal initialCapital,
@@ -58,7 +69,10 @@ final class PortfolioSimulator {
       String exitReason,
       int sessionsHeld,
       BigDecimal costs,
-      BigDecimal netPnl) {}
+      BigDecimal netPnl,
+      LocalDate signalDate,
+      String screen,
+      SignalFeatures signalFeatures) {}
 
   record Day(
       LocalDate date, BigDecimal equity, BigDecimal cash, int positions, BigDecimal benchmark) {}
@@ -73,6 +87,7 @@ final class PortfolioSimulator {
     final BigDecimal stop;
     final LocalDate entryDate;
     final BigDecimal entryCost;
+    final Signal signal;
     int sessions;
 
     Position(
@@ -82,7 +97,8 @@ final class PortfolioSimulator {
         BigDecimal entry,
         BigDecimal stop,
         LocalDate d,
-        BigDecimal cost) {
+        BigDecimal cost,
+        Signal signal) {
       this.id = id;
       this.symbol = symbol;
       this.qty = qty;
@@ -90,6 +106,7 @@ final class PortfolioSimulator {
       this.stop = stop;
       this.entryDate = d;
       this.entryCost = cost;
+      this.signal = signal;
     }
   }
 
@@ -101,6 +118,16 @@ final class PortfolioSimulator {
       Map<LocalDate, List<Signal>> signalsByDate,
       PriceTable benchmark,
       Settings s) {
+    return run(sessions, prices, signalsByDate, benchmark, s, null);
+  }
+
+  static Outcome run(
+      List<LocalDate> sessions,
+      Map<Long, PriceTable> prices,
+      Map<LocalDate, List<Signal>> signalsByDate,
+      PriceTable benchmark,
+      Settings s,
+      ExecutionJobService.Reporter progress) {
     BigDecimal cash = s.initialCapital();
     Map<Long, Position> open = new LinkedHashMap<>();
     List<Trade> trades = new ArrayList<>();
@@ -111,6 +138,13 @@ final class PortfolioSimulator {
     BigDecimal benchBase = null;
 
     for (int d = 0; d < sessions.size(); d++) {
+      if (progress != null && (d % 10 == 0 || d == sessions.size() - 1)) {
+        progress.checkCancelled();
+        progress.progress(
+            d + 1,
+            sessions.size(),
+            "Simulated trading session " + (d + 1) + " of " + sessions.size());
+      }
       LocalDate today = sessions.get(d);
 
       // 1. Exits.
@@ -165,7 +199,10 @@ final class PortfolioSimulator {
                   reason,
                   p.sessions,
                   cost.add(p.entryCost),
-                  pnl.setScale(2, RoundingMode.HALF_UP)));
+                  pnl.setScale(2, RoundingMode.HALF_UP),
+                  p.signal.date(),
+                  p.signal.screen(),
+                  p.signal.features()));
           it.remove();
         }
       }
@@ -222,7 +259,7 @@ final class PortfolioSimulator {
           totalCosts = totalCosts.add(cost);
           open.put(
               sig.instrumentId(),
-              new Position(sig.instrumentId(), sig.symbol(), qty, entry, stop, today, cost));
+              new Position(sig.instrumentId(), sig.symbol(), qty, entry, stop, today, cost, sig));
         }
       }
 
@@ -281,7 +318,10 @@ final class PortfolioSimulator {
                 "END",
                 p.sessions,
                 cost.add(p.entryCost),
-                pnl.setScale(2, RoundingMode.HALF_UP)));
+                pnl.setScale(2, RoundingMode.HALF_UP),
+                p.signal.date(),
+                p.signal.screen(),
+                p.signal.features()));
       }
     }
     return new Outcome(trades, days, totalCosts.setScale(2, RoundingMode.HALF_UP));

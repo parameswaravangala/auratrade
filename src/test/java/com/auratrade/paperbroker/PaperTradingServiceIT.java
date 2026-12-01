@@ -87,7 +87,8 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
   @BeforeEach
   void setUp() {
     jdbc.sql(
-            "truncate paper_review, paper_equity, paper_trade, paper_position, paper_order, paper_account,"
+            "truncate paper_review, paper_equity, paper_signal_snapshot, paper_trade, "
+                + "paper_position, paper_order, paper_account,"
                 + " candle, backfill_item, backfill_request, instrument_alias,"
                 + " instrument_provider_key, instrument restart identity")
         .update();
@@ -150,6 +151,29 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     assertThat(buy.side()).isEqualTo("BUY");
     assertThat(buy.fillDate()).isEqualTo(n1);
     assertThat(buy.stopPrice()).isLessThan(new BigDecimal("105"));
+    var snapshot =
+        jdbc.sql(
+                """
+                select schema_version, signal_date, fill_date, payload
+                from paper_signal_snapshot where paper_order_id = :order
+                """)
+            .param("order", buy.id())
+            .query((rs, n) ->
+                new Object[] {
+                  rs.getString(1),
+                  rs.getObject(2, LocalDate.class),
+                  rs.getObject(3, LocalDate.class),
+                  rs.getString(4)
+                })
+            .single();
+    assertThat(snapshot[0]).isEqualTo("ohlcv-v1");
+    assertThat(snapshot[1]).isEqualTo(d);
+    assertThat(snapshot[2]).isEqualTo(n1);
+    assertThat(snapshot[3].toString()).contains("rsi14", "volumeRatio20", "marketRegime");
+    var persistedSnapshot = repo.signalSnapshots(acc.id()).get(0);
+    assertThat(persistedSnapshot.orderId()).isEqualTo(buy.id());
+    assertThat(persistedSnapshot.schemaVersion()).isEqualTo("ohlcv-v1");
+    assertThat(persistedSnapshot.tradeId()).isNull();
 
     // Too late: after 09:15 IST on the fill date the window is closed.
     assertThatThrownBy(() -> at(ist(n1, 9, 15)).decide(buy.id(), true, "param", null))
@@ -192,6 +216,15 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
         new BigDecimal("95").multiply(new BigDecimal("0.9995")).setScale(4, RoundingMode.HALF_UP);
     assertThat(trade.exitPrice()).isEqualByComparingTo(exit);
     assertThat(trade.exitReason()).isEqualTo("STOP");
+    Long linkedTrade =
+        jdbc.sql("select paper_trade_id from paper_signal_snapshot where paper_order_id = :order")
+            .param("order", buy.id())
+            .query(Long.class)
+            .single();
+    assertThat(linkedTrade).isEqualTo(trade.id());
+    var linkedSnapshot = repo.signalSnapshots(acc.id()).get(0);
+    assertThat(linkedSnapshot.tradeId()).isEqualTo(trade.id());
+    assertThat(linkedSnapshot.linkedAt()).isNotNull();
     BigDecimal proceeds =
         exit.multiply(BigDecimal.valueOf(position.quantity())).setScale(2, RoundingMode.HALF_UP);
     BigDecimal sellCost = CostModel.zerodhaDelivery().sellCost(proceeds);
@@ -218,6 +251,8 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     assertThat(r.filled()).isZero();
     assertThat(repo.positions(acc.id())).isEmpty();
     assertThat(repo.orders(acc.id(), "EXPIRED", 10)).hasSize(1);
+    assertThat(repo.signalSnapshots(acc.id())).hasSize(1);
+    assertThat(repo.signalSnapshots(acc.id()).get(0).tradeId()).isNull();
   }
 
   private PaperRepository.Order proposedBuy() {
@@ -426,6 +461,8 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
 
     assertThat(repo.positions(acc.id())).isEmpty();
     assertThat(repo.order(buy.id()).orElseThrow().status()).isEqualTo("REJECTED");
+    assertThat(repo.signalSnapshots(acc.id())).hasSize(1);
+    assertThat(repo.signalSnapshots(acc.id()).get(0).tradeId()).isNull();
   }
 
   @Test

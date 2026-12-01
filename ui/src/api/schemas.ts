@@ -391,6 +391,21 @@ export const PaperTrade = z.object({
 export type PaperTrade = z.infer<typeof PaperTrade>;
 export const PaperTrades = z.array(PaperTrade);
 
+/** Immutable point-in-time features captured when a paper BUY proposal is created. */
+export const PaperSignalSnapshot = z.object({
+  orderId: z.number(),
+  instrumentId: z.number(),
+  signalDate: isoDate,
+  fillDate: isoDate,
+  capturedAt: z.string(),
+  schemaVersion: z.string(),
+  payload: z.string(),
+  tradeId: z.number().nullable(),
+  linkedAt: z.string().nullable(),
+});
+export type PaperSignalSnapshot = z.infer<typeof PaperSignalSnapshot>;
+export const PaperSignalSnapshots = z.array(PaperSignalSnapshot);
+
 /** com.auratrade.marketdata.DataFreshnessService.Lag: latestSession and sessionsBehind are null when unknown. */
 export const FreshnessLag = z.object({
   symbol: z.string(),
@@ -508,6 +523,45 @@ export type SelectionView = z.infer<typeof SelectionView>;
 export type SelectionCandidate = z.infer<typeof SelectionCandidate>;
 export type SelectionEvaluation = z.infer<typeof SelectionEvaluation>;
 
+/** Reusable long-running execution job snapshot and SSE event envelope. */
+export const ExecutionStage = z.object({
+  id: z.string(),
+  name: z.string(),
+  sequence: z.number().int(),
+  status: z.enum(["pending", "running", "completed", "failed", "skipped"]),
+  completed: z.number().int(),
+  total: z.number().int(),
+  message: z.string().nullable(),
+  startedAt: instant.nullable(),
+  finishedAt: instant.nullable(),
+});
+export const ExecutionJob = z.object({
+  id: z.uuid(),
+  type: z.string(),
+  displayName: z.string(),
+  status: z.enum(["QUEUED", "RUNNING", "COMPLETED", "FAILED", "CANCELLED"]),
+  stages: z.array(ExecutionStage),
+  currentStageId: z.string().nullable(),
+  progressCompleted: z.number().int(),
+  progressTotal: z.number().int(),
+  message: z.string().nullable(),
+  result: z.unknown().nullable(),
+  error: z.string().nullable(),
+  createdAt: instant,
+  startedAt: instant.nullable(),
+  finishedAt: instant.nullable(),
+});
+export type ExecutionJob = z.infer<typeof ExecutionJob>;
+export const ExecutionJobEvent = z.object({
+  eventId: z.number().int(),
+  jobId: z.uuid(),
+  type: z.string(),
+  timestamp: instant,
+  job: ExecutionJob,
+});
+export type ExecutionJobEvent = z.infer<typeof ExecutionJobEvent>;
+
+export const ExecutionJobCancel = z.object({ cancellationRequested: z.boolean() });
 /** GateController View (GET /dev/strategies/{id}/gate) */
 const GateMetrics = z.object({
   trades: z.number().int(),
@@ -516,6 +570,82 @@ const GateMetrics = z.object({
   profitFactor: z.number().nullable(),
   totalNet: z.number(),
 });
+const FailureCohort = z.object({
+  label: z.string(),
+  trades: z.number().int(),
+  winners: z.number().int(),
+  winRate: z.number(),
+  totalNet: z.number(),
+  expectancy: z.number(),
+});
+const FailureTradeExample = z.object({
+  symbol: z.string(),
+  entryDate: isoDate,
+  exitDate: isoDate,
+  netPnl: z.number(),
+  exitReason: z.string(),
+  sessionsHeld: z.number().int(),
+  maePct: dec.optional(),
+  mfePct: dec.optional(),
+  invalidationRule: z.string().nullable().optional(),
+  invalidationObservedDate: isoDate.nullable().optional(),
+  invalidationLevel: dec.optional(),
+  invalidationClose: dec.optional(),
+  finalExitPrice: dec.optional(),
+  postExitReturns: z.array(z.object({
+    sessions: z.number().int(),
+    date: isoDate.nullable(),
+    close: dec,
+    returnPct: dec,
+    status: z.enum(["AVAILABLE", "MISSING_BAR", "INSUFFICIENT_HISTORY"]),
+  })).optional(),
+});
+const ExitPolicyCounterfactual = z.object({
+  policy: z.string(),
+  description: z.string(),
+  eligibleSignals: z.number().int(),
+  closedTrades: z.number().int(),
+  winners: z.number().int(),
+  winRate: z.number(),
+  totalNet: z.number(),
+  expectancy: z.number(),
+  profitFactor: z.number(),
+  maxDrawdownPct: z.number(),
+  oosStartEquity: z.number(),
+  finalEquity: z.number(),
+  averageOpenPositions: z.number(),
+  maxOpenPositions: z.number().int(),
+  positionLimit: z.number().int(),
+  openAtEnd: z.number().int(),
+  matchedTrades: z.number().int(),
+  matchedClosedTrades: z.number().int(),
+  matchedOpenAtEnd: z.number().int(),
+  matchedTotalNet: z.number(),
+  matchedExpectancy: z.number(),
+  matchedProfitFactor: z.number(),
+});
+const StrategyFailureDiagnostics = z.object({
+  trades: z.number().int(),
+  winners: z.number().int(),
+  losers: z.number().int(),
+  winRate: z.number(),
+  totalNet: z.number(),
+  expectancy: z.number(),
+  profitFactor: z.number(),
+  topFiveWinnerSharePct: z.number(),
+  byExitReason: z.array(FailureCohort),
+  byHoldingPeriod: z.array(FailureCohort),
+  byRsiAtSignal: z.array(FailureCohort).default([]),
+  byVolumeRatioAtSignal: z.array(FailureCohort).default([]),
+  byBreakoutExtensionAtSignal: z.array(FailureCohort).default([]),
+  byMarketRegimeAtSignal: z.array(FailureCohort).default([]),
+  byInvalidationRule: z.array(FailureCohort).default([]),
+  worstTrades: z.array(FailureTradeExample),
+  bestTrades: z.array(FailureTradeExample),
+  interpretationLimits: z.array(z.string()),
+  exitPolicyCounterfactuals: z.array(ExitPolicyCounterfactual).default([]),
+});
+
 export const GateView = z.object({
   strategy: z.string(),
   passed: z.boolean(),
@@ -537,5 +667,24 @@ export const GateView = z.object({
   settingCount: z.number().int(),
   defaultMaxDrawdown: z.number(),
   caveats: z.array(z.string()),
+  diagnostics: StrategyFailureDiagnostics.optional(),
 });
 export type GateView = z.infer<typeof GateView>;
+
+/** Persistent human approval and paper-trading registration lifecycle. */
+export const StrategyLifecycle = z.object({
+  id: z.uuid(),
+  strategyId: z.string(),
+  strategyRef: z.string(),
+  validationJobId: z.uuid(),
+  status: z.enum(["APPROVED", "PAPER_TRADING", "PAUSED", "RETIRED"]),
+  approvedBy: z.string(),
+  approvalNote: z.string(),
+  approvedAt: instant,
+  deployedBy: z.string().nullable(),
+  deploymentNote: z.string().nullable(),
+  deployedAt: instant.nullable(),
+  updatedAt: instant,
+});
+export type StrategyLifecycle = z.infer<typeof StrategyLifecycle>;
+export const StrategyLifecycles = z.array(StrategyLifecycle);

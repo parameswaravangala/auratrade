@@ -2,6 +2,7 @@ package com.auratrade.api;
 
 import com.auratrade.backtest.GateEvaluator;
 import com.auratrade.backtest.GateRunService;
+import com.auratrade.backtest.StrategyFailureAnalyzer;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -59,6 +60,7 @@ class GateDevController {
         r.settingsBeatingNifty(),
         r.settingCount(),
         r.defaultMaxDrawdown(),
+        run.diagnostics(),
         run.caveats());
   }
 
@@ -95,6 +97,7 @@ class GateDevController {
       int settingsBeatingNifty,
       int settingCount,
       BigDecimal defaultMaxDrawdown,
+      StrategyFailureAnalyzer.Report diagnostics,
       List<String> caveats) {}
 
   record CheckView(String name, boolean passed, String value, String threshold) {}
