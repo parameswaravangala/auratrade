@@ -23,6 +23,7 @@ import { BacktestStudio } from "@/features/backtest/BacktestStudio";
 import { StrategyCreationStudio } from "@/features/strategy-create/StrategyCreationStudio";
 import { StrategyIntelligenceLab } from "@/features/strategy-lab/StrategyIntelligenceLab";
 import { RANGES, type RangeKey } from "@/lib/candles";
+import { IntelligenceCenter } from "@/features/intelligence-center/IntelligenceCenter";
 
 const rootRoute = createRootRoute({ component: Shell });
 
@@ -81,6 +82,12 @@ const portfolioRoute = createRoute({
   component: PaperPortfolio,
 });
 
+const intelligenceCenterRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/intelligence-center",
+  component: IntelligenceCenter,
+});
+
 const opportunitiesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/opportunities",
@@ -122,6 +129,7 @@ const aboutRoute = createRoute({ getParentRoute: () => rootRoute, path: "/about"
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
+  intelligenceCenterRoute,
   dossierRoute,
   coming("/research"),
   playbooksRoute,
