@@ -36,15 +36,13 @@ public final class PaperLiveValuationService {
         positions.stream()
             .map(position -> {
               Quote quote = byInstrument.get(position.instrumentId());
-              String freshness =
-                  quote == null ? "UNAVAILABLE" : quote.stale() ? "STALE" : "LIVE";
+              String freshness = quote == null ? "UNAVAILABLE" : quote.stale() ? "STALE" : "LIVE";
               BigDecimal entry = position.entryPrice();
               BigDecimal invested =
                   entry
                       .multiply(BigDecimal.valueOf(position.quantity()))
                       .add(position.entryCosts());
-              BigDecimal ltp =
-                  quote == null ? null : BigDecimal.valueOf(quote.lastPrice());
+              BigDecimal ltp = quote == null ? null : BigDecimal.valueOf(quote.lastPrice());
               BigDecimal marketValue =
                   "LIVE".equals(freshness)
                       ? ltp.multiply(BigDecimal.valueOf(position.quantity()))
@@ -53,8 +51,7 @@ public final class PaperLiveValuationService {
               BigDecimal returnPct =
                   pnl == null || invested.signum() <= 0
                       ? null
-                      : pnl
-                          .multiply(BigDecimal.valueOf(100))
+                      : pnl.multiply(BigDecimal.valueOf(100))
                           .divide(invested, 4, RoundingMode.HALF_UP);
               return new PositionValuation(
                   position.instrumentId(),
