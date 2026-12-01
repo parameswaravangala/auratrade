@@ -130,7 +130,8 @@ export function useLoadCandles() {
   return useMutation({
     mutationFn: (v: { symbol: string; from: string; to: string }) =>
       getJson(
-        `/dev/marketdata/candles/load?symbol=${encodeURIComponent(v.symbol)}&interval=DAY&from=${v.from}&to=${v.to}`,
+        `/dev/marketdata/candles/load?symbol=${encodeURIComponent(v.symbol)}&interval=DAY&from=${v.from}` +
+          `&to=${v.to}`,
         IngestionResult,
         { method: "POST" },
       ),
@@ -430,7 +431,9 @@ export type PortfolioJobParams = {
   regime: boolean;
 };
 
-/** Submit a portfolio backtest; results and progress are delivered through the shared execution-job stream. */
+/**
+ * Submit a portfolio backtest; results and progress are delivered through the shared execution-job stream.
+ */
 export function useSubmitPortfolioJob() {
   return useMutation({
     mutationFn: (params: PortfolioJobParams) =>
