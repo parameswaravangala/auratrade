@@ -41,3 +41,11 @@
 .ic-stock-card:nth-child(5) .ic-stock-logo{background-position:68.9% 50.7%}
 .ic-stock-card:nth-child(n+6) .ic-stock-logo{background-image:none;font-size:13px}
 @media(max-width:1250px){.ic-overview{grid-template-columns:1fr 1.5fr 1fr;height:auto}.ic-middle{grid-template-columns:minmax(0,2.5fr) minmax(230px,1fr)}.ic-bottom{grid-template-columns:1fr}}
+
+
+/* Fine alignment against the supplied 1536 × 1024 master frame. */
+.ic-app{font-family:"Inter Variable",Inter,Arial,sans-serif}
+.ic-brand{padding-left:19px}
+.ic-topbar{padding-left:20px;padding-right:20px}
+.ic-main{padding-left:15px;padding-right:14px}
+.ic-mountain{mask-image:none}
