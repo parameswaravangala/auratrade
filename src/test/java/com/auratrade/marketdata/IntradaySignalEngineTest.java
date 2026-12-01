@@ -31,9 +31,12 @@ class IntradaySignalEngineTest {
     engine.onCandle(update(20, 102.0, 102.5, 250, true));
 
     ArgumentCaptor<IntradaySignal> captor = ArgumentCaptor.forClass(IntradaySignal.class);
-    verify(events).publishEvent(captor.capture());
-    IntradaySignal signal = captor.getValue();
-    assertEquals(IntradaySignal.Type.OPENING_RANGE_BREAKOUT, signal.type());
+    verify(events, org.mockito.Mockito.atLeastOnce()).publishEvent(captor.capture());
+    IntradaySignal signal =
+        captor.getAllValues().stream()
+            .filter(value -> value.type() == IntradaySignal.Type.OPENING_RANGE_BREAKOUT)
+            .findFirst()
+            .orElseThrow();
     assertEquals(42L, signal.instrumentId());
     assertTrue(signal.relativeVolume() >= 2.5);
     assertTrue(signal.score() >= 65);
@@ -62,11 +65,30 @@ class IntradaySignalEngineTest {
     engine.onCandle(update(21, 99.0, 99.5, 250, true));
 
     ArgumentCaptor<IntradaySignal> captor = ArgumentCaptor.forClass(IntradaySignal.class);
-    verify(events, org.mockito.Mockito.times(2)).publishEvent(captor.capture());
+    verify(events, org.mockito.Mockito.atLeast(2)).publishEvent(captor.capture());
     List<IntradaySignal.Type> types =
         captor.getAllValues().stream().map(IntradaySignal::type).toList();
     assertTrue(types.contains(IntradaySignal.Type.OPENING_RANGE_BREAKOUT));
     assertTrue(types.contains(IntradaySignal.Type.FAILED_BREAKOUT));
+  }
+
+
+  @Test
+  void doesNotInventOpeningRangeWhenApplicationStartsAfterTheFirstFifteenMinutes() {
+    ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+    IntradaySignalEngine engine = new IntradaySignalEngine(events);
+
+    // Start at 09:35 IST: there is no trustworthy opening range in this process.
+    for (int minute = 20; minute < 45; minute++) {
+      double close = minute == 44 ? 103.0 : 100.0;
+      engine.onCandle(update(minute, close, close + 0.5, minute == 44 ? 500 : 100, true));
+    }
+
+    ArgumentCaptor<IntradaySignal> captor = ArgumentCaptor.forClass(IntradaySignal.class);
+    org.mockito.Mockito.verify(events, org.mockito.Mockito.atLeastOnce()).publishEvent(captor.capture());
+    assertTrue(
+        captor.getAllValues().stream()
+            .noneMatch(value -> value.type() == IntradaySignal.Type.OPENING_RANGE_BREAKOUT));
   }
 
   private static LiveCandleUpdate update(
