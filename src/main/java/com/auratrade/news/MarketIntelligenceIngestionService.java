@@ -115,18 +115,17 @@ public class MarketIntelligenceIngestionService {
             .optional();
     boolean sourceCreated = inserted.isPresent();
     long sourceId =
-        inserted.orElseGet(
-            () ->
-                jdbc.sql(
-                        """
-                        select id from market_intelligence_source_document
-                        where source_name=:source and external_id=:externalId and content_hash=:hash
-                        """)
-                    .param("source", source.sourceName().trim())
-                    .param("externalId", source.externalId().trim())
-                    .param("hash", hash)
-                    .query(Long.class)
-                    .single());
+        inserted.orElseGet(() ->
+            jdbc.sql(
+                    """
+                    select id from market_intelligence_source_document
+                    where source_name=:source and external_id=:externalId and content_hash=:hash
+                    """)
+                .param("source", source.sourceName().trim())
+                .param("externalId", source.externalId().trim())
+                .param("hash", hash)
+                .query(Long.class)
+                .single());
 
     Resolution resolution = resolver.resolve(event.subjectName());
     String resolutionStatus;
@@ -185,14 +184,13 @@ public class MarketIntelligenceIngestionService {
             .optional();
     boolean eventCreated = eventInserted.isPresent();
     long eventId =
-        eventInserted.orElseGet(
-            () ->
-                jdbc.sql(
-                        "select id from market_intelligence_event where source_document_id=:sourceId and subject_name=:subject")
-                    .param("sourceId", sourceId)
-                    .param("subject", event.subjectName().trim())
-                    .query(Long.class)
-                    .single());
+        eventInserted.orElseGet(() ->
+            jdbc.sql(
+                    "select id from market_intelligence_event where source_document_id=:sourceId and subject_name=:subject")
+                .param("sourceId", sourceId)
+                .param("subject", event.subjectName().trim())
+                .query(Long.class)
+                .single());
 
     return new IngestResult(
         sourceId, eventId, resolutionStatus, instrumentId, sourceCreated, eventCreated, hash);
