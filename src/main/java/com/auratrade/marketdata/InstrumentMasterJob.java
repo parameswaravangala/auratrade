@@ -60,10 +60,13 @@ public class InstrumentMasterJob implements ScheduledJob {
             r.renamed().size(),
             r.rejected().size(),
             r.rejected().isEmpty() ? "" : " " + r.rejected());
-    detail += String.format(
-        "; NIFTY500 %s: %d constituents, %d mapped, %d unmapped",
-        universe.state(), universe.constituents(), universe.mappedSubscriptions(),
-        universe.unmappedConstituents());
+    detail +=
+        String.format(
+            "; NIFTY500 %s: %d constituents, %d mapped, %d unmapped",
+            universe.state(),
+            universe.constituents(),
+            universe.mappedSubscriptions(),
+            universe.unmappedConstituents());
     // Rejected rows are expected occasionally (a bad ISIN in the provider file) and are reported
     // in the detail; they do not make the run PARTIAL. Too many fail the load inside the loader.
     return new JobOutcome(r.rows(), 0, detail);
