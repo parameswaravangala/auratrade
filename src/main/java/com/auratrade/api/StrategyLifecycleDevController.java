@@ -40,7 +40,7 @@ class StrategyLifecycleDevController {
     return lifecycle.approve(id, request.validationJobId(), request.approvedBy(), request.note());
   }
 
-  record PaperDeploymentRequest(String deployedBy, String note) {}
+  record PaperDeploymentRequest(Long paperAccountId, String deployedBy, String note) {}
 
   @ExceptionHandler(IllegalArgumentException.class)
   ProblemDetail badRequest(IllegalArgumentException error) {
@@ -54,6 +54,11 @@ class StrategyLifecycleDevController {
 
   @PostMapping("/lifecycle/{lifecycleId}/paper-deploy")
   Lifecycle deploy(@PathVariable UUID lifecycleId, @RequestBody PaperDeploymentRequest request) {
-    return lifecycle.deploy(lifecycleId, request.deployedBy(), request.note());
+    if (request.paperAccountId() == null) {
+      throw new IllegalArgumentException(
+          "paperAccountId is required; choose an existing paper account explicitly.");
+    }
+    return lifecycle.deploy(
+        lifecycleId, request.paperAccountId(), request.deployedBy(), request.note());
   }
 }

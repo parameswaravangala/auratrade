@@ -49,7 +49,9 @@ class StrategyLifecycleDevControllerMvcTest {
                     null,
                     null,
                     null,
-                    Instant.parse("2026-11-30T10:00:00Z"))));
+                    Instant.parse("2026-11-30T10:00:00Z"),
+                    "a".repeat(64),
+                    null)));
 
     mvc.perform(get("/dev/strategies/momentum-breakout/lifecycle"))
         .andExpect(status().isOk())
@@ -75,7 +77,9 @@ class StrategyLifecycleDevControllerMvcTest {
                 null,
                 null,
                 null,
-                Instant.parse("2026-11-30T10:00:00Z")));
+                Instant.parse("2026-11-30T10:00:00Z"),
+                "a".repeat(64),
+                null));
 
     mvc.perform(
             post("/dev/strategies/momentum-breakout/approve")
@@ -94,7 +98,7 @@ class StrategyLifecycleDevControllerMvcTest {
   void registersOnlyAnApprovedLifecycleForPaperTrading() throws Exception {
     UUID lifecycle = UUID.randomUUID();
     UUID job = UUID.randomUUID();
-    when(service.deploy(eq(lifecycle), eq("reviewer"), eq("paper monitoring approved")))
+    when(service.deploy(eq(lifecycle), eq(7L), eq("reviewer"), eq("paper monitoring approved")))
         .thenReturn(
             new Lifecycle(
                 lifecycle,
@@ -108,17 +112,19 @@ class StrategyLifecycleDevControllerMvcTest {
                 "reviewer",
                 "paper monitoring approved",
                 Instant.parse("2026-11-30T11:00:00Z"),
-                Instant.parse("2026-11-30T11:00:00Z")));
+                Instant.parse("2026-11-30T11:00:00Z"),
+                "a".repeat(64),
+                7L));
 
     mvc.perform(
             post("/dev/strategies/lifecycle/" + lifecycle + "/paper-deploy")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                    {"deployedBy":"reviewer","note":"paper monitoring approved"}
+                    {"paperAccountId":7,"deployedBy":"reviewer","note":"paper monitoring approved"}
                     """))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status").value("PAPER_TRADING"));
-    verify(service).deploy(lifecycle, "reviewer", "paper monitoring approved");
+    verify(service).deploy(lifecycle, 7L, "reviewer", "paper monitoring approved");
   }
 }
