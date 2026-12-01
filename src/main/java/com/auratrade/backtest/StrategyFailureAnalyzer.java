@@ -30,13 +30,22 @@ public final class StrategyFailureAnalyzer {
 
   public record TradeExample(
       String symbol,
+      java.time.LocalDate signalDate,
       java.time.LocalDate entryDate,
+      BigDecimal entryPrice,
+      long quantity,
       java.time.LocalDate exitDate,
       BigDecimal netPnl,
+      String outcome,
       String exitReason,
       int sessionsHeld,
       BigDecimal maePct,
       BigDecimal mfePct,
+      BigDecimal plannedStopPrice,
+      BigDecimal plannedRiskPerShare,
+      BigDecimal actualRiskPerShare,
+      BigDecimal stopDistancePct,
+      BigDecimal netRealizedR,
       String invalidationRule,
       java.time.LocalDate invalidationObservedDate,
       BigDecimal invalidationLevel,
@@ -67,13 +76,17 @@ public final class StrategyFailureAnalyzer {
       List<TradeExample> bestTrades,
       List<String> interpretationLimits,
       List<Cohort> byInvalidationRule,
-      List<ExitPolicyCounterfactualAnalyzer.Result> exitPolicyCounterfactuals) {
+      List<ExitPolicyCounterfactualAnalyzer.Result> exitPolicyCounterfactuals,
+      List<TradeExample> allTrades) {
     public Report {
       byInvalidationRule = byInvalidationRule == null ? List.of() : List.copyOf(byInvalidationRule);
       exitPolicyCounterfactuals =
           exitPolicyCounterfactuals == null ? List.of() : List.copyOf(exitPolicyCounterfactuals);
+      allTrades = allTrades == null ? List.of() : List.copyOf(allTrades);
     }
   }
+
+
 
   public static Report analyze(List<Trade> trades) {
     return analyze(trades, List.of());
@@ -190,6 +203,14 @@ public final class StrategyFailureAnalyzer {
             .limit(10)
             .map(StrategyFailureAnalyzer::example)
             .toList();
+    List<TradeExample> all =
+        input.stream()
+            .sorted(
+                Comparator.comparing(Trade::signalDate)
+                    .thenComparing(Trade::symbol)
+                    .thenComparing(Trade::entryDate))
+            .map(StrategyFailureAnalyzer::example)
+            .toList();
 
     return new Report(
         n,
@@ -243,7 +264,8 @@ public final class StrategyFailureAnalyzer {
                 t.evidence() == null || t.evidence().invalidationRule() == null
                     ? "Invalidation rule unavailable"
                     : t.evidence().invalidationRule()),
-        exitPolicyCounterfactuals);
+        exitPolicyCounterfactuals,
+        all);
   }
 
   private static String bucket(
@@ -294,15 +316,26 @@ public final class StrategyFailureAnalyzer {
   }
 
   private static TradeExample example(Trade t) {
+    String outcome =
+        t.netPnl().signum() > 0 ? "PROFIT" : t.netPnl().signum() < 0 ? "LOSS" : "FLAT";
     return new TradeExample(
         t.symbol(),
+        t.signalDate(),
         t.entryDate(),
+        t.entryPrice(),
+        t.quantity(),
         t.exitDate(),
         t.netPnl(),
+        outcome,
         t.finalExitReason(),
         t.sessionsHeld(),
         t.evidence() == null ? null : t.evidence().maePct(),
         t.evidence() == null ? null : t.evidence().mfePct(),
+        t.evidence() == null ? null : t.evidence().plannedStopPrice(),
+        t.evidence() == null ? null : t.evidence().plannedRiskPerShare(),
+        t.evidence() == null ? null : t.evidence().actualRiskPerShare(),
+        t.evidence() == null ? null : t.evidence().stopDistancePct(),
+        t.evidence() == null ? null : t.evidence().netRealizedR(),
         t.evidence() == null ? null : t.evidence().invalidationRule(),
         t.evidence() == null ? null : t.evidence().invalidationObservedDate(),
         t.evidence() == null ? null : t.evidence().invalidationLevel(),
