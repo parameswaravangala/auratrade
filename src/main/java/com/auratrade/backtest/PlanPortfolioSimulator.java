@@ -405,13 +405,11 @@ final class PlanPortfolioSimulator {
     }
     if (entryIndex < 0 || exitIndex < entryIndex) return null;
     String reason = p.c.result().exits().get(p.c.result().exits().size() - 1).reason().name();
-    Bar entryBar = bars.get(entryIndex);
-    boolean entryAtOpen =
-        p.c.signal().plan().entry().type() == TradePlan.EntryType.NEXT_OPEN
-            || entryBar.open().compareTo(p.c.signal().plan().entry().trigger()) >= 0;
-    int firstExcursionIndex = entryAtOpen ? entryIndex : entryIndex + 1;
-    // Include the exit-session daily range for every exit. Daily OHLC cannot reveal whether
-    // the high or low occurred before the exit fill; the report labels this ambiguity explicitly.
+    // Include both entry and exit session daily ranges. For an intraday buy-stop fill, the
+    // entry-session low/high may partly precede the fill; daily OHLC cannot resolve that ordering.
+    // This is deliberately conservative descriptive evidence, not tick-accurate MAE/MFE.
+    int firstExcursionIndex = entryIndex;
+    // Include the exit-session range; its high/low may occur before or after the exit fill.
     int lastExcursionIndex = exitIndex;
     BigDecimal high = null;
     BigDecimal low = null;
