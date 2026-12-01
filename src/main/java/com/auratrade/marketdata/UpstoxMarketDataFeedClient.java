@@ -323,7 +323,7 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
       if (running.get()) {
         gaps.markAll(subscriptions.values());
         lastDisconnectedAt = clock.instant();
-        lastError = "WebSocket closed (" + statusCode + "): " + safeText(reason);
+        lastError = "WebSocket closed (" + statusCode + "); close details omitted";
         log.warn("Upstox feed closed: status={}, reason={}", statusCode, reason);
         scheduleReconnect();
       }
@@ -475,13 +475,7 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
   private record TickRate(long ticksLastMinute, double averagePerSecond) {}
 
   private static String safeError(Throwable error) {
-    return safeText(error == null ? "Unknown error" : error.getClass().getSimpleName() + ": " + error.getMessage());
-  }
-
-  private static String safeText(String value) {
-    if (value == null || value.isBlank()) return "No detail supplied";
-    String cleaned = value.replaceAll("(?i)bearer\\s+\\S+", "Bearer [redacted]");
-    return cleaned.length() > 240 ? cleaned.substring(0, 240) : cleaned;
+    return error == null ? "Unknown connection error" : error.getClass().getSimpleName() + " (details omitted)";
   }
 
   private record TickFields(double price, long timestamp, Long cumulativeVolume) {}
