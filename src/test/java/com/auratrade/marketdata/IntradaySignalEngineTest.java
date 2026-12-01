@@ -7,7 +7,6 @@ import static org.mockito.Mockito.verify;
 
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -72,7 +71,6 @@ class IntradaySignalEngineTest {
     assertTrue(types.contains(IntradaySignal.Type.FAILED_BREAKOUT));
   }
 
-
   @Test
   void doesNotInventOpeningRangeWhenApplicationStartsAfterTheFirstFifteenMinutes() {
     ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
@@ -85,7 +83,8 @@ class IntradaySignalEngineTest {
     }
 
     ArgumentCaptor<IntradaySignal> captor = ArgumentCaptor.forClass(IntradaySignal.class);
-    org.mockito.Mockito.verify(events, org.mockito.Mockito.atLeastOnce()).publishEvent(captor.capture());
+    org.mockito.Mockito.verify(events, org.mockito.Mockito.atLeastOnce())
+        .publishEvent(captor.capture());
     assertTrue(
         captor.getAllValues().stream()
             .noneMatch(value -> value.type() == IntradaySignal.Type.OPENING_RANGE_BREAKOUT));
