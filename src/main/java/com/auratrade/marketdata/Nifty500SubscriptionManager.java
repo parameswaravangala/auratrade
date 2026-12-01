@@ -8,8 +8,6 @@ import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.context.event.EventListener;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -98,11 +96,6 @@ public final class Nifty500SubscriptionManager {
         unmapped,
         sourceStale ? " (last-known-good snapshot)" : "");
     return lastResult;
-  }
-
-  @EventListener(ApplicationReadyEvent.class)
-  public void initializeAfterStartup() {
-    refresh();
   }
 
   public RefreshResult status() {
