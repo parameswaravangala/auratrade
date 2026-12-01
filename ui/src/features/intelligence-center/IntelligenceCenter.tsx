@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   Activity, ArrowRight, Bell, Bot, BrainCircuit, CandlestickChart, CheckCircle2,
   ChevronDown, ChevronRight, CircleHelp, Command, Compass, Gauge, Layers3,
@@ -34,7 +34,7 @@ function Ring({ value, tone = "mint", small = false }: { value:number; tone?:str
   const color = tone === "amber" ? "#f5a623" : tone === "red" ? "#ff526b" : "#00dfae";
   return <div className={"ic-ring" + (small ? " small" : "")} style={{background:"conic-gradient(" + color + " " + value + "%, #263953 " + value + "% 100%)"}}><div><strong>{value}%</strong>{!small && <span>Health</span>}</div></div>;
 }
-function IconTile({children, tone="mint"}:{children:React.ReactNode;tone?:string}) { return <span className={"ic-icon " + tone}>{children}</span>; }
+function IconTile({children, tone="mint"}:{children:ReactNode;tone?:string}) { return <span className={"ic-icon " + tone}>{children}</span>; }
 
 export function IntelligenceCenter() {
   const [filter,setFilter] = useState("All (18)");
