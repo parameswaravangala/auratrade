@@ -29,7 +29,7 @@
 .ic-middle{grid-template-columns:minmax(0,3.5fr) minmax(0,1fr);min-height:326px}
 .ic-bottom{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);min-height:232px}
 .ic-story{grid-template-columns:33.3333% 66.6667%}
-.ic-bull{background-image:url("https://github.com/user-attachments/assets/b9376cb2-e2c9-4318-aab7-b23e46236f68");background-repeat:no-repeat;background-size:931% 341.333%;background-position:39% 18%;background-color:#041329}
+.ic-bull{background-image:url("https://github.com/user-attachments/assets/b9376cb2-e2c9-4318-aab7-b23e46236f68");background-repeat:no-repeat;background-size:931% 343.6%;background-position:39.1% 18.1%;background-color:#041329}
 .ic-bull:before,.ic-bull:after,.ic-bull-glow,.ic-bull-lines{display:none}
 .ic-engine-row .ic-icon{border-radius:9px}
 .ic-engine-row .ic-icon svg{stroke-width:2}
