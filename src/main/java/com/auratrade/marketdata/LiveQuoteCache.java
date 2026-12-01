@@ -29,8 +29,12 @@ public final class LiveQuoteCache {
 
   @EventListener
   public void onTick(LiveMarketTick tick) {
-    latest.compute(tick.instrumentId(), (id, previous) ->
-        previous == null || !tick.receivedAt().isBefore(previous.receivedAt()) ? tick : previous);
+    latest.compute(
+        tick.instrumentId(),
+        (id, previous) ->
+            previous == null || !tick.receivedAt().isBefore(previous.receivedAt())
+                ? tick
+                : previous);
     if (latest.size() > MAX_CACHED_INSTRUMENTS) {
       latest.entrySet().stream()
           .min(Comparator.comparing(entry -> entry.getValue().receivedAt()))
