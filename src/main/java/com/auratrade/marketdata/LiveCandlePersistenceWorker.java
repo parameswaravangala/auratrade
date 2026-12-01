@@ -130,8 +130,7 @@ public final class LiveCandlePersistenceWorker implements SmartLifecycle, Health
         return;
       } catch (RuntimeException failure) {
         failures.incrementAndGet();
-        lastPersistenceError = failure.getClass().getSimpleName() + ": " + failure.getMessage();
-        if (lastPersistenceError.length() > 240) lastPersistenceError = lastPersistenceError.substring(0, 240);
+        lastPersistenceError = failure.getClass().getSimpleName() + " (details omitted)";
         persistenceBlocked.set(true);
         log.error(
             "Unable to persist {} completed live candles; retrying same batch in {} ms",
