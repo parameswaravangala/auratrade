@@ -539,7 +539,13 @@ export function StrategyValidationJob({
                   </label>
                   <button
                     type="button"
-                    disabled={deploying || !paperAccountId || Number(paperAccountId) <= 0 || !actor.trim() || !decisionNote.trim()}
+                    disabled={
+                      deploying ||
+                      !paperAccountId ||
+                      Number(paperAccountId) <= 0 ||
+                      !actor.trim() ||
+                      !decisionNote.trim()
+                    }
                     onClick={() => {
                       onDeploy(item.id, Number(paperAccountId), actor.trim(), decisionNote.trim());
                       setActor("");
