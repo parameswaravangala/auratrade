@@ -34,6 +34,14 @@ class IntradayOpportunityDevController {
 
   record Transition(String expectedState, String targetState, String by, String note) {}
 
+  @GetMapping("/{id}/context")
+  com.auratrade.marketdata.IntradayOpportunityContextService.ContextBundle context(
+      @PathVariable long id,
+      @org.springframework.beans.factory.annotation.Autowired
+          com.auratrade.marketdata.IntradayOpportunityContextService contextService) {
+    return contextService.forOpportunity(id);
+  }
+
   @GetMapping("/{id}/transitions")
   List<IntradayOpportunityRepository.TransitionAudit> transitions(@PathVariable long id) {
     return service.transitions(id);
