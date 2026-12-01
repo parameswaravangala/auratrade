@@ -42,11 +42,10 @@ class Nifty500ConstituentFeedTest {
 
   @Test
   void rejectsUnterminatedQuotedFields() {
-    assertThatThrownBy(
-        () ->
-            Nifty500ConstituentFeed.parse(
-                "Company Name,Industry,Symbol,Series,ISIN Code\n"
-                    + "\"Acme,Industrial,ABC,EQ,INE000A01004\n"))
+    assertThatThrownBy(() ->
+        Nifty500ConstituentFeed.parse(
+            "Company Name,Industry,Symbol,Series,ISIN Code\n"
+                + "\"Acme,Industrial,ABC,EQ,INE000A01004\n"))
         .isInstanceOf(IOException.class)
         .hasMessageContaining("unterminated quoted field");
   }
@@ -54,7 +53,7 @@ class Nifty500ConstituentFeedTest {
   @Test
   void rejectsNonNseHtmlResponse() {
     assertThatThrownBy(
-        () -> Nifty500ConstituentFeed.parse("<html><body>Access Denied</body></html>"))
+            () -> Nifty500ConstituentFeed.parse("<html><body>Access Denied</body></html>"))
         .isInstanceOf(IOException.class);
   }
 }
