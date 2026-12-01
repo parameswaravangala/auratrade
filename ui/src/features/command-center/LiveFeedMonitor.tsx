@@ -34,7 +34,10 @@ function age(value: string | null): string {
 export function LiveFeedMonitor() {
   const query = useFeedMonitorStatus();
   const queue = query.data
-    ? `${query.data.persistence.queueDepth.toLocaleString("en-IN")} / ${query.data.persistence.queueCapacity.toLocaleString("en-IN")}`
+    ? [
+        query.data.persistence.queueDepth.toLocaleString("en-IN"),
+        query.data.persistence.queueCapacity.toLocaleString("en-IN"),
+      ].join(" / ")
     : "—";
   return (
     <Panel
@@ -90,6 +93,16 @@ export function LiveFeedMonitor() {
               <p className="mt-3 break-words text-xs text-[var(--muted)]">
                 NIFTY 500: {query.data.nifty500.detail}
               </p>
+            )}
+            {query.data.feed.state === "MISCONFIGURED" && (
+              <div className="mt-3 rounded-lg border border-[var(--danger)]/40 bg-[var(--danger)]/5 p-3">
+                <div className="text-sm font-semibold text-[var(--danger)]">Missing Upstox access token</div>
+                <p className="mt-1 text-xs text-[var(--muted)]">
+                  The backend process has no UPSTOX_ACCESS_TOKEN value. Add a valid Upstox access token to the
+                  backend environment or run configuration, then restart the Spring Boot application. The
+                  token is intentionally never shown here.
+                </p>
+              </div>
             )}
             {query.data.feed.lastError && (
               <p className="mt-3 break-words text-xs text-[var(--danger)]">
