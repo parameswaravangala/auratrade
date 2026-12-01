@@ -384,28 +384,29 @@ export const PaperLiveValuation = z.object({
   investedValue: z.number(),
   marketValue: z.number().nullable(),
   unrealisedPnl: z.number().nullable(),
-  holdings: z.array(z.object({
-    instrumentId: z.number(),
-    symbol: z.string(),
-    quantity: z.number(),
-    entryPrice: z.number(),
-    investedValue: z.number(),
-    stopPrice: z.number(),
-    entryDate: isoDate,
-    sessionsHeld: z.number().int(),
-    lastPrice: z.number().nullable(),
-    marketValue: z.number().nullable(),
-    unrealisedPnl: z.number().nullable(),
-    returnPct: z.number().nullable(),
-    exchangeTime: instant.nullable(),
-    receivedAt: instant.nullable(),
-    quoteAgeMs: z.number().int().nullable(),
-    cumulativeVolume: z.number().nullable(),
-    freshness: z.enum(["LIVE", "STALE", "UNAVAILABLE"]),
-  })),
+  holdings: z.array(
+    z.object({
+      instrumentId: z.number(),
+      symbol: z.string(),
+      quantity: z.number(),
+      entryPrice: z.number(),
+      investedValue: z.number(),
+      stopPrice: z.number(),
+      entryDate: isoDate,
+      sessionsHeld: z.number().int(),
+      lastPrice: z.number().nullable(),
+      marketValue: z.number().nullable(),
+      unrealisedPnl: z.number().nullable(),
+      returnPct: z.number().nullable(),
+      exchangeTime: instant.nullable(),
+      receivedAt: instant.nullable(),
+      quoteAgeMs: z.number().int().nullable(),
+      cumulativeVolume: z.number().nullable(),
+      freshness: z.enum(["LIVE", "STALE", "UNAVAILABLE"]),
+    }),
+  ),
 });
 export type PaperLiveValuation = z.infer<typeof PaperLiveValuation>;
-
 
 /** com.auratrade.paperbroker.PaperRepository.Trade, a closed round trip in the journal. */
 export const PaperTrade = z.object({
