@@ -105,17 +105,16 @@ public final class LiveCandlePersistenceWorker implements SmartLifecycle, Health
                   ignored -> new ArrayList<>())
               .add(update);
         }
-        grouped.forEach(
-            (key, values) -> {
-              Instant recordedAt = clock.instant();
-              candles.upsert(
-                  key.instrumentId(),
-                  key.interval(),
-                  SOURCE,
-                  values.stream().map(LiveCandleUpdate::candle).toList(),
-                  recordedAt);
-              quality.upsert(key.instrumentId(), key.interval(), SOURCE, values, recordedAt);
-            });
+        grouped.forEach((key, values) -> {
+          Instant recordedAt = clock.instant();
+          candles.upsert(
+              key.instrumentId(),
+              key.interval(),
+              SOURCE,
+              values.stream().map(LiveCandleUpdate::candle).toList(),
+              recordedAt);
+          quality.upsert(key.instrumentId(), key.interval(), SOURCE, values, recordedAt);
+        });
         persisted.addAndGet(batch.size());
         return;
       } catch (RuntimeException failure) {
