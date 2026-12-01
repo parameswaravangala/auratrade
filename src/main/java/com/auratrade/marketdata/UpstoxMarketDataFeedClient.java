@@ -1,0 +1,384 @@
+package com.auratrade.marketdata;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.WebSocket;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.SmartLifecycle;
+import org.springframework.http.HttpHeaders;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+
+/**
+ * Upstox Market Data Feed V3 adapter. It owns connection lifecycle and provider protocol only;
+ * downstream consumers receive provider-neutral LiveMarketTick values.
+ *
+ * <p>Subscriptions are supplied as provider instrument key -> AuraTrade instrument id. The adapter
+ * intentionally does not query the database or perform persistence in WebSocket callbacks.
+ */
+@Component
+public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
+  private static final Logger log = LoggerFactory.getLogger(UpstoxMarketDataFeedClient.class);
+  private static final String AUTHORIZE =
+      "https://api.upstox.com/v3/feed/market-data-feed/authorize";
+  private static final int MAX_FULL_SUBSCRIPTIONS = 2_000;
+  private static final Duration RECONNECT_DELAY = Duration.ofSeconds(3);
+
+  private final String accessToken;
+  private final boolean enabled;
+  private final Clock clock;
+  private final Consumer<LiveMarketTick> tickConsumer;
+  private final HttpClient http;
+  private final RestClient rest;
+  private final ScheduledExecutorService reconnect =
+      Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "upstox-feed-reconnect");
+        t.setDaemon(true);
+        return t;
+      });
+  private final AtomicBoolean running = new AtomicBoolean();
+  private final AtomicBoolean connecting = new AtomicBoolean();
+  private final AtomicReference<WebSocket> socket = new AtomicReference<>();
+  private final Map<String, Long> subscriptions = new ConcurrentHashMap<>();
+  private volatile Set<String> sentSubscriptions = Set.of();
+
+  public UpstoxMarketDataFeedClient(
+      @Value("${UPSTOX_ACCESS_TOKEN:}") String accessToken,
+      @Value("${auratrade.marketdata.upstox.stream.enabled:false}") boolean enabled,
+      Clock clock,
+      Consumer<LiveMarketTick> tickConsumer) {
+    this.accessToken = accessToken == null ? "" : accessToken.trim();
+    this.enabled = enabled;
+    this.clock = clock;
+    this.tickConsumer = tickConsumer;
+    this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+    this.rest = RestClient.create();
+  }
+
+  /** Atomically replaces the desired subscription set. Keys are Upstox instrument keys. */
+  public synchronized void replaceSubscriptions(Map<String, Long> instrumentIdsByProviderKey) {
+    if (instrumentIdsByProviderKey.size() > MAX_FULL_SUBSCRIPTIONS) {
+      throw new IllegalArgumentException(
+          "Upstox FULL mode supports at most " + MAX_FULL_SUBSCRIPTIONS + " keys per connection");
+    }
+    subscriptions.clear();
+    instrumentIdsByProviderKey.forEach((key, id) -> {
+      if (key == null || key.isBlank() || id == null || id <= 0) {
+        throw new IllegalArgumentException("Subscription key and positive instrument id are required");
+      }
+      subscriptions.put(key, id);
+    });
+    WebSocket ws = socket.get();
+    if (ws != null && !ws.isOutputClosed()) {
+      sendSubscriptionDelta(ws);
+    }
+  }
+
+  @Override
+  public void start() {
+    if (!enabled) {
+      log.info("Upstox live feed is disabled (auratrade.marketdata.upstox.stream.enabled=false)");
+      return;
+    }
+    if (accessToken.isBlank()) {
+      log.warn("Upstox live feed enabled but UPSTOX_ACCESS_TOKEN is not configured; feed remains stopped");
+      return;
+    }
+    if (running.compareAndSet(false, true)) connect();
+  }
+
+  private void connect() {
+    if (!running.get() || !connecting.compareAndSet(false, true)) return;
+    try {
+      URI uri = authorize();
+      http.newWebSocketBuilder()
+          .connectTimeout(Duration.ofSeconds(15))
+          .buildAsync(uri, new FeedListener())
+          .whenComplete((ws, error) -> {
+            connecting.set(false);
+            if (error != null) {
+              log.warn("Upstox WebSocket connection failed: {}", error.toString());
+              scheduleReconnect();
+            } else {
+              socket.set(ws);
+              log.info("Upstox Market Data Feed V3 connected");
+            }
+          });
+    } catch (RuntimeException error) {
+      connecting.set(false);
+      log.warn("Unable to authorize Upstox market feed: {}", error.toString());
+      scheduleReconnect();
+    }
+  }
+
+  private URI authorize() {
+    JsonNode response =
+        rest.get()
+            .uri(AUTHORIZE)
+            .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+            .header(HttpHeaders.ACCEPT, "application/json")
+            .retrieve()
+            .body(JsonNode.class);
+    JsonNode uri = response == null ? null : response.path("data").path("authorized_redirect_uri");
+    if (uri == null || !uri.isTextual() || !uri.asText().startsWith("wss://")) {
+      throw new IllegalStateException("Upstox authorization response did not contain a wss redirect URI");
+    }
+    return URI.create(uri.asText());
+  }
+
+  private synchronized void sendSubscriptionDelta(WebSocket ws) {
+    Set<String> desired = Set.copyOf(subscriptions.keySet());
+    List<String> removed = sentSubscriptions.stream().filter(k -> !desired.contains(k)).toList();
+    List<String> added = desired.stream().filter(k -> !sentSubscriptions.contains(k)).toList();
+    if (!removed.isEmpty()) sendRequest(ws, "unsub", removed);
+    if (!added.isEmpty()) sendRequest(ws, "sub", added);
+    sentSubscriptions = desired;
+  }
+
+  private static void sendRequest(WebSocket ws, String method, List<String> keys) {
+    String json =
+        "{\"guid\":\"" + UUID.randomUUID()
+            + "\",\"method\":\"" + method
+            + "\",\"data\":{\"mode\":\"full\",\"instrumentKeys\":["
+            + keys.stream().map(k -> "\"" + escapeJson(k) + "\"")
+                .collect(java.util.stream.Collectors.joining(","))
+            + "]}}";
+    ws.sendBinary(ByteBuffer.wrap(json.getBytes(StandardCharsets.UTF_8)), true);
+  }
+
+  private static String escapeJson(String value) {
+    return value.replace("\\", "\\\\").replace("\"", "\\\"");
+  }
+
+  private void scheduleReconnect() {
+    if (running.get()) reconnect.schedule(this::connect, RECONNECT_DELAY.toMillis(), TimeUnit.MILLISECONDS);
+  }
+
+  @Override
+  public void stop() {
+    running.set(false);
+    WebSocket ws = socket.getAndSet(null);
+    if (ws != null) ws.sendClose(WebSocket.NORMAL_CLOSURE, "AuraTrade shutdown");
+    sentSubscriptions = Set.of();
+    reconnect.shutdownNow();
+  }
+
+  @Override public boolean isRunning() { return running.get(); }
+  @Override public boolean isAutoStartup() { return true; }
+  @Override public int getPhase() { return Integer.MAX_VALUE; }
+  @Override public void stop(Runnable callback) { stop(); callback.run(); }
+
+  private final class FeedListener implements WebSocket.Listener {
+    private final ByteArrayOutputStream fragments = new ByteArrayOutputStream();
+
+    @Override
+    public void onOpen(WebSocket webSocket) {
+      socket.set(webSocket);
+      connecting.set(false);
+      webSocket.request(1);
+      sendSubscriptionDelta(webSocket);
+      log.info("Upstox feed socket opened; desired subscriptions={}", subscriptions.size());
+    }
+
+    @Override
+    public CompletionStage<?> onBinary(WebSocket webSocket, ByteBuffer data, boolean last) {
+      byte[] bytes = new byte[data.remaining()];
+      data.get(bytes);
+      synchronized (fragments) {
+        fragments.writeBytes(bytes);
+        if (last) {
+          byte[] message = fragments.toByteArray();
+          fragments.reset();
+          try {
+            decode(message);
+          } catch (RuntimeException error) {
+            log.warn("Discarding malformed Upstox protobuf frame: {}", error.toString());
+          }
+        }
+      }
+      webSocket.request(1);
+      return CompletableFuture.completedFuture(null);
+    }
+
+    @Override
+    public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
+      socket.compareAndSet(webSocket, null);
+      sentSubscriptions = Set.of();
+      connecting.set(false);
+      if (running.get()) {
+        log.warn("Upstox feed closed: status={}, reason={}", statusCode, reason);
+        scheduleReconnect();
+      }
+      return CompletableFuture.completedFuture(null);
+    }
+
+    @Override
+    public void onError(WebSocket webSocket, Throwable error) {
+      socket.compareAndSet(webSocket, null);
+      sentSubscriptions = Set.of();
+      connecting.set(false);
+      log.warn("Upstox feed socket error: {}", error.toString());
+      scheduleReconnect();
+    }
+  }
+
+  private void decode(byte[] payload) {
+    ProtoReader root = new ProtoReader(payload);
+    long frameTime = clock.instant().toEpochMilli();
+    while (root.hasRemaining()) {
+      int tag = root.readVarint32();
+      int field = tag >>> 3;
+      int wire = tag & 7;
+      if (field == 2 && wire == 2) {
+        decodeFeedEntry(root.readBytes(), frameTime);
+      } else {
+        root.skip(wire);
+      }
+    }
+  }
+
+  private void decodeFeedEntry(byte[] entry, long frameTime) {
+    ProtoReader map = new ProtoReader(entry);
+    String providerKey = null;
+    byte[] feed = null;
+    while (map.hasRemaining()) {
+      int tag = map.readVarint32();
+      if ((tag >>> 3) == 1 && (tag & 7) == 2) providerKey = new String(map.readBytes(), StandardCharsets.UTF_8);
+      else if ((tag >>> 3) == 2 && (tag & 7) == 2) feed = map.readBytes();
+      else map.skip(tag & 7);
+    }
+    if (providerKey == null || feed == null) return;
+    Long instrumentId = subscriptions.get(providerKey);
+    if (instrumentId == null) return;
+    TickFields fields = decodeFeed(feed);
+    if (fields.price <= 0 || !Double.isFinite(fields.price)) return;
+    Instant eventTime = Instant.ofEpochMilli(fields.timestamp > 0 ? fields.timestamp : frameTime);
+    tickConsumer.accept(new LiveMarketTick(
+        instrumentId, providerKey, eventTime,
+        fields.timestamp > 0 ? eventTime : null, clock.instant(),
+        fields.price, fields.cumulativeVolume));
+  }
+
+  private TickFields decodeFeed(byte[] bytes) {
+    ProtoReader feed = new ProtoReader(bytes);
+    byte[] ltpc = null;
+    long cumulativeVolume = -1;
+    while (feed.hasRemaining()) {
+      int tag = feed.readVarint32();
+      int field = tag >>> 3;
+      int wire = tag & 7;
+      if ((field == 1 || field == 2) && wire == 2) {
+        byte[] value = feed.readBytes();
+        if (field == 1) ltpc = value;
+        else {
+          ProtoReader full = new ProtoReader(value);
+          while (full.hasRemaining()) {
+            int fullTag = full.readVarint32();
+            int fullField = fullTag >>> 3;
+            int fullWire = fullTag & 7;
+            if ((fullField == 1 || fullField == 2) && fullWire == 2) {
+              byte[] market = full.readBytes();
+              if (fullField == 1) {
+                ProtoReader marketFeed = new ProtoReader(market);
+                while (marketFeed.hasRemaining()) {
+                  int marketTag = marketFeed.readVarint32();
+                  if ((marketTag >>> 3) == 1 && (marketTag & 7) == 2) ltpc = marketFeed.readBytes();
+                  else if ((marketTag >>> 3) == 6 && (marketTag & 7) == 0) cumulativeVolume = marketFeed.readVarint64();
+                  else marketFeed.skip(marketTag & 7);
+                }
+              } else {
+                ProtoReader indexFeed = new ProtoReader(market);
+                while (indexFeed.hasRemaining()) {
+                  int indexTag = indexFeed.readVarint32();
+                  if ((indexTag >>> 3) == 1 && (indexTag & 7) == 2) ltpc = indexFeed.readBytes();
+                  else indexFeed.skip(indexTag & 7);
+                }
+              }
+            } else full.skip(fullWire);
+          }
+        }
+      } else feed.skip(wire);
+    }
+    if (ltpc == null) return new TickFields(0, 0, null);
+    ProtoReader quote = new ProtoReader(ltpc);
+    double price = 0;
+    long timestamp = 0;
+    while (quote.hasRemaining()) {
+      int tag = quote.readVarint32();
+      int field = tag >>> 3;
+      int wire = tag & 7;
+      if (field == 1 && wire == 1) price = Double.longBitsToDouble(quote.readFixed64());
+      else if (field == 2 && wire == 0) timestamp = quote.readVarint64();
+      else quote.skip(wire);
+    }
+    return new TickFields(price, timestamp, cumulativeVolume < 0 ? null : cumulativeVolume);
+  }
+
+  private record TickFields(double price, long timestamp, Long cumulativeVolume) {}
+
+  /** Minimal protobuf wire reader; unknown fields are skipped to remain forward compatible. */
+  private static final class ProtoReader {
+    private final byte[] bytes;
+    private int position;
+    ProtoReader(byte[] bytes) { this.bytes = bytes; }
+    boolean hasRemaining() { return position < bytes.length; }
+    int readVarint32() { return (int) readVarint64(); }
+    long readVarint64() {
+      long value = 0;
+      for (int shift = 0; shift < 64; shift += 7) {
+        if (position >= bytes.length) throw new IllegalArgumentException("Truncated protobuf varint");
+        int b = bytes[position++] & 0xff;
+        value |= (long) (b & 0x7f) << shift;
+        if ((b & 0x80) == 0) return value;
+      }
+      throw new IllegalArgumentException("Invalid protobuf varint");
+    }
+    long readFixed64() {
+      if (position + 8 > bytes.length) throw new IllegalArgumentException("Truncated protobuf fixed64");
+      long value = 0;
+      for (int i = 0; i < 8; i++) value |= (long) (bytes[position++] & 0xff) << (8 * i);
+      return value;
+    }
+    byte[] readBytes() {
+      int length = readVarint32();
+      if (length < 0 || position + length > bytes.length) throw new IllegalArgumentException("Invalid protobuf length");
+      byte[] value = java.util.Arrays.copyOfRange(bytes, position, position + length);
+      position += length;
+      return value;
+    }
+    void skip(int wire) {
+      switch (wire) {
+        case 0 -> readVarint64();
+        case 1 -> { if (position + 8 > bytes.length) throw new IllegalArgumentException("Truncated fixed64"); position += 8; }
+        case 2 -> { int length = readVarint32(); if (length < 0 || position + length > bytes.length) throw new IllegalArgumentException("Invalid length"); position += length; }
+        case 5 -> { if (position + 4 > bytes.length) throw new IllegalArgumentException("Truncated fixed32"); position += 4; }
+        default -> throw new IllegalArgumentException("Unsupported protobuf wire type " + wire);
+      }
+    }
+  }
+}
