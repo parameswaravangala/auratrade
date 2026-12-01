@@ -16,12 +16,16 @@ public final class CandleQualityRepository {
   }
 
   public void upsert(
-      long instrumentId, Interval interval, String source,
-      List<LiveCandleUpdate> updates, Instant recordedAt) {
+      long instrumentId,
+      Interval interval,
+      String source,
+      List<LiveCandleUpdate> updates,
+      Instant recordedAt) {
     SqlParameterSource[] params =
         updates.stream()
-            .map(update ->
-                new MapSqlParameterSource()
+            .map(
+                update ->
+                    new MapSqlParameterSource()
                     .addValue("id", instrumentId)
                     .addValue("interval", interval.name())
                     .addValue("source", source)
