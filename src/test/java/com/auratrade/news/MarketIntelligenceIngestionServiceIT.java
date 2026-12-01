@@ -28,7 +28,9 @@ class MarketIntelligenceIngestionServiceIT extends PostgresIntegrationTest {
                 insert into instrument (exchange, segment, trading_symbol, series, instrument_type,
                     name, isin, tick_size, lot_size, first_seen_on, last_seen_on)
                 values ('NSE', 'EQ', :symbol, 'EQ', 'EQ', 'Market Intelligence Test Company',
-                        :isin, 0.05, 1, '2026-01-01', '2026-01-01')
+                        :isin, 0.05, 1,
+                        (select coalesce(max(last_seen_on), date '2026-01-01') from instrument where exchange = 'NSE'),
+                        (select coalesce(max(last_seen_on), date '2026-01-01') from instrument where exchange = 'NSE'))
                 returning id
                 """)
             .param("symbol", symbol)
