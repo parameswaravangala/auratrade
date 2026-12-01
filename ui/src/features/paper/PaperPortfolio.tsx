@@ -100,10 +100,7 @@ export function PaperPortfolio() {
           <ErrorState error={view.error} onRetry={() => void view.refetch()} />
         </Panel>
       ) : (
-        <Panel
-          title="Portfolio overview"
-          badge={<span className="tag tag-w">paper · no broker</span>}
-        >
+        <Panel title="Portfolio overview" badge={<span className="tag tag-w">paper · no broker</span>}>
           <Overview view={view.data} valuation={liveValuation.data} />
         </Panel>
       )}
@@ -147,17 +144,13 @@ export function PaperPortfolio() {
           ) : opportunities.isError ? (
             <ErrorState error={opportunities.error} onRetry={() => void opportunities.refetch()} />
           ) : (
-            <OpportunityPreview items={opportunities.data ?? []} />
+            <OpportunityPreview items={opportunities.data} />
           )}
         </Panel>
         <Panel
           title="Awaiting your decision"
           aside={
-            <Link
-              to="/approvals"
-              search={{ account: account.id }}
-              className="text-xs text-a hover:underline"
-            >
+            <Link to="/approvals" search={{ account: account.id }} className="text-xs text-a hover:underline">
               Open approval queue →
             </Link>
           }
@@ -177,23 +170,25 @@ export function PaperPortfolio() {
         role="tablist"
         aria-label="Portfolio sections"
       >
-        {([
-          ["overview", "Performance"],
-          ["activity", "Journal & activity"],
-          ["evidence", "Signal evidence"],
-          ["rules", "Account rules"],
-        ] as const).map(([key, labelText]) => (
+        {(
+          [
+            ["overview", "Performance"],
+            ["activity", "Journal & activity"],
+            ["evidence", "Signal evidence"],
+            ["rules", "Account rules"],
+          ] as const
+        ).map(([key, labelText]) => (
           <button
             key={key}
             type="button"
             role="tab"
             aria-selected={tab === key}
-            onClick={() => setTab(key)}
+            onClick={() => {
+              setTab(key);
+            }}
             className={clsx(
               "border-b-2 px-3 py-2 text-xs transition",
-              tab === key
-                ? "border-a text-a"
-                : "border-transparent text-tx3 hover:text-tx",
+              tab === key ? "border-a text-a" : "border-transparent text-tx3 hover:text-tx",
             )}
           >
             {labelText}
@@ -271,8 +266,8 @@ function Performance({ view }: { view: PaperAccountView }) {
   if (days.length < 2) {
     return (
       <p className="m-0 px-4 py-4 text-xs text-tx3">
-        The equity curve appears after at least two paper sessions have been recorded. Values are
-        marked at the session close.
+        The equity curve appears after at least two paper sessions have been recorded. Values are marked at
+        the session close.
       </p>
     );
   }
@@ -311,9 +306,7 @@ function MarketDataHealth({ status }: { status: FeedMonitorStatus }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="text-[10px] uppercase tracking-wider text-tx3">WebSocket state</div>
-          <div className="mt-1 text-sm font-semibold text-tx">
-            {f.state.replaceAll("_", " ")}
-          </div>
+          <div className="mt-1 text-sm font-semibold text-tx">{f.state.replaceAll("_", " ")}</div>
         </div>
         <span className={clsx("tag", feedTone)}>
           {f.connected ? "SOCKET CONNECTED" : "SOCKET NOT CONNECTED"}
@@ -370,8 +363,8 @@ function OpportunityPreview({ items }: { items: IntradayOpportunity[] }) {
     return (
       <Empty title="No active intraday candidates">
         <p className="m-0 text-xs">
-          Candidates appear when the intraday signal engine detects and records a setup. No
-          candidate is treated as a paper position.
+          Candidates appear when the intraday signal engine detects and records a setup. No candidate is
+          treated as a paper position.
         </p>
       </Empty>
     );
@@ -423,8 +416,8 @@ function PendingOrders({ orders }: { orders: PaperOrder[] }) {
     return (
       <Empty title="No orders awaiting a decision">
         <p className="m-0 text-xs">
-          New paper proposals appear here after the paper strategy run. You remain in control of
-          every approval.
+          New paper proposals appear here after the paper strategy run. You remain in control of every
+          approval.
         </p>
       </Empty>
     );
@@ -441,9 +434,7 @@ function PendingOrders({ orders }: { orders: PaperOrder[] }) {
         >
           <div>
             <div className="flex items-center gap-2">
-              <span className={clsx("tag", order.side === "BUY" ? "tag-g" : "tag-r")}>
-                {order.side}
-              </span>
+              <span className={clsx("tag", order.side === "BUY" ? "tag-g" : "tag-r")}>{order.side}</span>
               <Link
                 to="/dossier"
                 search={{ symbol: order.symbol }}
@@ -513,13 +504,7 @@ function OrderActivity({ orders }: { orders: PaperOrder[] }) {
   );
 }
 
-function Overview({
-  view,
-  valuation,
-}: {
-  view: PaperAccountView;
-  valuation?: PaperLiveValuation;
-}) {
+function Overview({ view, valuation }: { view: PaperAccountView; valuation?: PaperLiveValuation }) {
   const a = view.account;
   const s = summarise(view);
   const last = view.equity.at(-1);
@@ -528,10 +513,7 @@ function Overview({
   const cashPct = s.equity > 0 ? (a.cash / s.equity) * 100 : 0;
   const investedPct = s.equity > 0 ? (invested / s.equity) * 100 : 0;
   const riskPct = a.initialCapital > 0 ? (openRisk / a.initialCapital) * 100 : 0;
-  const riskBarPercent = Math.max(
-    0,
-    Math.min(100, (riskPct / Math.max(a.riskPerTrade * 100, 1)) * 100),
-  );
+  const riskBarPercent = Math.max(0, Math.min(100, (riskPct / Math.max(a.riskPerTrade * 100, 1)) * 100));
   const riskBarWidth = `${riskBarPercent}%`;
   const allocationLabel = [
     `Cash ${cashPct.toFixed(1)} percent`,
@@ -548,9 +530,7 @@ function Overview({
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Portfolio summary">
         <div className="rounded-xl border border-line bg-s2/60 p-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] uppercase tracking-[.12em] text-tx3">
-              Recorded equity (EOD)
-            </span>
+            <span className="text-[10px] uppercase tracking-[.12em] text-tx3">Recorded equity (EOD)</span>
             <span className="tag tag-b">PAPER</span>
           </div>
           <div className="num mt-2 text-2xl font-semibold tracking-tight text-tx">
@@ -562,12 +542,7 @@ function Overview({
         </div>
         <div className="rounded-xl border border-line bg-s2/60 p-3">
           <div className="text-[10px] uppercase tracking-[.12em] text-tx3">Total return</div>
-          <div
-            className={clsx(
-              "num mt-2 text-2xl font-semibold tracking-tight",
-              tone(s.returnPct),
-            )}
-          >
+          <div className={clsx("num mt-2 text-2xl font-semibold tracking-tight", tone(s.returnPct))}>
             {formatSigned(s.returnPct, 2)}
           </div>
           <div className="mt-1 text-[10px] text-tx3">
@@ -576,9 +551,7 @@ function Overview({
         </div>
         <div className="rounded-xl border border-line bg-s2/60 p-3">
           <div className="text-[10px] uppercase tracking-[.12em] text-tx3">Available cash</div>
-          <div className="num mt-2 text-2xl font-semibold tracking-tight text-tx">
-            {formatPrice(a.cash)}
-          </div>
+          <div className="num mt-2 text-2xl font-semibold tracking-tight text-tx">{formatPrice(a.cash)}</div>
           <div className="mt-1 text-[10px] text-tx3">{cashPct.toFixed(1)}% of marked equity</div>
         </div>
         <div className="rounded-xl border border-line bg-s2/60 p-3">
@@ -593,20 +566,13 @@ function Overview({
       </div>
 
       <div className="grid gap-3 xl:grid-cols-[minmax(0,1.35fr)_minmax(280px,.65fr)]">
-        <section
-          className="rounded-xl border border-line bg-s2/30 p-3"
-          aria-label="Capital allocation"
-        >
+        <section className="rounded-xl border border-line bg-s2/30 p-3" aria-label="Capital allocation">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="m-0 text-xs font-semibold text-tx">Capital allocation</h3>
-              <p className="m-0 mt-1 text-[10px] text-tx3">
-                Entry-cost basis versus available cash
-              </p>
+              <p className="m-0 mt-1 text-[10px] text-tx3">Entry-cost basis versus available cash</p>
             </div>
-            <span className="text-[10px] text-tx3">
-              Account limit {formatPrice(a.initialCapital)}
-            </span>
+            <span className="text-[10px] text-tx3">Account limit {formatPrice(a.initialCapital)}</span>
           </div>
           <div
             className="mt-4 flex h-3 overflow-hidden rounded-full bg-s3"
@@ -660,9 +626,7 @@ function Overview({
           <div className="num mt-1 text-lg font-semibold text-tx">
             {valuation?.marketValue == null ? "—" : formatPrice(valuation.marketValue)}
           </div>
-          <div className="mt-1 text-[10px] text-tx3">
-            {valuationLabel}
-          </div>
+          <div className="mt-1 text-[10px] text-tx3">{valuationLabel}</div>
         </div>
         <div className="rounded-xl border border-line bg-s2/30 px-3 py-3">
           <div className="text-[10px] uppercase tracking-wider text-tx3">Unrealised P&amp;L</div>
@@ -674,18 +638,13 @@ function Overview({
           >
             {valuation?.unrealisedPnl == null ? "—" : formatPrice(valuation.unrealisedPnl)}
           </div>
-          <div className="mt-1 text-[10px] text-tx3">
-            Marked only when every holding has a fresh tick
-          </div>
+          <div className="mt-1 text-[10px] text-tx3">Marked only when every holding has a fresh tick</div>
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <MiniMetric label="Open positions" value={`${view.positions.length} / ${a.maxPositions}`} />
-        <MiniMetric
-          label="Risk / trade"
-          value={`${(a.riskPerTrade * 100).toFixed(2)}% of equity`}
-        />
+        <MiniMetric label="Risk / trade" value={`${(a.riskPerTrade * 100).toFixed(2)}% of equity`} />
         <MiniMetric label="Pending decisions" value={formatInt(view.proposed.length)} />
         <MiniMetric label="Sessions recorded" value={formatInt(view.equity.length)} />
       </div>
@@ -696,18 +655,13 @@ function Overview({
           "px-3 py-2 text-[10px] leading-relaxed text-tx3",
         )}
       >
-        Live market value and unrealised P&amp;L are based on the latest Upstox tick. They are shown
-        only when every open holding has a fresh quote; this is separate from the end-of-session
-        equity ledger.
+        Live market value and unrealised P&amp;L are based on the latest Upstox tick. They are shown only when
+        every open holding has a fresh quote; this is separate from the end-of-session equity ledger.
       </div>
       {view.proposed.length > 0 && (
-        <Link
-          to="/approvals"
-          search={{ account: a.id }}
-          className="text-xs text-a hover:underline"
-        >
-          {view.proposed.length} proposed{" "}
-          {view.proposed.length === 1 ? "order waits" : "orders wait"} for your decision →
+        <Link to="/approvals" search={{ account: a.id }} className="text-xs text-a hover:underline">
+          {view.proposed.length} proposed {view.proposed.length === 1 ? "order waits" : "orders wait"} for
+          your decision →
         </Link>
       )}
       {days.length >= 2 && (
@@ -725,29 +679,16 @@ function Overview({
   );
 }
 
-function Positions({
-  view,
-  valuation,
-}: {
-  view: PaperAccountView;
-  valuation?: PaperLiveValuation;
-}) {
+function Positions({ view, valuation }: { view: PaperAccountView; valuation?: PaperLiveValuation }) {
   if (view.positions.length === 0) return <Empty title="No open positions" />;
   const maxHold = view.account.maxHoldSessions;
-  const liveById = new Map(
-    (valuation?.holdings ?? []).map((holding) => [holding.instrumentId, holding]),
-  );
+  const liveById = new Map((valuation?.holdings ?? []).map((holding) => [holding.instrumentId, holding]));
   const totalInvested = valuation?.investedValue ?? null;
-  const totalRisk = view.positions.reduce(
-    (total, position) => total + Math.max(0, riskToStop(position)),
-    0,
-  );
+  const totalRisk = view.positions.reduce((total, position) => total + Math.max(0, riskToStop(position)), 0);
 
   return (
     <div className="min-w-0">
-      <div
-        className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3"
-      >
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
         <div>
           <div className="text-xs font-semibold text-tx">Current holdings</div>
           <div className="mt-1 text-[10px] text-tx3">
@@ -770,10 +711,7 @@ function Positions({
         </div>
       </div>
       <div className="overflow-x-auto px-4 pt-2 pb-3">
-        <table
-          className="w-full min-w-[1050px] border-collapse text-xs"
-          aria-label="Open positions"
-        >
+        <table className="w-full min-w-[1050px] border-collapse text-xs" aria-label="Open positions">
           <thead>
             <tr
               className={clsx(
@@ -797,9 +735,9 @@ function Positions({
           </thead>
           <tbody>
             {view.positions.map((position) => {
-              const live = liveById.get(position.instrumentId);
+              const live = liveById.get(position.instrumentId)!;
               const risk = Math.max(0, riskToStop(position));
-              const fresh = live?.freshness === "LIVE";
+              const fresh = live.freshness === "LIVE";
               return (
                 <tr
                   key={position.instrumentId}
@@ -818,26 +756,16 @@ function Positions({
                   <Td>{formatInt(position.quantity)}</Td>
                   <Td>{formatPrice(position.entryPrice)}</Td>
                   <Td cls={fresh ? "text-tx" : "text-tx3"}>
-                    {live?.lastPrice == null ? "—" : formatPrice(live.lastPrice)}
+                    {live.lastPrice == null ? "—" : formatPrice(live.lastPrice)}
                   </Td>
-                  <Td
-                    cls={
-                      fresh && live?.unrealisedPnl != null
-                        ? tone(live.unrealisedPnl)
-                        : "text-tx3"
-                    }
-                  >
-                    {live?.unrealisedPnl == null ? "—" : formatPrice(live.unrealisedPnl)}
+                  <Td cls={fresh && live.unrealisedPnl != null ? tone(live.unrealisedPnl) : "text-tx3"}>
+                    {live.unrealisedPnl == null ? "—" : formatPrice(live.unrealisedPnl)}
                   </Td>
-                  <Td
-                    cls={fresh && live?.returnPct != null ? tone(live.returnPct) : "text-tx3"}
-                  >
-                    {live?.returnPct == null ? "—" : formatSigned(live.returnPct, 2)}
+                  <Td cls={fresh && live.returnPct != null ? tone(live.returnPct) : "text-tx3"}>
+                    {live.returnPct == null ? "—" : formatSigned(live.returnPct, 2)}
                   </Td>
-                  <Td>{live?.marketValue == null ? "—" : formatPrice(live.marketValue)}</Td>
-                  <Td>
-                    {live?.cumulativeVolume == null ? "—" : formatInt(live.cumulativeVolume)}
-                  </Td>
+                  <Td>{live.marketValue == null ? "—" : formatPrice(live.marketValue)}</Td>
+                  <Td>{live.cumulativeVolume == null ? "—" : formatInt(live.cumulativeVolume)}</Td>
                   <Td>{formatPrice(position.stopPrice)}</Td>
                   <Td cls="text-dn">{formatPrice(risk)}</Td>
                   <Td>
@@ -847,19 +775,13 @@ function Positions({
                     <span
                       className={clsx(
                         "tag",
-                        fresh
-                          ? "tag-g"
-                          : live?.freshness === "STALE"
-                            ? "tag-w"
-                            : "tag-r",
+                        fresh ? "tag-g" : live.freshness === "STALE" ? "tag-w" : "tag-r",
                       )}
                     >
-                      {live?.freshness ?? "UNAVAILABLE"}
+                      {live.freshness ?? "UNAVAILABLE"}
                     </span>
                     <div className="mt-1 whitespace-nowrap text-tx3">
-                      {live?.quoteAgeMs == null
-                        ? "No tick"
-                        : `${formatDuration(live.quoteAgeMs)} ago`}
+                      {live.quoteAgeMs == null ? "No tick" : `${formatDuration(live.quoteAgeMs)} ago`}
                     </div>
                   </td>
                 </tr>
@@ -874,10 +796,9 @@ function Positions({
           "px-3 py-2 text-[10px] leading-relaxed text-tx3",
         )}
       >
-        Position P&amp;L is marked against average entry and includes recorded entry costs; it is
-        not today's P&amp;L. Quotes older than 30 seconds are marked stale and excluded from market
-        value and P&amp;L totals. Missing quotes remain unavailable; no synthetic prices are
-        displayed.
+        Position P&amp;L is marked against average entry and includes recorded entry costs; it is not today's
+        P&amp;L. Quotes older than 30 seconds are marked stale and excluded from market value and P&amp;L
+        totals. Missing quotes remain unavailable; no synthetic prices are displayed.
       </div>
     </div>
   );
@@ -926,9 +847,7 @@ type SnapshotFeatures = Record<string, string | number | null>;
 function snapshotFeatures(snapshot: PaperSignalSnapshot): SnapshotFeatures {
   try {
     const value: unknown = JSON.parse(snapshot.payload);
-    return value && typeof value === "object" && !Array.isArray(value)
-      ? (value as SnapshotFeatures)
-      : {};
+    return value && typeof value === "object" && !Array.isArray(value) ? (value as SnapshotFeatures) : {};
   } catch {
     return {};
   }
@@ -938,9 +857,7 @@ function SignalEvidence({ snapshots }: { snapshots: PaperSignalSnapshot[] }) {
   if (snapshots.length === 0) {
     return (
       <Empty title="No signal snapshots yet">
-        <p className="m-0 text-xs">
-          New paper BUY proposals will capture entry-time features here.
-        </p>
+        <p className="m-0 text-xs">New paper BUY proposals will capture entry-time features here.</p>
       </Empty>
     );
   }
@@ -989,8 +906,8 @@ function SignalEvidence({ snapshots }: { snapshots: PaperSignalSnapshot[] }) {
         </tbody>
       </table>
       <p className="mt-2 mb-0 text-[11px] text-tx3">
-        Captured at signal close and retained unchanged. Rejected, expired and unfilled proposals
-        remain evidence records without a closed-trade link.
+        Captured at signal close and retained unchanged. Rejected, expired and unfilled proposals remain
+        evidence records without a closed-trade link.
       </p>
     </div>
   );
@@ -999,10 +916,7 @@ function SignalEvidence({ snapshots }: { snapshots: PaperSignalSnapshot[] }) {
 function Rules({ account: a }: { account: PaperAccount }) {
   return (
     <div className="grid gap-4 px-4 pt-3 pb-4 lg:grid-cols-[1fr_1.4fr]">
-      <dl
-        className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs"
-        aria-label="Account rules"
-      >
+      <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs" aria-label="Account rules">
         <Rule name="Screen">{screenTitle(a.screen)}</Rule>
         <Rule name="Capital">{formatPrice(a.initialCapital)}</Rule>
         <Rule name="Positions">up to {a.maxPositions}</Rule>
