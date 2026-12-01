@@ -598,6 +598,7 @@ type TradeExample = {
   exitDate: string;
   netPnl: number;
   outcome: "PROFIT" | "LOSS" | "FLAT";
+  assessment: string;
   exitReason: string;
   sessionsHeld: number;
   maePct?: number | null;
@@ -671,7 +672,13 @@ function TradeLedger({ rows }: { rows: TradeExample[] }) {
                 <td className="num p-2 text-up">{trade.mfePct != null ? `${trade.mfePct.toFixed(2)}%` : "—"}</td>
                 <td className={clsx("num p-2", trade.netPnl < 0 ? "text-dn" : "text-up")}>{money(trade.netPnl)}</td>
                 <td className="num p-2">{trade.netRealizedR != null ? trade.netRealizedR.toFixed(2) : "—"}</td>
-                <td className="p-2">{trade.exitReason}</td>
+                <td className="p-2">
+                  <details>
+                    <summary className="cursor-pointer text-a">Why?</summary>
+                    <p className="mt-1 min-w-[260px] whitespace-normal text-[10px] text-tx3">{trade.assessment}</p>
+                  </details>
+                  <span className="text-[10px] text-tx3">{trade.exitReason}</span>
+                </td>
                 <td className="num p-2">{trade.sessionsHeld}</td>
                 <td className="num p-2">{trade.signalFeatures?.signalScore?.toFixed(1) ?? "—"}</td>
                 <td className="num p-2">{trade.signalFeatures?.return20 != null ? `${(trade.signalFeatures.return20 * 100).toFixed(2)}%` : "—"}</td>
