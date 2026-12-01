@@ -273,7 +273,7 @@ function Overview({ view, valuation }: { view: PaperAccountView; valuation?: Pap
         <MiniMetric label="Sessions recorded" value={formatInt(view.equity.length)} />
       </div>
       <div className="rounded-lg border border-line/80 bg-s2/30 px-3 py-2 text-[10px] leading-relaxed text-tx3">
-        Live market value, unrealised P&amp;L and day P&amp;L are intentionally not estimated here: the current paper-account API supplies entry prices and end-of-session equity, but no live quote valuation. These fields will appear when the shared quote stream is connected to the portfolio API.
+        Live market value and unrealised P&amp;L are based on the latest Upstox tick. They are shown only when every open holding has a fresh quote; this is separate from the end-of-session equity ledger.
       </div>
       {view.proposed.length > 0 && <Link to="/approvals" search={{ account: a.id }} className="text-xs text-a hover:underline">{view.proposed.length} proposed {view.proposed.length === 1 ? "order waits" : "orders wait"} for your decision →</Link>}
       {days.length >= 2 && <div className="rounded-xl border border-line bg-s2/20 px-3 pt-3 pb-2"><div className="mb-2 flex items-center justify-between"><h3 className="m-0 text-xs font-semibold text-tx">Portfolio equity curve</h3><span className="text-[10px] text-tx3">{days.length} sessions</span></div><div className="h-[210px]"><EquityChart days={days} /></div></div>}
@@ -300,7 +300,6 @@ function Positions({ view, valuation }: { view: PaperAccountView; valuation?: Pa
           </tr></thead>
           <tbody>{view.positions.map((p) => {
             const live = liveById.get(p.instrumentId);
-            const deployed = p.entryPrice * p.quantity + p.entryCosts;
             const risk = Math.max(0, riskToStop(p));
             const fresh = live?.freshness === "LIVE";
             return <tr key={p.instrumentId} className="border-b border-line/70 transition-colors hover:bg-s2/50">
@@ -319,39 +318,6 @@ function Positions({ view, valuation }: { view: PaperAccountView; valuation?: Pa
       </div>
       <div className="mx-4 mb-3 rounded-lg border border-line/80 bg-s2/30 px-3 py-2 text-[10px] leading-relaxed text-tx3">
         Position P&amp;L is marked against average entry and includes recorded entry costs; it is not today's P&amp;L. Quotes older than 30 seconds are marked stale and excluded from market value and P&amp;L totals. Missing quotes remain unavailable; no synthetic prices are displayed.
-      </div>
-    </div>
-  );
-}
-
-function Positions({ view }: { view: PaperAccountView }) {
-  if (view.positions.length === 0) return <Empty title="No open positions" />;
-  const maxHold = view.account.maxHoldSessions;
-  const totalInvested = view.positions.reduce((total, p) => total + p.entryPrice * p.quantity + p.entryCosts, 0);
-  const totalRisk = view.positions.reduce((total, p) => total + Math.max(0, riskToStop(p)), 0);
-  return (
-    <div className="min-w-0">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
-        <div><div className="text-xs font-semibold text-tx">Current holdings</div><div className="mt-1 text-[10px] text-tx3">Entry-cost basis · {view.positions.length} active {view.positions.length === 1 ? "position" : "positions"}</div></div>
-        <div className="flex gap-4 text-right"><div><div className="text-[9px] uppercase tracking-wider text-tx3">Invested</div><div className="num text-xs font-semibold text-tx">{formatPrice(totalInvested)}</div></div><div><div className="text-[9px] uppercase tracking-wider text-tx3">Risk to stops</div><div className="num text-xs font-semibold text-dn">{formatPrice(totalRisk)}</div></div></div>
-      </div>
-      <div className="overflow-x-auto px-4 pt-2 pb-3">
-        <table className="w-full min-w-[760px] border-collapse text-xs" aria-label="Open positions">
-          <thead><tr className="border-b border-line text-left text-[10px] uppercase tracking-wider text-tx3">
-            <Th>Instrument</Th><Th right>Qty</Th><Th>Entry date</Th><Th right>Avg. entry</Th><Th right>Invested</Th><Th right>Stop loss</Th><Th right>Risk</Th><Th right>Holding</Th>
-          </tr></thead>
-          <tbody>{view.positions.map((p) => {
-            const deployed = p.entryPrice * p.quantity + p.entryCosts;
-            const risk = Math.max(0, riskToStop(p));
-            return <tr key={p.instrumentId} className="border-b border-line/70 transition-colors hover:bg-s2/50">
-              <td className="py-2.5"><Link to="/dossier" search={{ symbol: p.symbol }} className="font-semibold text-tx hover:text-a">{p.symbol}</Link><div className="mt-0.5 text-[9px] text-tx3">NSE · CASH</div></td>
-              <Td>{formatInt(p.quantity)}</Td><td className="num text-tx2">{p.entryDate}</td><Td>{formatPrice(p.entryPrice)}</Td><Td>{formatPrice(deployed)}</Td><Td>{formatPrice(p.stopPrice)}</Td><Td cls="text-dn">{formatPrice(risk)}</Td><Td>{p.sessionsHeld} / {maxHold} sessions</Td>
-            </tr>;
-          })}</tbody>
-        </table>
-      </div>
-      <div className="mx-4 mb-3 rounded-lg border border-line/80 bg-s2/30 px-3 py-2 text-[10px] leading-relaxed text-tx3">
-        Stop risk is calculated from entry price to stop price before slippage, costs and overnight gaps. Live LTP, market value and unrealised P&amp;L will be shown once portfolio positions consume the shared Upstox quote stream; no stale or synthetic prices are displayed.
       </div>
     </div>
   );
