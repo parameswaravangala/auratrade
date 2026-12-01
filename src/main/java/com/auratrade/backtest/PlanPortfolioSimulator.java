@@ -138,7 +138,12 @@ final class PlanPortfolioSimulator {
       BigDecimal plannedRiskPerShare,
       BigDecimal actualRiskPerShare,
       BigDecimal stopDistancePct,
-      BigDecimal netRealizedR) {
+      BigDecimal netRealizedR,
+      String entryType,
+      BigDecimal entryTriggerPrice,
+      BigDecimal maxEntryPrice,
+      String stopReason,
+      BigDecimal plannedRewardRisk) {
     TradeEvidence(
         BigDecimal maePct,
         BigDecimal mfePct,
@@ -149,7 +154,8 @@ final class PlanPortfolioSimulator {
         BigDecimal finalExitPrice,
         List<PostExitReturn> postExitReturns) {
       this(maePct, mfePct, invalidationObservedDate, invalidationLevel, invalidationClose,
-          invalidationRule, finalExitPrice, postExitReturns, null, null, null, null, null);
+          invalidationRule, finalExitPrice, postExitReturns, null, null, null, null, null,
+          null, null, null, null, null);
     }
   }
 
@@ -469,10 +475,13 @@ final class PlanPortfolioSimulator {
     BigDecimal riskCapital = actualRisk.multiply(BigDecimal.valueOf(p.qty), MC);
     BigDecimal netRealizedR =
         riskCapital.signum() <= 0 ? null : netPnl.divide(riskCapital, MC);
+    TradePlan plan = p.c.signal().plan();
     return new TradeEvidence(
         mae, mfe, invalidationDate, invalidationLevel, invalidationClose, invalidationRule,
         p.lastExitPrice, List.copyOf(forward), plannedStop, plannedRisk, actualRisk,
-        stopDistancePct, netRealizedR);
+        stopDistancePct, netRealizedR, plan.entry().type().name(), plan.entry().trigger(),
+        plan.entry().maxPrice(), plan.stopReason(),
+        plan.plannedRewardRisk().orElse(null));
   }
 
   private record Candidate(Signal signal, Result result) {}
