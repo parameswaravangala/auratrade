@@ -8,6 +8,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -34,6 +35,7 @@ class InstrumentLoaderIT extends PostgresIntegrationTest {
 
   @BeforeEach
   void clean() {
+    jdbc.sql("delete from index_constituent").update();
     jdbc.sql(
             "truncate paper_review, paper_equity, paper_signal_snapshot, paper_trade, paper_position, paper_order, paper_account,"
                 + " candle_quality, candle, backfill_item, backfill_request, instrument_alias,"
@@ -114,6 +116,27 @@ class InstrumentLoaderIT extends PostgresIntegrationTest {
 
   private long count(String table) {
     return jdbc.sql("select count(*) from " + table).query(Long.class).single();
+  }
+
+
+  @Test
+  void nifty500SnapshotPreservesLoadedAtInstantInTimestamptz() {
+    Instant loadedAt = Instant.parse("2026-12-01T10:15:30Z");
+    var constituent =
+        new Nifty500ConstituentFeed.Constituent("ALPHA", "Alpha Limited", isin(1));
+
+    new TransactionTemplate(transactions)
+        .executeWithoutResult(
+            status ->
+                repository.replaceNifty500Constituents(
+                    List.of(constituent), LocalDate.parse("2026-12-01"), loadedAt));
+
+    OffsetDateTime persisted =
+        jdbc.sql("select loaded_at from index_constituent where index_code = 'NIFTY500'")
+            .query(OffsetDateTime.class)
+            .single();
+    assertThat(persisted.toInstant()).isEqualTo(loadedAt);
+    assertThat(persisted.getOffset()).isEqualTo(ZoneOffset.UTC);
   }
 
   @Test
