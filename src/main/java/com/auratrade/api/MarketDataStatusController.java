@@ -3,8 +3,6 @@ package com.auratrade.api;
 import com.auratrade.marketdata.CalendarCoverage;
 import com.auratrade.marketdata.CalendarNotCoveredException;
 import com.auratrade.marketdata.DataFreshnessService;
-import com.auratrade.marketdata.LiveCandlePersistenceWorker;
-import com.auratrade.marketdata.UpstoxMarketDataFeedClient;
 import com.auratrade.marketdata.TradingCalendar;
 import java.net.URI;
 import java.time.Clock;
@@ -56,10 +54,6 @@ class MarketDataStatusController {
     return new FeedMonitorStatus(liveFeed.status(), persistence.status(), clock.instant());
   }
 
-  record FeedMonitorStatus(
-      UpstoxMarketDataFeedClient.FeedStatus feed,
-      LiveCandlePersistenceWorker.PersistenceStatus persistence,
-      java.time.Instant observedAt) {}
 
   @GetMapping("/calendar/coverage")
   CalendarCoverage coverage() {
