@@ -37,6 +37,9 @@ public final class IntradayCandleAggregator {
 
     InstrumentState state = states.computeIfAbsent(tick.instrumentId(), ignored -> new InstrumentState());
     synchronized (state) {
+      if (!local.toLocalDate().equals(state.sessionDate)) {
+        state.resetForSession(local.toLocalDate());
+      }
       if (state.lastEventTime != null && tick.eventTime().isBefore(state.lastEventTime)) {
         state.outOfOrderTicks++;
         return List.of();
@@ -132,7 +135,7 @@ public final class IntradayCandleAggregator {
       } else {
         bar.add(minute, volumeComplete);
       }
-      if (bar.minuteCount == width) {
+      if (bar.minuteCount == width && bar.contiguous) {
         updates.add(new LiveCandleUpdate(id, interval, bar.toCandle(), true, bar.volumeComplete));
         state.derived.remove(interval);
       }
@@ -144,7 +147,16 @@ public final class IntradayCandleAggregator {
     private Instant lastEventTime;
     private Long lastCumulativeVolume;
     private long outOfOrderTicks;
+    private LocalDate sessionDate;
     private final Map<Interval, MutableBar> derived = new ConcurrentHashMap<>();
+
+    private void resetForSession(LocalDate date) {
+      minute = null;
+      lastEventTime = null;
+      lastCumulativeVolume = null;
+      derived.clear();
+      sessionDate = date;
+    }
   }
 
   private static final class MutableBar {
@@ -156,6 +168,7 @@ public final class IntradayCandleAggregator {
     private long volume;
     private boolean volumeComplete;
     private int minuteCount = 1;
+    private boolean contiguous = true;
 
     private MutableBar(Instant start, double price, long volume, boolean volumeComplete) {
       this.start = start;
@@ -181,6 +194,7 @@ public final class IntradayCandleAggregator {
       close = candle.close().doubleValue();
       volume = Math.addExact(volume, candle.volume());
       volumeComplete &= complete;
+      contiguous &= candle.ts().equals(start.plus(Duration.ofMinutes(minuteCount)));
       minuteCount++;
     }
 
