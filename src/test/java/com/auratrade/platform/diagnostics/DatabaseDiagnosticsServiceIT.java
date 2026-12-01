@@ -7,7 +7,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
-/** Exercises the diagnostics against the same migrated PostgreSQL schema used by the application. */
+/**
+ * Exercises the diagnostics against the same migrated PostgreSQL schema used by the application.
+ */
 @SpringBootTest
 class DatabaseDiagnosticsServiceIT extends PostgresIntegrationTest {
 
