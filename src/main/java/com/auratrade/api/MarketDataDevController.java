@@ -6,6 +6,7 @@ import com.auratrade.marketdata.CandleIngestionService;
 import com.auratrade.marketdata.InstrumentFileException;
 import com.auratrade.marketdata.InstrumentLoader;
 import com.auratrade.marketdata.InstrumentRepository;
+import com.auratrade.marketdata.Nifty500SubscriptionManager;
 import com.auratrade.marketdata.InstrumentRepository.SeriesCount;
 import com.auratrade.marketdata.Interval;
 import com.auratrade.marketdata.ProviderException;
@@ -38,16 +39,19 @@ class MarketDataDevController {
   private final InstrumentRepository instruments;
   private final SymbolResolverService resolver;
   private final CandleIngestionService candles;
+  private final Nifty500SubscriptionManager nifty500;
 
   MarketDataDevController(
       InstrumentLoader loader,
       InstrumentRepository instruments,
       SymbolResolverService resolver,
-      CandleIngestionService candles) {
+      CandleIngestionService candles,
+      Nifty500SubscriptionManager nifty500) {
     this.loader = loader;
     this.instruments = instruments;
     this.resolver = resolver;
     this.candles = candles;
+    this.nifty500 = nifty500;
   }
 
   /**
@@ -93,7 +97,14 @@ class MarketDataDevController {
   InstrumentLoader.Result load() {
     InstrumentLoader.Result result = loader.load();
     resolver.refresh();
+    nifty500.refresh();
     return result;
+  }
+
+  /** Re-downloads the official NIFTY 500 list and reconciles live Upstox subscriptions. */
+  @PostMapping("/nifty500/refresh")
+  Nifty500SubscriptionManager.RefreshResult refreshNifty500() {
+    return nifty500.refresh();
   }
 
   /** Active and inactive instrument counts per series. */
