@@ -509,10 +509,7 @@ function Overview({
   const s = summarise(view);
   const last = view.equity.at(-1);
   const openRisk = view.positions.reduce((total, p) => total + Math.max(0, riskToStop(p)), 0);
-  const invested = view.positions.reduce(
-    (total, p) => total + p.entryPrice * p.quantity + p.entryCosts,
-    0,
-  );
+  const invested = valuation?.investedValue ?? s.invested;
   const cashPct = s.equity > 0 ? (a.cash / s.equity) * 100 : 0;
   const investedPct = s.equity > 0 ? (invested / s.equity) * 100 : 0;
   const riskPct = a.initialCapital > 0 ? (openRisk / a.initialCapital) * 100 : 0;
@@ -702,10 +699,7 @@ function Positions({
   const liveById = new Map(
     (valuation?.holdings ?? []).map((holding) => [holding.instrumentId, holding]),
   );
-  const totalInvested = view.positions.reduce(
-    (total, position) => total + position.entryPrice * position.quantity + position.entryCosts,
-    0,
-  );
+  const totalInvested = valuation?.investedValue ?? null;
   const totalRisk = view.positions.reduce(
     (total, position) => total + Math.max(0, riskToStop(position)),
     0,
@@ -724,7 +718,7 @@ function Positions({
         <div className="flex gap-4 text-right">
           <div>
             <div className="text-[9px] uppercase tracking-wider text-tx3">Invested</div>
-            <div className="num text-xs font-semibold text-tx">{formatPrice(totalInvested)}</div>
+            <div className="num text-xs font-semibold text-tx">{totalInvested == null ? "—" : formatPrice(totalInvested)}</div>
           </div>
           <div>
             <div className="text-[9px] uppercase tracking-wider text-tx3">Risk to stops</div>
