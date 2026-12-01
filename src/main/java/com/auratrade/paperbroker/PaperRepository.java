@@ -207,6 +207,72 @@ public class PaperRepository {
         .single();
   }
 
+  /** Stores immutable point-in-time evidence for a proposed paper BUY. */
+  void insertSignalSnapshot(
+      long orderId,
+      long accountId,
+      long instrumentId,
+      LocalDate signalDate,
+      LocalDate fillDate,
+      com.auratrade.backtest.SignalFeatures f,
+      Instant capturedAt) {
+    jdbc.sql(
+            """
+            insert into paper_signal_snapshot
+                (paper_order_id, account_id, instrument_id, signal_date, fill_date,
+                 captured_at, schema_version, payload)
+            values (:orderId, :account, :instrument, :signalDate, :fillDate,
+                    :capturedAt, :version,
+              jsonb_build_object(
+                'signalScore', cast(:score as numeric), 'return20', cast(:return20 as numeric), 'return60', cast(:return60 as numeric),
+                'rsi14', cast(:rsi14 as numeric), 'volumeRatio20', cast(:volumeRatio20 as numeric), 'atrPct14', cast(:atrPct14 as numeric),
+                'distanceFrom52wHigh', cast(:distanceFrom52wHigh as numeric), 'priceVsSma20', cast(:priceVsSma20 as numeric),
+                'priceVsSma50', cast(:priceVsSma50 as numeric), 'benchmarkReturn20', cast(:benchmarkReturn20 as numeric),
+                'relativeStrength20', cast(:relativeStrength20 as numeric), 'marketRegime', cast(:marketRegime as text)))
+            """)
+        .param("orderId", orderId)
+        .param("account", accountId)
+        .param("instrument", instrumentId)
+        .param("signalDate", signalDate)
+        .param("fillDate", fillDate)
+        .param("capturedAt", Timestamp.from(capturedAt))
+        .param("version", f.version())
+        .param("score", f.signalScore())
+        .param("return20", f.return20())
+        .param("return60", f.return60())
+        .param("rsi14", f.rsi14())
+        .param("volumeRatio20", f.volumeRatio20())
+        .param("atrPct14", f.atrPct14())
+        .param("distanceFrom52wHigh", f.distanceFrom52wHigh())
+        .param("priceVsSma20", f.priceVsSma20())
+        .param("priceVsSma50", f.priceVsSma50())
+        .param("benchmarkReturn20", f.benchmarkReturn20())
+        .param("relativeStrength20", f.relativeStrength20())
+        .param("marketRegime", f.marketRegime())
+        .update();
+  }
+
+  /** Links the immutable entry snapshot to the closed round-trip. */
+  private void linkSignalSnapshot(
+      long accountId, long instrumentId, LocalDate entryDate, long tradeId, Instant linkedAt) {
+    jdbc.sql(
+            """
+            update paper_signal_snapshot
+               set paper_trade_id = :tradeId, linked_at = :linkedAt
+             where paper_order_id = (
+               select paper_order_id from paper_signal_snapshot
+                where account_id = :account and instrument_id = :instrument
+                  and fill_date = :entryDate
+                order by paper_order_id desc limit 1)
+            """)
+        .param("tradeId", tradeId)
+        .param("linkedAt", Timestamp.from(linkedAt))
+        .param("account", accountId)
+        .param("instrument", instrumentId)
+        .param("entryDate", entryDate)
+        .update();
+  }
+
   private static final String ORDER_COLUMNS =
       "id, account_id, instrument_id, symbol, side, quantity, reason, signal_date, fill_date,"
           + " stop_price, score, detail, status, decided_at, decided_by, fill_price, fill_costs,"
@@ -407,27 +473,70 @@ public class PaperRepository {
         .update();
   }
 
-  void insertTrade(long accountId, long instrumentId, Trade t) {
-    jdbc.sql(
+  void insertTrade(long accountId, long instrumentId, Trade t, Instant linkedAt) {
+    Long tradeId =
+        jdbc.sql(
+                """
+                insert into paper_trade (account_id, instrument_id, symbol, quantity, entry_date,
+                    entry_price, exit_date, exit_price, exit_reason, sessions_held, costs, net_pnl)
+                values (:account, :instrument, :symbol, :qty, :entryDate, :entryPrice, :exitDate,
+                    :exitPrice, :reason, :sessions, :costs, :pnl)
+                returning id
+                """)
+            .param("account", accountId)
+            .param("instrument", instrumentId)
+            .param("symbol", t.symbol())
+            .param("qty", t.quantity())
+            .param("entryDate", t.entryDate())
+            .param("entryPrice", t.entryPrice())
+            .param("exitDate", t.exitDate())
+            .param("exitPrice", t.exitPrice())
+            .param("reason", t.exitReason())
+            .param("sessions", t.sessionsHeld())
+            .param("costs", t.costs())
+            .param("pnl", t.netPnl())
+            .query(Long.class)
+            .single();
+    linkSignalSnapshot(accountId, instrumentId, t.entryDate(), tradeId, linkedAt);
+  }
+
+  /** Immutable entry-time signal evidence for an account, newest first. */
+  public record SignalSnapshot(
+      long orderId,
+      long instrumentId,
+      LocalDate signalDate,
+      LocalDate fillDate,
+      Instant capturedAt,
+      String schemaVersion,
+      String payload,
+      Long tradeId,
+      Instant linkedAt) {}
+
+  public List<SignalSnapshot> signalSnapshots(long accountId) {
+    return jdbc.sql(
             """
-            insert into paper_trade (account_id, instrument_id, symbol, quantity, entry_date,
-                entry_price, exit_date, exit_price, exit_reason, sessions_held, costs, net_pnl)
-            values (:account, :instrument, :symbol, :qty, :entryDate, :entryPrice, :exitDate,
-                :exitPrice, :reason, :sessions, :costs, :pnl)
+            select paper_order_id, instrument_id, signal_date, fill_date, captured_at,
+                   schema_version, payload::text, paper_trade_id, linked_at
+              from paper_signal_snapshot
+             where account_id = :account
+             order by signal_date desc, paper_order_id desc
             """)
         .param("account", accountId)
-        .param("instrument", instrumentId)
-        .param("symbol", t.symbol())
-        .param("qty", t.quantity())
-        .param("entryDate", t.entryDate())
-        .param("entryPrice", t.entryPrice())
-        .param("exitDate", t.exitDate())
-        .param("exitPrice", t.exitPrice())
-        .param("reason", t.exitReason())
-        .param("sessions", t.sessionsHeld())
-        .param("costs", t.costs())
-        .param("pnl", t.netPnl())
-        .update();
+        .query((rs, n) -> {
+          Timestamp captured = rs.getTimestamp(5);
+          Timestamp linked = rs.getTimestamp(9);
+          return new SignalSnapshot(
+              rs.getLong(1),
+              rs.getLong(2),
+              rs.getObject(3, LocalDate.class),
+              rs.getObject(4, LocalDate.class),
+              captured == null ? null : captured.toInstant(),
+              rs.getString(6),
+              rs.getString(7),
+              rs.getObject(8, Long.class),
+              linked == null ? null : linked.toInstant());
+        })
+        .list();
   }
 
   public List<Trade> trades(long accountId) {

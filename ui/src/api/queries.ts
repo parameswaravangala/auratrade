@@ -10,6 +10,8 @@ import {
   CalendarCoverage,
   Freshness,
   GateView,
+  ExecutionJob,
+  ExecutionJobCancel,
   Health,
   SelectionView,
   IngestionResult,
@@ -21,6 +23,7 @@ import {
   PaperOrder,
   PaperOrders,
   PaperTrades,
+  PaperSignalSnapshots,
   PortfolioReport,
   Resolution,
   ScreenInfos,
@@ -28,6 +31,11 @@ import {
   SeriesCounts,
   SpendReport,
   SweepReport,
+  StrategyLifecycle,
+  StrategyLifecycles,
+  IntradayOpportunities,
+  OpportunityContextBundle,
+  FeedMonitorStatus,
 } from "./schemas";
 
 export const JOBS = ["instrument-master", "eod-candles"] as const;
@@ -51,6 +59,7 @@ export const keys = {
   paperAccount: (id: number) => ["paper", "account", id] as const,
   paperOrders: (id: number) => ["paper", "orders", id] as const,
   paperTrades: (id: number) => ["paper", "trades", id] as const,
+  paperSignalSnapshots: (id: number) => ["paper", "signal-snapshots", id] as const,
 };
 
 export function useHealth() {
@@ -121,7 +130,8 @@ export function useLoadCandles() {
   return useMutation({
     mutationFn: (v: { symbol: string; from: string; to: string }) =>
       getJson(
-        `/dev/marketdata/candles/load?symbol=${encodeURIComponent(v.symbol)}&interval=DAY&from=${v.from}&to=${v.to}`,
+        `/dev/marketdata/candles/load?symbol=${encodeURIComponent(v.symbol)}&interval=DAY&from=${v.from}` +
+          `&to=${v.to}`,
         IngestionResult,
         { method: "POST" },
       ),
@@ -290,6 +300,16 @@ export function usePaperTrades(id: number | undefined) {
   });
 }
 
+/** Immutable entry-time evidence captured for the account's paper BUY proposals. */
+export function usePaperSignalSnapshots(id: number | undefined) {
+  return useQuery({
+    queryKey: keys.paperSignalSnapshots(id ?? 0),
+    queryFn: ({ signal }) =>
+      getJson(`${PAPER}/accounts/${String(id)}/signal-snapshots`, PaperSignalSnapshots, { signal }),
+    enabled: id !== undefined,
+  });
+}
+
 export type Decision = {
   orderId: number;
   approve: boolean;
@@ -378,6 +398,62 @@ export function useSelection(limit = 10) {
   });
 }
 
+/** Submit a long-running strategy validation job. Progress arrives over SSE, not polling. */
+export function useSubmitGateJob() {
+  return useMutation({
+    mutationFn: (p: { strategyId: string; from?: string; oosStart?: string; to?: string }) => {
+      const params = new URLSearchParams();
+      if (p.from) params.set("from", p.from);
+      if (p.oosStart) params.set("oosStart", p.oosStart);
+      if (p.to) params.set("to", p.to);
+      const suffix = params.size ? "?" + params.toString() : "";
+      return getJson(
+        "/dev/strategies/" + encodeURIComponent(p.strategyId) + "/gate/jobs" + suffix,
+        ExecutionJob,
+        { method: "POST" },
+      );
+    },
+  });
+}
+
+export type PortfolioJobParams = {
+  screen: string;
+  from: string;
+  to: string;
+  initialCapital: number;
+  maxPositions: number;
+  riskPct: number;
+  maxPositionPct: number;
+  atrMultiple: number;
+  maxHold: number;
+  slippageBps: number;
+  costs: boolean;
+  regime: boolean;
+};
+
+/**
+ * Submit a portfolio backtest; results and progress are delivered through the shared execution-job stream.
+ */
+export function useSubmitPortfolioJob() {
+  return useMutation({
+    mutationFn: (params: PortfolioJobParams) =>
+      getJson("/dev/backtest/portfolio/jobs", ExecutionJob, {
+        method: "POST",
+        body: JSON.stringify(params),
+        contentType: "application/json",
+      }),
+  });
+}
+
+export function useCancelExecutionJob() {
+  return useMutation({
+    mutationFn: (jobId: string) =>
+      getJson("/dev/execution-jobs/" + encodeURIComponent(jobId) + "/cancel", ExecutionJobCancel, {
+        method: "POST",
+      }),
+  });
+}
+
 /**
  * A strategy's gate report (plan P2, ADR 0045). It replays the history, which takes minutes, so it
  * runs only when asked, never on page load.
@@ -390,5 +466,89 @@ export function useGate(strategyId: string | null) {
     enabled: false,
     retry: false,
     staleTime: Infinity,
+  });
+}
+
+/** Persistent lifecycle decisions for a registered strategy. */
+export function useStrategyLifecycle(strategyId: string) {
+  return useQuery({
+    queryKey: ["strategy-lifecycle", strategyId] as const,
+    queryFn: ({ signal }) =>
+      getJson("/dev/strategies/" + encodeURIComponent(strategyId) + "/lifecycle", StrategyLifecycles, {
+        signal,
+      }),
+    staleTime: 5_000,
+  });
+}
+
+export function useApproveStrategy() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (p: { strategyId: string; validationJobId: string; approvedBy: string; note: string }) =>
+      getJson("/dev/strategies/" + encodeURIComponent(p.strategyId) + "/approve", StrategyLifecycle, {
+        method: "POST",
+        body: JSON.stringify({
+          validationJobId: p.validationJobId,
+          approvedBy: p.approvedBy,
+          note: p.note,
+        }),
+        contentType: "application/json",
+      }),
+    onSuccess: (_data, p) => qc.invalidateQueries({ queryKey: ["strategy-lifecycle", p.strategyId] }),
+  });
+}
+
+export function useDeployStrategyToPaper() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (p: { lifecycleId: string; deployedBy: string; note: string; strategyId: string }) =>
+      getJson(
+        "/dev/strategies/lifecycle/" + encodeURIComponent(p.lifecycleId) + "/paper-deploy",
+        StrategyLifecycle,
+        {
+          method: "POST",
+          body: JSON.stringify({ deployedBy: p.deployedBy, note: p.note }),
+          contentType: "application/json",
+        },
+      ),
+    onSuccess: (_data, p) => qc.invalidateQueries({ queryKey: ["strategy-lifecycle", p.strategyId] }),
+  });
+}
+
+// ---- Intraday opportunity intelligence ----
+export const keysIntraday = {
+  opportunities: (state?: string) => ["intraday-opportunities", state ?? "ALL"] as const,
+  opportunityContext: (id: number) => ["intraday-opportunity-context", id] as const,
+};
+
+export function useIntradayOpportunities(state?: string) {
+  const suffix = state ? `?state=${encodeURIComponent(state)}&limit=200` : "?limit=200";
+  return useQuery({
+    queryKey: keysIntraday.opportunities(state),
+    queryFn: ({ signal }) =>
+      getJson(`/api/v1/opportunities/intraday${suffix}`, IntradayOpportunities, { signal }),
+    refetchInterval: 5_000,
+    retry: false,
+  });
+}
+
+export function useIntradayOpportunityContext(id: number | null) {
+  return useQuery({
+    queryKey: keysIntraday.opportunityContext(id ?? 0),
+    queryFn: ({ signal }) =>
+      getJson(`/api/v1/opportunities/intraday/${id}/context`, OpportunityContextBundle, { signal }),
+    enabled: id !== null,
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
+/** WebSocket, tick-reception and candle-persistence health; deliberately polled separately. */
+export function useFeedMonitorStatus() {
+  return useQuery({
+    queryKey: ["marketdata", "feed-status"] as const,
+    queryFn: ({ signal }) => getJson("/api/v1/marketdata/feed-status", FeedMonitorStatus, { signal }),
+    refetchInterval: 3_000,
+    retry: false,
   });
 }

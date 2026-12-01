@@ -110,13 +110,19 @@ class MarketDataJobsConfig {
 
     private final JobRunner runner;
     private final InstrumentMasterJob instruments;
+    private final Nifty500SubscriptionManager nifty500;
     private final EodCandleJob eod;
     private final BackfillJob backfill;
 
     Triggers(
-        JobRunner runner, InstrumentMasterJob instruments, EodCandleJob eod, BackfillJob backfill) {
+        JobRunner runner,
+        InstrumentMasterJob instruments,
+        Nifty500SubscriptionManager nifty500,
+        EodCandleJob eod,
+        BackfillJob backfill) {
       this.runner = runner;
       this.instruments = instruments;
+      this.nifty500 = nifty500;
       this.eod = eod;
       this.backfill = backfill;
     }
@@ -130,6 +136,7 @@ class MarketDataJobsConfig {
     @Scheduled(cron = "${auratrade.jobs.instrument-master.cron:0 0 7 * * *}", zone = "Asia/Kolkata")
     void instrumentMaster() {
       runner.run(instruments, Trigger.SCHEDULE);
+      nifty500.refresh();
     }
 
     @Scheduled(cron = "${auratrade.jobs.eod-candles.cron:0 30 19 * * *}", zone = "Asia/Kolkata")
@@ -145,6 +152,7 @@ class MarketDataJobsConfig {
           .start(() -> {
             log.info("Startup catch-up: checking what is owed");
             runner.run(instruments, Trigger.STARTUP);
+            nifty500.refresh();
             runner.run(eod, Trigger.STARTUP);
             runner.run(backfill, Trigger.STARTUP);
           });

@@ -1,6 +1,7 @@
 package com.auratrade.paperbroker;
 
 import com.auratrade.backtest.CostModel;
+import com.auratrade.backtest.SignalFeatures;
 import com.auratrade.indicators.Indicators;
 import com.auratrade.marketdata.Candle;
 import com.auratrade.marketdata.CandleSeriesReader;
@@ -351,7 +352,8 @@ public class PaperTradingService {
                 o.reason(),
                 p.sessionsHeld(),
                 cost.add(p.entryCosts()),
-                pnl));
+                pnl),
+            clock.instant());
         repo.deletePosition(accountId, p.instrumentId());
         held.remove(p.instrumentId());
         repo.markFilled(o.id(), price, cost);
@@ -478,6 +480,12 @@ public class PaperTradingService {
           activeShareId(h.symbol()).ifPresent(id -> symbolIds.put(h.symbol(), id));
         }
         Map<Long, Series> candidates = load(source, d, new HashSet<>(symbolIds.values()));
+        Series benchmark =
+            reader.index(source, Interval.DAY, screener.benchmark(), d, HISTORY).orElse(null);
+        Integer benchmarkIndex =
+            benchmark == null || !d.equals(benchmark.lastDate())
+                ? null
+                : benchmark.candles().size() - 1;
         for (Screen.Hit h : result.shortlist()) {
           if (slots <= 0) {
             break;
@@ -509,25 +517,32 @@ public class PaperTradingService {
           if (qty < 1) {
             continue;
           }
-          repo.insertOrder(
-              accountId,
-              id,
-              h.symbol(),
-              "BUY",
-              qty,
-              "ENTRY",
-              d,
-              next,
-              stop,
-              h.score(),
-              h.reason()
-                  + "; stop "
-                  + stop.toPlainString()
-                  + " ("
-                  + a.atrMultiple().toPlainString()
-                  + " x ATR)",
-              estimate,
-              clock.instant());
+          long orderId =
+              repo.insertOrder(
+                  accountId,
+                  id,
+                  h.symbol(),
+                  "BUY",
+                  qty,
+                  "ENTRY",
+                  d,
+                  next,
+                  stop,
+                  h.score(),
+                  h.reason()
+                      + "; stop "
+                      + stop.toPlainString()
+                      + " ("
+                      + a.atrMultiple().toPlainString()
+                      + " x ATR)",
+                  estimate,
+                  clock.instant());
+          if (s != null && !s.candles().isEmpty()) {
+            SignalFeatures snapshot =
+                SignalFeatures.capture(
+                    s, s.candles().size() - 1, benchmark, benchmarkIndex, h.score());
+            repo.insertSignalSnapshot(orderId, accountId, id, d, next, snapshot, clock.instant());
+          }
           entries++;
           slots--;
         }

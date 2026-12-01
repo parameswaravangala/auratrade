@@ -150,6 +150,81 @@ public class InstrumentRepository {
         .toArray(SqlParameterSource[]::new);
   }
 
+  /** Replaces the current NIFTY 500 membership snapshot; caller supplies transaction boundary. */
+  void replaceNifty500Constituents(
+      List<Nifty500ConstituentFeed.Constituent> constituents,
+      LocalDate sourceAsOf,
+      java.time.Instant loadedAt) {
+    jdbc.sql("delete from index_constituent where index_code = 'NIFTY500'").update();
+    SqlParameterSource[] rows =
+        constituents.stream()
+            .map(c ->
+                new MapSqlParameterSource()
+                    .addValue("indexCode", "NIFTY500")
+                    .addValue("isin", c.isin())
+                    .addValue("symbol", c.symbol())
+                    .addValue("company", c.companyName())
+                    .addValue("snapshotDate", sourceAsOf)
+                    .addValue("loadedAt", loadedAt))
+            .toArray(SqlParameterSource[]::new);
+    batch.batchUpdate(
+        """
+        insert into index_constituent
+          (index_code, isin, trading_symbol, company_name, snapshot_date, loaded_at)
+        values (:indexCode, :isin, :symbol, :company, :snapshotDate, :loadedAt)
+        """,
+        rows);
+  }
+
+  /** Current NIFTY 500 members mapped to active NSE cash EQ instruments with Upstox keys. */
+  public Map<String, Long> nifty500UpstoxSubscriptions() {
+    Map<String, Long> out = new HashMap<>();
+    jdbc.sql(
+            """
+            select p.provider_key, i.id
+            from index_constituent c
+            join instrument i on i.isin = c.isin and i.exchange = 'NSE'
+            join instrument_provider_key p
+              on p.instrument_id = i.id and p.provider = 'UPSTOX'
+            where c.index_code = 'NIFTY500'
+              and i.segment = 'EQ'
+              and i.series = 'EQ'
+              and i.last_seen_on = (
+                select max(last_seen_on) from instrument where exchange = 'NSE'
+              )
+            order by c.trading_symbol
+            """)
+        .query((rs, row) -> out.put(rs.getString(1), rs.getLong(2)))
+        .list();
+    return Map.copyOf(out);
+  }
+
+  public int nifty500ConstituentCount() {
+    return jdbc.sql("select count(*) from index_constituent where index_code = 'NIFTY500'")
+        .query(Integer.class)
+        .single();
+  }
+
+  public record Nifty500MappingCounts(long constituents, long mapped) {}
+
+  public Nifty500MappingCounts nifty500MappingCounts() {
+    return jdbc.sql(
+            """
+            select count(*) as constituents,
+                   count(p.instrument_id) as mapped
+            from index_constituent c
+            left join instrument i
+              on i.isin = c.isin and i.exchange = 'NSE' and i.segment = 'EQ'
+                 and i.series = 'EQ'
+            left join instrument_provider_key p
+              on p.instrument_id = i.id and p.provider = 'UPSTOX'
+            where c.index_code = 'NIFTY500'
+            """)
+        .query((rs, row) ->
+            new Nifty500MappingCounts(rs.getLong("constituents"), rs.getLong("mapped")))
+        .single();
+  }
+
   /** Instrument counts per series, split into active (seen on the latest load) and inactive. */
   public List<SeriesCount> seriesCounts(String exchange) {
     return jdbc.sql(

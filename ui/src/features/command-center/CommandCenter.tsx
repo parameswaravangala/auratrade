@@ -12,6 +12,7 @@ import { Narrative } from "./Narrative";
 import { PipelineMap } from "./PipelineMap";
 import { ResolverPanel } from "./ResolverPanel";
 import { TodayStrip } from "./TodayStrip";
+import { LiveFeedMonitor } from "./LiveFeedMonitor";
 import { Universe } from "./Universe";
 
 const route = getRouteApi("/");
@@ -27,6 +28,7 @@ export function CommandCenter() {
   return (
     <div className="grid gap-4 max-xl:grid-cols-1 xl:grid-cols-[1.55fr_1fr_1fr]" data-testid="command-center">
       <TodayStrip runs={runs.data} runsError={runs.error} now={now} />
+      <LiveFeedMonitor />
 
       <Panel
         title="Data pipeline"

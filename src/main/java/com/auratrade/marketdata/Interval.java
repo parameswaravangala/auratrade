@@ -6,8 +6,10 @@ import java.time.Duration;
 public enum Interval {
   DAY(Duration.ofDays(1)),
   MINUTE_1(Duration.ofMinutes(1)),
+  MINUTE_3(Duration.ofMinutes(3)),
   MINUTE_5(Duration.ofMinutes(5)),
   MINUTE_15(Duration.ofMinutes(15)),
+  MINUTE_30(Duration.ofMinutes(30)),
   HOUR_1(Duration.ofHours(1));
 
   private final Duration duration;

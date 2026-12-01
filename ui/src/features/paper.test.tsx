@@ -244,4 +244,37 @@ describe("paper portfolio", () => {
     expect(screen.getByLabelText("Account rules")).toHaveTextContent("1.00% of equity");
     expect(screen.getByLabelText("Go-live criteria")).toHaveTextContent("50 closed trades");
   });
+
+  it("shows immutable signal-time evidence and its linked paper trade", async () => {
+    server.use(
+      http.get("*/api/v1/paper/accounts/:id/signal-snapshots", () =>
+        HttpResponse.json([
+          {
+            orderId: 41,
+            instrumentId: 141,
+            signalDate: "2026-11-25",
+            fillDate: "2026-11-26",
+            capturedAt: "2026-11-25T14:00:00Z",
+            schemaVersion: "ohlcv-v1",
+            payload: JSON.stringify({
+              rsi14: 62.4,
+              volumeRatio20: 1.85,
+              relativeStrength20: 0.032,
+              marketRegime: "BULL_ABOVE_SMA200",
+            }),
+            tradeId: 7,
+            linkedAt: "2026-11-29T14:00:00Z",
+          },
+        ]),
+      ),
+    );
+    renderApp("/portfolio");
+    const evidence = await screen.findByRole("table", { name: "Signal-time evidence" });
+    expect(evidence).toHaveTextContent("ohlcv-v1");
+    expect(evidence).toHaveTextContent("62.4");
+    expect(evidence).toHaveTextContent("1.85");
+    expect(evidence).toHaveTextContent("3.20%");
+    expect(evidence).toHaveTextContent("BULL_ABOVE_SMA200");
+    expect(evidence).toHaveTextContent("Trade #7");
+  });
 });

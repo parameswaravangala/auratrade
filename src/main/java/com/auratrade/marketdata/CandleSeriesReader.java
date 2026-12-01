@@ -53,6 +53,23 @@ public class CandleSeriesReader {
         .map(t -> t.toInstant().atZone(MarketZones.IST).toLocalDate());
   }
 
+  /** Number of active company shares in the same universe used by {@link #forEachShare}. */
+  public int countShares(List<String> series) {
+    return jdbc.sql(
+            """
+            select count(*) from instrument i
+            where i.exchange = :exchange and i.isin is not null and i.series in (:series)
+              and i.isin not like :fundUnits
+              and i.last_seen_on =
+                  (select max(last_seen_on) from instrument where exchange = :exchange)
+            """)
+        .param("exchange", EXCHANGE)
+        .param("series", series)
+        .param("fundUnits", FUND_UNIT_ISIN_PREFIX + "%")
+        .query(Integer.class)
+        .single();
+  }
+
   /**
    * Hands over the last {@code lookback} candles up to {@code asOf} for every active company share
    * in {@code series}, one instrument at a time. Fund units (ETFs) are not company shares and are

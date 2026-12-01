@@ -52,9 +52,9 @@ class CandleSeriesReaderIT extends PostgresIntegrationTest {
   @BeforeEach
   void setUp() {
     jdbc.sql(
-            "truncate paper_review, paper_equity, paper_trade, paper_position, paper_order, paper_account,"
-                + " candle, backfill_item, backfill_request, instrument_alias,"
-                + " instrument_provider_key, instrument restart identity")
+            "truncate paper_review, paper_equity, paper_signal_snapshot, paper_trade, paper_position, paper_order, paper_account,"
+                + " candle_quality, candle, backfill_item, backfill_request, instrument_alias,"
+                + " instrument_provider_key, instrument restart identity cascade")
         .update();
     days(insert("ALPHA", "EQ", "EQ", InstrumentLoaderIT.isin(1), "2026-11-26"), 10);
     days(insert("BETA", "EQ", "EQ", InstrumentLoaderIT.isin(2), "2026-11-26"), 3);

@@ -153,12 +153,19 @@ final class ScreenReplay {
         }
         benchWindow = Optional.of(slice(benchmark, b + 1 - need, b + 1));
       }
+      int signalIndex = i;
       screen
           .evaluate(window, new Screen.Context(date, benchWindow))
           .ifPresent(h ->
               out.add(
                   new PortfolioSimulator.Signal(
-                      date, share.instrumentId(), share.symbol(), h.score())));
+                      date,
+                      share.instrumentId(),
+                      share.symbol(),
+                      h.score(),
+                      screen.name(),
+                      SignalFeatures.capture(
+                          share, signalIndex, benchmark, benchIndex.get(date), h.score()))));
     }
     return out;
   }

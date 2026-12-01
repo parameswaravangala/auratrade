@@ -4,10 +4,13 @@ import {
   CalendarRange,
   CircleCheckBig,
   Cpu,
-  FileText,
   LineChart,
+  Radar,
   ListOrdered,
   ShieldCheck,
+  BrainCircuit,
+  FlaskConical,
+  Workflow,
   Sparkles,
   type LucideIcon,
 } from "lucide-react";
@@ -16,6 +19,7 @@ export type NavItem = {
   to:
     | "/"
     | "/dossier"
+    | "/opportunities"
     | "/research"
     | "/playbooks"
     | "/approvals"
@@ -23,7 +27,9 @@ export type NavItem = {
     | "/agents"
     | "/calendar"
     | "/scanner"
-    | "/gates";
+    | "/gates"
+    | "/strategy-lab"
+    | "/strategy-create";
   label: string;
   subtitle: string;
   icon: LucideIcon;
@@ -34,6 +40,13 @@ export type NavItem = {
 export const NAV: NavItem[] = [
   { to: "/", label: "Command center", subtitle: "systems, data, budget", icon: Activity, live: true },
   {
+    to: "/opportunities",
+    label: "Opportunity radar",
+    subtitle: "intraday signals and evidence",
+    icon: Radar,
+    live: true,
+  },
+  {
     to: "/dossier",
     label: "Instrument dossier",
     subtitle: "chart, provenance, copilot",
@@ -41,7 +54,27 @@ export const NAV: NavItem[] = [
     live: true,
   },
   { to: "/research", label: "Research desk", subtitle: "news, themes, theses", icon: Sparkles, live: false },
-  { to: "/playbooks", label: "Playbook lab", subtitle: "rules and backtests", icon: FileText, live: true },
+  {
+    to: "/strategy-lab",
+    label: "Strategy Intelligence Lab",
+    subtitle: "DNA, evolution, validation",
+    icon: BrainCircuit,
+    live: true,
+  },
+  {
+    to: "/playbooks",
+    label: "Backtest Studio",
+    subtitle: "parallel runs and comparison",
+    icon: FlaskConical,
+    live: true,
+  },
+  {
+    to: "/strategy-create",
+    label: "Strategy Creation",
+    subtitle: "design rules and risk",
+    icon: Workflow,
+    live: true,
+  },
   {
     to: "/approvals",
     label: "Approval queue",

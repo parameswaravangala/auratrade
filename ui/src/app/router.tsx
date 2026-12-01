@@ -3,6 +3,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  redirect,
   type RouterHistory,
 } from "@tanstack/react-router";
 import { z } from "zod";
@@ -11,13 +12,16 @@ import { ErrorState } from "@/components/States";
 import { About } from "@/features/about/About";
 import { DataCalendar } from "@/features/calendar/DataCalendar";
 import { StockScanner } from "@/features/scanner/StockScanner";
+import { OpportunityRadar } from "@/features/opportunities/OpportunityRadar";
 import { StrategyGate } from "@/features/gates/StrategyGate";
 import { CommandCenter } from "@/features/command-center/CommandCenter";
 import { ComingSoon } from "@/features/coming/ComingSoon";
 import { Dossier } from "@/features/dossier/Dossier";
 import { ApprovalQueue } from "@/features/paper/ApprovalQueue";
 import { PaperPortfolio } from "@/features/paper/PaperPortfolio";
-import { PlaybookLab } from "@/features/playbooks/PlaybookLab";
+import { BacktestStudio } from "@/features/backtest/BacktestStudio";
+import { StrategyCreationStudio } from "@/features/strategy-create/StrategyCreationStudio";
+import { StrategyIntelligenceLab } from "@/features/strategy-lab/StrategyIntelligenceLab";
 import { RANGES, type RangeKey } from "@/lib/candles";
 
 const rootRoute = createRootRoute({ component: Shell });
@@ -60,7 +64,7 @@ const playbooksRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/playbooks",
   validateSearch: (s) => PlaybookSearch.parse(s),
-  component: PlaybookLab,
+  component: BacktestStudio,
 });
 
 const PaperSearch = z.object({ account: z.coerce.number().int().positive().optional().catch(undefined) });
@@ -77,12 +81,33 @@ const portfolioRoute = createRoute({
   component: PaperPortfolio,
 });
 
+const opportunitiesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/opportunities",
+  component: OpportunityRadar,
+});
+
 const scannerRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/scanner",
   component: StockScanner,
 });
 const gatesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/gates", component: StrategyGate });
+const strategyLabRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/strategy-lab",
+  component: StrategyIntelligenceLab,
+});
+const strategyDecisionsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/strategy-decisions",
+  beforeLoad: () => redirect({ to: "/strategy-lab", replace: true }),
+});
+const strategyCreateRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/strategy-create",
+  component: StrategyCreationStudio,
+});
 
 const calendarRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -105,7 +130,11 @@ const routeTree = rootRoute.addChildren([
   coming("/agents"),
   calendarRoute,
   scannerRoute,
+  opportunitiesRoute,
   gatesRoute,
+  strategyLabRoute,
+  strategyDecisionsRoute,
+  strategyCreateRoute,
   aboutRoute,
 ]);
 
