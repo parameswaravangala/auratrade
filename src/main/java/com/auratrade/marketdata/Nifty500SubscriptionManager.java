@@ -1,5 +1,6 @@
 package com.auratrade.marketdata;
 
+import com.auratrade.platform.time.MarketZones;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -7,10 +8,9 @@ import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.context.event.EventListener;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
-import com.auratrade.platform.time.MarketZones;
+import org.springframework.context.event.EventListener;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Maintains the NIFTY 500 constituent snapshot and maps its ISINs to active Upstox NSE_EQ keys.
@@ -73,7 +73,8 @@ public final class Nifty500SubscriptionManager {
               constituentCount,
               clock.instant(),
               detail);
-      log.warn("NIFTY 500 has {} constituents but no active Upstox mappings", constituentCount);
+      log.warn(
+          "NIFTY 500 has {} constituents but no active Upstox mappings", constituentCount);
       return lastResult;
     }
 
