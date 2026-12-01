@@ -32,7 +32,7 @@ class MarketIntelligenceIngestionServiceIT extends PostgresIntegrationTest {
                 returning id
                 """)
             .param("symbol", symbol)
-            .param("isin", "INE" + suffix + "01010")
+            .param("isin", "INE" + suffix.substring(0, 6) + "001")
             .query(Long.class)
             .single();
     resolver.refresh();
