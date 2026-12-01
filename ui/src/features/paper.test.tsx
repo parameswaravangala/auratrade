@@ -242,7 +242,7 @@ describe("paper portfolio", () => {
 
     const user = userEvent.setup();
     await user.click(screen.getByRole("tab", { name: "Journal & activity" }));
-    expect(await screen.findByRole("table", { name: "Journal" })).toHaveTextContent("NOVA");
+    expect(await screen.findByRole("table", { name: "Journal" })).toHaveTextContent("ZETA");
 
     await user.click(screen.getByRole("tab", { name: "Account rules" }));
     expect(screen.getByLabelText("Account rules")).toHaveTextContent("1.00% of equity");
