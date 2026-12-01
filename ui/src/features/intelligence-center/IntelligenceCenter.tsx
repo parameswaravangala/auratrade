@@ -43,6 +43,30 @@ function Ring({ value, tone = "mint", small = false, label }: { value:number; to
 }
 function IconTile({children, tone="mint"}:{children:ReactNode;tone?:string}) { return <span className={"ic-icon " + tone}>{children}</span>; }
 
+function BearArtwork() {
+  return <svg className="ic-bear-art" viewBox="0 0 360 420" role="img" aria-label="Glowing electric-blue bear in a defensive stance">
+    <defs>
+      <linearGradient id="bearStroke" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#8cecff"/><stop offset=".48" stopColor="#398dff"/><stop offset="1" stopColor="#9b68ff"/></linearGradient>
+      <radialGradient id="bearAura"><stop offset="0" stopColor="#1268ff" stopOpacity=".34"/><stop offset="1" stopColor="#071a49" stopOpacity="0"/></radialGradient>
+      <filter id="bearGlow"><feGaussianBlur stdDeviation="5" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    </defs>
+    <ellipse cx="178" cy="222" rx="164" ry="180" fill="url(#bearAura)"/>
+    <g fill="none" stroke="url(#bearStroke)" strokeLinecap="round" strokeLinejoin="round" filter="url(#bearGlow)">
+      <path d="M76 329 Q48 305 55 264 L38 231 Q25 205 43 179 L58 157 Q47 125 70 99 Q91 76 122 83 Q145 49 181 61 Q211 40 241 67 Q274 62 293 91 Q320 108 307 143 Q331 166 318 199 L301 226 Q312 262 290 287 L281 327 Q259 350 224 337 L204 319 Q174 340 145 320 L119 342 Q94 348 76 329Z" strokeWidth="4"/>
+      <path d="M74 139 Q42 124 53 91 Q64 58 100 72 Q120 80 119 105 M244 79 Q260 43 291 59 Q321 78 301 111" strokeWidth="5"/>
+      <path d="M76 177 Q103 144 138 151 Q165 123 198 143 Q228 123 257 148 Q282 162 286 193 Q294 224 271 244 Q250 270 216 266 Q189 290 157 270 Q122 278 98 253 Q72 230 76 177Z" strokeWidth="3"/>
+      <path d="M89 191 Q110 170 132 181 M145 168 Q164 155 184 169 M203 167 Q225 153 246 172 M111 226 Q140 246 163 229 M184 240 Q218 254 247 227" strokeWidth="2.5"/>
+      <path d="M95 268 L77 306 M129 280 L119 324 M226 279 L241 323 M266 260 L286 300" strokeWidth="3"/>
+      <path d="M105 116 Q120 100 139 111 M225 103 Q244 91 260 109 M275 190 Q290 204 280 220" strokeWidth="2"/>
+      <path d="M125 204 L136 205 M232 202 L243 200" strokeWidth="6"/>
+      <path d="M174 210 Q187 197 202 211 Q197 226 183 226Z" strokeWidth="3"/>
+      <path d="M184 227 Q177 239 165 238 M190 229 Q202 241 216 236" strokeWidth="2"/>
+      <path d="M38 355 Q112 382 178 359 Q246 384 322 350 M22 377 Q90 400 160 380 Q246 405 338 372" strokeWidth="1.5" opacity=".65"/>
+    </g>
+    <g fill="#9cecff" opacity=".9"><circle cx="82" cy="149" r="3"/><circle cx="281" cy="132" r="3"/><circle cx="58" cy="293" r="2"/><circle cx="301" cy="285" r="2"/></g>
+  </svg>;
+}
+
 export function IntelligenceCenter() {
   const [filter,setFilter] = useState("All (18)");
   const [question,setQuestion] = useState("");
@@ -52,6 +76,7 @@ export function IntelligenceCenter() {
   const [alerts,setAlerts] = useState(false);
   const [period,setPeriod] = useState("Today");
   const [selected,setSelected] = useState("");
+  const [marketRegime,setMarketRegime] = useState<"BULLISH"|"BEARISH">("BULLISH");
   const visible = useMemo(() => filter.startsWith("Breakouts") ? opportunities.filter(x=>x.tags.includes("Breakout")) : filter.startsWith("Earnings") ? opportunities.filter(x=>x.tags.includes("Earnings Play")) : filter.startsWith("RS") ? opportunities.filter(x=>x.tags.includes("Relative Strength")) : filter.startsWith("52W") ? opportunities.filter(x=>x.tags.includes("52W High")) : filter.startsWith("Pullbacks") ? opportunities.filter(x=>x.tags.includes("Pullback")) : opportunities, [filter]);
   const ask = (value:string) => { const q=value.trim(); if(!q) return; setQuestion(""); setAnswer("Demo research response: " + q + " — the reference screen’s sample market snapshot shows broadening participation, with Banking and Capital Goods leading. Connect verified market, news and strategy services to replace this illustrative response with source-linked analysis."); };
   return <div className={"ic-app" + (theme ? " ic-light" : "")}>
@@ -92,8 +117,8 @@ export function IntelligenceCenter() {
     <main className="ic-main">
       <div className="ic-heading"><div className="ic-heading-mark"><BrainCircuit size={23}/></div><div><h1>Intelligence Center</h1><p>AI-powered market insights. Systematic strategies. Smarter decisions.</p></div><div className="ic-heading-right"><span>Tue, 26 Nov 2024</span><span>10:24 AM</span><b><i/> Markets Open</b><q>“Better Insights. Better Trades. A Smarter You.”</q></div></div>
       <section className="ic-overview">
-        <article className="ic-panel ic-regime"><div className="ic-panel-head"><b>MARKET REGIME <CircleHelp size={13}/></b><span className="ic-live"><i/> Live</span></div><h2>BULLISH</h2><div className="ic-confidence"><span>Confidence</span><div><b>87%</b><div className="ic-bars"><i/><i/><i/><i/><i/></div></div></div><div className="ic-regime-bottom"><Ring value={87}/><ul>{["NIFTY above 20 EMA","NIFTY above 50 EMA","Market breadth expansion","Strong sector participation","Volatility under control"].map(t=><li key={t}><CheckCircle2 size={14}/>{t}</li>)}</ul></div></article>
-        <article className="ic-panel ic-story"><div className="ic-bull" role="img" aria-label="Blue neon charging bull illustration"/><div className="ic-story-copy"><div className="ic-story-top"><b>Today’s Market Story</b><span>AI Generated</span><ArrowRight size={15}/></div><h2>Strength Broadens as<br/>Financials Lead the Next Leg</h2><p>Capital is rotating into Banking and Capital Goods, with strong breadth and rising breakout participation. Relative strength leaders remain concentrated in Financials and Industrials. Volatility remains moderate, but tomorrow’s RBI policy announcement could introduce short-term uncertainty.</p><div className="ic-story-tags"><span>♧ Banking</span><span>♨ Capital Goods</span><span>✓ Positive Breadth</span><span className="warn">♙ RBI Event Tomorrow</span></div></div></article>
+        <article className="ic-panel ic-regime"><div className="ic-panel-head"><b>MARKET REGIME <CircleHelp size={13}/></b><span className="ic-live"><i/> Live</span></div><h2 className={"ic-regime-label " + (marketRegime === "BEARISH" ? "bearish" : "")} title="Click to preview the opposite market regime" onClick={()=>setMarketRegime(marketRegime === "BULLISH" ? "BEARISH" : "BULLISH")}>{marketRegime}</h2><div className="ic-confidence"><span>Confidence</span><div><b>87%</b><div className="ic-bars"><i/><i/><i/><i/><i/></div></div></div><div className="ic-regime-bottom"><Ring value={87}/><ul>{["NIFTY above 20 EMA","NIFTY above 50 EMA","Market breadth expansion","Strong sector participation","Volatility under control"].map(t=><li key={t}><CheckCircle2 size={14}/>{t}</li>)}</ul></div></article>
+        <article className="ic-panel ic-story"><div className={"ic-bull" + (marketRegime === "BEARISH" ? " ic-bear" : "")} role="img" aria-label={marketRegime === "BEARISH" ? "Neon electric bear illustration" : "Blue neon charging bull illustration"}>{marketRegime === "BEARISH" && <BearArtwork/>}</div><div className="ic-story-copy"><div className="ic-story-top"><b>Today’s Market Story</b><span>AI Generated</span><ArrowRight size={15}/></div><h2>{marketRegime === "BEARISH" ? <>Risk Builds as<br/>Sellers Take Control</> : <>Strength Broadens as<br/>Financials Lead the Next Leg</>}</h2><p>{marketRegime === "BEARISH" ? "Selling pressure is broadening across sectors, with weaker breadth and defensive positioning taking priority. Momentum leaders are losing strength; protect capital, tighten risk limits and wait for confirmation before considering fresh entries." : "Capital is rotating into Banking and Capital Goods, with strong breadth and rising breakout participation. Relative strength leaders remain concentrated in Financials and Industrials. Volatility remains moderate, but tomorrow’s RBI policy announcement could introduce short-term uncertainty."}</p><div className="ic-story-tags">{marketRegime === "BEARISH" ? <><span className="bear-tag">↓ Defensive</span><span className="bear-tag">↓ Negative Breadth</span><span className="warn">⚠ Elevated Risk</span></> : <><span>♧ Banking</span><span>♨ Capital Goods</span><span>✓ Positive Breadth</span><span className="warn">♙ RBI Event Tomorrow</span></>}</div></div></article>
         <article className="ic-panel ic-engine"><div className="ic-panel-head"><b>OPPORTUNITY ENGINE <CircleHelp size={13}/></b><span className="ic-live"><i/> Live</span></div>{engineMetrics.map((x)=><div className="ic-engine-row" key={x.t}><IconTile tone={x.c}>{x.icon}</IconTile><div><b>{x.n}</b><small>{x.t}</small></div><div className="ic-progress"><small>{x.p}</small><i><span style={{width:x.p}}/></i></div></div>)}</article>
         <article className="ic-panel ic-indices"><div className="ic-panel-head"><b>KEY INDICES</b><ChevronRight size={15}/></div>{[{n:"NIFTY 50",v:"24,379.60",p:"+1.24%"},{n:"BANKNIFTY",v:"52,341.20",p:"+1.08%"},{n:"NIFTY MIDCAP 100",v:"57,221.45",p:"+0.82%"},{n:"NIFTY SMALLCAP 100",v:"18,412.30",p:"+0.76%"}].map(x=><div className="ic-index" key={x.n}><small>{x.n}</small><div><b>{x.v}</b><em>{x.p}</em></div><Sparkline/></div>)}</article>
       </section>
