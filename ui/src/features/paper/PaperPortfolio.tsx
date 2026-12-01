@@ -757,10 +757,10 @@ function Positions({ view, valuation }: { view: PaperAccountView; valuation?: Pa
                   <Td cls={fresh ? "text-tx" : "text-tx3"}>
                     {live?.lastPrice == null ? "—" : formatPrice(live.lastPrice)}
                   </Td>
-                  <Td cls={fresh && live?.unrealisedPnl != null ? tone(live.unrealisedPnl) : "text-tx3"}>
+                  <Td cls={fresh && live.unrealisedPnl != null ? tone(live.unrealisedPnl) : "text-tx3"}>
                     {live?.unrealisedPnl == null ? "—" : formatPrice(live.unrealisedPnl)}
                   </Td>
-                  <Td cls={fresh && live?.returnPct != null ? tone(live.returnPct) : "text-tx3"}>
+                  <Td cls={fresh && live.returnPct != null ? tone(live.returnPct) : "text-tx3"}>
                     {live?.returnPct == null ? "—" : formatSigned(live.returnPct, 2)}
                   </Td>
                   <Td>{live?.marketValue == null ? "—" : formatPrice(live.marketValue)}</Td>
