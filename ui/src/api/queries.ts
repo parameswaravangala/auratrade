@@ -511,7 +511,6 @@ export function useDeployStrategyToPaper() {
   });
 }
 
-
 // ---- Intraday opportunity intelligence ----
 export const keysIntraday = {
   opportunities: (state?: string) => ["intraday-opportunities", state ?? "ALL"] as const,

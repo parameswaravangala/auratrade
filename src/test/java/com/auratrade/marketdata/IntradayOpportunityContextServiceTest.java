@@ -70,18 +70,13 @@ class IntradayOpportunityContextServiceTest {
 
     var service =
         new IntradayOpportunityContextService(
-            opportunities,
-            sector,
-            institutional,
-            fundamental,
-            news,
-            candles,
-            List.of(provider));
+            opportunities, sector, institutional, fundamental, news, candles, List.of(provider));
 
     var bundle = service.forOpportunity(9L);
 
     assertEquals("ABC", bundle.symbol());
-    assertEquals(PointInTimeContextProvider.Availability.UNAVAILABLE, bundle.sector().availability());
+    assertEquals(
+        PointInTimeContextProvider.Availability.UNAVAILABLE, bundle.sector().availability());
     assertEquals("UNAVAILABLE", bundle.marketRegime().status());
     verify(sector).asOf("ABC", SIGNAL_AT);
     verify(institutional).asOf("ABC", SIGNAL_AT);

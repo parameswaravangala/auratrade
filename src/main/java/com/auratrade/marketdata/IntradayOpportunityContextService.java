@@ -12,8 +12,8 @@ import java.util.Optional;
 import org.springframework.stereotype.Service;
 
 /**
- * Builds an explainable, point-in-time evidence bundle for one persisted opportunity.
- * Missing evidence remains explicitly unavailable; this service never fabricates neutral values.
+ * Builds an explainable, point-in-time evidence bundle for one persisted opportunity. Missing
+ * evidence remains explicitly unavailable; this service never fabricates neutral values.
  */
 @Service
 public class IntradayOpportunityContextService {
@@ -57,7 +57,9 @@ public class IntradayOpportunityContextService {
 
   public ContextBundle forOpportunity(long id) {
     IntradayOpportunityRepository.Opportunity opportunity =
-        opportunities.findById(id).orElseThrow(() -> new IllegalArgumentException("no opportunity " + id));
+        opportunities
+            .findById(id)
+            .orElseThrow(() -> new IllegalArgumentException("no opportunity " + id));
     var decisionAt = opportunity.candleTime();
     // Trading symbol is the canonical instrument subject key for point-in-time observations.
     String subject = opportunity.symbol();
@@ -78,20 +80,31 @@ public class IntradayOpportunityContextService {
     for (MarketDataProvider provider : providers) {
       if (!provider.supportedIntervals().contains(Interval.DAY)) continue;
       Optional<CandleSeriesReader.Series> series =
-          candles.index(provider.name(), Interval.DAY, "NIFTY 50", asOf, MarketRegime.MIN_HISTORY + 20);
+          candles.index(
+              provider.name(), Interval.DAY, "NIFTY 50", asOf, MarketRegime.MIN_HISTORY + 20);
       if (series.isEmpty()) continue;
       var classified =
           MarketRegime.classify(series.get().candles().stream().map(Candle::close).toList());
       if (classified.isPresent()) {
         var snapshot = classified.get();
         return new RegimeView(
-            "AVAILABLE", snapshot.regime().name(), snapshot.score().toPlainString(),
-            snapshot.evidence(), provider.name(), asOf);
+            "AVAILABLE",
+            snapshot.regime().name(),
+            snapshot.score().toPlainString(),
+            snapshot.evidence(),
+            provider.name(),
+            asOf);
       }
     }
     return new RegimeView(
-        "UNAVAILABLE", null, null,
-        "No provider has at least " + MarketRegime.MIN_HISTORY + " NIFTY 50 daily closes as of " + asOf,
-        null, asOf);
+        "UNAVAILABLE",
+        null,
+        null,
+        "No provider has at least "
+            + MarketRegime.MIN_HISTORY
+            + " NIFTY 50 daily closes as of "
+            + asOf,
+        null,
+        asOf);
   }
 }

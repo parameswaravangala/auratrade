@@ -726,7 +726,6 @@ export const StrategyLifecycle = z.object({
 export type StrategyLifecycle = z.infer<typeof StrategyLifecycle>;
 export const StrategyLifecycles = z.array(StrategyLifecycle);
 
-
 // ---- Intraday opportunity radar and point-in-time evidence ----
 export const IntradayOpportunity = z.object({
   id: z.number(),

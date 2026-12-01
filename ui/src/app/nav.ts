@@ -39,7 +39,13 @@ export type NavItem = {
 /** Every screen in the cockpit (docs/ui/mockup.html). `live` screens use real backend data today. */
 export const NAV: NavItem[] = [
   { to: "/", label: "Command center", subtitle: "systems, data, budget", icon: Activity, live: true },
-  { to: "/opportunities", label: "Opportunity radar", subtitle: "intraday signals and evidence", icon: Radar, live: true },
+  {
+    to: "/opportunities",
+    label: "Opportunity radar",
+    subtitle: "intraday signals and evidence",
+    icon: Radar,
+    live: true,
+  },
   {
     to: "/dossier",
     label: "Instrument dossier",
