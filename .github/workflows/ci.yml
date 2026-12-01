@@ -62,6 +62,8 @@ jobs:
           cache-dependency-path: ui/package-lock.json
       - name: Install
         run: npm ci
+      - name: Temporary Prettier diff capture
+        run: npx prettier --write src/features/paper/PaperPortfolio.tsx && git diff -- src/features/paper/PaperPortfolio.tsx
       - name: Format, lint, type-check, test, build
         run: npm run check
 
