@@ -102,6 +102,7 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
       }
       subscriptions.put(key, id);
     });
+    gaps.markAll(subscriptions.values());
     WebSocket ws = socket.get();
     if (ws != null && !ws.isOutputClosed()) {
       sendSubscriptionDelta(ws);
