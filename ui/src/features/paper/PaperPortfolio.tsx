@@ -1,8 +1,8 @@
 import { getRouteApi, Link } from "@tanstack/react-router";
 import clsx from "clsx";
-import type { ReactNode } from "react";
-import { usePaperAccount, usePaperAccounts, usePaperSignalSnapshots, usePaperTrades } from "@/api/queries";
-import type { PaperAccount, PaperAccountView, PaperSignalSnapshot, PaperTrade } from "@/api/schemas";
+import { useState, type ReactNode } from "react";
+import { useFeedMonitorStatus, useIntradayOpportunities, usePaperAccount, usePaperAccounts, usePaperOrders, usePaperSignalSnapshots, usePaperTrades } from "@/api/queries";
+import type { FeedMonitorStatus, IntradayOpportunity, PaperAccount, PaperAccountView, PaperOrder, PaperSignalSnapshot, PaperTrade } from "@/api/schemas";
 import { Panel } from "@/components/Panel";
 import { Empty, ErrorState, Loading } from "@/components/States";
 import { EquityChart } from "@/features/playbooks/EquityChart";
@@ -24,6 +24,10 @@ export function PaperPortfolio() {
   const view = usePaperAccount(account?.id);
   const trades = usePaperTrades(account?.id);
   const snapshots = usePaperSignalSnapshots(account?.id);
+  const orders = usePaperOrders(account?.id);
+  const opportunities = useIntradayOpportunities();
+  const feed = useFeedMonitorStatus();
+  const [tab, setTab] = useState<"overview" | "activity" | "evidence" | "rules">("overview");
 
   if (accounts.isPending) return <Loading label="Loading paper accounts" />;
   if (accounts.isError) {
@@ -42,68 +46,154 @@ export function PaperPortfolio() {
   }
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
-      <Panel
-        title="Paper portfolio"
-        badge={<span className="tag tag-w">paper · no broker</span>}
-        aside={
-          <AccountPicker
-            accounts={accounts.data}
-            current={account}
-            onSelect={(id) => void navigate({ search: { account: id } })}
-          />
-        }
-      >
-        {view.isPending ? (
-          <Loading label="Loading the account" />
-        ) : view.isError ? (
-          <ErrorState error={view.error} onRetry={() => void view.refetch()} />
-        ) : (
-          <Overview view={view.data} />
-        )}
-      </Panel>
+    <div className="grid gap-4" data-testid="paper-portfolio-workbench">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-s1 px-4 py-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="m-0 text-sm font-semibold text-tx">Paper trading workbench</h2>
+            <span className="tag tag-w">SIMULATION ONLY</span>
+            <span className={clsx("tag", account.active ? "tag-g" : "tag-r")}>{account.active ? "ACCOUNT ACTIVE" : "ACCOUNT INACTIVE"}</span>
+          </div>
+          <p className="m-0 mt-1 text-[11px] text-tx3">Portfolio, market-data health and research candidates · no live orders</p>
+        </div>
+        <AccountPicker
+          accounts={accounts.data}
+          current={account}
+          onSelect={(id) => void navigate({ search: { account: id } })}
+        />
+      </div>
 
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-2">
-        <Panel
-          title="Open positions"
-          aside={
-            view.data ? `${String(view.data.positions.length)} of ${String(account.maxPositions)}` : undefined
-          }
-        >
-          {view.data && <Positions view={view.data} />}
+      {view.isPending ? (
+        <Panel title="Portfolio overview"><Loading label="Loading the account" /></Panel>
+      ) : view.isError ? (
+        <Panel title="Portfolio overview"><ErrorState error={view.error} onRetry={() => void view.refetch()} /></Panel>
+      ) : (
+        <Panel title="Portfolio overview" badge={<span className="tag tag-w">paper · no broker</span>}>
+          <Overview view={view.data} />
         </Panel>
-        <Panel
-          title="Journal"
-          aside={trades.data ? `${String(trades.data.length)} closed trades` : undefined}
-        >
-          {trades.isPending ? (
-            <Loading label="Loading the journal" />
-          ) : trades.isError ? (
-            <ErrorState error={trades.error} onRetry={() => void trades.refetch()} />
-          ) : (
-            <Journal trades={trades.data} />
-          )}
+      )}
+
+      <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(340px,0.85fr)]">
+        <Panel title="Open positions" aside={view.data ? `${String(view.data.positions.length)} / ${String(account.maxPositions)} slots` : undefined}>
+          {view.isPending ? <Loading label="Loading positions" /> : view.isError ? <ErrorState error={view.error} onRetry={() => void view.refetch()} /> : <Positions view={view.data} />}
+        </Panel>
+        <Panel title="Market data health" aside="live feed diagnostics">
+          {feed.isPending ? <Loading label="Checking feed health" /> : feed.isError ? <ErrorState error={feed.error} onRetry={() => void feed.refetch()} /> : <MarketDataHealth status={feed.data} />}
         </Panel>
       </div>
 
-      <Panel
-        title="Signal-time evidence"
-        aside={snapshots.data ? `${String(snapshots.data.length)} captured` : undefined}
-      >
-        {snapshots.isPending ? (
-          <Loading label="Loading signal evidence" />
-        ) : snapshots.isError ? (
-          <ErrorState error={snapshots.error} onRetry={() => void snapshots.refetch()} />
-        ) : (
-          <SignalEvidence snapshots={snapshots.data} />
-        )}
-      </Panel>
+      <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(340px,0.85fr)]">
+        <Panel title="Intraday opportunity radar" badge={<span className="tag tag-b">Research only</span>} aside="refreshes every 5 seconds">
+          {opportunities.isPending ? <Loading label="Loading intraday candidates" /> : opportunities.isError ? <ErrorState error={opportunities.error} onRetry={() => void opportunities.refetch()} /> : <OpportunityPreview items={opportunities.data ?? []} />}
+        </Panel>
+        <Panel title="Awaiting your decision" aside={<Link to="/approvals" search={{ account: account.id }} className="text-xs text-a hover:underline">Open approval queue →</Link>}>
+          {view.isPending ? <Loading label="Loading proposed orders" /> : view.isError ? <ErrorState error={view.error} /> : <PendingOrders orders={view.data.proposed} />}
+        </Panel>
+      </div>
 
-      <Panel title="Rules and go-live criteria">
-        <Rules account={account} />
-      </Panel>
+      <div className="flex flex-wrap gap-1 border-b border-line" role="tablist" aria-label="Portfolio sections">
+        {([
+          ["overview", "Performance"],
+          ["activity", "Journal & activity"],
+          ["evidence", "Signal evidence"],
+          ["rules", "Account rules"],
+        ] as const).map(([key, labelText]) => (
+          <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
+            className={clsx("border-b-2 px-3 py-2 text-xs transition", tab === key ? "border-a text-a" : "border-transparent text-tx3 hover:text-tx")}>
+            {labelText}
+          </button>
+        ))}
+      </div>
+
+      {tab === "overview" && (
+        <Panel title="Equity curve & performance" aside={view.data ? `${String(view.data.equity.length)} sessions` : undefined}>
+          {view.isPending ? <Loading /> : view.isError ? <ErrorState error={view.error} /> : <Performance view={view.data} />}
+        </Panel>
+      )}
+      {tab === "activity" && (
+        <div className="grid gap-4 xl:grid-cols-2">
+          <Panel title="Closed-trade journal" aside={trades.data ? `${String(trades.data.length)} closed trades` : undefined}>
+            {trades.isPending ? <Loading label="Loading the journal" /> : trades.isError ? <ErrorState error={trades.error} onRetry={() => void trades.refetch()} /> : <Journal trades={trades.data} />}
+          </Panel>
+          <Panel title="Order activity" aside={orders.data ? `${String(orders.data.length)} recent orders` : undefined}>
+            {orders.isPending ? <Loading label="Loading order activity" /> : orders.isError ? <ErrorState error={orders.error} onRetry={() => void orders.refetch()} /> : <OrderActivity orders={orders.data} />}
+          </Panel>
+        </div>
+      )}
+      {tab === "evidence" && (
+        <Panel title="Immutable signal-time evidence" aside={snapshots.data ? `${String(snapshots.data.length)} captured` : undefined}>
+          {snapshots.isPending ? <Loading label="Loading signal evidence" /> : snapshots.isError ? <ErrorState error={snapshots.error} onRetry={() => void snapshots.refetch()} /> : <SignalEvidence snapshots={snapshots.data} />}
+        </Panel>
+      )}
+      {tab === "rules" && <Panel title="Account rules & go-live criteria"><Rules account={account} /></Panel>}
     </div>
   );
+}
+
+function Performance({ view }: { view: PaperAccountView }) {
+  if (days.length < 2) {
+    return <p className="m-0 px-4 py-4 text-xs text-tx3">The equity curve appears after at least two paper sessions have been recorded. Values are marked at the session close.</p>;
+  }
+  return <figure className="m-0 px-4 pt-3 pb-4">
+    <figcaption className="mb-2 text-[11px] text-tx3"><span className="text-a">━</span> paper equity at each close · log scale</figcaption>
+    <div className="h-[260px]"><EquityChart days={days} /></div>
+  </figure>;
+}
+
+function MarketDataHealth({ status }: { status: FeedMonitorStatus }) {
+  const f = status.feed;
+  const p = status.persistence;
+  const n = status.nifty500;
+  const feedTone = f.state === "STREAMING" ? "tag-g" : ["CONNECTED_STALE", "ERROR", "MISCONFIGURED", "DISCONNECTED"].includes(f.state) ? "tag-r" : "tag-w";
+  const lastTick = f.lastTickAt ? new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date(f.lastTickAt)) + " IST" : "No tick received";
+  return <div className="grid gap-3 px-4 py-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div><div className="text-[10px] uppercase tracking-wider text-tx3">WebSocket state</div><div className="mt-1 text-sm font-semibold text-tx">{f.state.replaceAll("_", " ")}</div></div>
+      <span className={clsx("tag", feedTone)}>{f.connected ? "SOCKET CONNECTED" : "SOCKET NOT CONNECTED"}</span>
+    </div>
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+      <MiniMetric label="Active subscriptions" value={formatInt(f.activeSubscriptions)} />
+      <MiniMetric label="Ticks / last minute" value={formatInt(f.ticksLastMinute)} />
+      <MiniMetric label="Last tick" value={lastTick} />
+      <MiniMetric label="NIFTY 500 mapping" value={`${formatInt(n.mappedSubscriptions)} / ${formatInt(n.constituents)}`} />
+      <MiniMetric label="Persistence queue" value={`${formatInt(p.queueDepth)} / ${formatInt(p.queueCapacity)}`} />
+      <MiniMetric label="Persistence failures" value={formatInt(p.failureCount)} />
+    </div>
+    {(f.lastError || p.lastError || n.detail) && <p className="m-0 rounded-lg border border-line bg-s2 p-2 text-[11px] text-tx2">{f.lastError ?? p.lastError ?? n.detail}</p>}
+    <p className="m-0 text-[10px] text-tx3">Observed {new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date(status.observedAt))} IST · feed connection alone does not mean fresh ticks are arriving.</p>
+  </div>;
+}
+
+function MiniMetric({ label: metricLabel, value }: { label: string; value: string }) {
+  return <div className="min-w-0 rounded-lg border border-line bg-s2/50 px-2.5 py-2"><div className="text-[9px] uppercase tracking-wider text-tx3">{metricLabel}</div><div className="num mt-1 truncate text-xs font-semibold text-tx">{value}</div></div>;
+}
+
+function OpportunityPreview({ items }: { items: IntradayOpportunity[] }) {
+  const visible = [...items].filter((item) => !["INVALIDATED", "EXPIRED"].includes(item.state)).sort((a,b) => b.score - a.score).slice(0,6);
+  if (visible.length === 0) return <Empty title="No active intraday candidates"><p className="m-0 text-xs">Candidates appear when the intraday signal engine detects and records a setup. No candidate is treated as a paper position.</p></Empty>;
+  return <div className="overflow-x-auto px-4 pt-2 pb-3"><table className="w-full min-w-[520px] text-left text-xs">
+    <thead className="text-[10px] uppercase tracking-wider text-tx3"><tr className="border-b border-line"><th className="py-2 font-medium">Instrument</th><th className="py-2 font-medium">Signal</th><th className="py-2 text-right font-medium">Score</th><th className="py-2 text-right font-medium">Rel. vol.</th><th className="py-2 text-right font-medium">State</th></tr></thead>
+    <tbody>{visible.map((item) => <tr key={item.id} className="border-b border-line/70">
+      <td className="py-2"><Link to="/dossier" search={{ symbol: item.symbol }} className="font-semibold text-tx hover:text-a">{item.symbol}</Link><div className="max-w-[150px] truncate text-[10px] text-tx3">{item.name}</div></td>
+      <td className="py-2 text-tx2">{item.signalType.replaceAll("_", " ")}</td>
+      <td className="num py-2 text-right text-tx">{item.score}</td>
+      <td className="num py-2 text-right text-tx">{item.relativeVolume.toFixed(2)}×</td>
+      <td className="py-2 text-right"><span className="tag">{item.state.replaceAll("_", " ")}</span></td>
+    </tr>)}</tbody>
+  </table><p className="m-0 mt-2 text-[10px] text-tx3">Research candidates only. Scores are engine scores, not probabilities or approval to trade.</p></div>;
+}
+
+function PendingOrders({ orders }: { orders: PaperOrder[] }) {
+  if (orders.length === 0) return <Empty title="No orders awaiting a decision"><p className="m-0 text-xs">New paper proposals appear here after the paper strategy run. You remain in control of every approval.</p></Empty>;
+  return <div className="grid gap-2 px-4 py-3">{orders.slice(0,5).map((order) => <div key={order.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-s2/40 px-3 py-2">
+    <div><div className="flex items-center gap-2"><span className={clsx("tag", order.side === "BUY" ? "tag-g" : "tag-r")}>{order.side}</span><Link to="/dossier" search={{ symbol: order.symbol }} className="text-xs font-semibold text-tx hover:text-a">{order.symbol}</Link></div><div className="mt-1 text-[10px] text-tx3">{formatInt(order.quantity)} shares · fill date {order.fillDate}</div></div>
+    <span className="tag tag-w">Awaiting review</span>
+  </div>)}<Link to="/approvals" search={{ account: orders[0].accountId }} className="text-xs text-a hover:underline">Review all proposed orders →</Link></div>;
+}
+
+function OrderActivity({ orders }: { orders: PaperOrder[] }) {
+  if (orders.length === 0) return <Empty title="No order activity yet" />;
+  return <div className="overflow-x-auto px-4 pt-2 pb-4"><table className="w-full text-left text-xs"><thead className="text-[10px] uppercase tracking-wider text-tx3"><tr><th className="py-2 font-medium">Order</th><th className="py-2 font-medium">Side</th><th className="py-2 font-medium">Status</th><th className="py-2 text-right font-medium">Qty</th><th className="py-2 font-medium">Fill date</th></tr></thead><tbody>{orders.map((order) => <tr key={order.id} className="border-t border-line"><td className="py-2"><Link to="/dossier" search={{ symbol: order.symbol }} className="font-semibold text-tx hover:text-a">{order.symbol}</Link><div className="text-[10px] text-tx3">#{order.id}</div></td><td className="py-2 text-tx2">{order.side}</td><td className="py-2"><span className="tag">{order.status}</span></td><td className="num py-2 text-right text-tx2">{formatInt(order.approvedQuantity ?? order.quantity)}</td><td className="num py-2 text-tx2">{order.fillDate}</td></tr>)}</tbody></table></div>;
 }
 
 function Overview({ view }: { view: PaperAccountView }) {
@@ -142,21 +232,7 @@ function Overview({ view }: { view: PaperAccountView }) {
           your decision →
         </Link>
       )}
-      {days.length >= 2 ? (
-        <figure className="m-0">
-          <figcaption className="mb-1 text-[11px] text-tx3">
-            <span className="text-a">━</span> paper equity at each close · log scale
-          </figcaption>
-          <div className="h-[240px]">
-            <EquityChart days={days} />
-          </div>
-        </figure>
-      ) : (
-        <p className="m-0 text-xs text-tx3">
-          The equity curve appears once two sessions have been processed (the paper-trading job runs at 20:15
-          IST).
-        </p>
-      )}
+
     </div>
   );
 }
