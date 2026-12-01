@@ -642,7 +642,7 @@ function TradeLedger({ rows }: { rows: TradeExample[] }) {
         <table className="w-full min-w-[1480px] text-[10px]">
           <thead className="bg-s2/50 text-left text-tx3">
             <tr>
-              {["Symbol","Signal date","Entry date","Entry","Qty","Stop","Stop distance","Stop / ATR","MAE","MFE","Net P&L","Net R","Exit","Hold","RSI","Volume x","ATR %","20DMA extension","52w high distance","NIFTY 20d","Relative strength","NIFTY regime","Post exit +5s / +10s / +15s"].map((label) => (
+              {["Symbol","Signal date","Entry date","Entry","Qty","Stop","Stop distance","Stop / ATR","MAE","MFE","Net P&L","Net R","Exit","Hold","Score","Return 20d","Return 60d","RSI","Volume x","ATR %","20DMA extension","50DMA extension","52w high distance","NIFTY 20d","Relative strength","NIFTY regime","Post exit +5s / +10s / +15s"].map((label) => (
                 <th key={label} className="p-2 font-normal">{label}</th>
               ))}
             </tr>
@@ -664,10 +664,14 @@ function TradeLedger({ rows }: { rows: TradeExample[] }) {
                 <td className="num p-2">{trade.netRealizedR != null ? trade.netRealizedR.toFixed(2) : "—"}</td>
                 <td className="p-2">{trade.exitReason}</td>
                 <td className="num p-2">{trade.sessionsHeld}</td>
+                <td className="num p-2">{trade.signalFeatures?.signalScore?.toFixed(1) ?? "—"}</td>
+                <td className="num p-2">{trade.signalFeatures?.return20 != null ? `${(trade.signalFeatures.return20 * 100).toFixed(2)}%` : "—"}</td>
+                <td className="num p-2">{trade.signalFeatures?.return60 != null ? `${(trade.signalFeatures.return60 * 100).toFixed(2)}%` : "—"}</td>
                 <td className="num p-2">{trade.signalFeatures?.rsi14?.toFixed(1) ?? "—"}</td>
                 <td className="num p-2">{trade.signalFeatures?.volumeRatio20 != null ? `${trade.signalFeatures.volumeRatio20.toFixed(2)}x` : "—"}</td>
                 <td className="num p-2">{trade.signalFeatures?.atrPct14 != null ? `${(trade.signalFeatures.atrPct14 * 100).toFixed(2)}%` : "—"}</td>
                 <td className="num p-2">{trade.signalFeatures?.priceVsSma20 != null ? `${(trade.signalFeatures.priceVsSma20 * 100).toFixed(2)}%` : "—"}</td>
+                <td className="num p-2">{trade.signalFeatures?.priceVsSma50 != null ? `${(trade.signalFeatures.priceVsSma50 * 100).toFixed(2)}%` : "—"}</td>
                 <td className="num p-2">{trade.signalFeatures?.distanceFrom52wHigh != null ? `${(trade.signalFeatures.distanceFrom52wHigh * 100).toFixed(2)}%` : "—"}</td>
                 <td className="num p-2">{trade.signalFeatures?.benchmarkReturn20 != null ? `${(trade.signalFeatures.benchmarkReturn20 * 100).toFixed(2)}%` : "—"}</td>
                 <td className="num p-2">{trade.signalFeatures?.relativeStrength20 != null ? `${(trade.signalFeatures.relativeStrength20 * 100).toFixed(2)}%` : "—"}</td>
