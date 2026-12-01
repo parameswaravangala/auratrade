@@ -53,7 +53,8 @@ class MarketDataStatusController {
 
   @GetMapping("/marketdata/feed-status")
   FeedMonitorStatus feedStatus() {
-    return new FeedMonitorStatus(liveFeed.status(), persistence.status(), clock.instant());
+    return new FeedMonitorStatus(
+        liveFeed.status(), persistence.status(), clock.instant());
   }
 
 
