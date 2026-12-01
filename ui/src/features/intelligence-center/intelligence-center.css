@@ -13,3 +13,31 @@
 @media(max-width:1250px){.ic-app{grid-template-columns:185px minmax(0,1fr)}.ic-tickers>div{min-width:105px}.ic-overview{grid-template-columns:1fr 1.5fr 1fr;height:auto}.ic-indices{display:none}.ic-stock-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.ic-stock-card:nth-child(n+4){display:none}.ic-middle{grid-template-columns:minmax(0,2.5fr) minmax(230px,1fr)}.ic-heading-right q{display:none}}
 @media(max-width:900px){.ic-app{grid-template-columns:62px minmax(0,1fr)}.ic-brand{justify-content:center;padding:0}.ic-brand>div:last-child,.ic-navitem span,.ic-navitem i,.ic-motto,.ic-version{display:none}.ic-navitem{justify-content:center;padding:0}.ic-mountain{height:100px}.ic-tickers>div:nth-child(3){display:none}.ic-overview{grid-template-columns:1fr 1fr}.ic-story{min-height:260px}.ic-engine{min-height:260px}.ic-middle{grid-template-columns:1fr}.ic-copilot{min-height:300px}.ic-bottom{grid-template-columns:1fr}.ic-heading-right{display:none}}
 @media(max-width:600px){.ic-topbar{gap:7px;padding:0 8px}.ic-search{max-width:none}.ic-search kbd,.ic-tickers,.ic-user b{display:none}.ic-user{padding-left:4px}.ic-main{padding:7px}.ic-overview{grid-template-columns:1fr}.ic-regime{min-height:255px}.ic-story{min-height:280px}.ic-engine{min-height:280px}.ic-stock-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ic-stock-card:nth-child(n+3){display:none}.ic-filters{display:none}.ic-strategy-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ic-strategy:nth-child(n+3){display:none}.ic-sector-body{grid-template-columns:1fr 1fr}.ic-tickers{display:none}}
+
+
+/* Reference-artwork and 1536x1024 geometry calibration. */
+.ic-app{grid-template-columns:205px minmax(0,1fr);grid-template-rows:64px minmax(0,1fr);font-family:Inter,Arial,sans-serif}
+.ic-brand{gap:9px;padding-left:9px}
+.ic-logo{width:38px;height:38px;flex:0 0 38px;font-size:0;transform:none;background-image:url("https://github.com/user-attachments/assets/b9376cb2-e2c9-4318-aab7-b23e46236f68");background-repeat:no-repeat;background-size:4042% 2695%;background-position:1% 1.5%;filter:none}
+.ic-brand b{font-size:20px;letter-spacing:-.7px}
+.ic-brand small{font-size:7px;letter-spacing:.5px}
+.ic-mountain{left:0;right:0;bottom:0;height:304px;opacity:1;background-image:url("https://github.com/user-attachments/assets/b9376cb2-e2c9-4318-aab7-b23e46236f68");background-repeat:no-repeat;background-size:749.3% 336.8%;background-position:left bottom;mask-image:linear-gradient(to bottom,transparent 0%,#000 32%)}
+.ic-mountain svg{display:none}
+.ic-motto{bottom:60px;left:30px;z-index:2;font-size:9px;line-height:1.8;letter-spacing:2px}
+.ic-version{bottom:16px;left:30px;z-index:2}
+.ic-overview{grid-template-columns:304fr 495fr 274fr 198fr;height:300px}
+.ic-middle{grid-template-columns:minmax(0,3.5fr) minmax(0,1fr);min-height:326px}
+.ic-bottom{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);min-height:232px}
+.ic-story{grid-template-columns:33.3333% 66.6667%}
+.ic-bull{background-image:url("https://github.com/user-attachments/assets/b9376cb2-e2c9-4318-aab7-b23e46236f68");background-repeat:no-repeat;background-size:931% 341.333%;background-position:39% 18%;background-color:#041329}
+.ic-bull:before,.ic-bull:after,.ic-bull-glow,.ic-bull-lines{display:none}
+.ic-engine-row .ic-icon{border-radius:9px}
+.ic-engine-row .ic-icon svg{stroke-width:2}
+.ic-stock-logo{font-size:0;border:1px solid #ffffff22;background-color:#0a2341;background-image:url("https://github.com/user-attachments/assets/b9376cb2-e2c9-4318-aab7-b23e46236f68");background-repeat:no-repeat;background-size:5689% 3793%}
+.ic-stock-card:nth-child(1) .ic-stock-logo{background-position:16.1% 50.7%}
+.ic-stock-card:nth-child(2) .ic-stock-logo{background-position:29.3% 50.7%}
+.ic-stock-card:nth-child(3) .ic-stock-logo{background-position:42.7% 50.7%}
+.ic-stock-card:nth-child(4) .ic-stock-logo{background-position:55.8% 50.7%}
+.ic-stock-card:nth-child(5) .ic-stock-logo{background-position:68.9% 50.7%}
+.ic-stock-card:nth-child(n+6) .ic-stock-logo{background-image:none;font-size:13px}
+@media(max-width:1250px){.ic-overview{grid-template-columns:1fr 1.5fr 1fr;height:auto}.ic-middle{grid-template-columns:minmax(0,2.5fr) minmax(230px,1fr)}.ic-bottom{grid-template-columns:1fr}}
