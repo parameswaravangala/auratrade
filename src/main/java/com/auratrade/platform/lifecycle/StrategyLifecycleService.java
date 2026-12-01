@@ -1,8 +1,12 @@
 package com.auratrade.platform.lifecycle;
 
 import com.auratrade.platform.jobs.ExecutionJobService;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -25,7 +29,9 @@ public class StrategyLifecycleService {
       String deployedBy,
       String deploymentNote,
       Instant deployedAt,
-      Instant updatedAt) {}
+      Instant updatedAt,
+      String versionHash,
+      Long paperAccountId) {}
 
   private final JdbcClient jdbc;
   private final ExecutionJobService jobs;
@@ -39,24 +45,12 @@ public class StrategyLifecycleService {
     return jdbc.sql(
             """
             select id, strategy_id, strategy_ref, validation_job_id, status, approved_by,
-                   approval_note, approved_at, deployed_by, deployment_note, deployed_at, updated_at
+                   approval_note, approved_at, deployed_by, deployment_note, deployed_at, updated_at,
+                   version_hash, paper_account_id
             from strategy_lifecycle where strategy_id=:strategy order by updated_at desc
             """)
         .param("strategy", strategyId)
-        .query((rs, n) ->
-            new Lifecycle(
-                rs.getObject(1, UUID.class),
-                rs.getString(2),
-                rs.getString(3),
-                rs.getObject(4, UUID.class),
-                rs.getString(5),
-                rs.getString(6),
-                rs.getString(7),
-                rs.getTimestamp(8).toInstant(),
-                rs.getString(9),
-                rs.getString(10),
-                rs.getTimestamp(11) == null ? null : rs.getTimestamp(11).toInstant(),
-                rs.getTimestamp(12).toInstant()))
+        .query(StrategyLifecycleService::lifecycle)
         .list();
   }
 
@@ -83,12 +77,13 @@ public class StrategyLifecycleService {
     }
     Instant now = Instant.now();
     UUID id = UUID.randomUUID();
+    String versionHash = versionHash(strategyRef, result.toString());
     jdbc.sql(
             """
             insert into strategy_lifecycle
               (id, strategy_id, strategy_ref, validation_job_id, status, approved_by,
-               approval_note, approved_at, updated_at)
-            values (:id,:strategy,:ref,:job,'APPROVED',:actor,:note,:now,:now)
+               approval_note, approved_at, updated_at, version_hash)
+            values (:id,:strategy,:ref,:job,'APPROVED',:actor,:note,:now,:now,:hash)
             """)
         .param("id", id)
         .param("strategy", strategyId)
@@ -97,15 +92,28 @@ public class StrategyLifecycleService {
         .param("actor", actor)
         .param("note", note)
         .param("now", Timestamp.from(now))
+        .param("hash", versionHash)
         .update();
     event(id, null, "APPROVED", actor, note, now);
-    return list(strategyId).stream().filter(x -> x.id().equals(id)).findFirst().orElseThrow();
+    return find(id);
   }
 
   @Transactional
-  public Lifecycle deploy(UUID lifecycleId, String actor, String note) {
+  public Lifecycle deploy(UUID lifecycleId, long paperAccountId, String actor, String note) {
     requireText(actor, "deployedBy");
     requireText(note, "deploymentNote");
+    if (paperAccountId <= 0) {
+      throw new IllegalArgumentException("an existing paperAccountId is required");
+    }
+    boolean activeAccount =
+        jdbc.sql("select exists(select 1 from paper_account where id=:id and active=true)")
+            .param("id", paperAccountId)
+            .query(Boolean.class)
+            .single();
+    if (!activeAccount) {
+      throw new IllegalArgumentException(
+          "paper account " + paperAccountId + " does not exist or is inactive");
+    }
     Lifecycle current = find(lifecycleId);
     if (!"APPROVED".equals(current.status())) {
       throw new IllegalStateException(
@@ -116,16 +124,18 @@ public class StrategyLifecycleService {
         jdbc.sql(
                 """
                 update strategy_lifecycle set status='PAPER_TRADING', deployed_by=:actor,
-                  deployment_note=:note, deployed_at=:now, updated_at=:now
-                where id=:id and status='APPROVED'
+                  deployment_note=:note, deployed_at=:now, updated_at=:now, paper_account_id=:account
+                where id=:id and status='APPROVED' and paper_account_id is null
                 """)
             .param("actor", actor)
             .param("note", note)
             .param("now", Timestamp.from(now))
             .param("id", lifecycleId)
+            .param("account", paperAccountId)
             .update();
     if (changed != 1) {
-      throw new IllegalStateException("Strategy lifecycle changed; refresh and retry.");
+      throw new IllegalStateException(
+          "Strategy lifecycle or paper-account binding changed; refresh and retry.");
     }
     event(lifecycleId, "APPROVED", "PAPER_TRADING", actor, note, now);
     return find(lifecycleId);
@@ -135,26 +145,33 @@ public class StrategyLifecycleService {
     return jdbc.sql(
             """
             select id, strategy_id, strategy_ref, validation_job_id, status, approved_by,
-                   approval_note, approved_at, deployed_by, deployment_note, deployed_at, updated_at
+                   approval_note, approved_at, deployed_by, deployment_note, deployed_at, updated_at,
+                   version_hash, paper_account_id
             from strategy_lifecycle where id=:id
             """)
         .param("id", id)
-        .query((rs, n) ->
-            new Lifecycle(
-                rs.getObject(1, UUID.class),
-                rs.getString(2),
-                rs.getString(3),
-                rs.getObject(4, UUID.class),
-                rs.getString(5),
-                rs.getString(6),
-                rs.getString(7),
-                rs.getTimestamp(8).toInstant(),
-                rs.getString(9),
-                rs.getString(10),
-                rs.getTimestamp(11) == null ? null : rs.getTimestamp(11).toInstant(),
-                rs.getTimestamp(12).toInstant()))
+        .query(StrategyLifecycleService::lifecycle)
         .optional()
         .orElseThrow(() -> new IllegalArgumentException("Unknown strategy lifecycle " + id));
+  }
+
+  private static Lifecycle lifecycle(java.sql.ResultSet rs, int n)
+      throws java.sql.SQLException {
+    return new Lifecycle(
+        rs.getObject(1, UUID.class),
+        rs.getString(2),
+        rs.getString(3),
+        rs.getObject(4, UUID.class),
+        rs.getString(5),
+        rs.getString(6),
+        rs.getString(7),
+        rs.getTimestamp(8).toInstant(),
+        rs.getString(9),
+        rs.getString(10),
+        rs.getTimestamp(11) == null ? null : rs.getTimestamp(11).toInstant(),
+        rs.getTimestamp(12).toInstant(),
+        rs.getString(13),
+        rs.getObject(14, Long.class));
   }
 
   private void event(UUID id, String from, String to, String actor, String note, Instant at) {
@@ -170,6 +187,17 @@ public class StrategyLifecycleService {
         .param("note", note)
         .param("at", Timestamp.from(at))
         .update();
+  }
+
+  private static String versionHash(String strategyRef, String validationResult) {
+    try {
+      byte[] digest =
+          MessageDigest.getInstance("SHA-256")
+              .digest((strategyRef + "\n" + validationResult).getBytes(StandardCharsets.UTF_8));
+      return HexFormat.of().formatHex(digest);
+    } catch (NoSuchAlgorithmException impossible) {
+      throw new IllegalStateException("SHA-256 is unavailable", impossible);
+    }
   }
 
   private static void requireText(String value, String field) {
