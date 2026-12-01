@@ -1,7 +1,7 @@
 package com.auratrade.marketdata;
 
 import com.auratrade.platform.time.MarketZones;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
