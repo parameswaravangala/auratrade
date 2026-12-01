@@ -11,8 +11,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Maintains the NIFTY 500 constituent snapshot and maps its ISINs to active Upstox NSE_EQ keys.
- * A failed or implausible NSE download never clears the last known-good constituent snapshot.
+ * Maintains the NIFTY 500 snapshot and maps ISINs to active Upstox keys.
+ * Failed NSE downloads retain the last-known-good snapshot.
  */
 public final class Nifty500SubscriptionManager {
   private static final Logger log = LoggerFactory.getLogger(Nifty500SubscriptionManager.class);
@@ -45,9 +45,8 @@ public final class Nifty500SubscriptionManager {
     try {
       members = feed.fetch();
       LocalDate snapshotDate = LocalDate.now(clock.withZone(MarketZones.IST));
-      transactions.executeWithoutResult(
-          status ->
-              instruments.replaceNifty500Constituents(members, snapshotDate, clock.instant()));
+      transactions.executeWithoutResult(status ->
+          instruments.replaceNifty500Constituents(members, snapshotDate, clock.instant()));
     } catch (IOException error) {
       sourceStale = true;
       log.warn(
