@@ -133,7 +133,25 @@ final class PlanPortfolioSimulator {
       BigDecimal invalidationClose,
       String invalidationRule,
       BigDecimal finalExitPrice,
-      List<PostExitReturn> postExitReturns) {}
+      List<PostExitReturn> postExitReturns,
+      BigDecimal plannedStopPrice,
+      BigDecimal plannedRiskPerShare,
+      BigDecimal actualRiskPerShare,
+      BigDecimal stopDistancePct,
+      BigDecimal netRealizedR) {
+    TradeEvidence(
+        BigDecimal maePct,
+        BigDecimal mfePct,
+        LocalDate invalidationObservedDate,
+        BigDecimal invalidationLevel,
+        BigDecimal invalidationClose,
+        String invalidationRule,
+        BigDecimal finalExitPrice,
+        List<PostExitReturn> postExitReturns) {
+      this(maePct, mfePct, invalidationObservedDate, invalidationLevel, invalidationClose,
+          invalidationRule, finalExitPrice, postExitReturns, null, null, null, null, null);
+    }
+  }
 
   record Day(LocalDate date, BigDecimal equity, int positions) {}
 
@@ -392,7 +410,9 @@ final class PlanPortfolioSimulator {
         p.c.signal().plan().entry().type() == TradePlan.EntryType.NEXT_OPEN
             || entryBar.open().compareTo(p.c.signal().plan().entry().trigger()) >= 0;
     int firstExcursionIndex = entryAtOpen ? entryIndex : entryIndex + 1;
-    int lastExcursionIndex = "HOLDING_LIMIT".equals(reason) ? exitIndex : exitIndex - 1;
+    // Include the exit-session daily range for every exit. Daily OHLC cannot reveal whether
+    // the high or low occurred before the exit fill; the report labels this ambiguity explicitly.
+    int lastExcursionIndex = exitIndex;
     BigDecimal high = null;
     BigDecimal low = null;
     for (int i = firstExcursionIndex; i <= lastExcursionIndex; i++) {
@@ -439,8 +459,22 @@ final class PlanPortfolioSimulator {
               .divide(p.lastExitPrice, MC);
       forward.add(new PostExitReturn(horizon, targetDate, future.close(), pct, "AVAILABLE"));
     }
-    return new TradeEvidence(mae, mfe, invalidationDate, invalidationLevel, invalidationClose,
-        invalidationRule, p.lastExitPrice, List.copyOf(forward));
+    BigDecimal plannedStop = p.c.signal().plan().stop();
+    BigDecimal actualRisk = p.price.subtract(plannedStop);
+    BigDecimal plannedRisk = p.c.signal().plan().riskPerShare();
+    BigDecimal stopDistancePct =
+        p.price.signum() <= 0
+            ? null
+            : actualRisk.multiply(hundred, MC).divide(p.price, MC);
+    BigDecimal netPnl =
+        p.proceeds.subtract(p.sellCosts).subtract(p.buyValue).subtract(p.buyCost);
+    BigDecimal riskCapital = actualRisk.multiply(BigDecimal.valueOf(p.qty), MC);
+    BigDecimal netRealizedR =
+        riskCapital.signum() <= 0 ? null : netPnl.divide(riskCapital, MC);
+    return new TradeEvidence(
+        mae, mfe, invalidationDate, invalidationLevel, invalidationClose, invalidationRule,
+        p.lastExitPrice, List.copyOf(forward), plannedStop, plannedRisk, actualRisk,
+        stopDistancePct, netRealizedR);
   }
 
   private record Candidate(Signal signal, Result result) {}
