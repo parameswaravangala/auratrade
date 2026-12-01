@@ -52,9 +52,7 @@ public final class MarketRegime {
         .map(
             snapshot ->
                 new Snapshot(
-                    Regime.valueOf(snapshot.regime().name()),
-                    snapshot.score(),
-                    snapshot.evidence()));
+                    Regime.valueOf(snapshot.regime().name()), snapshot.score(), snapshot.evidence()));
   }
 
   /**
