@@ -27,7 +27,10 @@ final class Nifty500ConstituentFeed {
     this.url = url;
     var factory =
         new JdkClientHttpRequestFactory(
-            HttpClient.newBuilder().connectTimeout(timeout).followRedirects(HttpClient.Redirect.NORMAL).build());
+            HttpClient.newBuilder()
+                .connectTimeout(timeout)
+                .followRedirects(HttpClient.Redirect.NORMAL)
+                .build());
     factory.setReadTimeout(timeout);
     this.http =
         RestClient.builder()
@@ -42,9 +45,12 @@ final class Nifty500ConstituentFeed {
     try {
       csv = http.get().uri(url).retrieve().body(String.class);
     } catch (RuntimeException error) {
-      throw new IOException("could not download official NIFTY 500 constituents from " + url, error);
+      throw new IOException(
+          "could not download official NIFTY 500 constituents from " + url, error);
     }
-    if (csv == null || csv.isBlank()) throw new IOException("NSE returned an empty NIFTY 500 CSV");
+    if (csv == null || csv.isBlank()) {
+      throw new IOException("NSE returned an empty NIFTY 500 CSV");
+    }
     return parse(csv);
   }
 
@@ -69,7 +75,9 @@ final class Nifty500ConstituentFeed {
       if (!s.matches("[A-Z0-9&._-]{1,40}") || n.isBlank() || !Isin.isValid(id)) {
         throw new IOException("invalid NIFTY 500 constituent row " + (i + 1));
       }
-      if (!seenIsins.add(id)) throw new IOException("duplicate ISIN in NIFTY 500 CSV: " + id);
+      if (!seenIsins.add(id)) {
+        throw new IOException("duplicate ISIN in NIFTY 500 CSV: " + id);
+      }
       out.add(new Constituent(s, n, id));
     }
     // NSE files have occasionally contained more than 500 rows; tolerate small variation but
@@ -81,7 +89,9 @@ final class Nifty500ConstituentFeed {
   }
 
   private static int required(Map<String, Integer> columns, String... names) throws IOException {
-    for (String name : names) if (columns.containsKey(name)) return columns.get(name);
+    for (String name : names) {
+      if (columns.containsKey(name)) return columns.get(name);
+    }
     throw new IOException("NIFTY 500 CSV is missing required column " + String.join("/", names));
   }
 
