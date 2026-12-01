@@ -46,6 +46,7 @@ class StrategyFailureAnalyzerTest {
         .extracting(StrategyFailureAnalyzer.TradeExample::symbol)
         .containsExactly("AAA", "EEE", "BBB", "CCC", "DDD");
     assertThat(report.allTrades().getFirst().outcome()).isEqualTo("LOSS");
+    assertThat(report.allTrades().getFirst().assessment()).contains("STOP");
     assertThat(report.byInvalidationRule()).isEmpty();
   }
 
@@ -142,6 +143,7 @@ class StrategyFailureAnalyzerTest {
     assertThat(example.mfePct()).isEqualByComparingTo("12.0");
     assertThat(example.invalidationRule()).isEqualTo("Close below breakout base");
     assertThat(example.invalidationClose()).isEqualByComparingTo("98");
+    assertThat(example.assessment()).contains("close-based invalidation", "2025-01-04");
     assertThat(example.postExitReturns()).hasSize(3);
     assertThat(example.postExitReturns().get(1).status()).isEqualTo("INSUFFICIENT_HISTORY");
     assertThat(example.postExitReturns().get(2).status()).isEqualTo("MISSING_BAR");
