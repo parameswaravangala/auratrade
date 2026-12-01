@@ -109,18 +109,43 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
     else state = "DISCONNECTED";
     TickRate rate = tickRate();
     return new FeedStatus(
-        enabled, !accessToken.isBlank(), running.get(), connecting.get(), connected, state,
-        subscriptions.size(), receivedTicks.get(), rate.ticksLastMinute(), rate.averagePerSecond(),
-        lastConnectedAt, lastDisconnectedAt, lastFrameAt, lastTickAt, lastReconnectAt,
-        lastError, clock.instant());
+        enabled,
+        !accessToken.isBlank(),
+        running.get(),
+        connecting.get(),
+        connected,
+        state,
+        subscriptions.size(),
+        receivedTicks.get(),
+        rate.ticksLastMinute(),
+        rate.averagePerSecond(),
+        lastConnectedAt,
+        lastDisconnectedAt,
+        lastFrameAt,
+        lastTickAt,
+        lastReconnectAt,
+        lastError,
+        clock.instant());
   }
 
   public record FeedStatus(
-      boolean enabled, boolean configured, boolean running, boolean connecting, boolean connected,
-      String state, int activeSubscriptions, long receivedTicks, long ticksLastMinute,
-      double averageTicksPerSecond, Instant lastConnectedAt,
-      Instant lastDisconnectedAt, Instant lastFrameAt, Instant lastTickAt, Instant lastReconnectAt,
-      String lastError, Instant observedAt) {}
+      boolean enabled,
+      boolean configured,
+      boolean running,
+      boolean connecting,
+      boolean connected,
+      String state,
+      int activeSubscriptions,
+      long receivedTicks,
+      long ticksLastMinute,
+      double averageTicksPerSecond,
+      Instant lastConnectedAt,
+      Instant lastDisconnectedAt,
+      Instant lastFrameAt,
+      Instant lastTickAt,
+      Instant lastReconnectAt,
+      String lastError,
+      Instant observedAt) {}
 
   /** Returns the provider key currently mapped to an AuraTrade instrument. */
   public String providerKey(long instrumentId) {
@@ -475,7 +500,8 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
   private record TickRate(long ticksLastMinute, double averagePerSecond) {}
 
   private static String safeError(Throwable error) {
-    return error == null ? "Unknown connection error" : error.getClass().getSimpleName() + " (details omitted)";
+    if (error == null) return "Unknown connection error";
+    return error.getClass().getSimpleName() + " (details omitted)";
   }
 
   private record TickFields(double price, long timestamp, Long cumulativeVolume) {}
