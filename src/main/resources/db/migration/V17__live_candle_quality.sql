@@ -8,8 +8,8 @@ CREATE TABLE candle_quality (
   recorded_at     TIMESTAMPTZ NOT NULL,
   PRIMARY KEY (instrument_id, bar_interval, source, ts),
   CONSTRAINT fk_candle_quality_candle
-    FOREIGN KEY (instrument_id, bar_interval, ts)
-    REFERENCES candle (instrument_id, bar_interval, ts)
+    FOREIGN KEY (instrument_id, bar_interval, source, ts)
+    REFERENCES candle (instrument_id, bar_interval, source, ts)
     ON DELETE CASCADE
 );
 
