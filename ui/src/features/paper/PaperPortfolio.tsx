@@ -524,7 +524,7 @@ function Overview({
         <div className="rounded-xl border border-line bg-s2/60 p-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[10px] uppercase tracking-[.12em] text-tx3">
-              Net liquidation value
+              Recorded equity (EOD)
             </span>
             <span className="tag tag-b">PAPER</span>
           </div>
@@ -538,7 +538,7 @@ function Overview({
         <div className="rounded-xl border border-line bg-s2/60 p-3">
           <div className="text-[10px] uppercase tracking-[.12em] text-tx3">Total return</div>
           <div className={clsx("num mt-2 text-2xl font-semibold tracking-tight", tone(s.returnPct))}>
-            {formatSigned(s.returnPct, 2)}%
+            {formatSigned(s.returnPct, 2)}
           </div>
           <div className="mt-1 text-[10px] text-tx3">
             Since inception · capital {formatPrice(a.initialCapital)}
@@ -699,7 +699,9 @@ function Positions({
 }) {
   if (view.positions.length === 0) return <Empty title="No open positions" />;
   const maxHold = view.account.maxHoldSessions;
-  const liveById = new Map((valuation?.holdings ?? []).map((holding) => [holding.instrumentId, holding]));
+  const liveById = new Map(
+    (valuation?.holdings ?? []).map((holding) => [holding.instrumentId, holding]),
+  );
   const totalInvested = view.positions.reduce(
     (total, position) => total + position.entryPrice * position.quantity + position.entryCosts,
     0,
