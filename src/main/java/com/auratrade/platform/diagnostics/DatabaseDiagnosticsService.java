@@ -138,8 +138,7 @@ public class DatabaseDiagnosticsService {
   }
 
   private TableCount count(String label, String table) {
-    Long rows =
-        jdbc.sql("select count(*) from " + table).query(Long.class).single();
+    Long rows = jdbc.sql("select count(*) from " + table).query(Long.class).single();
     return new TableCount(label, rows);
   }
 }
