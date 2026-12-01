@@ -28,15 +28,13 @@ public final class PaperLiveValuationService {
   public PortfolioValuation value(long accountId) {
     List<PaperRepository.Position> positions = repository.positions(accountId);
     List<Quote> observed =
-        quotes.quotes(
-            positions.stream().map(PaperRepository.Position::instrumentId).toList());
+        quotes.quotes(positions.stream().map(PaperRepository.Position::instrumentId).toList());
     Map<Long, Quote> byInstrument =
         observed.stream().collect(Collectors.toMap(Quote::instrumentId, Function.identity()));
 
     List<PositionValuation> rows =
         positions.stream()
-            .map(
-                position -> {
+            .map(position -> {
                   Quote quote = byInstrument.get(position.instrumentId());
                   String freshness =
                       quote == null ? "UNAVAILABLE" : quote.stale() ? "STALE" : "LIVE";
@@ -76,7 +74,7 @@ public final class PaperLiveValuationService {
                       quote == null ? null : quote.ageMs(),
                       quote == null ? null : quote.cumulativeVolume(),
                       freshness);
-                })
+            })
             .toList();
 
     boolean complete =
