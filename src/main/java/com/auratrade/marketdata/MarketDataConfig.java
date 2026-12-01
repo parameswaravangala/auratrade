@@ -55,8 +55,11 @@ class MarketDataConfig {
 
   @Bean
   Nifty500ConstituentFeed nifty500ConstituentFeed(
-      @Value("${auratrade.marketdata.nifty500.constituents-url:"
-          + Nifty500ConstituentFeed.DEFAULT_URL + "}") URI url) {
+      @Value(
+              "${auratrade.marketdata.nifty500.constituents-url:"
+                  + Nifty500ConstituentFeed.DEFAULT_URL
+                  + "}")
+          URI url) {
     return new Nifty500ConstituentFeed(url, Duration.ofSeconds(30));
   }
 
