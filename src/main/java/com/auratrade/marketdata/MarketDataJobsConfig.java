@@ -25,8 +25,11 @@ class MarketDataJobsConfig {
 
   @Bean
   InstrumentMasterJob instrumentMasterJob(
-      InstrumentLoader loader, SymbolResolverService resolver, Clock clock) {
-    return new InstrumentMasterJob(loader, resolver, clock);
+      InstrumentLoader loader,
+      SymbolResolverService resolver,
+      Nifty500SubscriptionManager subscriptions,
+      Clock clock) {
+    return new InstrumentMasterJob(loader, resolver, subscriptions, clock);
   }
 
   /**
