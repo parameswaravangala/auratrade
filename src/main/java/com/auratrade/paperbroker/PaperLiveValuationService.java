@@ -35,45 +35,45 @@ public final class PaperLiveValuationService {
     List<PositionValuation> rows =
         positions.stream()
             .map(position -> {
-                  Quote quote = byInstrument.get(position.instrumentId());
-                  String freshness =
-                      quote == null ? "UNAVAILABLE" : quote.stale() ? "STALE" : "LIVE";
-                  BigDecimal entry = position.entryPrice();
-                  BigDecimal invested =
-                      entry
-                          .multiply(BigDecimal.valueOf(position.quantity()))
-                          .add(position.entryCosts());
-                  BigDecimal ltp =
-                      quote == null ? null : BigDecimal.valueOf(quote.lastPrice());
-                  BigDecimal marketValue =
-                      "LIVE".equals(freshness)
-                          ? ltp.multiply(BigDecimal.valueOf(position.quantity()))
-                          : null;
-                  BigDecimal pnl = marketValue == null ? null : marketValue.subtract(invested);
-                  BigDecimal returnPct =
-                      pnl == null || invested.signum() <= 0
-                          ? null
-                          : pnl
-                              .multiply(BigDecimal.valueOf(100))
-                              .divide(invested, 4, RoundingMode.HALF_UP);
-                  return new PositionValuation(
-                      position.instrumentId(),
-                      position.symbol(),
-                      position.quantity(),
-                      entry,
-                      invested,
-                      position.stopPrice(),
-                      position.entryDate(),
-                      position.sessionsHeld(),
-                      ltp,
-                      marketValue,
-                      pnl,
-                      returnPct,
-                      quote == null ? null : quote.eventTime(),
-                      quote == null ? null : quote.receivedAt(),
-                      quote == null ? null : quote.ageMs(),
-                      quote == null ? null : quote.cumulativeVolume(),
-                      freshness);
+              Quote quote = byInstrument.get(position.instrumentId());
+              String freshness =
+                  quote == null ? "UNAVAILABLE" : quote.stale() ? "STALE" : "LIVE";
+              BigDecimal entry = position.entryPrice();
+              BigDecimal invested =
+                  entry
+                      .multiply(BigDecimal.valueOf(position.quantity()))
+                      .add(position.entryCosts());
+              BigDecimal ltp =
+                  quote == null ? null : BigDecimal.valueOf(quote.lastPrice());
+              BigDecimal marketValue =
+                  "LIVE".equals(freshness)
+                      ? ltp.multiply(BigDecimal.valueOf(position.quantity()))
+                      : null;
+              BigDecimal pnl = marketValue == null ? null : marketValue.subtract(invested);
+              BigDecimal returnPct =
+                  pnl == null || invested.signum() <= 0
+                      ? null
+                      : pnl
+                          .multiply(BigDecimal.valueOf(100))
+                          .divide(invested, 4, RoundingMode.HALF_UP);
+              return new PositionValuation(
+                  position.instrumentId(),
+                  position.symbol(),
+                  position.quantity(),
+                  entry,
+                  invested,
+                  position.stopPrice(),
+                  position.entryDate(),
+                  position.sessionsHeld(),
+                  ltp,
+                  marketValue,
+                  pnl,
+                  returnPct,
+                  quote == null ? null : quote.eventTime(),
+                  quote == null ? null : quote.receivedAt(),
+                  quote == null ? null : quote.ageMs(),
+                  quote == null ? null : quote.cumulativeVolume(),
+                  freshness);
             })
             .toList();
 
