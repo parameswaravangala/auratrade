@@ -32,6 +32,9 @@ function age(value: string | null): string {
 
 export function LiveFeedMonitor() {
   const query = useFeedMonitorStatus();
+  const queue = query.data
+    ? `${query.data.persistence.queueDepth.toLocaleString("en-IN")} / ${query.data.persistence.queueCapacity.toLocaleString("en-IN")}`
+    : "—";
   return (
     <Panel
       title="Live feed monitor"
@@ -88,7 +91,7 @@ export function LiveFeedMonitor() {
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <Metric
                 label="Queue"
-                value={`${query.data.persistence.queueDepth.toLocaleString("en-IN")} / ${query.data.persistence.queueCapacity.toLocaleString("en-IN")}`}
+                value={queue}
               />
               <Metric label="In flight" value={String(query.data.persistence.inFlight)} />
               <Metric
