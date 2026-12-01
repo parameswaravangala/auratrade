@@ -331,46 +331,34 @@ export function StrategyValidationJob({
                               <td
                                 className={clsx(
                                   "num p-2 text-right",
-                                  row.positionLimit !== undefined && row.maxOpenPositions > row.positionLimit
-                                    ? "text-dn"
-                                    : "text-tx2",
+                                  row.maxOpenPositions > row.positionLimit ? "text-dn" : "text-tx2",
                                 )}
                               >
-                                {row.maxOpenPositions} / {row.positionLimit ?? "—"}
+                                {row.maxOpenPositions} / {row.positionLimit}
                               </td>
                               <td className="num p-2 text-right">{row.openAtEnd}</td>
-                              <td className="num p-2 text-right">{row.matchedTrades ?? "—"}</td>
+                              <td className="num p-2 text-right">{row.matchedTrades}</td>
                               <td className="num p-2 text-right">
-                                {row.matchedClosedTrades ?? "—"} / {row.matchedOpenAtEnd ?? "—"}
+                                {row.matchedClosedTrades} / {row.matchedOpenAtEnd}
                               </td>
                               <td
                                 className={clsx(
                                   "num p-2 text-right",
-                                  row.matchedTotalNet == null
-                                    ? "text-tx3"
-                                    : row.matchedTotalNet < 0
-                                      ? "text-dn"
-                                      : "text-up",
+                                  row.matchedTotalNet < 0 ? "text-dn" : "text-up",
                                 )}
                               >
-                                {row.matchedTotalNet == null ? "—" : money(row.matchedTotalNet)}
+                                {money(row.matchedTotalNet)}
                               </td>
                               <td
                                 className={clsx(
                                   "num p-2 text-right",
-                                  row.matchedExpectancy == null
-                                    ? "text-tx3"
-                                    : row.matchedExpectancy < 0
-                                      ? "text-dn"
-                                      : "text-up",
+                                  row.matchedExpectancy < 0 ? "text-dn" : "text-up",
                                 )}
                               >
-                                {row.matchedExpectancy == null ? "—" : money(row.matchedExpectancy)}
+                                {money(row.matchedExpectancy)}
                               </td>
                               <td className="num p-2 text-right">
-                                {row.matchedProfitFactor == null || row.matchedProfitFactor <= 0
-                                  ? "—"
-                                  : row.matchedProfitFactor.toFixed(2)}
+                                {row.matchedProfitFactor > 0 ? row.matchedProfitFactor.toFixed(2) : "—"}
                               </td>
                             </tr>
                           ))}

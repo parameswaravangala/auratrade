@@ -20,6 +20,7 @@ import {
   LlmResult,
   PaperAccounts,
   PaperAccountView,
+  PaperLiveValuation,
   PaperOrder,
   PaperOrders,
   PaperTrades,
@@ -281,6 +282,18 @@ export function usePaperAccount(id: number | undefined) {
   });
 }
 
+/** Live mark-to-market for held instruments, refreshed independently of the slower paper ledger. */
+export function usePaperLiveValuation(id: number | undefined) {
+  return useQuery({
+    queryKey: ["paper", "live-valuation", id ?? 0] as const,
+    queryFn: ({ signal }) =>
+      getJson(`${PAPER}/accounts/${String(id)}/live-valuation`, PaperLiveValuation, { signal }),
+    enabled: id !== undefined,
+    refetchInterval: 2_000,
+    retry: false,
+  });
+}
+
 /** The account's newest orders in every status, for the decision log. */
 export function usePaperOrders(id: number | undefined, limit = 50) {
   return useQuery({
@@ -501,23 +514,13 @@ export function useApproveStrategy() {
 export function useDeployStrategyToPaper() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (p: {
-      lifecycleId: string;
-      paperAccountId: number;
-      deployedBy: string;
-      note: string;
-      strategyId: string;
-    }) =>
+    mutationFn: (p: { lifecycleId: string; deployedBy: string; note: string; strategyId: string }) =>
       getJson(
         "/dev/strategies/lifecycle/" + encodeURIComponent(p.lifecycleId) + "/paper-deploy",
         StrategyLifecycle,
         {
           method: "POST",
-          body: JSON.stringify({
-            paperAccountId: p.paperAccountId,
-            deployedBy: p.deployedBy,
-            note: p.note,
-          }),
+          body: JSON.stringify({ deployedBy: p.deployedBy, note: p.note }),
           contentType: "application/json",
         },
       ),

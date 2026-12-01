@@ -1,5 +1,6 @@
 package com.auratrade.api;
 
+import com.auratrade.paperbroker.PaperLiveValuationService;
 import com.auratrade.paperbroker.PaperRepository;
 import com.auratrade.paperbroker.PaperRepository.Account;
 import com.auratrade.paperbroker.PaperTradingService;
@@ -30,10 +31,13 @@ class PaperTradingController {
 
   private final PaperTradingService paper;
   private final PaperRepository repo;
+  private final PaperLiveValuationService liveValuation;
 
-  PaperTradingController(PaperTradingService paper, PaperRepository repo) {
+  PaperTradingController(
+      PaperTradingService paper, PaperRepository repo, PaperLiveValuationService liveValuation) {
     this.paper = paper;
     this.repo = repo;
+    this.liveValuation = liveValuation;
   }
 
   /** Percentages are entered as percent: riskPct 1 means 1% of equity per trade. */
@@ -93,6 +97,13 @@ class PaperTradingController {
         repo.positions(id),
         repo.orders(id, "PROPOSED", 100),
         repo.equity(id));
+  }
+
+  /** Read-only tick-marked holdings; incomplete or stale quotes never produce aggregate P&L. */
+  @GetMapping("/accounts/{id}/live-valuation")
+  PaperLiveValuationService.PortfolioValuation liveValuation(@PathVariable long id) {
+    repo.account(id).orElseThrow(() -> new IllegalArgumentException("no account " + id));
+    return liveValuation.value(id);
   }
 
   @GetMapping("/accounts/{id}/orders")
