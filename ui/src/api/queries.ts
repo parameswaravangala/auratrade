@@ -540,7 +540,6 @@ export function useIntradayOpportunityContext(id: number | null) {
   });
 }
 
-
 /** WebSocket, tick-reception and candle-persistence health; deliberately polled separately. */
 export function useFeedMonitorStatus() {
   return useQuery({
