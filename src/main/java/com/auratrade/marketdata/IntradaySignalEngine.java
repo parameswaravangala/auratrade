@@ -76,9 +76,7 @@ public final class IntradaySignalEngine {
 
       double averageVolume = state.averageVolume();
       double volumeRatio =
-          update.volumeComplete() && averageVolume > 0
-              ? candle.volume / averageVolume
-              : 0.0;
+          update.volumeComplete() && averageVolume > 0 ? candle.volume / averageVolume : 0.0;
 
       if (update.volumeComplete() && averageVolume > 0 && time.compareTo(OPENING_RANGE_END) >= 0) {
         if (state.openingRangeBars == OPENING_RANGE_MINUTES
@@ -125,7 +123,10 @@ public final class IntradaySignalEngine {
               currentVwap,
               state.openingRangeHigh,
               volumeRatio,
-              score(60, volumeRatio, (state.openingRangeHigh - candle.close) / state.openingRangeHigh),
+              score(
+                  60,
+                  volumeRatio,
+                  (state.openingRangeHigh - candle.close) / state.openingRangeHigh),
               "Price fell back below the opening-range high and VWAP after a breakout.");
           state.emitted.add(IntradaySignal.Type.FAILED_BREAKOUT);
         }
