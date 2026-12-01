@@ -67,7 +67,10 @@ export function PaperPortfolio() {
   return (
     <div className="grid gap-4" data-testid="paper-portfolio-workbench">
       <div
-        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-s1 px-4 py-3"
+        className={clsx(
+          "flex flex-wrap items-center justify-between gap-3",
+          "rounded-xl border border-line bg-s1 px-4 py-3",
+        )}
       >
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -525,6 +528,11 @@ function Overview({
   const cashPct = s.equity > 0 ? (a.cash / s.equity) * 100 : 0;
   const investedPct = s.equity > 0 ? (invested / s.equity) * 100 : 0;
   const riskPct = a.initialCapital > 0 ? (openRisk / a.initialCapital) * 100 : 0;
+  const riskBarWidth = `${Math.max(0, Math.min(100, riskPct / Math.max(a.riskPerTrade * 100, 1) * 100))}%`;
+  const allocationLabel = `Cash ${cashPct.toFixed(1)} percent; deployed ${investedPct.toFixed(1)} percent`;
+  const valuationLabel = valuation
+    ? `${valuation.freshQuotes}/${valuation.positions} fresh quotes · ${valuation.status.replaceAll("_", " ")}`
+    : "Waiting for live quote valuation";
   const days = view.equity.map((point) => ({ ...point, benchmark: null }));
 
   return (
@@ -595,7 +603,7 @@ function Overview({
           <div
             className="mt-4 flex h-3 overflow-hidden rounded-full bg-s3"
             role="img"
-            aria-label={`Cash ${cashPct.toFixed(1)} percent; deployed ${investedPct.toFixed(1)} percent`}
+            aria-label={allocationLabel}
           >
             <div
               className="bg-a transition-all"
@@ -627,7 +635,7 @@ function Overview({
             <div
               className="h-full rounded-full bg-dn/80"
               style={{
-                width: `${Math.max(0, Math.min(100, riskPct / Math.max(a.riskPerTrade * 100, 1) * 100))}%`,
+                width: riskBarWidth,
               }}
             />
           </div>
@@ -645,12 +653,7 @@ function Overview({
             {valuation?.marketValue == null ? "—" : formatPrice(valuation.marketValue)}
           </div>
           <div className="mt-1 text-[10px] text-tx3">
-            {valuation
-              ? `${valuation.freshQuotes}/${valuation.positions} fresh quotes · ${valuation.status.replaceAll(
-                  "_",
-                  " ",
-                )}`
-              : "Waiting for live quote valuation"}
+            {valuationLabel}
           </div>
         </div>
         <div className="rounded-xl border border-line bg-s2/30 px-3 py-3">
@@ -680,7 +683,10 @@ function Overview({
       </div>
 
       <div
-        className="rounded-lg border border-line/80 bg-s2/30 px-3 py-2 text-[10px] leading-relaxed text-tx3"
+        className={clsx(
+          "rounded-lg border border-line/80 bg-s2/30",
+          "px-3 py-2 text-[10px] leading-relaxed text-tx3",
+        )}
       >
         Live market value and unrealised P&amp;L are based on the latest Upstox tick. They are shown
         only when every open holding has a fresh quote; this is separate from the end-of-session
@@ -761,7 +767,12 @@ function Positions({
           aria-label="Open positions"
         >
           <thead>
-            <tr className="border-b border-line text-left text-[10px] uppercase tracking-wider text-tx3">
+            <tr
+              className={clsx(
+                "border-b border-line text-left",
+                "text-[10px] uppercase tracking-wider text-tx3",
+              )}
+            >
               <Th>Instrument</Th>
               <Th right>Qty</Th>
               <Th right>Avg. entry</Th>
@@ -850,11 +861,15 @@ function Positions({
         </table>
       </div>
       <div
-        className="mx-4 mb-3 rounded-lg border border-line/80 bg-s2/30 px-3 py-2 text-[10px] leading-relaxed text-tx3"
+        className={clsx(
+          "mx-4 mb-3 rounded-lg border border-line/80 bg-s2/30",
+          "px-3 py-2 text-[10px] leading-relaxed text-tx3",
+        )}
       >
         Position P&amp;L is marked against average entry and includes recorded entry costs; it is
         not today's P&amp;L. Quotes older than 30 seconds are marked stale and excluded from market
-        value and P&amp;L totals. Missing quotes remain unavailable; no synthetic prices are displayed.
+        value and P&amp;L totals. Missing quotes remain unavailable; no synthetic prices are
+        displayed.
       </div>
     </div>
   );
