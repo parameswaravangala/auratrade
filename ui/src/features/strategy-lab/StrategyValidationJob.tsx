@@ -591,14 +591,14 @@ function CohortTable({ title, rows }: { title: string; rows: CohortRow[] }) {
 
 type TradeExample = {
   symbol: string;
-  signalDate: string;
+  signalDate?: string;
   entryDate: string;
-  entryPrice: number;
-  quantity: number;
+  entryPrice?: number | null;
+  quantity?: number;
   exitDate: string;
   netPnl: number;
-  outcome: "PROFIT" | "LOSS" | "FLAT";
-  assessment: string;
+  outcome?: "PROFIT" | "LOSS" | "FLAT";
+  assessment?: string;
   exitReason: string;
   sessionsHeld: number;
   maePct?: number | null;
@@ -657,12 +657,12 @@ function TradeLedger({ rows }: { rows: TradeExample[] }) {
             {rows.map((trade, index) => (
               <tr key={`${trade.symbol}-${trade.signalDate}-${index}`} className="border-t border-line">
                 <td className="p-2 font-medium text-tx">{trade.symbol}</td>
-                <td className="num p-2">{trade.signalDate}</td>
+                <td className="num p-2">{trade.signalDate ?? "—"}</td>
                 <td className="num p-2">{trade.entryDate}</td>
                 <td className="p-2">{trade.entryType ?? "—"}</td>
-                <td className="num p-2">{trade.entryPrice.toFixed(2)}</td>
+                <td className="num p-2">{trade.entryPrice?.toFixed(2) ?? "—"}</td>
                 <td className="num p-2">{trade.entryTriggerPrice != null && trade.maxEntryPrice != null ? `${trade.entryTriggerPrice.toFixed(2)} / ${trade.maxEntryPrice.toFixed(2)}` : "—"}</td>
-                <td className="num p-2">{trade.quantity}</td>
+                <td className="num p-2">{trade.quantity ?? "—"}</td>
                 <td className="num p-2">{trade.plannedStopPrice?.toFixed(2) ?? "—"}</td>
                 <td className="p-2">{trade.stopReason ?? "—"}</td>
                 <td className="num p-2">{trade.stopDistancePct != null ? `${trade.stopDistancePct.toFixed(2)}%` : "—"}</td>
@@ -675,7 +675,7 @@ function TradeLedger({ rows }: { rows: TradeExample[] }) {
                 <td className="p-2">
                   <details>
                     <summary className="cursor-pointer text-a">Why?</summary>
-                    <p className="mt-1 min-w-[260px] whitespace-normal text-[10px] text-tx3">{trade.assessment}</p>
+                    <p className="mt-1 min-w-[260px] whitespace-normal text-[10px] text-tx3">{trade.assessment ?? "Assessment unavailable for this historical report."}</p>
                   </details>
                   <span className="text-[10px] text-tx3">{trade.exitReason}</span>
                 </td>
