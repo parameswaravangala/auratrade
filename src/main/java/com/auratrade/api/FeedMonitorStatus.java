@@ -8,4 +8,5 @@ import java.time.Instant;
 public record FeedMonitorStatus(
     UpstoxMarketDataFeedClient.FeedStatus feed,
     LiveCandlePersistenceWorker.PersistenceStatus persistence,
+    com.auratrade.marketdata.Nifty500SubscriptionManager.RefreshResult nifty500,
     Instant observedAt) {}
