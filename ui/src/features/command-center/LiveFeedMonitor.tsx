@@ -45,7 +45,12 @@ export function LiveFeedMonitor() {
       {query.isPending ? (
         <Loading />
       ) : query.isError ? (
-        <ErrorState error={query.error} onRetry={() => { void query.refetch(); }} />
+        <ErrorState
+          error={query.error}
+          onRetry={() => {
+            void query.refetch();
+          }}
+        />
       ) : (
         <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
           <section className="rounded-xl border border-[var(--line)] p-4">
@@ -89,10 +94,7 @@ export function LiveFeedMonitor() {
               </span>
             </div>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <Metric
-                label="Queue"
-                value={queue}
-              />
+              <Metric label="Queue" value={queue} />
               <Metric label="In flight" value={String(query.data.persistence.inFlight)} />
               <Metric
                 label="Persisted"
@@ -111,9 +113,9 @@ export function LiveFeedMonitor() {
             )}
           </section>
           <p className="text-xs text-[var(--muted)] lg:col-span-2">
-            Socket connectivity, tick reception and candle persistence are independent health
-            signals. Counters and queue depth are process-local; they reset on application restart.
-            Snapshot observed at {time(query.data.observedAt)}.
+            Socket connectivity, tick reception and candle persistence are independent health signals.
+            Counters and queue depth are process-local; they reset on application restart. Snapshot observed
+            at {time(query.data.observedAt)}.
           </p>
         </div>
       )}
