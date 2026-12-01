@@ -223,7 +223,9 @@ function ContextCard({
               <p className="m-0 mt-1 text-[11px] text-tx3">
                 Available {time(evidence.sourceAvailableAt)} · revision {evidence.revision}
               </p>
-              <pre className="mt-2 max-h-36 overflow-auto whitespace-pre-wrap break-words text-[11px] text-tx2">
+              <pre
+                className="mt-2 max-h-36 overflow-auto whitespace-pre-wrap break-words text-[11px] text-tx2"
+              >
                 {pretty(evidence.payloadJson)}
               </pre>
             </div>
