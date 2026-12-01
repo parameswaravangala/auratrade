@@ -154,8 +154,24 @@ public final class UpstoxIntradayCandleRecovery implements SmartLifecycle {
     scheduler.shutdownNow();
   }
 
-  @Override public void stop(Runnable callback) { stop(); callback.run(); }
-  @Override public boolean isRunning() { return !scheduler.isShutdown(); }
-  @Override public boolean isAutoStartup() { return true; }
-  @Override public int getPhase() { return Integer.MAX_VALUE - 200; }
+  @Override
+  public void stop(Runnable callback) {
+    stop();
+    callback.run();
+  }
+
+  @Override
+  public boolean isRunning() {
+    return !scheduler.isShutdown();
+  }
+
+  @Override
+  public boolean isAutoStartup() {
+    return true;
+  }
+
+  @Override
+  public int getPhase() {
+    return Integer.MAX_VALUE - 200;
+  }
 }
