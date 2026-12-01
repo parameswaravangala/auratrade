@@ -3,7 +3,6 @@ package com.auratrade.marketdata;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.verify;
 
 import java.math.BigDecimal;
@@ -43,10 +42,6 @@ class LiveCandlePersistenceWorkerTest {
     CandleRepository repository = Mockito.mock(CandleRepository.class);
     CandleQualityRepository quality = Mockito.mock(CandleQualityRepository.class);
     MarketDataGapRegistry gaps = new MarketDataGapRegistry();
-    doNothing()
-        .when(repository)
-        .upsert(eq(42L), eq(Interval.MINUTE_1), eq("UPSTOX_LIVE"), any(), any());
-
     LiveCandlePersistenceWorker worker =
         new LiveCandlePersistenceWorker(
             repository, quality, gaps, Clock.fixed(TIME, ZoneOffset.UTC), 100, 10);
