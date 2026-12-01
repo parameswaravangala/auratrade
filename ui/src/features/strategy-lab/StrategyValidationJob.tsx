@@ -509,7 +509,9 @@ export function StrategyValidationJob({
                     <input
                       inputMode="numeric"
                       value={paperAccountId}
-                      onChange={(e) => setPaperAccountId(e.target.value.replace(/[^0-9]/g, ""))}
+                      onChange={(e) => {
+                        setPaperAccountId(e.target.value.replace(/[^0-9]/g, ""));
+                      }}
                       className="rounded-lg border border-line2 bg-s2 px-3 py-2 text-xs text-tx"
                       placeholder="Choose an existing account ID"
                     />
