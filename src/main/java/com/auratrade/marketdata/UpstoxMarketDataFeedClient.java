@@ -11,9 +11,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -25,7 +22,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Consumer;
+import org.springframework.context.ApplicationEventPublisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -52,7 +49,7 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
   private final String accessToken;
   private final boolean enabled;
   private final Clock clock;
-  private final Consumer<LiveMarketTick> tickConsumer;
+  private final ApplicationEventPublisher events;
   private final HttpClient http;
   private final RestClient rest;
   private final ScheduledExecutorService reconnect =
@@ -71,11 +68,11 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
       @Value("${UPSTOX_ACCESS_TOKEN:}") String accessToken,
       @Value("${auratrade.marketdata.upstox.stream.enabled:false}") boolean enabled,
       Clock clock,
-      Consumer<LiveMarketTick> tickConsumer) {
+      ApplicationEventPublisher events) {
     this.accessToken = accessToken == null ? "" : accessToken.trim();
     this.enabled = enabled;
     this.clock = clock;
-    this.tickConsumer = tickConsumer;
+    this.events = events;
     this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
     this.rest = RestClient.create();
   }
@@ -114,6 +111,7 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
 
   private void connect() {
     if (!running.get() || !connecting.compareAndSet(false, true)) return;
+    sentSubscriptions = Set.of();
     try {
       URI uri = authorize();
       http.newWebSocketBuilder()
@@ -278,7 +276,7 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
     TickFields fields = decodeFeed(feed);
     if (fields.price <= 0 || !Double.isFinite(fields.price)) return;
     Instant eventTime = Instant.ofEpochMilli(fields.timestamp > 0 ? fields.timestamp : frameTime);
-    tickConsumer.accept(new LiveMarketTick(
+    events.publishEvent(new LiveMarketTick(
         instrumentId, providerKey, eventTime,
         fields.timestamp > 0 ? eventTime : null, clock.instant(),
         fields.price, fields.cumulativeVolume));
