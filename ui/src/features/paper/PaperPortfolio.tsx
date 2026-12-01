@@ -66,7 +66,9 @@ export function PaperPortfolio() {
 
   return (
     <div className="grid gap-4" data-testid="paper-portfolio-workbench">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-s1 px-4 py-3">
+      <div
+        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-s1 px-4 py-3"
+      >
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="m-0 text-sm font-semibold text-tx">Paper trading workbench</h2>
@@ -95,7 +97,10 @@ export function PaperPortfolio() {
           <ErrorState error={view.error} onRetry={() => void view.refetch()} />
         </Panel>
       ) : (
-        <Panel title="Portfolio overview" badge={<span className="tag tag-w">paper · no broker</span>}>
+        <Panel
+          title="Portfolio overview"
+          badge={<span className="tag tag-w">paper · no broker</span>}
+        >
           <Overview view={view.data} valuation={liveValuation.data} />
         </Panel>
       )}
@@ -164,7 +169,11 @@ export function PaperPortfolio() {
         </Panel>
       </div>
 
-      <div className="flex flex-wrap gap-1 border-b border-line" role="tablist" aria-label="Portfolio sections">
+      <div
+        className="flex flex-wrap gap-1 border-b border-line"
+        role="tablist"
+        aria-label="Portfolio sections"
+      >
         {([
           ["overview", "Performance"],
           ["activity", "Journal & activity"],
@@ -422,7 +431,10 @@ function PendingOrders({ orders }: { orders: PaperOrder[] }) {
       {orders.slice(0, 5).map((order) => (
         <div
           key={order.id}
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-s2/40 px-3 py-2"
+          className={clsx(
+            "flex flex-wrap items-center justify-between gap-2",
+            "rounded-lg border border-line bg-s2/40 px-3 py-2",
+          )}
         >
           <div>
             <div className="flex items-center gap-2">
@@ -534,7 +546,12 @@ function Overview({
         </div>
         <div className="rounded-xl border border-line bg-s2/60 p-3">
           <div className="text-[10px] uppercase tracking-[.12em] text-tx3">Total return</div>
-          <div className={clsx("num mt-2 text-2xl font-semibold tracking-tight", tone(s.returnPct))}>
+          <div
+            className={clsx(
+              "num mt-2 text-2xl font-semibold tracking-tight",
+              tone(s.returnPct),
+            )}
+          >
             {formatSigned(s.returnPct, 2)}
           </div>
           <div className="mt-1 text-[10px] text-tx3">
@@ -571,7 +588,9 @@ function Overview({
                 Entry-cost basis versus available cash
               </p>
             </div>
-            <span className="text-[10px] text-tx3">Account limit {formatPrice(a.initialCapital)}</span>
+            <span className="text-[10px] text-tx3">
+              Account limit {formatPrice(a.initialCapital)}
+            </span>
           </div>
           <div
             className="mt-4 flex h-3 overflow-hidden rounded-full bg-s3"
@@ -627,7 +646,10 @@ function Overview({
           </div>
           <div className="mt-1 text-[10px] text-tx3">
             {valuation
-              ? `${valuation.freshQuotes}/${valuation.positions} fresh quotes · ${valuation.status.replaceAll("_", " ")}`
+              ? `${valuation.freshQuotes}/${valuation.positions} fresh quotes · ${valuation.status.replaceAll(
+                  "_",
+                  " ",
+                )}`
               : "Waiting for live quote valuation"}
           </div>
         </div>
@@ -657,7 +679,9 @@ function Overview({
         <MiniMetric label="Sessions recorded" value={formatInt(view.equity.length)} />
       </div>
 
-      <div className="rounded-lg border border-line/80 bg-s2/30 px-3 py-2 text-[10px] leading-relaxed text-tx3">
+      <div
+        className="rounded-lg border border-line/80 bg-s2/30 px-3 py-2 text-[10px] leading-relaxed text-tx3"
+      >
         Live market value and unrealised P&amp;L are based on the latest Upstox tick. They are shown
         only when every open holding has a fresh quote; this is separate from the end-of-session
         equity ledger.
@@ -707,18 +731,23 @@ function Positions({
 
   return (
     <div className="min-w-0">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
+      <div
+        className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3"
+      >
         <div>
           <div className="text-xs font-semibold text-tx">Current holdings</div>
           <div className="mt-1 text-[10px] text-tx3">
-            Live quotes refresh every 2 seconds · entry-cost basis · {view.positions.length} active{" "}
+            Live quotes refresh every 2 seconds · entry-cost basis ·{" "}
+            {view.positions.length} active{" "}
             {view.positions.length === 1 ? "position" : "positions"}
           </div>
         </div>
         <div className="flex gap-4 text-right">
           <div>
             <div className="text-[9px] uppercase tracking-wider text-tx3">Invested</div>
-            <div className="num text-xs font-semibold text-tx">{totalInvested == null ? "—" : formatPrice(totalInvested)}</div>
+            <div className="num text-xs font-semibold text-tx">
+              {totalInvested == null ? "—" : formatPrice(totalInvested)}
+            </div>
           </div>
           <div>
             <div className="text-[9px] uppercase tracking-wider text-tx3">Risk to stops</div>
@@ -727,7 +756,10 @@ function Positions({
         </div>
       </div>
       <div className="overflow-x-auto px-4 pt-2 pb-3">
-        <table className="w-full min-w-[1050px] border-collapse text-xs" aria-label="Open positions">
+        <table
+          className="w-full min-w-[1050px] border-collapse text-xs"
+          aria-label="Open positions"
+        >
           <thead>
             <tr className="border-b border-line text-left text-[10px] uppercase tracking-wider text-tx3">
               <Th>Instrument</Th>
@@ -817,10 +849,12 @@ function Positions({
           </tbody>
         </table>
       </div>
-      <div className="mx-4 mb-3 rounded-lg border border-line/80 bg-s2/30 px-3 py-2 text-[10px] leading-relaxed text-tx3">
-        Position P&amp;L is marked against average entry and includes recorded entry costs; it is not
-        today's P&amp;L. Quotes older than 30 seconds are marked stale and excluded from market value
-        and P&amp;L totals. Missing quotes remain unavailable; no synthetic prices are displayed.
+      <div
+        className="mx-4 mb-3 rounded-lg border border-line/80 bg-s2/30 px-3 py-2 text-[10px] leading-relaxed text-tx3"
+      >
+        Position P&amp;L is marked against average entry and includes recorded entry costs; it is
+        not today's P&amp;L. Quotes older than 30 seconds are marked stale and excluded from market
+        value and P&amp;L totals. Missing quotes remain unavailable; no synthetic prices are displayed.
       </div>
     </div>
   );
@@ -869,7 +903,9 @@ type SnapshotFeatures = Record<string, string | number | null>;
 function snapshotFeatures(snapshot: PaperSignalSnapshot): SnapshotFeatures {
   try {
     const value: unknown = JSON.parse(snapshot.payload);
-    return value && typeof value === "object" && !Array.isArray(value) ? (value as SnapshotFeatures) : {};
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? (value as SnapshotFeatures)
+      : {};
   } catch {
     return {};
   }
@@ -879,7 +915,9 @@ function SignalEvidence({ snapshots }: { snapshots: PaperSignalSnapshot[] }) {
   if (snapshots.length === 0) {
     return (
       <Empty title="No signal snapshots yet">
-        <p className="m-0 text-xs">New paper BUY proposals will capture entry-time features here.</p>
+        <p className="m-0 text-xs">
+          New paper BUY proposals will capture entry-time features here.
+        </p>
       </Empty>
     );
   }
@@ -928,8 +966,8 @@ function SignalEvidence({ snapshots }: { snapshots: PaperSignalSnapshot[] }) {
         </tbody>
       </table>
       <p className="mt-2 mb-0 text-[11px] text-tx3">
-        Captured at signal close and retained unchanged. Rejected, expired and unfilled proposals remain
-        evidence records without a closed-trade link.
+        Captured at signal close and retained unchanged. Rejected, expired and unfilled proposals
+        remain evidence records without a closed-trade link.
       </p>
     </div>
   );
@@ -938,7 +976,10 @@ function SignalEvidence({ snapshots }: { snapshots: PaperSignalSnapshot[] }) {
 function Rules({ account: a }: { account: PaperAccount }) {
   return (
     <div className="grid gap-4 px-4 pt-3 pb-4 lg:grid-cols-[1fr_1.4fr]">
-      <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs" aria-label="Account rules">
+      <dl
+        className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs"
+        aria-label="Account rules"
+      >
         <Rule name="Screen">{screenTitle(a.screen)}</Rule>
         <Rule name="Capital">{formatPrice(a.initialCapital)}</Rule>
         <Rule name="Positions">up to {a.maxPositions}</Rule>
