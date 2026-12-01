@@ -43,9 +43,9 @@ class Nifty500ConstituentFeedTest {
   @Test
   void rejectsUnterminatedQuotedFields() {
     assertThatThrownBy(() ->
-        Nifty500ConstituentFeed.parse(
-            "Company Name,Industry,Symbol,Series,ISIN Code\n"
-                + "\"Acme,Industrial,ABC,EQ,INE000A01004\n"))
+            Nifty500ConstituentFeed.parse(
+                "Company Name,Industry,Symbol,Series,ISIN Code\n"
+                    + "\"Acme,Industrial,ABC,EQ,INE000A01004\n"))
         .isInstanceOf(IOException.class)
         .hasMessageContaining("unterminated quoted field");
   }
