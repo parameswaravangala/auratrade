@@ -6,7 +6,9 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
-/** Bounded async persistence lane; caller-runs provides backpressure rather than dropping signals. */
+/**
+ * Bounded async persistence lane; caller-runs provides backpressure rather than dropping signals.
+ */
 @Configuration(proxyBeanMethods = false)
 @EnableAsync
 class IntradayOpportunityAsyncConfig {

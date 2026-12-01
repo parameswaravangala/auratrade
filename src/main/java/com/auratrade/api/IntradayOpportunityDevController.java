@@ -28,8 +28,7 @@ class IntradayOpportunityDevController {
 
   @GetMapping
   List<IntradayOpportunityRepository.Opportunity> list(
-      @RequestParam(required = false) String state,
-      @RequestParam(defaultValue = "100") int limit) {
+      @RequestParam(required = false) String state, @RequestParam(defaultValue = "100") int limit) {
     return service.list(state, limit);
   }
 
@@ -44,11 +43,7 @@ class IntradayOpportunityDevController {
   IntradayOpportunityRepository.Opportunity transition(
       @PathVariable long id, @RequestBody Transition request) {
     return service.transition(
-        id,
-        request.expectedState(),
-        request.targetState(),
-        request.by(),
-        request.note());
+        id, request.expectedState(), request.targetState(), request.by(), request.note());
   }
 
   @ExceptionHandler(IllegalArgumentException.class)

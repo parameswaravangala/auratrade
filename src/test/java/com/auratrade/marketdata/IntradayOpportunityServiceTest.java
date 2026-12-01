@@ -27,8 +27,7 @@ class IntradayOpportunityServiceTest {
     when(repository.findById(7L)).thenReturn(Optional.of(opportunity));
     IntradayOpportunityService service = new IntradayOpportunityService(repository, clock);
 
-    var result =
-        service.transition(7L, "discovered", "qualified", " reviewer ", "setup valid");
+    var result = service.transition(7L, "discovered", "qualified", " reviewer ", "setup valid");
 
     assertEquals("QUALIFIED", result.state());
     verify(repository).transition(7L, "DISCOVERED", "QUALIFIED", "reviewer", "setup valid", NOW);
@@ -42,9 +41,7 @@ class IntradayOpportunityServiceTest {
 
     assertThrows(
         IllegalArgumentException.class,
-        () ->
-            service.transition(
-                7L, "DISCOVERED", "CONFIRMED", "reviewer", "direct confirm"));
+        () -> service.transition(7L, "DISCOVERED", "CONFIRMED", "reviewer", "direct confirm"));
     org.mockito.Mockito.verifyNoInteractions(repository);
   }
 

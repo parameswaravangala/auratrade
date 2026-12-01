@@ -13,7 +13,9 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Persists research candidates and enforces audited lifecycle transitions; never creates orders. */
+/**
+ * Persists research candidates and enforces audited lifecycle transitions; never creates orders.
+ */
 @Service
 public class IntradayOpportunityService {
   private static final Map<String, Set<String>> TRANSITIONS =

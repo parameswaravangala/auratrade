@@ -56,27 +56,27 @@ public class IntradayOpportunityRepository {
   /** Idempotent on instrument, signal type and candle timestamp. */
   public boolean save(IntradaySignal signal, LocalDate sessionDate, Instant capturedAt) {
     return jdbc.sql(
-            """
-            insert into intraday_opportunity
-              (instrument_id, signal_type, candle_time, session_date, close_price,
-               observed_vwap, reference_price, relative_volume, score, rationale,
-               state, version, created_at, updated_at)
-            values (:instrument, :type, :time, :session, :close, :vwap, :reference,
-                    :volume, :score, :rationale, 'DISCOVERED', 0, :captured, :captured)
-            on conflict (instrument_id, signal_type, candle_time) do nothing
-            """)
-        .param("instrument", signal.instrumentId())
-        .param("type", signal.type().name())
-        .param("time", Timestamp.from(signal.candleTime()))
-        .param("session", sessionDate)
-        .param("close", BigDecimal.valueOf(signal.close()))
-        .param("vwap", BigDecimal.valueOf(signal.observedVwap()))
-        .param("reference", BigDecimal.valueOf(signal.referencePrice()))
-        .param("volume", BigDecimal.valueOf(signal.relativeVolume()))
-        .param("score", signal.score())
-        .param("rationale", signal.rationale())
-        .param("captured", Timestamp.from(capturedAt))
-        .update()
+                """
+                insert into intraday_opportunity
+                  (instrument_id, signal_type, candle_time, session_date, close_price,
+                   observed_vwap, reference_price, relative_volume, score, rationale,
+                   state, version, created_at, updated_at)
+                values (:instrument, :type, :time, :session, :close, :vwap, :reference,
+                        :volume, :score, :rationale, 'DISCOVERED', 0, :captured, :captured)
+                on conflict (instrument_id, signal_type, candle_time) do nothing
+                """)
+            .param("instrument", signal.instrumentId())
+            .param("type", signal.type().name())
+            .param("time", Timestamp.from(signal.candleTime()))
+            .param("session", sessionDate)
+            .param("close", BigDecimal.valueOf(signal.close()))
+            .param("vwap", BigDecimal.valueOf(signal.observedVwap()))
+            .param("reference", BigDecimal.valueOf(signal.referencePrice()))
+            .param("volume", BigDecimal.valueOf(signal.relativeVolume()))
+            .param("score", signal.score())
+            .param("rationale", signal.rationale())
+            .param("captured", Timestamp.from(capturedAt))
+            .update()
         == 1;
   }
 
@@ -147,15 +147,14 @@ public class IntradayOpportunityRepository {
              order by id
             """)
         .param("id", opportunityId)
-        .query(
-            (rs, row) ->
-                new TransitionAudit(
-                    rs.getLong(1),
-                    rs.getString(2),
-                    rs.getString(3),
-                    rs.getString(4),
-                    rs.getString(5),
-                    rs.getTimestamp(6).toInstant()))
+        .query((rs, row) ->
+            new TransitionAudit(
+                rs.getLong(1),
+                rs.getString(2),
+                rs.getString(3),
+                rs.getString(4),
+                rs.getString(5),
+                rs.getTimestamp(6).toInstant()))
         .list();
   }
 
