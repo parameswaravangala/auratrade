@@ -37,6 +37,10 @@ public final class IntradayCandleAggregator {
 
     InstrumentState state = states.computeIfAbsent(tick.instrumentId(), ignored -> new InstrumentState());
     synchronized (state) {
+      if (state.sessionDate != null && local.toLocalDate().isBefore(state.sessionDate)) {
+        state.outOfOrderTicks++;
+        return List.of();
+      }
       if (!local.toLocalDate().equals(state.sessionDate)) {
         state.resetForSession(local.toLocalDate());
       }
@@ -131,6 +135,7 @@ public final class IntradayCandleAggregator {
         bar.high = minute.high().doubleValue();
         bar.low = minute.low().doubleValue();
         bar.close = minute.close().doubleValue();
+        bar.contiguous = minute.ts().equals(start);
         state.derived.put(interval, bar);
       } else {
         bar.add(minute, volumeComplete);
