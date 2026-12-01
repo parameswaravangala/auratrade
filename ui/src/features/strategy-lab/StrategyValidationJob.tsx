@@ -311,6 +311,7 @@ export function StrategyValidationJob({
                 <TradeList title="Largest losses" rows={report.diagnostics.worstTrades} />
                 <TradeList title="Largest winners" rows={report.diagnostics.bestTrades} />
               </div>
+              <TradeLedger rows={report.diagnostics.allTrades} />
               {report.diagnostics.interpretationLimits.some((item) => item.trim().length > 0) && (
                 <details className="text-[11px] text-tx3">
                   <summary className="cursor-pointer">Interpretation limits</summary>
@@ -569,13 +570,38 @@ function CohortTable({ title, rows }: { title: string; rows: CohortRow[] }) {
 
 type TradeExample = {
   symbol: string;
+  signalDate: string;
   entryDate: string;
+  entryPrice: number;
+  quantity: number;
   exitDate: string;
   netPnl: number;
+  outcome: "PROFIT" | "LOSS" | "FLAT";
   exitReason: string;
   sessionsHeld: number;
   maePct?: number | null;
   mfePct?: number | null;
+  plannedStopPrice?: number | null;
+  plannedRiskPerShare?: number | null;
+  actualRiskPerShare?: number | null;
+  stopDistancePct?: number | null;
+  netRealizedR?: number | null;
+  signalFeatures?: {
+    version: string;
+    asOf: string;
+    signalScore?: number | null;
+    return20?: number | null;
+    return60?: number | null;
+    rsi14?: number | null;
+    volumeRatio20?: number | null;
+    atrPct14?: number | null;
+    distanceFrom52wHigh?: number | null;
+    priceVsSma20?: number | null;
+    priceVsSma50?: number | null;
+    benchmarkReturn20?: number | null;
+    relativeStrength20?: number | null;
+    marketRegime: string;
+  } | null;
   invalidationRule?: string | null;
   invalidationObservedDate?: string | null;
   invalidationLevel?: number | null;
@@ -583,6 +609,59 @@ type TradeExample = {
   finalExitPrice?: number | null;
   postExitReturns?: { sessions: number; date: string | null; close: number | null; returnPct: number | null; status: string }[];
 };
+
+function TradeLedger({ rows }: { rows: TradeExample[] }) {
+  return (
+    <details className="rounded-lg border border-line">
+      <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 p-3 text-xs font-semibold text-tx">
+        <span>Complete trade evidence ledger</span>
+        <span className="tag">{rows.length} closed trades</span>
+      </summary>
+      <div className="overflow-x-auto border-t border-line">
+        <table className="w-full min-w-[1480px] text-[10px]">
+          <thead className="bg-s2/50 text-left text-tx3">
+            <tr>
+              {["Symbol","Signal date","Entry date","Entry","Qty","Stop","Stop distance","MAE","MFE","Net P&L","Net R","Exit","Hold","RSI @ signal","Volume x","NIFTY regime","Post exit +5s / +10s / +15s"].map((label) => (
+                <th key={label} className="p-2 font-normal">{label}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((trade, index) => (
+              <tr key={`${trade.symbol}-${trade.signalDate}-${index}`} className="border-t border-line">
+                <td className="p-2 font-medium text-tx">{trade.symbol}</td>
+                <td className="num p-2">{trade.signalDate}</td>
+                <td className="num p-2">{trade.entryDate}</td>
+                <td className="num p-2">{trade.entryPrice.toFixed(2)}</td>
+                <td className="num p-2">{trade.quantity}</td>
+                <td className="num p-2">{trade.plannedStopPrice?.toFixed(2) ?? "—"}</td>
+                <td className="num p-2">{trade.stopDistancePct != null ? `${(trade.stopDistancePct * 100).toFixed(2)}%` : "—"}</td>
+                <td className="num p-2 text-dn">{trade.maePct != null ? `${trade.maePct.toFixed(2)}%` : "—"}</td>
+                <td className="num p-2 text-up">{trade.mfePct != null ? `${trade.mfePct.toFixed(2)}%` : "—"}</td>
+                <td className={clsx("num p-2", trade.netPnl < 0 ? "text-dn" : "text-up")}>{money(trade.netPnl)}</td>
+                <td className="num p-2">{trade.netRealizedR != null ? trade.netRealizedR.toFixed(2) : "—"}</td>
+                <td className="p-2">{trade.exitReason}</td>
+                <td className="num p-2">{trade.sessionsHeld}</td>
+                <td className="num p-2">{trade.signalFeatures?.rsi14?.toFixed(1) ?? "—"}</td>
+                <td className="num p-2">{trade.signalFeatures?.volumeRatio20 != null ? `${trade.signalFeatures.volumeRatio20.toFixed(2)}x` : "—"}</td>
+                <td className="p-2">{trade.signalFeatures?.marketRegime ?? "UNKNOWN"}</td>
+                <td className="p-2">
+                  {([5,10,15] as const).map((h) => {
+                    const point = trade.postExitReturns?.find((item) => item.sessions === h);
+                    return <span key={h} className="mr-2 whitespace-nowrap">{h}s {point?.status === "AVAILABLE" && point.returnPct != null ? `${point.returnPct >= 0 ? "+" : ""}${point.returnPct.toFixed(1)}%` : "n/a"}</span>;
+                  })}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="m-0 border-t border-line p-2 text-[10px] text-tx3">
+        MAE/MFE include daily-bar highs/lows through the exit session; intraday ordering is unknown. Stop distance and net R are calculated from the actual slippage-adjusted entry fill. Missing signal features and post-exit bars are shown as unavailable.
+      </p>
+    </details>
+  );
+}
 
 function TradeList({ title, rows }: { title: string; rows: TradeExample[] }) {
   return (
