@@ -50,7 +50,9 @@ export function LiveFeedMonitor() {
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <Metric label="Subscriptions" value={String(query.data.feed.activeSubscriptions)} />
               <Metric label="Ticks received" value={query.data.feed.receivedTicks.toLocaleString("en-IN")} />
+              <Metric label="Avg ticks / sec" value={query.data.feed.averageTicksPerSecond.toFixed(1)} />
               <Metric label="Last tick" value={age(query.data.feed.lastTickAt)} />
+              <Metric label="Ticks last min" value={query.data.feed.ticksLastMinute.toLocaleString("en-IN")} />
               <Metric label="Last frame" value={age(query.data.feed.lastFrameAt)} />
             </div>
             <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-[var(--muted)]">
