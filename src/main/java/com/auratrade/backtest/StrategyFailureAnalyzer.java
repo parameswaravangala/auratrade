@@ -37,6 +37,7 @@ public final class StrategyFailureAnalyzer {
       java.time.LocalDate exitDate,
       BigDecimal netPnl,
       String outcome,
+      String assessment,
       String exitReason,
       int sessionsHeld,
       BigDecimal maePct,
@@ -321,6 +322,56 @@ public final class StrategyFailureAnalyzer {
         .toList();
   }
 
+  /**
+   * Produces a factual, rule-based explanation from recorded execution events.
+   * It deliberately does not claim that any single feature caused the outcome.
+   */
+  private static String assessment(Trade trade) {
+    Trade evidenceTrade = trade;
+    var evidence = evidenceTrade.evidence();
+    String exit = trade.finalExitReason() == null ? "UNKNOWN" : trade.finalExitReason();
+    String stop =
+        evidence == null || evidence.plannedStopPrice() == null
+            ? "planned stop unavailable"
+            : "planned stop " + evidence.plannedStopPrice().toPlainString();
+    String excursion =
+        evidence == null || evidence.maePct() == null || evidence.mfePct() == null
+            ? "MAE/MFE unavailable"
+            : "observed MAE " + evidence.maePct().toPlainString()
+                + "% and MFE " + evidence.mfePct().toPlainString() + "%";
+    String realized =
+        evidence == null || evidence.netRealizedR() == null
+            ? "net R unavailable"
+            : "net result " + evidence.netRealizedR().toPlainString() + "R after costs";
+    return switch (exit) {
+      case "STOP", "STOP_GAP" ->
+          "The position exited by " + exit + " against the initial risk plan (" + stop + "). "
+              + excursion + "; " + realized
+              + ". Daily OHLC does not establish the intraday order of the high and low.";
+      case "INVALIDATED" ->
+          "The configured close-based invalidation rule triggered"
+              + (evidence == null || evidence.invalidationObservedDate() == null
+                  ? ""
+                  : " on " + evidence.invalidationObservedDate())
+              + (evidence == null || evidence.invalidationLevel() == null
+                  ? ""
+                  : " at level " + evidence.invalidationLevel().toPlainString())
+              + "; the execution model exits on the following session. "
+              + excursion + "; " + realized + ".";
+      case "HOLDING_LIMIT" ->
+          "The remaining position reached its configured maximum holding period and was closed "
+              + "at that session's close. Any partial targets before this exit remain reflected in "
+              + "the net result. " + excursion + "; " + realized + ".";
+      case "TARGET", "TARGET_GAP" ->
+          "A configured profit target was filled (" + exit + "). Partial exits, execution "
+              + "slippage and transaction costs are reflected in net P&L. "
+              + excursion + "; " + realized + ".";
+      default ->
+          "The final recorded exit reason is " + exit + ". " + stop + "; "
+              + excursion + "; " + realized + ".";
+    };
+  }
+
   private static TradeExample example(Trade t) {
     String outcome =
         t.netPnl().signum() > 0 ? "PROFIT" : t.netPnl().signum() < 0 ? "LOSS" : "FLAT";
@@ -333,6 +384,7 @@ public final class StrategyFailureAnalyzer {
         t.exitDate(),
         t.netPnl(),
         outcome,
+        assessment(t),
         t.finalExitReason(),
         t.sessionsHeld(),
         t.evidence() == null ? null : t.evidence().maePct(),
