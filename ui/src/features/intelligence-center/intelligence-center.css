@@ -53,3 +53,10 @@
 .ic-strategy .ic-mini-bars{left:auto;right:10px;top:105px}
 .ic-stock-card.chosen{border-color:#174267;box-shadow:none}
 .ic-stock-card:hover,.ic-stock-card.chosen:hover{border-color:#2879b3;box-shadow:0 0 15px #008bff18}
+
+
+.ic-tickers>div:nth-child(1){width:141px;min-width:141px}
+.ic-tickers>div:nth-child(2){width:139px;min-width:139px}
+.ic-tickers>div:nth-child(3){width:122px;min-width:122px}
+.ic-motto{bottom:64px}
+.ic-version{bottom:21px}
