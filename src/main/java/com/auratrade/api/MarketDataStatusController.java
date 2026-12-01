@@ -4,6 +4,7 @@ import com.auratrade.marketdata.CalendarCoverage;
 import com.auratrade.marketdata.CalendarNotCoveredException;
 import com.auratrade.marketdata.DataFreshnessService;
 import com.auratrade.marketdata.LiveCandlePersistenceWorker;
+import com.auratrade.marketdata.Nifty500SubscriptionManager;
 import com.auratrade.marketdata.TradingCalendar;
 import com.auratrade.marketdata.UpstoxMarketDataFeedClient;
 import java.net.URI;
@@ -32,18 +33,21 @@ class MarketDataStatusController {
   private final Clock clock;
   private final UpstoxMarketDataFeedClient liveFeed;
   private final LiveCandlePersistenceWorker persistence;
+  private final Nifty500SubscriptionManager nifty500;
 
   MarketDataStatusController(
       DataFreshnessService freshness,
       TradingCalendar calendar,
       Clock clock,
       UpstoxMarketDataFeedClient liveFeed,
-      LiveCandlePersistenceWorker persistence) {
+      LiveCandlePersistenceWorker persistence,
+      Nifty500SubscriptionManager nifty500) {
     this.freshness = freshness;
     this.calendar = calendar;
     this.clock = clock;
     this.liveFeed = liveFeed;
     this.persistence = persistence;
+    this.nifty500 = nifty500;
   }
 
   @GetMapping("/marketdata/freshness")
@@ -53,7 +57,8 @@ class MarketDataStatusController {
 
   @GetMapping("/marketdata/feed-status")
   FeedMonitorStatus feedStatus() {
-    return new FeedMonitorStatus(liveFeed.status(), persistence.status(), clock.instant());
+    return new FeedMonitorStatus(
+        liveFeed.status(), persistence.status(), nifty500.status(), clock.instant());
   }
 
   @GetMapping("/calendar/coverage")

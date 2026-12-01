@@ -54,6 +54,27 @@ class MarketDataConfig {
   }
 
   @Bean
+  Nifty500ConstituentFeed nifty500ConstituentFeed(
+      @Value(
+              "${auratrade.marketdata.nifty500.constituents-url:"
+                  + Nifty500ConstituentFeed.DEFAULT_URL
+                  + "}")
+          URI url) {
+    return new Nifty500ConstituentFeed(url, Duration.ofSeconds(30));
+  }
+
+  @Bean
+  Nifty500SubscriptionManager nifty500SubscriptionManager(
+      Nifty500ConstituentFeed feed,
+      InstrumentRepository instruments,
+      UpstoxMarketDataFeedClient liveFeed,
+      PlatformTransactionManager transactions,
+      Clock clock) {
+    return new Nifty500SubscriptionManager(
+        feed, instruments, liveFeed, new TransactionTemplate(transactions), clock);
+  }
+
+  @Bean
   CandleValidator candleValidator(TradingCalendar calendar) {
     return new CandleValidator(calendar, QualityRules.defaults());
   }
