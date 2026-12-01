@@ -122,14 +122,12 @@ class InstrumentLoaderIT extends PostgresIntegrationTest {
   @Test
   void nifty500SnapshotPreservesLoadedAtInstantInTimestamptz() {
     Instant loadedAt = Instant.parse("2026-12-01T10:15:30Z");
-    var constituent =
-        new Nifty500ConstituentFeed.Constituent("ALPHA", "Alpha Limited", isin(1));
+    var constituent = new Nifty500ConstituentFeed.Constituent("ALPHA", "Alpha Limited", isin(1));
 
     new TransactionTemplate(transactions)
-        .executeWithoutResult(
-            status ->
-                repository.replaceNifty500Constituents(
-                    List.of(constituent), LocalDate.parse("2026-12-01"), loadedAt));
+        .executeWithoutResult(status ->
+            repository.replaceNifty500Constituents(
+                List.of(constituent), LocalDate.parse("2026-12-01"), loadedAt));
 
     OffsetDateTime persisted =
         jdbc.sql("select loaded_at from index_constituent where index_code = 'NIFTY500'")
