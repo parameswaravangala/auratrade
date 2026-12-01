@@ -35,6 +35,11 @@ class IntradayOpportunityDevController {
 
   record Transition(String expectedState, String targetState, String by, String note) {}
 
+  @GetMapping("/{id}/transitions")
+  List<IntradayOpportunityRepository.TransitionAudit> transitions(@PathVariable long id) {
+    return service.transitions(id);
+  }
+
   @PostMapping("/{id}/transition")
   IntradayOpportunityRepository.Opportunity transition(
       @PathVariable long id, @RequestBody Transition request) {
