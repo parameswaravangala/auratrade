@@ -157,6 +157,28 @@ class PlanPortfolioSimulatorTest {
   }
 
   @Test
+  void closedTradeCarriesStopDistanceAndExcursionsIncludingExitSession() {
+    var outcome =
+        PlanPortfolioSimulator.run(
+            SESSIONS,
+            Map.of(1L, stopOutSeries()),
+            List.of(signal(0, 1L, "AAA", "10")),
+            settings("100000", 1, "0.01", "1", CostModel.free()));
+
+    var trade = outcome.trades().getFirst();
+    var evidence = trade.evidence();
+
+    assertThat(evidence.plannedStopPrice()).isEqualByComparingTo("95");
+    assertThat(evidence.plannedRiskPerShare()).isEqualByComparingTo("5");
+    assertThat(evidence.actualRiskPerShare()).isEqualByComparingTo("5");
+    assertThat(evidence.stopDistancePct()).isEqualByComparingTo("5.00");
+    assertThat(evidence.netRealizedR()).isEqualByComparingTo("-1");
+    // The exit-session high/low are included, with daily-bar ordering uncertainty disclosed.
+    assertThat(evidence.maePct()).isEqualByComparingTo("-6.00");
+    assertThat(evidence.mfePct()).isEqualByComparingTo("3.00");
+  }
+
+  @Test
   void signalsWithoutABarOnTheirDayAreRejected() {
     var outcome =
         PlanPortfolioSimulator.run(
