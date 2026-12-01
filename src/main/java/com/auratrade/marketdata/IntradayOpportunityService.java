@@ -16,11 +16,13 @@ import org.springframework.transaction.annotation.Transactional;
 /** Persists research candidates and enforces audited lifecycle transitions; never creates orders. */
 @Service
 public class IntradayOpportunityService {
-  private static final Map<String, Set<String>> TRANSITIONS = Map.of(
-      "DISCOVERED", Set.of("QUALIFIED", "INVALIDATED", "EXPIRED"),
-      "QUALIFIED", Set.of("CONFIRMED", "INVALIDATED", "EXPIRED"),
-      "CONFIRMED", Set.of("INVALIDATED", "EXPIRED"),
-      "INVALIDATED", Set.of(), "EXPIRED", Set.of());
+  private static final Map<String, Set<String>> TRANSITIONS =
+      Map.of(
+          "DISCOVERED", Set.of("QUALIFIED", "INVALIDATED", "EXPIRED"),
+          "QUALIFIED", Set.of("CONFIRMED", "INVALIDATED", "EXPIRED"),
+          "CONFIRMED", Set.of("INVALIDATED", "EXPIRED"),
+          "INVALIDATED", Set.of(),
+          "EXPIRED", Set.of());
 
   private final IntradayOpportunityRepository repository;
   private final Clock clock;
@@ -38,15 +40,20 @@ public class IntradayOpportunityService {
   }
 
   public List<IntradayOpportunityRepository.TransitionAudit> transitions(long id) {
-    if (repository.findById(id).isEmpty()) throw new IllegalArgumentException("no opportunity " + id);
+    if (repository.findById(id).isEmpty()) {
+      throw new IllegalArgumentException("no opportunity " + id);
+    }
     return repository.transitions(id);
   }
 
   public List<IntradayOpportunityRepository.Opportunity> list(String state, int limit) {
-    if (limit < 1 || limit > 500) throw new IllegalArgumentException("limit must be between 1 and 500");
+    if (limit < 1 || limit > 500) {
+      throw new IllegalArgumentException("limit must be between 1 and 500");
+    }
     String normalized = normalizeState(state);
-    if (normalized != null && !TRANSITIONS.containsKey(normalized))
+    if (normalized != null && !TRANSITIONS.containsKey(normalized)) {
       throw new IllegalArgumentException("unknown opportunity state " + normalized);
+    }
     return repository.findAll(normalized, limit);
   }
 
@@ -55,14 +62,23 @@ public class IntradayOpportunityService {
       long id, String expectedState, String targetState, String actor, String note) {
     String expected = normalizeState(expectedState);
     String target = normalizeState(targetState);
-    if (expected == null || target == null) throw new IllegalArgumentException("expectedState and targetState are required");
-    if (actor == null || actor.isBlank()) throw new IllegalArgumentException("actor is required");
-    if (!TRANSITIONS.getOrDefault(expected, Set.of()).contains(target))
-      throw new IllegalArgumentException("transition " + expected + " -> " + target + " is not allowed");
+    if (expected == null || target == null) {
+      throw new IllegalArgumentException("expectedState and targetState are required");
+    }
+    if (actor == null || actor.isBlank()) {
+      throw new IllegalArgumentException("actor is required");
+    }
+    if (!TRANSITIONS.getOrDefault(expected, Set.of()).contains(target)) {
+      throw new IllegalArgumentException(
+          "transition " + expected + " -> " + target + " is not allowed");
+    }
     Instant at = clock.instant();
-    if (!repository.transition(id, expected, target, actor.trim(), note, at))
-      throw new IllegalStateException("opportunity not found or state changed; refresh before retrying");
-    return repository.findById(id)
+    if (!repository.transition(id, expected, target, actor.trim(), note, at)) {
+      throw new IllegalStateException(
+          "opportunity not found or state changed; refresh before retrying");
+    }
+    return repository
+        .findById(id)
         .orElseThrow(() -> new IllegalStateException("opportunity disappeared after transition"));
   }
 
