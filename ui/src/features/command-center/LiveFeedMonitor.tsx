@@ -74,9 +74,18 @@ export function LiveFeedMonitor() {
                   query.data.nifty500.constituents.toLocaleString("en-IN")
                 }
               />
-              <Metric label="Universe status" value={query.data.nifty500.state.replaceAll("_", " ")} />
-              <Metric label="Ticks received" value={query.data.feed.receivedTicks.toLocaleString("en-IN")} />
-              <Metric label="Avg ticks / sec" value={query.data.feed.averageTicksPerSecond.toFixed(1)} />
+              <Metric
+                label="Universe status"
+                value={query.data.nifty500.state.replaceAll("_", " ")}
+              />
+              <Metric
+                label="Ticks received"
+                value={query.data.feed.receivedTicks.toLocaleString("en-IN")}
+              />
+              <Metric
+                label="Avg ticks / sec"
+                value={query.data.feed.averageTicksPerSecond.toFixed(1)}
+              />
               <Metric label="Last tick" value={age(query.data.feed.lastTickAt)} />
               <Metric
                 label="Ticks last min"
@@ -95,7 +104,9 @@ export function LiveFeedMonitor() {
               </p>
             )}
             {query.data.feed.state === "MISCONFIGURED" && (
-              <div className="mt-3 rounded-lg border border-[var(--danger)]/40 bg-[var(--danger)]/5 p-3">
+              <div
+                className="mt-3 rounded-lg border border-[var(--danger)]/40 bg-[var(--danger)]/5 p-3"
+              >
                 <div className="text-sm font-semibold text-[var(--danger)]">
                   Missing Upstox access token
                 </div>
