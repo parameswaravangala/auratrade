@@ -26,6 +26,9 @@ public class IntradayOpportunityRepository {
           + "o.relative_volume, o.score, o.rationale, o.state, o.version, "
           + "o.created_at, o.updated_at";
 
+  public record TransitionAudit(
+      long id, String fromState, String toState, String actor, String note, Instant transitionedAt) {}
+
   private final JdbcClient jdbc;
 
   public IntradayOpportunityRepository(JdbcClient jdbc) {
@@ -90,6 +93,20 @@ public class IntradayOpportunityRepository {
         .param("id", id).param("from", expected).param("to", target)
         .param("actor", actor).param("note", note).param("at", Timestamp.from(at)).update();
     return true;
+  }
+
+  public List<TransitionAudit> transitions(long opportunityId) {
+    return jdbc.sql("""
+            select id, from_state, to_state, actor, note, transitioned_at
+              from intraday_opportunity_transition
+             where opportunity_id = :id
+             order by id
+            """)
+        .param("id", opportunityId)
+        .query((rs, row) -> new TransitionAudit(
+            rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4),
+            rs.getString(5), rs.getTimestamp(6).toInstant()))
+        .list();
   }
 
   private static Opportunity map(ResultSet rs, int row) throws SQLException {
