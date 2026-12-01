@@ -651,14 +651,16 @@ const ExitPolicyCounterfactual = z.object({
   finalEquity: z.number(),
   averageOpenPositions: z.number(),
   maxOpenPositions: z.number().int(),
-  positionLimit: z.number().int(),
+  // Added after the first persisted Failure Intelligence reports. Keep optional so
+  // older completed jobs remain readable; newer backend reports still expose these fields.
+  positionLimit: z.number().int().optional(),
   openAtEnd: z.number().int(),
-  matchedTrades: z.number().int(),
-  matchedClosedTrades: z.number().int(),
-  matchedOpenAtEnd: z.number().int(),
-  matchedTotalNet: z.number(),
-  matchedExpectancy: z.number(),
-  matchedProfitFactor: z.number(),
+  matchedTrades: z.number().int().optional(),
+  matchedClosedTrades: z.number().int().optional(),
+  matchedOpenAtEnd: z.number().int().optional(),
+  matchedTotalNet: z.number().optional(),
+  matchedExpectancy: z.number().optional(),
+  matchedProfitFactor: z.number().optional(),
 });
 const StrategyFailureDiagnostics = z.object({
   trades: z.number().int(),

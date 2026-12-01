@@ -19,7 +19,7 @@ type Props = {
   approving: boolean;
   deploying: boolean;
   onApprove: (approvedBy: string, note: string) => void;
-  onDeploy: (lifecycleId: string, paperAccountId: number, deployedBy: string, note: string) => void;
+  onDeploy: (lifecycleId: string, deployedBy: string, note: string) => void;
 };
 
 export function StrategyValidationJob({
@@ -40,7 +40,6 @@ export function StrategyValidationJob({
 }: Props) {
   const [actor, setActor] = useState("");
   const [decisionNote, setDecisionNote] = useState("");
-  const [paperAccountId, setPaperAccountId] = useState("");
   const [failureIntelligenceExpanded, setFailureIntelligenceExpanded] = useState(true);
   const report = parseGateReport(job?.result ?? null);
   const hasResult = job?.result !== null && job?.result !== undefined;
@@ -331,34 +330,46 @@ export function StrategyValidationJob({
                               <td
                                 className={clsx(
                                   "num p-2 text-right",
-                                  row.maxOpenPositions > row.positionLimit ? "text-dn" : "text-tx2",
+                                  row.positionLimit !== undefined && row.maxOpenPositions > row.positionLimit
+                                    ? "text-dn"
+                                    : "text-tx2",
                                 )}
                               >
-                                {row.maxOpenPositions} / {row.positionLimit}
+                                {row.maxOpenPositions} / {row.positionLimit ?? "—"}
                               </td>
                               <td className="num p-2 text-right">{row.openAtEnd}</td>
-                              <td className="num p-2 text-right">{row.matchedTrades}</td>
+                              <td className="num p-2 text-right">{row.matchedTrades ?? "—"}</td>
                               <td className="num p-2 text-right">
-                                {row.matchedClosedTrades} / {row.matchedOpenAtEnd}
+                                {row.matchedClosedTrades ?? "—"} / {row.matchedOpenAtEnd ?? "—"}
                               </td>
                               <td
                                 className={clsx(
                                   "num p-2 text-right",
-                                  row.matchedTotalNet < 0 ? "text-dn" : "text-up",
+                                  row.matchedTotalNet == null
+                                    ? "text-tx3"
+                                    : row.matchedTotalNet < 0
+                                      ? "text-dn"
+                                      : "text-up",
                                 )}
                               >
-                                {money(row.matchedTotalNet)}
+                                {row.matchedTotalNet == null ? "—" : money(row.matchedTotalNet)}
                               </td>
                               <td
                                 className={clsx(
                                   "num p-2 text-right",
-                                  row.matchedExpectancy < 0 ? "text-dn" : "text-up",
+                                  row.matchedExpectancy == null
+                                    ? "text-tx3"
+                                    : row.matchedExpectancy < 0
+                                      ? "text-dn"
+                                      : "text-up",
                                 )}
                               >
-                                {money(row.matchedExpectancy)}
+                                {row.matchedExpectancy == null ? "—" : money(row.matchedExpectancy)}
                               </td>
                               <td className="num p-2 text-right">
-                                {row.matchedProfitFactor > 0 ? row.matchedProfitFactor.toFixed(2) : "—"}
+                                {row.matchedProfitFactor == null || row.matchedProfitFactor <= 0
+                                  ? "—"
+                                  : row.matchedProfitFactor.toFixed(2)}
                               </td>
                             </tr>
                           ))}
@@ -505,18 +516,6 @@ export function StrategyValidationJob({
                     broker or submit orders.
                   </p>
                   <label className="grid gap-1 text-[11px] text-tx3">
-                    Existing paper account ID
-                    <input
-                      inputMode="numeric"
-                      value={paperAccountId}
-                      onChange={(e) => {
-                        setPaperAccountId(e.target.value.replace(/[^0-9]/g, ""));
-                      }}
-                      className="rounded-lg border border-line2 bg-s2 px-3 py-2 text-xs text-tx"
-                      placeholder="Choose an existing account ID"
-                    />
-                  </label>
-                  <label className="grid gap-1 text-[11px] text-tx3">
                     Deployed by
                     <input
                       value={actor}
@@ -541,15 +540,9 @@ export function StrategyValidationJob({
                   </label>
                   <button
                     type="button"
-                    disabled={
-                      deploying ||
-                      !paperAccountId ||
-                      Number(paperAccountId) <= 0 ||
-                      !actor.trim() ||
-                      !decisionNote.trim()
-                    }
+                    disabled={deploying || !actor.trim() || !decisionNote.trim()}
                     onClick={() => {
-                      onDeploy(item.id, Number(paperAccountId), actor.trim(), decisionNote.trim());
+                      onDeploy(item.id, actor.trim(), decisionNote.trim());
                       setActor("");
                       setDecisionNote("");
                     }}
