@@ -1,0 +1,174 @@
+package com.auratrade.context;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.auratrade.PostgresIntegrationTest;
+import java.sql.Timestamp;
+import java.time.Instant;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+/** Regression tests for historical context eligibility and immutable revisions. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+class JdbcPointInTimeContextRepositoryIT extends PostgresIntegrationTest {
+
+  private static final Instant DECISION = Instant.parse("2026-11-27T10:00:00Z");
+  private static final Instant AVAILABLE = Instant.parse("2026-11-27T09:00:00Z");
+
+  @Autowired JdbcClient jdbc;
+  @Autowired JdbcNewsEventContextProvider news;
+
+  private void observation(
+      String subjectKey,
+      String recordId,
+      int revision,
+      Instant availableAt,
+      String timestampQuality,
+      String qualityStatus,
+      boolean retraction,
+      Instant effectiveFrom,
+      Instant effectiveTo) {
+    jdbc.sql(
+            """
+            insert into market_context_observation
+              (context_type, subject_type, subject_key, context_key, effective_from, effective_to,
+               event_at, published_at, source_available_at, timestamp_quality, source_name,
+               source_record_id, revision, is_retraction, payload_schema_version, payload,
+               provenance, quality_status, ingested_at)
+            values ('NEWS_EVENT', 'INSTRUMENT', :subjectKey, 'CORPORATE_NEWS',
+                    :effectiveFrom, :effectiveTo, :availableAt, :availableAt, :availableAt,
+                    :timestampQuality, 'PIT_TEST', :recordId, :revision, :retraction,
+                    'test-v1', cast(:payload as jsonb), '{}'::jsonb, :qualityStatus,
+                    :ingestedAt)
+            """)
+        .param("subjectKey", subjectKey)
+        .param("effectiveFrom", effectiveFrom == null ? null : Timestamp.from(effectiveFrom))
+        .param("effectiveTo", effectiveTo == null ? null : Timestamp.from(effectiveTo))
+        .param("availableAt", Timestamp.from(availableAt))
+        .param("timestampQuality", timestampQuality)
+        .param("recordId", recordId)
+        .param("revision", revision)
+        .param("retraction", retraction)
+        .param("payload", "{\"revision\":" + revision + "}")
+        .param("qualityStatus", qualityStatus)
+        .param("ingestedAt", Timestamp.from(Instant.parse("2026-12-01T00:00:00Z")))
+        .update();
+  }
+
+  @Test
+  void lateCorrectionDoesNotRewriteWhatWasKnownAtDecisionTime() {
+    observation(
+        "NSE:TESTCO-LATE", "article-1", 1, AVAILABLE, "VERIFIED", "VALID", false, null, null);
+    observation(
+        "NSE:TESTCO-LATE",
+        "article-1",
+        2,
+        Instant.parse("2026-11-28T08:00:00Z"),
+        "VERIFIED",
+        "VALID",
+        false,
+        null,
+        null);
+
+    var asOfDecision = news.asOf("NSE:TESTCO-LATE", DECISION);
+    var afterCorrection = news.asOf("NSE:TESTCO-LATE", Instant.parse("2026-11-29T12:00:00Z"));
+
+    assertThat(asOfDecision.availability())
+        .isEqualTo(PointInTimeContextProvider.Availability.AVAILABLE);
+    assertThat(asOfDecision.evidence()).hasSize(1);
+    assertThat(asOfDecision.evidence().getFirst().revision()).isEqualTo(1);
+    assertThat(afterCorrection.evidence()).hasSize(1);
+    assertThat(afterCorrection.evidence().getFirst().revision()).isEqualTo(2);
+  }
+
+  @Test
+  void aRetractionOnlyRemovesEvidenceFromTheTimeItBecamePublic() {
+    observation(
+        "NSE:TESTCO-RETRACT", "article-2", 1, AVAILABLE, "VERIFIED", "VALID", false, null, null);
+    observation(
+        "NSE:TESTCO-RETRACT",
+        "article-2",
+        2,
+        Instant.parse("2026-11-28T08:00:00Z"),
+        "VERIFIED",
+        "VALID",
+        true,
+        null,
+        null);
+
+    assertThat(news.asOf("NSE:TESTCO-RETRACT", DECISION).evidence())
+        .extracting(PointInTimeContextProvider.Evidence::revision)
+        .containsExactly(1);
+    assertThat(news.asOf("NSE:TESTCO-RETRACT", Instant.parse("2026-11-29T12:00:00Z")).evidence())
+        .isEmpty();
+  }
+
+  @Test
+  void unknownAndDateOnlyTimestampsAreNotEligibleForHistoricalReplay() {
+    observation(
+        "NSE:TESTCO-UNKNOWN", "article-3", 1, AVAILABLE, "DATE_ONLY", "VALID", false, null, null);
+    observation(
+        "NSE:TESTCO-UNKNOWN", "article-4", 1, AVAILABLE, "UNKNOWN", "VALID", false, null, null);
+
+    var result = news.asOf("NSE:TESTCO-UNKNOWN", DECISION);
+
+    assertThat(result.availability())
+        .isEqualTo(PointInTimeContextProvider.Availability.UNAVAILABLE);
+    assertThat(result.evidence()).isEmpty();
+    assertThat(result.unavailableReason()).contains("No timestamp-eligible observation");
+  }
+
+  @Test
+  void effectivePeriodMustIncludeTheDecisionInstant() {
+    observation(
+        "NSE:TESTCO-EFFECTIVE",
+        "article-5",
+        1,
+        AVAILABLE,
+        "VERIFIED",
+        "VALID",
+        false,
+        Instant.parse("2026-11-28T00:00:00Z"),
+        null);
+
+    assertThat(news.asOf("NSE:TESTCO-EFFECTIVE", DECISION).evidence()).isEmpty();
+  }
+
+  @Test
+  void staleAndPartialQualityRemainExplicit() {
+    observation(
+        "NSE:TESTCO-PARTIAL", "article-6", 1, AVAILABLE, "VERIFIED", "PARTIAL", false, null, null);
+    var partial = news.asOf("NSE:TESTCO-PARTIAL", DECISION);
+    assertThat(partial.availability()).isEqualTo(PointInTimeContextProvider.Availability.PARTIAL);
+
+    observation(
+        "NSE:TESTCO-STALE", "article-7", 1, AVAILABLE, "VERIFIED", "STALE", false, null, null);
+    var stale = news.asOf("NSE:TESTCO-STALE", DECISION);
+    assertThat(stale.availability()).isEqualTo(PointInTimeContextProvider.Availability.STALE);
+  }
+
+  @Test
+  void observationRowsCannotBeUpdatedOrDeleted() {
+    observation(
+        "NSE:TESTCO-APPEND", "article-8", 1, AVAILABLE, "VERIFIED", "VALID", false, null, null);
+
+    assertThatThrownBy(() ->
+            jdbc.sql(
+                    "update market_context_observation set quality_status='STALE' "
+                        + "where source_name='PIT_TEST' and source_record_id='article-8'")
+                .update())
+        .isInstanceOf(DataAccessException.class)
+        .hasMessageContaining("append-only");
+    assertThatThrownBy(() ->
+            jdbc.sql(
+                    "delete from market_context_observation "
+                        + "where source_name='PIT_TEST' and source_record_id='article-8'")
+                .update())
+        .isInstanceOf(DataAccessException.class)
+        .hasMessageContaining("append-only");
+  }
+}
