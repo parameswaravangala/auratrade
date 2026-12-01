@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.auratrade.PostgresIntegrationTest;
 import java.sql.Timestamp;
 import java.time.Instant;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -23,12 +22,8 @@ class JdbcPointInTimeContextRepositoryIT extends PostgresIntegrationTest {
   @Autowired JdbcClient jdbc;
   @Autowired JdbcNewsEventContextProvider news;
 
-  @BeforeEach
-  void clearObservations() {
-    jdbc.sql("delete from market_context_observation where source_name = 'PIT_TEST'").update();
-  }
-
   private void observation(
+      String subjectKey,
       String recordId,
       int revision,
       Instant availableAt,
@@ -44,12 +39,13 @@ class JdbcPointInTimeContextRepositoryIT extends PostgresIntegrationTest {
                event_at, published_at, source_available_at, timestamp_quality, source_name,
                source_record_id, revision, is_retraction, payload_schema_version, payload,
                provenance, quality_status, ingested_at)
-            values ('NEWS_EVENT', 'INSTRUMENT', 'NSE:TESTCO', 'CORPORATE_NEWS',
+            values ('NEWS_EVENT', 'INSTRUMENT',  :subjectKey, 'CORPORATE_NEWS',
                     :effectiveFrom, :effectiveTo, :availableAt, :availableAt, :availableAt,
                     :timestampQuality, 'PIT_TEST', :recordId, :revision, :retraction,
                     'test-v1', cast(:payload as jsonb), '{}'::jsonb, :qualityStatus,
                     :ingestedAt)
             """)
+        .param("subjectKey", subjectKey)
         .param("effectiveFrom", effectiveFrom == null ? null : Timestamp.from(effectiveFrom))
         .param("effectiveTo", effectiveTo == null ? null : Timestamp.from(effectiveTo))
         .param("availableAt", Timestamp.from(availableAt))
@@ -65,8 +61,9 @@ class JdbcPointInTimeContextRepositoryIT extends PostgresIntegrationTest {
 
   @Test
   void lateCorrectionDoesNotRewriteWhatWasKnownAtDecisionTime() {
-    observation("article-1", 1, AVAILABLE, "VERIFIED", "VALID", false, null, null);
+    observation("NSE:TESTCO-LATE", "article-1", 1, AVAILABLE, "VERIFIED", "VALID", false, null, null);
     observation(
+        "NSE:TESTCO-LATE",
         "article-1",
         2,
         Instant.parse("2026-11-28T08:00:00Z"),
@@ -76,8 +73,8 @@ class JdbcPointInTimeContextRepositoryIT extends PostgresIntegrationTest {
         null,
         null);
 
-    var asOfDecision = news.asOf("NSE:TESTCO", DECISION);
-    var afterCorrection = news.asOf("NSE:TESTCO", Instant.parse("2026-11-29T12:00:00Z"));
+    var asOfDecision = news.asOf("NSE:TESTCO-LATE", DECISION);
+    var afterCorrection = news.asOf("NSE:TESTCO-LATE", Instant.parse("2026-11-29T12:00:00Z"));
 
     assertThat(asOfDecision.availability()).isEqualTo(PointInTimeContextProvider.Availability.AVAILABLE);
     assertThat(asOfDecision.evidence()).hasSize(1);
@@ -88,8 +85,9 @@ class JdbcPointInTimeContextRepositoryIT extends PostgresIntegrationTest {
 
   @Test
   void aRetractionOnlyRemovesEvidenceFromTheTimeItBecamePublic() {
-    observation("article-2", 1, AVAILABLE, "VERIFIED", "VALID", false, null, null);
+    observation("NSE:TESTCO-RETRACT", "article-2", 1, AVAILABLE, "VERIFIED", "VALID", false, null, null);
     observation(
+        "NSE:TESTCO-RETRACT",
         "article-2",
         2,
         Instant.parse("2026-11-28T08:00:00Z"),
@@ -99,16 +97,17 @@ class JdbcPointInTimeContextRepositoryIT extends PostgresIntegrationTest {
         null,
         null);
 
-    assertThat(news.asOf("NSE:TESTCO", DECISION).evidence())
+    assertThat(news.asOf("NSE:TESTCO-RETRACT", DECISION).evidence())
         .extracting(PointInTimeContextProvider.Evidence::revision)
         .containsExactly(1);
-    assertThat(news.asOf("NSE:TESTCO", Instant.parse("2026-11-29T12:00:00Z")).evidence())
+    assertThat(news.asOf("NSE:TESTCO-RETRACT", Instant.parse("2026-11-29T12:00:00Z")).evidence())
         .isEmpty();
   }
 
   @Test
   void unknownAndDateOnlyTimestampsAreNotEligibleForHistoricalReplay() {
     observation(
+        "NSE:TESTCO-UNKNOWN",
         "article-3",
         1,
         AVAILABLE,
@@ -118,6 +117,7 @@ class JdbcPointInTimeContextRepositoryIT extends PostgresIntegrationTest {
         null,
         null);
     observation(
+        "NSE:TESTCO-UNKNOWN",
         "article-4",
         1,
         AVAILABLE,
@@ -127,7 +127,7 @@ class JdbcPointInTimeContextRepositoryIT extends PostgresIntegrationTest {
         null,
         null);
 
-    var result = news.asOf("NSE:TESTCO", DECISION);
+    var result = news.asOf("NSE:TESTCO-UNKNOWN", DECISION);
 
     assertThat(result.availability()).isEqualTo(PointInTimeContextProvider.Availability.UNAVAILABLE);
     assertThat(result.evidence()).isEmpty();
@@ -137,6 +137,7 @@ class JdbcPointInTimeContextRepositoryIT extends PostgresIntegrationTest {
   @Test
   void effectivePeriodMustIncludeTheDecisionInstant() {
     observation(
+        "NSE:TESTCO-EFFECTIVE",
         "article-5",
         1,
         AVAILABLE,
@@ -146,24 +147,23 @@ class JdbcPointInTimeContextRepositoryIT extends PostgresIntegrationTest {
         Instant.parse("2026-11-28T00:00:00Z"),
         null);
 
-    assertThat(news.asOf("NSE:TESTCO", DECISION).evidence()).isEmpty();
+    assertThat(news.asOf("NSE:TESTCO-EFFECTIVE", DECISION).evidence()).isEmpty();
   }
 
   @Test
   void staleAndPartialQualityRemainExplicit() {
-    observation("article-6", 1, AVAILABLE, "VERIFIED", "PARTIAL", false, null, null);
-    var partial = news.asOf("NSE:TESTCO", DECISION);
+    observation("NSE:TESTCO-PARTIAL", "article-6", 1, AVAILABLE, "VERIFIED", "PARTIAL", false, null, null);
+    var partial = news.asOf("NSE:TESTCO-PARTIAL", DECISION);
     assertThat(partial.availability()).isEqualTo(PointInTimeContextProvider.Availability.PARTIAL);
 
-    jdbc.sql("delete from market_context_observation where source_name='PIT_TEST'").update();
-    observation("article-7", 1, AVAILABLE, "VERIFIED", "STALE", false, null, null);
-    var stale = news.asOf("NSE:TESTCO", DECISION);
+    observation("NSE:TESTCO-STALE", "article-7", 1, AVAILABLE, "VERIFIED", "STALE", false, null, null);
+    var stale = news.asOf("NSE:TESTCO-STALE", DECISION);
     assertThat(stale.availability()).isEqualTo(PointInTimeContextProvider.Availability.STALE);
   }
 
   @Test
   void observationRowsCannotBeUpdatedOrDeleted() {
-    observation("article-8", 1, AVAILABLE, "VERIFIED", "VALID", false, null, null);
+    observation("NSE:TESTCO-APPEND", "article-8", 1, AVAILABLE, "VERIFIED", "VALID", false, null, null);
 
     assertThatThrownBy(
             () ->
