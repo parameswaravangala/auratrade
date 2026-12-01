@@ -793,3 +793,50 @@ export const OpportunityContextBundle = z.object({
   marketRegime: RegimeView,
 });
 export type OpportunityContextBundle = z.infer<typeof OpportunityContextBundle>;
+
+/** Read-only Upstox WebSocket and completed-candle persistence health. */
+export const FeedMonitorStatus = z.object({
+  feed: z.object({
+    enabled: z.boolean(),
+    configured: z.boolean(),
+    running: z.boolean(),
+    connecting: z.boolean(),
+    connected: z.boolean(),
+    state: z.enum([
+      "DISABLED",
+      "MISCONFIGURED",
+      "CONNECTING",
+      "CONNECTED_IDLE",
+      "STREAMING",
+      "CONNECTED_STALE",
+      "RECONNECTING",
+      "ERROR",
+      "DISCONNECTED",
+    ]),
+    activeSubscriptions: z.number().int(),
+    receivedTicks: z.number().int(),
+    ticksLastMinute: z.number().int(),
+    averageTicksPerSecond: z.number(),
+    lastConnectedAt: instant.nullable(),
+    lastDisconnectedAt: instant.nullable(),
+    lastFrameAt: instant.nullable(),
+    lastTickAt: instant.nullable(),
+    lastReconnectAt: instant.nullable(),
+    lastError: z.string().nullable(),
+    observedAt: instant,
+  }),
+  persistence: z.object({
+    running: z.boolean(),
+    queueDepth: z.number().int(),
+    queueCapacity: z.number().int(),
+    inFlight: z.number().int(),
+    persistedCount: z.number().int(),
+    failureCount: z.number().int(),
+    overflowCount: z.number().int(),
+    blocked: z.boolean(),
+    lastPersistedAt: instant.nullable(),
+    lastError: z.string().nullable(),
+  }),
+  observedAt: instant,
+});
+export type FeedMonitorStatus = z.infer<typeof FeedMonitorStatus>;

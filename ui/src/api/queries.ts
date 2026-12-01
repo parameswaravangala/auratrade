@@ -35,6 +35,7 @@ import {
   StrategyLifecycles,
   IntradayOpportunities,
   OpportunityContextBundle,
+  FeedMonitorStatus,
 } from "./schemas";
 
 export const JOBS = ["instrument-master", "eod-candles"] as const;
@@ -129,7 +130,8 @@ export function useLoadCandles() {
   return useMutation({
     mutationFn: (v: { symbol: string; from: string; to: string }) =>
       getJson(
-        `/dev/marketdata/candles/load?symbol=${encodeURIComponent(v.symbol)}&interval=DAY&from=${v.from}&to=${v.to}`,
+        `/dev/marketdata/candles/load?symbol=${encodeURIComponent(v.symbol)}&interval=DAY&from=${v.from}` +
+          `&to=${v.to}`,
         IngestionResult,
         { method: "POST" },
       ),
@@ -429,7 +431,9 @@ export type PortfolioJobParams = {
   regime: boolean;
 };
 
-/** Submit a portfolio backtest; results and progress are delivered through the shared execution-job stream. */
+/**
+ * Submit a portfolio backtest; results and progress are delivered through the shared execution-job stream.
+ */
 export function useSubmitPortfolioJob() {
   return useMutation({
     mutationFn: (params: PortfolioJobParams) =>
@@ -535,6 +539,16 @@ export function useIntradayOpportunityContext(id: number | null) {
       getJson(`/api/v1/opportunities/intraday/${id}/context`, OpportunityContextBundle, { signal }),
     enabled: id !== null,
     staleTime: 30_000,
+    retry: false,
+  });
+}
+
+/** WebSocket, tick-reception and candle-persistence health; deliberately polled separately. */
+export function useFeedMonitorStatus() {
+  return useQuery({
+    queryKey: ["marketdata", "feed-status"] as const,
+    queryFn: ({ signal }) => getJson("/api/v1/marketdata/feed-status", FeedMonitorStatus, { signal }),
+    refetchInterval: 3_000,
     retry: false,
   });
 }

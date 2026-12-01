@@ -3,7 +3,9 @@ package com.auratrade.api;
 import com.auratrade.marketdata.CalendarCoverage;
 import com.auratrade.marketdata.CalendarNotCoveredException;
 import com.auratrade.marketdata.DataFreshnessService;
+import com.auratrade.marketdata.LiveCandlePersistenceWorker;
 import com.auratrade.marketdata.TradingCalendar;
+import com.auratrade.marketdata.UpstoxMarketDataFeedClient;
 import java.net.URI;
 import java.time.Clock;
 import org.springframework.http.HttpStatus;
@@ -28,17 +30,30 @@ class MarketDataStatusController {
   private final DataFreshnessService freshness;
   private final TradingCalendar calendar;
   private final Clock clock;
+  private final UpstoxMarketDataFeedClient liveFeed;
+  private final LiveCandlePersistenceWorker persistence;
 
   MarketDataStatusController(
-      DataFreshnessService freshness, TradingCalendar calendar, Clock clock) {
+      DataFreshnessService freshness,
+      TradingCalendar calendar,
+      Clock clock,
+      UpstoxMarketDataFeedClient liveFeed,
+      LiveCandlePersistenceWorker persistence) {
     this.freshness = freshness;
     this.calendar = calendar;
     this.clock = clock;
+    this.liveFeed = liveFeed;
+    this.persistence = persistence;
   }
 
   @GetMapping("/marketdata/freshness")
   DataFreshnessService.Freshness freshness() {
     return freshness.freshness();
+  }
+
+  @GetMapping("/marketdata/feed-status")
+  FeedMonitorStatus feedStatus() {
+    return new FeedMonitorStatus(liveFeed.status(), persistence.status(), clock.instant());
   }
 
   @GetMapping("/calendar/coverage")

@@ -20,6 +20,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -61,6 +62,15 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
       });
   private final AtomicBoolean running = new AtomicBoolean();
   private final AtomicBoolean connecting = new AtomicBoolean();
+  private final AtomicLong receivedTicks = new AtomicLong();
+  private final long[] tickBucketSeconds = new long[60];
+  private final long[] tickBucketCounts = new long[60];
+  private volatile Instant lastConnectedAt;
+  private volatile Instant lastDisconnectedAt;
+  private volatile Instant lastTickAt;
+  private volatile Instant lastFrameAt;
+  private volatile Instant lastReconnectAt;
+  private volatile String lastError;
   private final AtomicReference<WebSocket> socket = new AtomicReference<>();
   private final Map<String, Long> subscriptions = new ConcurrentHashMap<>();
   private volatile Set<String> sentSubscriptions = Set.of();
@@ -71,6 +81,7 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
       Clock clock,
       ApplicationEventPublisher events,
       MarketDataGapRegistry gaps) {
+    java.util.Arrays.fill(tickBucketSeconds, -1L);
     this.accessToken = accessToken == null ? "" : accessToken.trim();
     this.enabled = enabled;
     this.clock = clock;
@@ -79,6 +90,63 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
     this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
     this.rest = RestClient.create();
   }
+
+  /** Immutable, secret-free operational snapshot for the read-only feed monitor. */
+  public FeedStatus status() {
+    WebSocket current = socket.get();
+    boolean connected = current != null && !current.isOutputClosed();
+    String state;
+    if (!enabled) state = "DISABLED";
+    else if (accessToken.isBlank()) state = "MISCONFIGURED";
+    else if (connected && lastTickAt == null) state = "CONNECTED_IDLE";
+    else if (connected
+        && lastTickAt != null
+        && Duration.between(lastTickAt, clock.instant()).compareTo(Duration.ofSeconds(30)) <= 0) {
+      state = "STREAMING";
+    } else if (connected) state = "CONNECTED_STALE";
+    else if (connecting.get()) state = "CONNECTING";
+    else if (running.get() && lastReconnectAt != null) state = "RECONNECTING";
+    else if (lastError != null) state = "ERROR";
+    else state = "DISCONNECTED";
+    TickRate rate = tickRate();
+    return new FeedStatus(
+        enabled,
+        !accessToken.isBlank(),
+        running.get(),
+        connecting.get(),
+        connected,
+        state,
+        subscriptions.size(),
+        receivedTicks.get(),
+        rate.ticksLastMinute(),
+        rate.averagePerSecond(),
+        lastConnectedAt,
+        lastDisconnectedAt,
+        lastFrameAt,
+        lastTickAt,
+        lastReconnectAt,
+        lastError,
+        clock.instant());
+  }
+
+  public record FeedStatus(
+      boolean enabled,
+      boolean configured,
+      boolean running,
+      boolean connecting,
+      boolean connected,
+      String state,
+      int activeSubscriptions,
+      long receivedTicks,
+      long ticksLastMinute,
+      double averageTicksPerSecond,
+      Instant lastConnectedAt,
+      Instant lastDisconnectedAt,
+      Instant lastFrameAt,
+      Instant lastTickAt,
+      Instant lastReconnectAt,
+      String lastError,
+      Instant observedAt) {}
 
   /** Returns the provider key currently mapped to an AuraTrade instrument. */
   public String providerKey(long instrumentId) {
@@ -137,15 +205,19 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
           .whenComplete((ws, error) -> {
             connecting.set(false);
             if (error != null) {
+              lastError = safeError(error);
               log.warn("Upstox WebSocket connection failed: {}", error.toString());
               scheduleReconnect();
             } else {
               socket.set(ws);
+              lastError = null;
+              lastConnectedAt = clock.instant();
               log.info("Upstox Market Data Feed V3 connected");
             }
           });
     } catch (RuntimeException error) {
       connecting.set(false);
+      lastError = safeError(error);
       log.warn("Unable to authorize Upstox market feed: {}", error.toString());
       scheduleReconnect();
     }
@@ -196,6 +268,7 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
 
   private void scheduleReconnect() {
     if (running.get()) {
+      lastReconnectAt = clock.instant();
       reconnect.schedule(this::connect, RECONNECT_DELAY.toMillis(), TimeUnit.MILLISECONDS);
     }
   }
@@ -237,6 +310,8 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
     public void onOpen(WebSocket webSocket) {
       socket.set(webSocket);
       connecting.set(false);
+      lastConnectedAt = clock.instant();
+      lastError = null;
       webSocket.request(1);
       sendSubscriptionDelta(webSocket);
       // Reconcile the current session after every process start or reconnect before relying on
@@ -255,6 +330,7 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
           byte[] message = fragments.toByteArray();
           fragments.reset();
           try {
+            lastFrameAt = clock.instant();
             decode(message);
           } catch (RuntimeException error) {
             log.warn("Discarding malformed Upstox protobuf frame: {}", error.toString());
@@ -272,6 +348,8 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
       connecting.set(false);
       if (running.get()) {
         gaps.markAll(subscriptions.values());
+        lastDisconnectedAt = clock.instant();
+        lastError = "WebSocket closed (" + statusCode + "); close details omitted";
         log.warn("Upstox feed closed: status={}, reason={}", statusCode, reason);
         scheduleReconnect();
       }
@@ -284,6 +362,8 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
       sentSubscriptions = Set.of();
       connecting.set(false);
       gaps.markAll(subscriptions.values());
+      lastDisconnectedAt = clock.instant();
+      lastError = safeError(error);
       log.warn("Upstox feed socket error: {}", error.toString());
       scheduleReconnect();
     }
@@ -333,6 +413,10 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
             clock.instant(),
             fields.price,
             fields.cumulativeVolume));
+    receivedTicks.incrementAndGet();
+    Instant receivedAt = clock.instant();
+    lastTickAt = receivedAt;
+    recordTick(receivedAt);
   }
 
   private TickFields decodeFeed(byte[] bytes) {
@@ -391,6 +475,34 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
       else quote.skip(wire);
     }
     return new TickFields(price, timestamp, cumulativeVolume < 0 ? null : cumulativeVolume);
+  }
+
+  private synchronized void recordTick(Instant at) {
+    long second = at.getEpochSecond();
+    int slot = Math.floorMod(second, tickBucketSeconds.length);
+    if (tickBucketSeconds[slot] != second) {
+      tickBucketSeconds[slot] = second;
+      tickBucketCounts[slot] = 0;
+    }
+    tickBucketCounts[slot]++;
+  }
+
+  private synchronized TickRate tickRate() {
+    long now = clock.instant().getEpochSecond();
+    long count = 0;
+    for (int i = 0; i < tickBucketSeconds.length; i++) {
+      if (tickBucketSeconds[i] >= now - 59 && tickBucketSeconds[i] <= now) {
+        count += tickBucketCounts[i];
+      }
+    }
+    return new TickRate(count, count / 60.0);
+  }
+
+  private record TickRate(long ticksLastMinute, double averagePerSecond) {}
+
+  private static String safeError(Throwable error) {
+    if (error == null) return "Unknown connection error";
+    return error.getClass().getSimpleName() + " (details omitted)";
   }
 
   private record TickFields(double price, long timestamp, Long cumulativeVolume) {}

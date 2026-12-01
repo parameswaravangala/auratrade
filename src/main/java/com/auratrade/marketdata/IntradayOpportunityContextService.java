@@ -5,7 +5,6 @@ import com.auratrade.context.InstitutionalContextProvider;
 import com.auratrade.context.NewsEventContextProvider;
 import com.auratrade.context.PointInTimeContextProvider;
 import com.auratrade.context.SectorContextProvider;
-import com.auratrade.strategy.MarketRegime;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -81,10 +80,15 @@ public class IntradayOpportunityContextService {
       if (!provider.supportedIntervals().contains(Interval.DAY)) continue;
       Optional<CandleSeriesReader.Series> series =
           candles.index(
-              provider.name(), Interval.DAY, "NIFTY 50", asOf, MarketRegime.MIN_HISTORY + 20);
+              provider.name(),
+              Interval.DAY,
+              "NIFTY 50",
+              asOf,
+              MarketRegimeClassifier.MIN_HISTORY + 20);
       if (series.isEmpty()) continue;
       var classified =
-          MarketRegime.classify(series.get().candles().stream().map(Candle::close).toList());
+          MarketRegimeClassifier.classify(
+              series.get().candles().stream().map(Candle::close).toList());
       if (classified.isPresent()) {
         var snapshot = classified.get();
         return new RegimeView(
@@ -101,7 +105,7 @@ public class IntradayOpportunityContextService {
         null,
         null,
         "No provider has at least "
-            + MarketRegime.MIN_HISTORY
+            + MarketRegimeClassifier.MIN_HISTORY
             + " NIFTY 50 daily closes as of "
             + asOf,
         null,

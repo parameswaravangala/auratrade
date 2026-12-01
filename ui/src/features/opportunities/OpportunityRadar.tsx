@@ -33,15 +33,26 @@ export function OpportunityRadar() {
               key={item}
               type="button"
               aria-pressed={state === item}
-              onClick={() => setState(item)}
-              className={`rounded-lg border px-3 py-1.5 text-xs transition ${state === item ? "border-a/50 bg-a/10 text-a" : "border-line text-tx2 hover:bg-s2"}`}
+              onClick={() => {
+                setState(item);
+              }}
+              className={`rounded-lg border px-3 py-1.5 text-xs transition ${
+                state === item ? "border-a/50 bg-a/10 text-a" : "border-line text-tx2 hover:bg-s2"
+              }`}
             >
               {item === "ALL" ? "All states" : item.replaceAll("_", " ")}
             </button>
           ))}
         </div>
         {list.isPending && <Loading label="Loading intraday opportunities" />}
-        {list.error && <ErrorState error={list.error} onRetry={() => void list.refetch()} />}
+        {list.error && (
+          <ErrorState
+            error={list.error}
+            onRetry={() => {
+              void list.refetch();
+            }}
+          />
+        )}
         {list.data && list.data.length === 0 && (
           <Empty title="No intraday opportunities yet">
             Signals will appear here when the live candle engine detects a setup.
@@ -66,7 +77,9 @@ export function OpportunityRadar() {
                     key={item.id}
                     item={item}
                     active={selected === item.id}
-                    onSelect={() => setSelected(item.id)}
+                    onSelect={() => {
+                      setSelected(item.id);
+                    }}
                   />
                 ))}
               </tbody>
@@ -91,7 +104,14 @@ export function OpportunityRadar() {
               {selectedOpportunity.rationale}
             </p>
             {context.isPending && <Loading label="Loading point-in-time evidence" />}
-            {context.error && <ErrorState error={context.error} onRetry={() => void context.refetch()} />}
+            {context.error && (
+              <ErrorState
+                error={context.error}
+                onRetry={() => {
+                  void context.refetch();
+                }}
+              />
+            )}
             {context.data && <EvidenceView bundle={context.data} />}
           </div>
         </Panel>

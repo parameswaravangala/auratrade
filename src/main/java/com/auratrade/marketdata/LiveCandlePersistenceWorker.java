@@ -42,6 +42,8 @@ public final class LiveCandlePersistenceWorker implements SmartLifecycle, Health
   private final AtomicLong overflows = new AtomicLong();
   private final AtomicInteger inFlight = new AtomicInteger();
   private final AtomicBoolean persistenceBlocked = new AtomicBoolean();
+  private volatile Instant lastPersistedAt;
+  private volatile String lastPersistenceError;
   private volatile Thread worker;
 
   public LiveCandlePersistenceWorker(
@@ -122,10 +124,13 @@ public final class LiveCandlePersistenceWorker implements SmartLifecycle, Health
           quality.upsert(key.instrumentId(), key.interval(), SOURCE, values, recordedAt);
         });
         persisted.addAndGet(batch.size());
+        lastPersistedAt = clock.instant();
+        lastPersistenceError = null;
         persistenceBlocked.set(false);
         return;
       } catch (RuntimeException failure) {
         failures.incrementAndGet();
+        lastPersistenceError = failure.getClass().getSimpleName() + " (details omitted)";
         persistenceBlocked.set(true);
         log.error(
             "Unable to persist {} completed live candles; retrying same batch in {} ms",
@@ -208,6 +213,35 @@ public final class LiveCandlePersistenceWorker implements SmartLifecycle, Health
   public int inFlightCount() {
     return inFlight.get();
   }
+
+  /**
+   * Operational snapshot; queue depth and counters are process-local, not durable across restarts.
+   */
+  public PersistenceStatus status() {
+    return new PersistenceStatus(
+        running.get(),
+        queue.size(),
+        queueCapacity(),
+        inFlight.get(),
+        persisted.get(),
+        failures.get(),
+        overflows.get(),
+        persistenceBlocked.get(),
+        lastPersistedAt,
+        lastPersistenceError);
+  }
+
+  public record PersistenceStatus(
+      boolean running,
+      int queueDepth,
+      int queueCapacity,
+      int inFlight,
+      long persistedCount,
+      long failureCount,
+      long overflowCount,
+      boolean blocked,
+      Instant lastPersistedAt,
+      String lastError) {}
 
   @Override
   public Health health() {
