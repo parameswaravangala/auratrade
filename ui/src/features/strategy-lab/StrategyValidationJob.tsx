@@ -330,7 +330,9 @@ export function StrategyValidationJob({
                               <td
                                 className={clsx(
                                   "num p-2 text-right",
-                                  row.positionLimit !== undefined && row.maxOpenPositions > row.positionLimit ? "text-dn" : "text-tx2",
+                                  row.positionLimit !== undefined && row.maxOpenPositions > row.positionLimit
+                                    ? "text-dn"
+                                    : "text-tx2",
                                 )}
                               >
                                 {row.maxOpenPositions} / {row.positionLimit ?? "—"}
@@ -343,7 +345,11 @@ export function StrategyValidationJob({
                               <td
                                 className={clsx(
                                   "num p-2 text-right",
-                                  row.matchedTotalNet == null ? "text-tx3" : row.matchedTotalNet < 0 ? "text-dn" : "text-up",
+                                  row.matchedTotalNet == null
+                                    ? "text-tx3"
+                                    : row.matchedTotalNet < 0
+                                      ? "text-dn"
+                                      : "text-up",
                                 )}
                               >
                                 {row.matchedTotalNet == null ? "—" : money(row.matchedTotalNet)}
@@ -351,13 +357,19 @@ export function StrategyValidationJob({
                               <td
                                 className={clsx(
                                   "num p-2 text-right",
-                                  row.matchedExpectancy == null ? "text-tx3" : row.matchedExpectancy < 0 ? "text-dn" : "text-up",
+                                  row.matchedExpectancy == null
+                                    ? "text-tx3"
+                                    : row.matchedExpectancy < 0
+                                      ? "text-dn"
+                                      : "text-up",
                                 )}
                               >
                                 {row.matchedExpectancy == null ? "—" : money(row.matchedExpectancy)}
                               </td>
                               <td className="num p-2 text-right">
-                                {row.matchedProfitFactor == null || row.matchedProfitFactor <= 0 ? "—" : row.matchedProfitFactor.toFixed(2)}
+                                {row.matchedProfitFactor == null || row.matchedProfitFactor <= 0
+                                  ? "—"
+                                  : row.matchedProfitFactor.toFixed(2)}
                               </td>
                             </tr>
                           ))}
