@@ -214,17 +214,34 @@ public final class LiveCandlePersistenceWorker implements SmartLifecycle, Health
     return inFlight.get();
   }
 
-  /** Operational snapshot; queue depth and counters are process-local, not durable across restarts. */
+  /**
+   * Operational snapshot; queue depth and counters are process-local, not durable across
+   * restarts.
+   */
   public PersistenceStatus status() {
     return new PersistenceStatus(
-        running.get(), queue.size(), queueCapacity(), inFlight.get(), persisted.get(),
-        failures.get(), overflows.get(), persistenceBlocked.get(), lastPersistedAt,
+        running.get(),
+        queue.size(),
+        queueCapacity(),
+        inFlight.get(),
+        persisted.get(),
+        failures.get(),
+        overflows.get(),
+        persistenceBlocked.get(),
+        lastPersistedAt,
         lastPersistenceError);
   }
 
   public record PersistenceStatus(
-      boolean running, int queueDepth, int queueCapacity, int inFlight, long persistedCount,
-      long failureCount, long overflowCount, boolean blocked, Instant lastPersistedAt,
+      boolean running,
+      int queueDepth,
+      int queueCapacity,
+      int inFlight,
+      long persistedCount,
+      long failureCount,
+      long overflowCount,
+      boolean blocked,
+      Instant lastPersistedAt,
       String lastError) {}
 
   @Override
