@@ -128,6 +128,9 @@ public final class LiveCandlePersistenceWorker implements SmartLifecycle, Health
           Thread.sleep(delayMillis);
         } catch (InterruptedException interrupted) {
           if (!running.get()) {
+            log.error(
+                "Persistence worker stopped with {} completed candles still in its in-flight batch",
+                batch.size());
             Thread.currentThread().interrupt();
             return;
           }
@@ -135,9 +138,6 @@ public final class LiveCandlePersistenceWorker implements SmartLifecycle, Health
         delayMillis = Math.min(delayMillis * 2, Duration.ofSeconds(30).toMillis());
       }
     }
-    log.error(
-        "Persistence worker stopped with {} completed candles still in its in-flight batch",
-        batch.size());
   }
 
   @Override
