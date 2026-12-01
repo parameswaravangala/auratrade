@@ -1,0 +1,178 @@
+package com.auratrade.marketdata;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.actuate.health.Health;
+import org.springframework.boot.actuate.health.HealthIndicator;
+import org.springframework.context.SmartLifecycle;
+import org.springframework.context.event.EventListener;
+import org.springframework.stereotype.Component;
+
+/**
+ * Bounded asynchronous completed-candle writer. A failed batch remains owned by the worker and is
+ * retried; the producer never blocks on JDBC. Queue overflow is explicit and schedules REST repair.
+ */
+@Component
+public final class LiveCandlePersistenceWorker implements SmartLifecycle, HealthIndicator {
+  private static final Logger log = LoggerFactory.getLogger(LiveCandlePersistenceWorker.class);
+  private static final String SOURCE = "UPSTOX_LIVE";
+
+  private final CandleRepository candles;
+  private final MarketDataGapRegistry gaps;
+  private final Clock clock;
+  private final ArrayBlockingQueue<LiveCandleUpdate> queue;
+  private final int batchSize;
+  private final AtomicBoolean running = new AtomicBoolean();
+  private final AtomicLong persisted = new AtomicLong();
+  private final AtomicLong failures = new AtomicLong();
+  private final AtomicLong overflows = new AtomicLong();
+  private volatile Thread worker;
+
+  public LiveCandlePersistenceWorker(
+      CandleRepository candles,
+      MarketDataGapRegistry gaps,
+      Clock clock,
+      @Value("${auratrade.marketdata.persistence.queue-capacity:20000}") int capacity,
+      @Value("${auratrade.marketdata.persistence.batch-size:250}") int batchSize) {
+    if (capacity < 100 || batchSize < 1 || batchSize > capacity) {
+      throw new IllegalArgumentException("Invalid live candle persistence queue/batch sizing");
+    }
+    this.candles = candles;
+    this.gaps = gaps;
+    this.clock = clock;
+    this.queue = new ArrayBlockingQueue<>(capacity);
+    this.batchSize = batchSize;
+  }
+
+  @EventListener
+  public void onCandle(LiveCandleUpdate update) {
+    if (!update.completed()) return;
+    if (!queue.offer(update)) {
+      overflows.incrementAndGet();
+      gaps.mark(update.instrumentId());
+      log.error(
+          "Live candle persistence queue full; marked instrument {} for REST reconciliation",
+          update.instrumentId());
+    }
+  }
+
+  @Override
+  public void start() {
+    if (running.compareAndSet(false, true)) {
+      worker = Thread.ofPlatform().daemon().name("live-candle-persistence").start(this::run);
+    }
+  }
+
+  private void run() {
+    while (running.get() || !queue.isEmpty()) {
+      try {
+        LiveCandleUpdate first = queue.poll(250, TimeUnit.MILLISECONDS);
+        if (first == null) continue;
+        List<LiveCandleUpdate> batch = new ArrayList<>(batchSize);
+        batch.add(first);
+        queue.drainTo(batch, batchSize - 1);
+        persistWithRetry(batch);
+      } catch (InterruptedException interrupted) {
+        if (!running.get()) break;
+      }
+    }
+  }
+
+  private void persistWithRetry(List<LiveCandleUpdate> batch) {
+    long delayMillis = 250;
+    while (running.get()) {
+      try {
+        Map<SeriesKey, List<Candle>> grouped = new LinkedHashMap<>();
+        for (LiveCandleUpdate update : batch) {
+          grouped.computeIfAbsent(
+                  new SeriesKey(update.instrumentId(), update.interval()), ignored -> new ArrayList<>())
+              .add(update.candle());
+        }
+        grouped.forEach(
+            (key, values) ->
+                candles.upsert(key.instrumentId(), key.interval(), SOURCE, values, clock.instant()));
+        persisted.addAndGet(batch.size());
+        return;
+      } catch (RuntimeException failure) {
+        failures.incrementAndGet();
+        log.error(
+            "Unable to persist {} completed live candles; retrying same batch in {} ms",
+            batch.size(),
+            delayMillis,
+            failure);
+        try {
+          Thread.sleep(delayMillis);
+        } catch (InterruptedException interrupted) {
+          if (!running.get()) return;
+          Thread.currentThread().interrupt();
+          return;
+        }
+        delayMillis = Math.min(delayMillis * 2, Duration.ofSeconds(30).toMillis());
+      }
+    }
+    log.error(
+        "Persistence worker stopped with {} completed candles still in its in-flight batch",
+        batch.size());
+  }
+
+  @Override
+  public void stop() {
+    running.set(false);
+    Thread current = worker;
+    if (current != null) {
+      current.interrupt();
+      try {
+        current.join(10_000);
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+      }
+      if (current.isAlive()) {
+        log.error(
+            "Persistence worker did not drain before shutdown; queue depth={} (restart recovery required)",
+            queue.size());
+      }
+    }
+  }
+
+  @Override public void stop(Runnable callback) { stop(); callback.run(); }
+  @Override public boolean isRunning() { return running.get(); }
+  @Override public boolean isAutoStartup() { return true; }
+  @Override public int getPhase() { return Integer.MAX_VALUE - 100; }
+
+  public int queueDepth() { return queue.size(); }
+  public int queueCapacity() { return queue.size() + queue.remainingCapacity(); }
+  public long persistedCount() { return persisted.get(); }
+  public long failureCount() { return failures.get(); }
+  public long overflowCount() { return overflows.get(); }
+
+  @Override
+  public Health health() {
+    if (overflows.get() > 0 || failures.get() > 0 || gaps.size() > 0) {
+      return Health.status("DEGRADED")
+          .withDetail("queueDepth", queue.size())
+          .withDetail("queueCapacity", queueCapacity())
+          .withDetail("persisted", persisted.get())
+          .withDetail("failures", failures.get())
+          .withDetail("overflows", overflows.get())
+          .withDetail("instrumentsAwaitingRecovery", gaps.size())
+          .build();
+    }
+    return Health.up()
+        .withDetail("queueDepth", queue.size())
+        .withDetail("persisted", persisted.get())
+        .build();
+  }
+
+  private record SeriesKey(long instrumentId, Interval interval) {}
+}
