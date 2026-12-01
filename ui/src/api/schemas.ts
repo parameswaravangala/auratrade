@@ -603,6 +603,7 @@ const FailureTradeExample = z.object({
   exitDate: isoDate,
   netPnl: z.number(),
   outcome: z.enum(["PROFIT", "LOSS", "FLAT"]).optional(),
+  assessment: z.string().optional(),
   exitReason: z.string(),
   sessionsHeld: z.number().int(),
   plannedStopPrice: dec.nullable().optional(),
