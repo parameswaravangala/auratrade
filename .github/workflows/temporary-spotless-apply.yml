@@ -1,0 +1,33 @@
+name: temporary-spotless-apply
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: write
+
+jobs:
+  format-java:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: maven
+      - name: Apply Spotless
+        run: ./mvnw -B spotless:apply
+      - name: Commit formatted Java
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/main/java src/test/java
+          if ! git diff --cached --quiet; then
+            git commit -m "Apply Spotless formatting"
+            git push origin HEAD:${{ github.event.pull_request.head.ref }}
+          fi
