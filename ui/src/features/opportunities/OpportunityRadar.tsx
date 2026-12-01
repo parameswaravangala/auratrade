@@ -41,7 +41,7 @@ export function OpportunityRadar() {
           ))}
         </div>
         {list.isPending && <Loading label="Loading intraday opportunities" />}
-        {list.error && <ErrorState error={list.error} onRetry={() => void list.refetch()} />}
+        {list.error && <ErrorState error={list.error} onRetry={() => { void list.refetch(); }} />}
         {list.data && list.data.length === 0 && (
           <Empty title="No intraday opportunities yet">
             Signals will appear here when the live candle engine detects a setup.
@@ -91,7 +91,7 @@ export function OpportunityRadar() {
               {selectedOpportunity.rationale}
             </p>
             {context.isPending && <Loading label="Loading point-in-time evidence" />}
-            {context.error && <ErrorState error={context.error} onRetry={() => void context.refetch()} />}
+            {context.error && <ErrorState error={context.error} onRetry={() => { void context.refetch(); }} />}
             {context.data && <EvidenceView bundle={context.data} />}
           </div>
         </Panel>
