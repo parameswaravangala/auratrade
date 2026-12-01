@@ -501,13 +501,13 @@ export function useApproveStrategy() {
 export function useDeployStrategyToPaper() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (p: { lifecycleId: string; deployedBy: string; note: string; strategyId: string }) =>
+    mutationFn: (p: { lifecycleId: string; paperAccountId: number; deployedBy: string; note: string; strategyId: string }) =>
       getJson(
         "/dev/strategies/lifecycle/" + encodeURIComponent(p.lifecycleId) + "/paper-deploy",
         StrategyLifecycle,
         {
           method: "POST",
-          body: JSON.stringify({ deployedBy: p.deployedBy, note: p.note }),
+          body: JSON.stringify({ paperAccountId: p.paperAccountId, deployedBy: p.deployedBy, note: p.note }),
           contentType: "application/json",
         },
       ),
