@@ -99,7 +99,8 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
     if (!enabled) state = "DISABLED";
     else if (accessToken.isBlank()) state = "MISCONFIGURED";
     else if (connected && lastTickAt == null) state = "CONNECTED_IDLE";
-    else if (connected && lastTickAt != null
+    else if (connected
+        && lastTickAt != null
         && Duration.between(lastTickAt, clock.instant()).compareTo(Duration.ofSeconds(30)) <= 0) {
       state = "STREAMING";
     } else if (connected) state = "CONNECTED_STALE";
