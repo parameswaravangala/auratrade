@@ -12,12 +12,13 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 /**
- * Bounded-by-subscription latest-tick cache for read-only consumers such as the paper portfolio.
- * It is deliberately separate from the durable candle pipeline: every tick is not persisted here.
+ * Small latest-tick cache for read-only consumers such as the paper portfolio. It is deliberately
+ * separate from the durable candle pipeline: every tick is not persisted here.
  */
 @Component
 public final class LiveQuoteCache {
   private static final Duration STALE_AFTER = Duration.ofSeconds(30);
+  private static final int MAX_CACHED_INSTRUMENTS = 2_500;
 
   private final Clock clock;
   private final Map<Long, LiveMarketTick> latest = new ConcurrentHashMap<>();
@@ -30,6 +31,11 @@ public final class LiveQuoteCache {
   public void onTick(LiveMarketTick tick) {
     latest.compute(tick.instrumentId(), (id, previous) ->
         previous == null || !tick.receivedAt().isBefore(previous.receivedAt()) ? tick : previous);
+    if (latest.size() > MAX_CACHED_INSTRUMENTS) {
+      latest.entrySet().stream()
+          .min(Comparator.comparing(entry -> entry.getValue().receivedAt()))
+          .ifPresent(entry -> latest.remove(entry.getKey(), entry.getValue()));
+    }
   }
 
   /** Returns only requested instruments; callers cannot enumerate the entire cache. */
