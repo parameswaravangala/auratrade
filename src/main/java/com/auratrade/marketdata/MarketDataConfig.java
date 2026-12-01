@@ -163,6 +163,11 @@ class MarketDataConfig {
   }
 
   @Bean
+  CandleQualityRepository candleQualityRepository(NamedParameterJdbcTemplate batch) {
+    return new CandleQualityRepository(batch);
+  }
+
+  @Bean
   CandleIngestionService candleIngestionService(
       MarketDataProvider candleProvider,
       CandleRepository candles,
