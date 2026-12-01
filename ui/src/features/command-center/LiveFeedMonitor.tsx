@@ -80,7 +80,7 @@ export function LiveFeedMonitor() {
               <span>Last reconnect: {time(query.data.feed.lastReconnectAt)}</span>
             </div>
             {query.data.nifty500.detail && query.data.nifty500.state !== "READY" && (
-              <p className="mt-3 break-words text-xs text-[var(--warning)]">
+              <p className="mt-3 break-words text-xs text-[var(--muted)]">
                 NIFTY 500: {query.data.nifty500.detail}
               </p>
             )}
