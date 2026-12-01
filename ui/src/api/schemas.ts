@@ -578,13 +578,39 @@ const FailureCohort = z.object({
   totalNet: z.number(),
   expectancy: z.number(),
 });
+const SignalFeatureSnapshot = z.object({
+  version: z.string(),
+  asOf: isoDate,
+  signalScore: dec.nullable().optional(),
+  return20: dec.nullable().optional(),
+  return60: dec.nullable().optional(),
+  rsi14: dec.nullable().optional(),
+  volumeRatio20: dec.nullable().optional(),
+  atrPct14: dec.nullable().optional(),
+  distanceFrom52wHigh: dec.nullable().optional(),
+  priceVsSma20: dec.nullable().optional(),
+  priceVsSma50: dec.nullable().optional(),
+  benchmarkReturn20: dec.nullable().optional(),
+  relativeStrength20: dec.nullable().optional(),
+  marketRegime: z.string(),
+});
 const FailureTradeExample = z.object({
   symbol: z.string(),
+  signalDate: isoDate,
   entryDate: isoDate,
+  entryPrice: dec,
+  quantity: z.number().int(),
   exitDate: isoDate,
   netPnl: z.number(),
+  outcome: z.enum(["PROFIT", "LOSS", "FLAT"]),
   exitReason: z.string(),
   sessionsHeld: z.number().int(),
+  plannedStopPrice: dec.nullable().optional(),
+  plannedRiskPerShare: dec.nullable().optional(),
+  actualRiskPerShare: dec.nullable().optional(),
+  stopDistancePct: dec.nullable().optional(),
+  netRealizedR: dec.nullable().optional(),
+  signalFeatures: SignalFeatureSnapshot.nullable().optional(),
   maePct: dec.optional(),
   mfePct: dec.optional(),
   invalidationRule: z.string().nullable().optional(),
@@ -644,6 +670,7 @@ const StrategyFailureDiagnostics = z.object({
   bestTrades: z.array(FailureTradeExample),
   interpretationLimits: z.array(z.string()),
   exitPolicyCounterfactuals: z.array(ExitPolicyCounterfactual).default([]),
+  allTrades: z.array(FailureTradeExample).default([]),
 });
 
 export const GateView = z.object({
