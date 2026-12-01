@@ -794,7 +794,6 @@ export const OpportunityContextBundle = z.object({
 });
 export type OpportunityContextBundle = z.infer<typeof OpportunityContextBundle>;
 
-
 /** Read-only Upstox WebSocket and completed-candle persistence health. */
 export const FeedMonitorStatus = z.object({
   feed: z.object({
