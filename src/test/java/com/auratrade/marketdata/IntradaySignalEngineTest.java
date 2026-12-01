@@ -82,12 +82,7 @@ class IntradaySignalEngineTest {
       engine.onCandle(update(minute, close, close + 0.5, minute == 44 ? 500 : 100, true));
     }
 
-    ArgumentCaptor<IntradaySignal> captor = ArgumentCaptor.forClass(IntradaySignal.class);
-    org.mockito.Mockito.verify(events, org.mockito.Mockito.atLeastOnce())
-        .publishEvent(captor.capture());
-    assertTrue(
-        captor.getAllValues().stream()
-            .noneMatch(value -> value.type() == IntradaySignal.Type.OPENING_RANGE_BREAKOUT));
+    org.mockito.Mockito.verifyNoInteractions(events);
   }
 
   private static LiveCandleUpdate update(
