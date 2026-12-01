@@ -206,10 +206,26 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
     reconnect.shutdownNow();
   }
 
-  @Override public boolean isRunning() { return running.get(); }
-  @Override public boolean isAutoStartup() { return true; }
-  @Override public int getPhase() { return Integer.MAX_VALUE; }
-  @Override public void stop(Runnable callback) { stop(); callback.run(); }
+  @Override
+  public boolean isRunning() {
+    return running.get();
+  }
+
+  @Override
+  public boolean isAutoStartup() {
+    return true;
+  }
+
+  @Override
+  public int getPhase() {
+    return Integer.MAX_VALUE;
+  }
+
+  @Override
+  public void stop(Runnable callback) {
+    stop();
+    callback.run();
+  }
 
   private final class FeedListener implements WebSocket.Listener {
     private final ByteArrayOutputStream fragments = new ByteArrayOutputStream();
@@ -293,8 +309,9 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
       int tag = map.readVarint32();
       if ((tag >>> 3) == 1 && (tag & 7) == 2) {
         providerKey = new String(map.readBytes(), StandardCharsets.UTF_8);
+      } else if ((tag >>> 3) == 2 && (tag & 7) == 2) {
+        feed = map.readBytes();
       }
-      else if ((tag >>> 3) == 2 && (tag & 7) == 2) feed = map.readBytes();
       else map.skip(tag & 7);
     }
     if (providerKey == null || feed == null) return;
@@ -335,8 +352,9 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
                   if ((marketTag >>> 3) == 1 && (marketTag & 7) == 2) ltpc = marketFeed.readBytes();
                   else if ((marketTag >>> 3) == 6 && (marketTag & 7) == 0) {
                     cumulativeVolume = marketFeed.readVarint64();
+                  } else {
+                    marketFeed.skip(marketTag & 7);
                   }
-                  else marketFeed.skip(marketTag & 7);
                 }
               } else {
                 ProtoReader indexFeed = new ProtoReader(market);
