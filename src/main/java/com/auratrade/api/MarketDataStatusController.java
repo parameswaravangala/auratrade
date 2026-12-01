@@ -4,8 +4,8 @@ import com.auratrade.marketdata.CalendarCoverage;
 import com.auratrade.marketdata.CalendarNotCoveredException;
 import com.auratrade.marketdata.DataFreshnessService;
 import com.auratrade.marketdata.LiveCandlePersistenceWorker;
-import com.auratrade.marketdata.UpstoxMarketDataFeedClient;
 import com.auratrade.marketdata.TradingCalendar;
+import com.auratrade.marketdata.UpstoxMarketDataFeedClient;
 import java.net.URI;
 import java.time.Clock;
 import org.springframework.http.HttpStatus;
@@ -53,8 +53,7 @@ class MarketDataStatusController {
 
   @GetMapping("/marketdata/feed-status")
   FeedMonitorStatus feedStatus() {
-    return new FeedMonitorStatus(
-        liveFeed.status(), persistence.status(), clock.instant());
+    return new FeedMonitorStatus(liveFeed.status(), persistence.status(), clock.instant());
   }
 
 
