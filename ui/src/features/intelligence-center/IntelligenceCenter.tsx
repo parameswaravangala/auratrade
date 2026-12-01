@@ -52,8 +52,26 @@ export function IntelligenceCenter() {
       <div className="ic-brand"><div className="ic-logo" role="img" aria-label="AuraTrade"/><div><b>AuraTrade</b><small>INTELLIGENCE CREATES ALPHA</small></div></div>
       <nav className="ic-nav" aria-label="Intelligence navigation">
         {[
-          [BrainCircuit,"Intelligence Center",true], [Compass,"Opportunity Radar"], [Activity,"Market Intelligence"], [CandlestickChart,"Stock Matrix"], [Layers3,"Strategy Studio"], [Lightbulb,"Research Lab"], [SlidersHorizontal,"Scoring Profiles"], [Wallet,"Paper Trading"], [TrendingUp,"Portfolio Intelligence"], [ShieldCheck,"Risk Cockpit"], [Sparkles,"Event Intelligence"], [Bell,"Alerts Center"], [Command,"Trade Journal"], [Bot,"Aura AI"], [Gauge,"Data Health"]
-        ].map(([I,label,active]:any) => <button type="button" key={label} className={"ic-navitem" + (active ? " active" : "")} onClick={()=>{if(label!=="Intelligence Center") setAnswer(label + " module is part of the AuraTrade navigation; this reference build keeps you on the Intelligence Center.");}}><I size={16}/><span>{label}</span>{label==="Alerts Center" && <i>3</i>}</button>)}
+          { icon: BrainCircuit, label: "Intelligence Center", active: true },
+          { icon: Compass, label: "Opportunity Radar" },
+          { icon: Activity, label: "Market Intelligence" },
+          { icon: CandlestickChart, label: "Stock Matrix" },
+          { icon: Layers3, label: "Strategy Studio" },
+          { icon: Lightbulb, label: "Research Lab" },
+          { icon: SlidersHorizontal, label: "Scoring Profiles" },
+          { icon: Wallet, label: "Paper Trading" },
+          { icon: TrendingUp, label: "Portfolio Intelligence" },
+          { icon: ShieldCheck, label: "Risk Cockpit" },
+          { icon: Sparkles, label: "Event Intelligence" },
+          { icon: Bell, label: "Alerts Center" },
+          { icon: Command, label: "Trade Journal" },
+          { icon: Bot, label: "Aura AI" },
+          { icon: Gauge, label: "Data Health" },
+        ].map(({ icon: Icon, label, active = false }) => (
+          <button type="button" key={label} className={"ic-navitem" + (active ? " active" : "")} onClick={() => { if (label !== "Intelligence Center") setAnswer(label + " module is part of the AuraTrade navigation; this reference build keeps you on the Intelligence Center."); }}>
+            <Icon size={16} /><span>{label}</span>{label === "Alerts Center" && <i>3</i>}
+          </button>
+        ))}
       </nav>
       <div className="ic-mountain" aria-hidden="true"/>
       <div className="ic-motto">DISCIPLINE<br/>DATA<br/>INTELLIGENCE<br/>A BRIGHTER TOMORROW</div><div className="ic-version">v1.0.0</div>
