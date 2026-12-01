@@ -692,8 +692,7 @@ function Positions({ view, valuation }: { view: PaperAccountView; valuation?: Pa
         <div>
           <div className="text-xs font-semibold text-tx">Current holdings</div>
           <div className="mt-1 text-[10px] text-tx3">
-            Live quotes refresh every 2 seconds · entry-cost basis ·{" "}
-            {view.positions.length} active{" "}
+            Live quotes refresh every 2 seconds · entry-cost basis · {view.positions.length} active{" "}
             {view.positions.length === 1 ? "position" : "positions"}
           </div>
         </div>
@@ -735,9 +734,9 @@ function Positions({ view, valuation }: { view: PaperAccountView; valuation?: Pa
           </thead>
           <tbody>
             {view.positions.map((position) => {
-              const live = liveById.get(position.instrumentId)!;
+              const live = liveById.get(position.instrumentId);
               const risk = Math.max(0, riskToStop(position));
-              const fresh = live.freshness === "LIVE";
+              const fresh = live?.freshness === "LIVE";
               return (
                 <tr
                   key={position.instrumentId}
@@ -756,16 +755,16 @@ function Positions({ view, valuation }: { view: PaperAccountView; valuation?: Pa
                   <Td>{formatInt(position.quantity)}</Td>
                   <Td>{formatPrice(position.entryPrice)}</Td>
                   <Td cls={fresh ? "text-tx" : "text-tx3"}>
-                    {live.lastPrice == null ? "—" : formatPrice(live.lastPrice)}
+                    {live?.lastPrice == null ? "—" : formatPrice(live.lastPrice)}
                   </Td>
-                  <Td cls={fresh && live.unrealisedPnl != null ? tone(live.unrealisedPnl) : "text-tx3"}>
-                    {live.unrealisedPnl == null ? "—" : formatPrice(live.unrealisedPnl)}
+                  <Td cls={fresh && live?.unrealisedPnl != null ? tone(live.unrealisedPnl) : "text-tx3"}>
+                    {live?.unrealisedPnl == null ? "—" : formatPrice(live.unrealisedPnl)}
                   </Td>
-                  <Td cls={fresh && live.returnPct != null ? tone(live.returnPct) : "text-tx3"}>
-                    {live.returnPct == null ? "—" : formatSigned(live.returnPct, 2)}
+                  <Td cls={fresh && live?.returnPct != null ? tone(live.returnPct) : "text-tx3"}>
+                    {live?.returnPct == null ? "—" : formatSigned(live.returnPct, 2)}
                   </Td>
-                  <Td>{live.marketValue == null ? "—" : formatPrice(live.marketValue)}</Td>
-                  <Td>{live.cumulativeVolume == null ? "—" : formatInt(live.cumulativeVolume)}</Td>
+                  <Td>{live?.marketValue == null ? "—" : formatPrice(live.marketValue)}</Td>
+                  <Td>{live?.cumulativeVolume == null ? "—" : formatInt(live.cumulativeVolume)}</Td>
                   <Td>{formatPrice(position.stopPrice)}</Td>
                   <Td cls="text-dn">{formatPrice(risk)}</Td>
                   <Td>
@@ -775,13 +774,13 @@ function Positions({ view, valuation }: { view: PaperAccountView; valuation?: Pa
                     <span
                       className={clsx(
                         "tag",
-                        fresh ? "tag-g" : live.freshness === "STALE" ? "tag-w" : "tag-r",
+                        fresh ? "tag-g" : live?.freshness === "STALE" ? "tag-w" : "tag-r",
                       )}
                     >
-                      {live.freshness ?? "UNAVAILABLE"}
+                      {live?.freshness ?? "UNAVAILABLE"}
                     </span>
                     <div className="mt-1 whitespace-nowrap text-tx3">
-                      {live.quoteAgeMs == null ? "No tick" : `${formatDuration(live.quoteAgeMs)} ago`}
+                      {live?.quoteAgeMs == null ? "No tick" : `${formatDuration(live.quoteAgeMs)} ago`}
                     </div>
                   </td>
                 </tr>
