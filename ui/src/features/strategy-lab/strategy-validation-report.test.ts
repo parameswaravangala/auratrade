@@ -178,7 +178,26 @@ describe("parseGateReport", () => {
       topFiveWinnerSharePct: 11.80291228173329,
       byExitReason: [],
       byHoldingPeriod: [],
-      worstTrades: [],
+      worstTrades: [
+        {
+          symbol: "ITC",
+          entryDate: "2025-01-03",
+          exitDate: "2025-01-06",
+          netPnl: -11523.47222,
+          exitReason: "INVALIDATED",
+          sessionsHeld: 1,
+          maePct: null,
+          mfePct: null,
+          invalidationRule: "close back below the breakout level",
+          invalidationObservedDate: "2025-01-03",
+          invalidationLevel: 486.85,
+          invalidationClose: 481.6,
+          finalExitPrice: 455.3722,
+          postExitReturns: [
+            { sessions: 1, date: "2025-01-07", close: 441.1, returnPct: -3.13, status: "AVAILABLE" },
+          ],
+        },
+      ],
       bestTrades: [],
       interpretationLimits: ["Descriptive only"],
       exitPolicyCounterfactuals: [
@@ -207,6 +226,7 @@ describe("parseGateReport", () => {
     expect(parsed).not.toBeNull();
     expect(parsed?.passed).toBe(true);
     expect(parsed?.diagnostics?.trades).toBe(484);
+    expect(parsed?.diagnostics?.worstTrades[0]).toMatchObject({ maePct: null, mfePct: null });
     expect(parsed?.diagnostics?.exitPolicyCounterfactuals[0]).toMatchObject({
       policy: "ORIGINAL",
       closedTrades: 484,
