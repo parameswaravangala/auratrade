@@ -23,15 +23,14 @@ public final class CandleQualityRepository {
       Instant recordedAt) {
     SqlParameterSource[] params =
         updates.stream()
-            .map(
-                update ->
-                    new MapSqlParameterSource()
-                        .addValue("id", instrumentId)
-                        .addValue("interval", interval.name())
-                        .addValue("source", source)
-                        .addValue("ts", Timestamp.from(update.candle().ts()))
-                        .addValue("volumeComplete", update.volumeComplete())
-                        .addValue("recorded", Timestamp.from(recordedAt)))
+            .map(update ->
+                new MapSqlParameterSource()
+                    .addValue("id", instrumentId)
+                    .addValue("interval", interval.name())
+                    .addValue("source", source)
+                    .addValue("ts", Timestamp.from(update.candle().ts()))
+                    .addValue("volumeComplete", update.volumeComplete())
+                    .addValue("recorded", Timestamp.from(recordedAt)))
             .toArray(SqlParameterSource[]::new);
     batch.batchUpdate(
         """
