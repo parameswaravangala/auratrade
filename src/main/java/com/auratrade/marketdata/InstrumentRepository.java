@@ -194,7 +194,8 @@ public class InstrumentRepository {
               )
             order by c.trading_symbol
             """)
-        .query((rs, row) -> out.put(rs.getString(1), rs.getLong(2)));
+        .query((rs, row) -> out.put(rs.getString(1), rs.getLong(2)))
+        .list();
     return Map.copyOf(out);
   }
 
