@@ -15,7 +15,12 @@ const stateTone: Record<string, string> = {
 };
 
 function time(value: string | null): string {
-  return value ? new Date(value).toLocaleTimeString("en-IN", { hour12: false, timeZone: "Asia/Kolkata" }) : "—";
+  return value
+    ? new Date(value).toLocaleTimeString("en-IN", {
+        hour12: false,
+        timeZone: "Asia/Kolkata",
+      })
+    : "—";
 }
 
 function age(value: string | null): string {
@@ -70,11 +75,18 @@ export function LiveFeedMonitor() {
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="text-sm font-semibold">Candle persistence</div>
               <span className={query.data.persistence.blocked ? "tag tag-r" : "tag tag-a"}>
-                {query.data.persistence.blocked ? "BLOCKED" : query.data.persistence.running ? "RUNNING" : "STOPPED"}
+                {query.data.persistence.blocked
+                  ? "BLOCKED"
+                  : query.data.persistence.running
+                    ? "RUNNING"
+                    : "STOPPED"}
               </span>
             </div>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <Metric label="Queue" value={`${query.data.persistence.queueDepth.toLocaleString("en-IN")} / ${query.data.persistence.queueCapacity.toLocaleString("en-IN")}`} />
+              <Metric
+                label="Queue"
+                value={`${query.data.persistence.queueDepth.toLocaleString("en-IN")} / ${query.data.persistence.queueCapacity.toLocaleString("en-IN")}`}
+              />
               <Metric label="In flight" value={String(query.data.persistence.inFlight)} />
               <Metric label="Persisted" value={query.data.persistence.persistedCount.toLocaleString("en-IN")} />
               <Metric label="Last success" value={age(query.data.persistence.lastPersistedAt)} />
@@ -90,8 +102,8 @@ export function LiveFeedMonitor() {
             )}
           </section>
           <p className="text-xs text-[var(--muted)] lg:col-span-2">
-            Socket connectivity, tick reception and candle persistence are independent health signals.
-            Counters and queue depth are process-local; they reset on application restart.
+            Socket connectivity, tick reception and candle persistence are independent health
+            signals. Counters and queue depth are process-local; they reset on application restart.
             Snapshot observed at {time(query.data.observedAt)}.
           </p>
         </div>
