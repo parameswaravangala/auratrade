@@ -547,8 +547,7 @@ export function useIntradayOpportunityContext(id: number | null) {
 export function useFeedMonitorStatus() {
   return useQuery({
     queryKey: ["marketdata", "feed-status"] as const,
-    queryFn: ({ signal }) =>
-      getJson("/api/v1/marketdata/feed-status", FeedMonitorStatus, { signal }),
+    queryFn: ({ signal }) => getJson("/api/v1/marketdata/feed-status", FeedMonitorStatus, { signal }),
     refetchInterval: 3_000,
     retry: false,
   });
