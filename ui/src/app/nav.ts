@@ -29,7 +29,8 @@ export type NavItem = {
     | "/scanner"
     | "/gates"
     | "/strategy-lab"
-    | "/strategy-create";
+    | "/strategy-create"
+    | "/intelligence-center";
   label: string;
   subtitle: string;
   icon: LucideIcon;
@@ -39,6 +40,7 @@ export type NavItem = {
 /** Every screen in the cockpit (docs/ui/mockup.html). `live` screens use real backend data today. */
 export const NAV: NavItem[] = [
   { to: "/", label: "Command center", subtitle: "systems, data, budget", icon: Activity, live: true },
+  { to: "/intelligence-center", label: "Intelligence Center", subtitle: "market insights and systematic decisions", icon: BrainCircuit, live: false },
   {
     to: "/opportunities",
     label: "Opportunity radar",
