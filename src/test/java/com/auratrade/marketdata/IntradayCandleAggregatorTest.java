@@ -28,9 +28,11 @@ class IntradayCandleAggregatorTest {
 
     aggregator.onTick(tick("2026-12-01T03:47:01Z", 103, 150));
     List<LiveCandleUpdate> minuteFour = aggregator.onTick(tick("2026-12-01T03:48:01Z", 104, 180));
-    LiveCandleUpdate threeMinute = minuteFour.stream()
-        .filter(update -> update.interval() == Interval.MINUTE_3)
-        .findFirst().orElseThrow();
+    LiveCandleUpdate threeMinute =
+        minuteFour.stream()
+            .filter(update -> update.interval() == Interval.MINUTE_3)
+            .findFirst()
+            .orElseThrow();
     assertTrue(threeMinute.completed());
     assertEquals(100.0, threeMinute.candle().open().doubleValue());
     assertEquals(103.0, threeMinute.candle().close().doubleValue());
