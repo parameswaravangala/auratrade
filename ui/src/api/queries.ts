@@ -33,6 +33,8 @@ import {
   SweepReport,
   StrategyLifecycle,
   StrategyLifecycles,
+  IntradayOpportunities,
+  OpportunityContextBundle,
 } from "./schemas";
 
 export const JOBS = ["instrument-master", "eod-candles"] as const;
@@ -506,5 +508,34 @@ export function useDeployStrategyToPaper() {
         },
       ),
     onSuccess: (_data, p) => qc.invalidateQueries({ queryKey: ["strategy-lifecycle", p.strategyId] }),
+  });
+}
+
+
+// ---- Intraday opportunity intelligence ----
+export const keysIntraday = {
+  opportunities: (state?: string) => ["intraday-opportunities", state ?? "ALL"] as const,
+  opportunityContext: (id: number) => ["intraday-opportunity-context", id] as const,
+};
+
+export function useIntradayOpportunities(state?: string) {
+  const suffix = state ? `?state=${encodeURIComponent(state)}&limit=200` : "?limit=200";
+  return useQuery({
+    queryKey: keysIntraday.opportunities(state),
+    queryFn: ({ signal }) =>
+      getJson(`/api/v1/opportunities/intraday${suffix}`, IntradayOpportunities, { signal }),
+    refetchInterval: 5_000,
+    retry: false,
+  });
+}
+
+export function useIntradayOpportunityContext(id: number | null) {
+  return useQuery({
+    queryKey: keysIntraday.opportunityContext(id ?? 0),
+    queryFn: ({ signal }) =>
+      getJson(`/api/v1/opportunities/intraday/${id}/context`, OpportunityContextBundle, { signal }),
+    enabled: id !== null,
+    staleTime: 30_000,
+    retry: false,
   });
 }
