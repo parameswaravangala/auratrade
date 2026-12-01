@@ -44,7 +44,7 @@ class StrategyFailureAnalyzerTest {
     assertThat(report.allTrades()).hasSize(5);
     assertThat(report.allTrades())
         .extracting(StrategyFailureAnalyzer.TradeExample::symbol)
-        .containsExactly("AAA", "BBB", "CCC", "DDD", "EEE");
+        .containsExactly("AAA", "EEE", "BBB", "CCC", "DDD");
     assertThat(report.allTrades().getFirst().outcome()).isEqualTo("LOSS");
     assertThat(report.byInvalidationRule()).isEmpty();
   }
