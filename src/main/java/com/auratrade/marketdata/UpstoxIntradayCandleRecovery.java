@@ -40,12 +40,11 @@ public final class UpstoxIntradayCandleRecovery implements SmartLifecycle {
   private final UpstoxMarketDataFeedClient feed;
   private final RestClient http = RestClient.create();
   private final ScheduledExecutorService scheduler =
-      Executors.newSingleThreadScheduledExecutor(
-          task -> {
-            Thread thread = new Thread(task, "upstox-intraday-recovery");
-            thread.setDaemon(true);
-            return thread;
-          });
+      Executors.newSingleThreadScheduledExecutor(task -> {
+        Thread thread = new Thread(task, "upstox-intraday-recovery");
+        thread.setDaemon(true);
+        return thread;
+      });
 
   public UpstoxIntradayCandleRecovery(
       @Value("${UPSTOX_ACCESS_TOKEN:}") String token,
