@@ -178,10 +178,13 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
 
   private static void sendRequest(WebSocket ws, String method, List<String> keys) {
     String json =
-        "{\"guid\":\"" + UUID.randomUUID()
-            + "\",\"method\":\"" + method
+        "{\"guid\":\""
+            + UUID.randomUUID()
+            + "\",\"method\":\""
+            + method
             + "\",\"data\":{\"mode\":\"full\",\"instrumentKeys\":["
-            + keys.stream().map(k -> "\"" + escapeJson(k) + "\"")
+            + keys.stream()
+                .map(k -> "\"" + escapeJson(k) + "\"")
                 .collect(java.util.stream.Collectors.joining(","))
             + "]}}";
     ws.sendBinary(ByteBuffer.wrap(json.getBytes(StandardCharsets.UTF_8)), true);
@@ -311,8 +314,9 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
         providerKey = new String(map.readBytes(), StandardCharsets.UTF_8);
       } else if ((tag >>> 3) == 2 && (tag & 7) == 2) {
         feed = map.readBytes();
+      } else {
+        map.skip(tag & 7);
       }
-      else map.skip(tag & 7);
     }
     if (providerKey == null || feed == null) return;
     Long instrumentId = subscriptions.get(providerKey);
@@ -320,10 +324,15 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
     TickFields fields = decodeFeed(feed);
     if (fields.price <= 0 || !Double.isFinite(fields.price)) return;
     Instant eventTime = Instant.ofEpochMilli(fields.timestamp > 0 ? fields.timestamp : frameTime);
-    events.publishEvent(new LiveMarketTick(
-        instrumentId, providerKey, eventTime,
-        fields.timestamp > 0 ? eventTime : null, clock.instant(),
-        fields.price, fields.cumulativeVolume));
+    events.publishEvent(
+        new LiveMarketTick(
+            instrumentId,
+            providerKey,
+            eventTime,
+            fields.timestamp > 0 ? eventTime : null,
+            clock.instant(),
+            fields.price,
+            fields.cumulativeVolume));
   }
 
   private TickFields decodeFeed(byte[] bytes) {
@@ -390,9 +399,17 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
   private static final class ProtoReader {
     private final byte[] bytes;
     private int position;
-    ProtoReader(byte[] bytes) { this.bytes = bytes; }
-    boolean hasRemaining() { return position < bytes.length; }
-    int readVarint32() { return (int) readVarint64(); }
+    ProtoReader(byte[] bytes) {
+      this.bytes = bytes;
+    }
+
+    boolean hasRemaining() {
+      return position < bytes.length;
+    }
+
+    int readVarint32() {
+      return (int) readVarint64();
+    }
     long readVarint64() {
       long value = 0;
       for (int shift = 0; shift < 64; shift += 7) {
