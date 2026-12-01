@@ -57,7 +57,10 @@ export function LiveFeedMonitor() {
               <Metric label="Ticks received" value={query.data.feed.receivedTicks.toLocaleString("en-IN")} />
               <Metric label="Avg ticks / sec" value={query.data.feed.averageTicksPerSecond.toFixed(1)} />
               <Metric label="Last tick" value={age(query.data.feed.lastTickAt)} />
-              <Metric label="Ticks last min" value={query.data.feed.ticksLastMinute.toLocaleString("en-IN")} />
+              <Metric
+                label="Ticks last min"
+                value={query.data.feed.ticksLastMinute.toLocaleString("en-IN")}
+              />
               <Metric label="Last frame" value={age(query.data.feed.lastFrameAt)} />
             </div>
             <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-[var(--muted)]">
@@ -88,7 +91,10 @@ export function LiveFeedMonitor() {
                 value={`${query.data.persistence.queueDepth.toLocaleString("en-IN")} / ${query.data.persistence.queueCapacity.toLocaleString("en-IN")}`}
               />
               <Metric label="In flight" value={String(query.data.persistence.inFlight)} />
-              <Metric label="Persisted" value={query.data.persistence.persistedCount.toLocaleString("en-IN")} />
+              <Metric
+                label="Persisted"
+                value={query.data.persistence.persistedCount.toLocaleString("en-IN")}
+              />
               <Metric label="Last success" value={age(query.data.persistence.lastPersistedAt)} />
             </div>
             <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-[var(--muted)]">
