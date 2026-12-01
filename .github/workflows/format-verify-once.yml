@@ -41,6 +41,6 @@ jobs:
           git rm .github/workflows/format-verify-once.yml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add src/main/java/com/auratrade/backtest/ExitPolicyCounterfactualAnalyzer.java src/main/java/com/auratrade/backtest/PlanPortfolioSimulator.java src/main/java/com/auratrade/backtest/GateRunService.java src/main/java/com/auratrade/backtest/StrategyFailureAnalyzer.java src/test/java/com/auratrade/backtest/ExitPolicyCounterfactualAnalyzerTest.java ui/src/api/schemas.ts ui/src/features/strategy-lab/strategy-validation-report.test.ts ui/src/features/strategy-lab/StrategyValidationJob.tsx
+          git add src/main/java/com/auratrade/backtest/ExitPolicyCounterfactualAnalyzer.java src/main/java/com/auratrade/backtest/PlanPortfolioSimulator.java src/main/java/com/auratrade/backtest/GateRunService.java src/main/java/com/auratrade/backtest/StrategyFailureAnalyzer.java src/test/java/com/auratrade/backtest/ExitPolicyCounterfactualAnalyzerTest.java src/test/java/com/auratrade/backtest/PlanPortfolioSimulatorTest.java src/test/java/com/auratrade/backtest/StrategyFailureAnalyzerTest.java ui/src/api/schemas.ts ui/src/features/strategy-lab/strategy-validation-report.test.ts ui/src/features/strategy-lab/StrategyValidationJob.tsx
           git commit -m "style: format exit policy research changes"
           git push origin "HEAD:${GITHUB_REF_NAME}"
