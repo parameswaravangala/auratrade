@@ -226,9 +226,9 @@ describe("approval queue", () => {
 describe("paper portfolio", () => {
   it("shows equity, positions with risk to stop, the journal and the go-live criteria", async () => {
     renderApp("/portfolio");
-    const numbers = await screen.findByLabelText("Account numbers");
+    const numbers = await screen.findByLabelText("Portfolio summary");
     expect(numbers).toHaveTextContent(/\+1\.23%(?!%)/);
-    expect(numbers).toHaveTextContent("at the 2026-11-26 close");
+    expect(numbers).toHaveTextContent("Marked at 2026-11-26 close");
     expect(screen.getByTestId("equity-chart")).toHaveTextContent("3 closes");
     expect(screen.getByRole("link", { name: /2 proposed orders wait/ })).toHaveAttribute(
       "href",
@@ -240,7 +240,11 @@ describe("paper portfolio", () => {
     expect(positions).toHaveTextContent("₹840");
     expect(positions).toHaveTextContent("4 / 120");
 
-    expect(await screen.findByRole("table", { name: "Journal" })).toHaveTextContent("Holding limit");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("tab", { name: "Journal & activity" }));
+    expect(await screen.findByRole("table", { name: "Journal" })).toHaveTextContent("ZETA");
+
+    await user.click(screen.getByRole("tab", { name: "Account rules" }));
     expect(screen.getByLabelText("Account rules")).toHaveTextContent("1.00% of equity");
     expect(screen.getByLabelText("Go-live criteria")).toHaveTextContent("50 closed trades");
   });
@@ -268,7 +272,9 @@ describe("paper portfolio", () => {
         ]),
       ),
     );
+    const user = userEvent.setup();
     renderApp("/portfolio");
+    await user.click(await screen.findByRole("tab", { name: "Signal evidence" }));
     const evidence = await screen.findByRole("table", { name: "Signal-time evidence" });
     expect(evidence).toHaveTextContent("ohlcv-v1");
     expect(evidence).toHaveTextContent("62.4");

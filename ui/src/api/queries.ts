@@ -20,6 +20,7 @@ import {
   LlmResult,
   PaperAccounts,
   PaperAccountView,
+  PaperLiveValuation,
   PaperOrder,
   PaperOrders,
   PaperTrades,
@@ -278,6 +279,18 @@ export function usePaperAccount(id: number | undefined) {
     queryFn: ({ signal }) => getJson(`${PAPER}/accounts/${String(id)}`, PaperAccountView, { signal }),
     enabled: id !== undefined,
     refetchInterval: 60_000,
+  });
+}
+
+/** Live mark-to-market for held instruments, refreshed independently of the slower paper ledger. */
+export function usePaperLiveValuation(id: number | undefined) {
+  return useQuery({
+    queryKey: ["paper", "live-valuation", id ?? 0] as const,
+    queryFn: ({ signal }) =>
+      getJson(`${PAPER}/accounts/${String(id)}/live-valuation`, PaperLiveValuation, { signal }),
+    enabled: id !== undefined,
+    refetchInterval: 2_000,
+    retry: false,
   });
 }
 
