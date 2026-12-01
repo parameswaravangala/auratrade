@@ -71,6 +71,12 @@ auratrade:
         # Live feed is opt-in; requires UPSTOX_ACCESS_TOKEN. Subscription universe is supplied by
         # the application after the NIFTY 500 constituent set has been loaded and validated.
         enabled: false
+    persistence:
+      queue-capacity: 20000
+      batch-size: 250
+    upstox:
+      recovery:
+        enabled: true
     candles:
       # Which provider consumers read candles from (ADR 0016). Development uses Upstox;
       # production sets it explicitly (see application-prod.yml).
