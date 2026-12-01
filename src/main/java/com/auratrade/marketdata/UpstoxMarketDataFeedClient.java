@@ -399,6 +399,7 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
   private static final class ProtoReader {
     private final byte[] bytes;
     private int position;
+
     ProtoReader(byte[] bytes) {
       this.bytes = bytes;
     }
@@ -410,6 +411,7 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
     int readVarint32() {
       return (int) readVarint64();
     }
+
     long readVarint64() {
       long value = 0;
       for (int shift = 0; shift < 64; shift += 7) {
@@ -422,6 +424,7 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
       }
       throw new IllegalArgumentException("Invalid protobuf varint");
     }
+
     long readFixed64() {
       if (position + 8 > bytes.length) {
         throw new IllegalArgumentException("Truncated protobuf fixed64");
@@ -430,6 +433,7 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
       for (int i = 0; i < 8; i++) value |= (long) (bytes[position++] & 0xff) << (8 * i);
       return value;
     }
+
     byte[] readBytes() {
       int length = readVarint32();
       if (length < 0 || position + length > bytes.length) {
@@ -439,6 +443,7 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
       position += length;
       return value;
     }
+
     void skip(int wire) {
       switch (wire) {
         case 0 -> readVarint64();
