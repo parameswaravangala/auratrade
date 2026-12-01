@@ -35,6 +35,9 @@ class LiveCandlePersistenceWorkerTest {
     assertEquals(100, worker.queueDepth());
     assertEquals(1, worker.overflowCount());
     assertEquals(1, gaps.size());
+    assertEquals("DEGRADED", worker.health().getStatus().getCode());
+    gaps.clear(142);
+    assertEquals("UP", worker.health().getStatus().getCode());
   }
 
   @Test
