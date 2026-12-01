@@ -24,6 +24,13 @@ const strategies = [
 ];
 const sectors = [{name:"Banking",v:"+2.4%",w:82},{name:"Capital Goods",v:"+1.8%",w:65},{name:"Energy",v:"+1.2%",w:44},{name:"Pharma",v:"+0.9%",w:38},{name:"Automobiles",v:"+0.7%",w:28},{name:"IT",v:"-0.3%",w:14},{name:"FMCG",v:"-0.4%",w:12},{name:"Realty",v:"-0.5%",w:10}];
 const prompts = ["Why is Reliance ranked #1?","Show strongest sectors today","What changed in the market?","Compare strategy performance","Find almost-qualified stocks","Summarize today’s earnings"];
+const engineMetrics = [
+  { n: "500", t: "Stocks Scanned", p: "100%", c: "mint", icon: <CircleDollarSign size={18} /> },
+  { n: "42", t: "Qualified Opportunities", p: "8.4%", c: "orange", icon: <UsersRound size={18} /> },
+  { n: "18", t: "High Conviction", p: "3.6%", c: "purple", icon: <Rocket size={18} /> },
+  { n: "6", t: "New Breakouts", p: "1.2%", c: "mint", icon: <ChartNoAxesCombined size={18} /> },
+  { n: "4", t: "Earnings Catalysts", p: "0.8%", c: "blue", icon: <CalendarDays size={18} /> },
+];
 
 function Sparkline({ tone = "mint", line = "0,12 12,10 24,11 36,5 48,8 60,3 72,5 84,0 96,2 108,-4 120,-6 132,-8 144,-11 156,-14" }: { tone?: string; line?: string }) {
   const color = tone === "purple" ? "#a78bfa" : tone === "blue" ? "#20a7ff" : "#00e4b0";
@@ -87,7 +94,7 @@ export function IntelligenceCenter() {
       <section className="ic-overview">
         <article className="ic-panel ic-regime"><div className="ic-panel-head"><b>MARKET REGIME <CircleHelp size={13}/></b><span className="ic-live"><i/> Live</span></div><h2>BULLISH</h2><div className="ic-confidence"><span>Confidence</span><div><b>87%</b><div className="ic-bars"><i/><i/><i/><i/><i/></div></div></div><div className="ic-regime-bottom"><Ring value={87}/><ul>{["NIFTY above 20 EMA","NIFTY above 50 EMA","Market breadth expansion","Strong sector participation","Volatility under control"].map(t=><li key={t}><CheckCircle2 size={14}/>{t}</li>)}</ul></div></article>
         <article className="ic-panel ic-story"><div className="ic-bull" role="img" aria-label="Blue neon charging bull illustration"/><div className="ic-story-copy"><div className="ic-story-top"><b>Today’s Market Story</b><span>AI Generated</span><ArrowRight size={15}/></div><h2>Strength Broadens as<br/>Financials Lead the Next Leg</h2><p>Capital is rotating into Banking and Capital Goods, with strong breadth and rising breakout participation. Relative strength leaders remain concentrated in Financials and Industrials. Volatility remains moderate, but tomorrow’s RBI policy announcement could introduce short-term uncertainty.</p><div className="ic-story-tags"><span>♧ Banking</span><span>♨ Capital Goods</span><span>✓ Positive Breadth</span><span className="warn">♙ RBI Event Tomorrow</span></div></div></article>
-        <article className="ic-panel ic-engine"><div className="ic-panel-head"><b>OPPORTUNITY ENGINE <CircleHelp size={13}/></b><span className="ic-live"><i/> Live</span></div>{[{n:"500",t:"Stocks Scanned",p:"100%",c:"mint",icon:CircleDollarSign},{n:"42",t:"Qualified Opportunities",p:"8.4%",c:"orange",icon:UsersRound},{n:"18",t:"High Conviction",p:"3.6%",c:"purple",icon:Rocket},{n:"6",t:"New Breakouts",p:"1.2%",c:"mint",icon:ChartNoAxesCombined},{n:"4",t:"Earnings Catalysts",p:"0.8%",c:"blue",icon:CalendarDays}].map(x=><div className="ic-engine-row" key={x.t}><IconTile tone={x.c}><x.icon size={18}/></IconTile><div><b>{x.n}</b><small>{x.t}</small></div><div className="ic-progress"><small>{x.p}</small><i><span style={{width:x.p}}/></i></div></div>)}</article>
+        <article className="ic-panel ic-engine"><div className="ic-panel-head"><b>OPPORTUNITY ENGINE <CircleHelp size={13}/></b><span className="ic-live"><i/> Live</span></div>{engineMetrics.map((x)=><div className="ic-engine-row" key={x.t}><IconTile tone={x.c}>{x.icon}</IconTile><div><b>{x.n}</b><small>{x.t}</small></div><div className="ic-progress"><small>{x.p}</small><i><span style={{width:x.p}}/></i></div></div>)}</article>
         <article className="ic-panel ic-indices"><div className="ic-panel-head"><b>KEY INDICES</b><ChevronRight size={15}/></div>{[{n:"NIFTY 50",v:"24,379.60",p:"+1.24%"},{n:"BANKNIFTY",v:"52,341.20",p:"+1.08%"},{n:"NIFTY MIDCAP 100",v:"57,221.45",p:"+0.82%"},{n:"NIFTY SMALLCAP 100",v:"18,412.30",p:"+0.76%"}].map(x=><div className="ic-index" key={x.n}><small>{x.n}</small><div><b>{x.v}</b><em>{x.p}</em></div><Sparkline/></div>)}</article>
       </section>
       <section className="ic-middle">
