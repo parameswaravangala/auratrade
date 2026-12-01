@@ -4,7 +4,8 @@ import type { IntradayOpportunity, OpportunityContextBundle } from "@/api/schema
 import { Panel } from "@/components/Panel";
 import { Empty, ErrorState, Loading } from "@/components/States";
 
-const money = (value: number) => new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(value);
+const money = (value: number) =>
+  new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(value);
 const time = (value: string) =>
   new Intl.DateTimeFormat("en-IN", {
     dateStyle: "medium",
@@ -28,7 +29,14 @@ export function OpportunityRadar() {
         aside="Refreshes every 5 seconds"
       >
         <div className="flex flex-wrap items-center gap-2 p-3">
-          {["ALL", "DISCOVERED", "QUALIFIED", "CONFIRMED", "INVALIDATED", "EXPIRED"].map((item) => (
+          {[
+            "ALL",
+            "DISCOVERED",
+            "QUALIFIED",
+            "CONFIRMED",
+            "INVALIDATED",
+            "EXPIRED",
+          ].map((item) => (
             <button
               key={item}
               type="button"
@@ -97,8 +105,9 @@ export function OpportunityRadar() {
         </Panel>
       )}
       <p className="m-0 px-1 text-xs text-tx3">
-        Research candidates only. Scores are signal-engine scores, not probabilities or buy recommendations.
-        Missing or stale evidence is shown explicitly; no paper order is created from this screen.
+        Research candidates only. Scores are signal-engine scores, not probabilities or buy
+        recommendations. Missing or stale evidence is shown explicitly; no paper order is created
+        from this screen.
       </p>
     </div>
   );
@@ -175,7 +184,13 @@ function EvidenceView({ bundle }: { bundle: OpportunityContextBundle }) {
   );
 }
 
-function ContextCard({ title, result }: { title: string; result: OpportunityContextBundle["sector"] }) {
+function ContextCard({
+  title,
+  result,
+}: {
+  title: string;
+  result: OpportunityContextBundle["sector"];
+}) {
   return (
     <section className="min-w-0 rounded-xl border border-line p-3">
       <div className="flex items-center justify-between gap-2">
