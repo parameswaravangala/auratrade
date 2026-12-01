@@ -166,6 +166,54 @@ describe("parseGateReport", () => {
     expect(parsed?.diagnostics).toEqual(diagnostics);
   });
 
+  it("preserves diagnostics from legacy persisted reports without matched counterfactual fields", () => {
+    const legacyDiagnostics = {
+      trades: 484,
+      winners: 128,
+      losers: 356,
+      winRate: 128 / 484,
+      totalNet: -216827.6593699271,
+      expectancy: -447.9910317560477,
+      profitFactor: 0.7789531949290874,
+      topFiveWinnerSharePct: 11.80291228173329,
+      byExitReason: [],
+      byHoldingPeriod: [],
+      worstTrades: [],
+      bestTrades: [],
+      interpretationLimits: ["Descriptive only"],
+      exitPolicyCounterfactuals: [
+        {
+          policy: "ORIGINAL",
+          description: "Original plan",
+          eligibleSignals: 2548,
+          closedTrades: 484,
+          winners: 128,
+          winRate: 128 / 484,
+          totalNet: -216827.6593699271,
+          expectancy: -447.9910317560477,
+          profitFactor: 0.7789531949290874,
+          maxDrawdownPct: 31.3610197290308,
+          oosStartEquity: 864926.1960625789,
+          finalEquity: 652513.0687806519,
+          averageOpenPositions: 3.617131062951496,
+          maxOpenPositions: 5,
+          openAtEnd: 3,
+        },
+      ],
+    };
+
+    const parsed = parseGateReport({ ...report, diagnostics: legacyDiagnostics });
+
+    expect(parsed).not.toBeNull();
+    expect(parsed?.passed).toBe(true);
+    expect(parsed?.diagnostics?.trades).toBe(484);
+    expect(parsed?.diagnostics?.exitPolicyCounterfactuals[0]).toMatchObject({
+      policy: "ORIGINAL",
+      closedTrades: 484,
+      maxOpenPositions: 5,
+    });
+  });
+
   it("does not treat an unknown result as an approved report", () => {
     expect(parseGateReport({ passed: true, note: "not a gate report" })).toBeNull();
   });
