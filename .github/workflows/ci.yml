@@ -62,10 +62,6 @@ jobs:
           cache-dependency-path: ui/package-lock.json
       - name: Install
         run: npm ci
-      - name: Temporary formatter diagnostic
-        run: |
-          npx prettier --write src/api/queries.ts src/features/command-center/LiveFeedMonitor.tsx src/features/opportunities/OpportunityRadar.tsx
-          git diff -- src/api/queries.ts src/features/command-center/LiveFeedMonitor.tsx src/features/opportunities/OpportunityRadar.tsx
       - name: Format, lint, type-check, test, build
         run: npm run check
 
