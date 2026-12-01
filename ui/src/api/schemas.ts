@@ -408,7 +408,6 @@ export const PaperLiveValuation = z.object({
 });
 export type PaperLiveValuation = z.infer<typeof PaperLiveValuation>;
 
-
 /** com.auratrade.paperbroker.PaperRepository.Trade, a closed round trip in the journal. */
 export const PaperTrade = z.object({
   id: z.number(),
