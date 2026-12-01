@@ -91,9 +91,11 @@ public class MarketIntelligenceIngestionService {
                 insert into market_intelligence_source_document
                   (source_name, external_id, canonical_url, title, published_at, source_seen_at,
                    source_available_at, licence_name, licence_url, content_hash, raw_payload,
-                   normalized_text, ingestion_status)
+                   normalized_text, ingestion_status, quarantine_reason)
                 values (:source, :externalId, :url, :title, :published, :seen, :available,
-                        :licence, :licenceUrl, :hash, cast(:payload as jsonb), :normalized, 'NORMALIZED')
+                        :licence, :licenceUrl, :hash, cast(:payload as jsonb), :normalized,
+                        case when :available is null then 'QUARANTINED' else 'NORMALIZED' end,
+                        case when :available is null then 'Source availability timestamp is unknown' end)
                 on conflict (source_name, external_id, content_hash) do nothing
                 returning id
                 """)
@@ -156,10 +158,12 @@ public class MarketIntelligenceIngestionService {
                 """
                 insert into market_intelligence_event
                   (source_document_id, event_type, materiality, subject_name, resolution_status,
-                   instrument_id, resolution_evidence, facts, event_at, published_at, source_available_at)
+                   instrument_id, resolution_evidence, facts, event_at, published_at, source_available_at,
+                   interpretation_status)
                 values (:sourceId, :eventType, :materiality, :subject, :resolution, :instrument,
                         jsonb_build_object('outcome',:outcome,'detail',:detail),
-                        cast(:facts as jsonb), :eventAt, :published, :available)
+                        cast(:facts as jsonb), :eventAt, :published, :available,
+                        case when :available is null then 'QUARANTINED' else 'NOT_REQUESTED' end)
                 on conflict (source_document_id, subject_name) do nothing
                 returning id
                 """)
