@@ -134,6 +134,7 @@ describe("parseGateReport", () => {
         matchedExpectancy: -30,
         matchedProfitFactor: 0.75,
       }],
+      allTrades: [],
       worstTrades: [{
         symbol: "AAA",
         entryDate: "2025-01-02",
