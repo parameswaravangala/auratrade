@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,6 +40,8 @@ public final class LiveCandlePersistenceWorker implements SmartLifecycle, Health
   private final AtomicLong persisted = new AtomicLong();
   private final AtomicLong failures = new AtomicLong();
   private final AtomicLong overflows = new AtomicLong();
+  private final AtomicInteger inFlight = new AtomicInteger();
+  private final AtomicBoolean persistenceBlocked = new AtomicBoolean();
   private volatile Thread worker;
 
   public LiveCandlePersistenceWorker(
@@ -86,7 +89,9 @@ public final class LiveCandlePersistenceWorker implements SmartLifecycle, Health
         List<LiveCandleUpdate> batch = new ArrayList<>(batchSize);
         batch.add(first);
         queue.drainTo(batch, batchSize - 1);
+        inFlight.set(batch.size());
         persistWithRetry(batch);
+        if (!persistenceBlocked.get()) inFlight.set(0);
       } catch (InterruptedException interrupted) {
         if (!running.get()) break;
       }
@@ -116,9 +121,11 @@ public final class LiveCandlePersistenceWorker implements SmartLifecycle, Health
           quality.upsert(key.instrumentId(), key.interval(), SOURCE, values, recordedAt);
         });
         persisted.addAndGet(batch.size());
+        persistenceBlocked.set(false);
         return;
       } catch (RuntimeException failure) {
         failures.incrementAndGet();
+        persistenceBlocked.set(true);
         log.error(
             "Unable to persist {} completed live candles; retrying same batch in {} ms",
             batch.size(),
@@ -200,12 +207,17 @@ public final class LiveCandlePersistenceWorker implements SmartLifecycle, Health
     return overflows.get();
   }
 
+  public int inFlightCount() {
+    return inFlight.get();
+  }
+
   @Override
   public Health health() {
-    if (overflows.get() > 0 || failures.get() > 0 || gaps.size() > 0) {
+    if (persistenceBlocked.get() || gaps.size() > 0 || queue.remainingCapacity() == 0) {
       return Health.status("DEGRADED")
           .withDetail("queueDepth", queue.size())
           .withDetail("queueCapacity", queueCapacity())
+          .withDetail("inFlight", inFlight.get())
           .withDetail("persisted", persisted.get())
           .withDetail("failures", failures.get())
           .withDetail("overflows", overflows.get())
