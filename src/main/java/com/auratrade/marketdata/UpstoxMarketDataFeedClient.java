@@ -98,7 +98,8 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
     subscriptions.clear();
     instrumentIdsByProviderKey.forEach((key, id) -> {
       if (key == null || key.isBlank() || id == null || id <= 0) {
-        throw new IllegalArgumentException("Subscription key and positive instrument id are required");
+        throw new IllegalArgumentException(
+            "Subscription key and positive instrument id are required");
       }
       subscriptions.put(key, id);
     });
@@ -116,7 +117,8 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
       return;
     }
     if (accessToken.isBlank()) {
-      log.warn("Upstox live feed enabled but UPSTOX_ACCESS_TOKEN is not configured; feed remains stopped");
+      log.warn(
+          "Upstox live feed enabled but UPSTOX_ACCESS_TOKEN is not configured; feed remains stopped");
       return;
     }
     if (running.compareAndSet(false, true)) connect();
@@ -159,7 +161,8 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
             .body(JsonNode.class);
     JsonNode uri = response == null ? null : response.path("data").path("authorized_redirect_uri");
     if (uri == null || !uri.isTextual() || !uri.asText().startsWith("wss://")) {
-      throw new IllegalStateException("Upstox authorization response did not contain a wss redirect URI");
+      throw new IllegalStateException(
+          "Upstox authorization response did not contain a wss redirect URI");
     }
     return URI.create(uri.asText());
   }
@@ -189,7 +192,9 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
   }
 
   private void scheduleReconnect() {
-    if (running.get()) reconnect.schedule(this::connect, RECONNECT_DELAY.toMillis(), TimeUnit.MILLISECONDS);
+    if (running.get()) {
+      reconnect.schedule(this::connect, RECONNECT_DELAY.toMillis(), TimeUnit.MILLISECONDS);
+    }
   }
 
   @Override
@@ -286,7 +291,9 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
     byte[] feed = null;
     while (map.hasRemaining()) {
       int tag = map.readVarint32();
-      if ((tag >>> 3) == 1 && (tag & 7) == 2) providerKey = new String(map.readBytes(), StandardCharsets.UTF_8);
+      if ((tag >>> 3) == 1 && (tag & 7) == 2) {
+        providerKey = new String(map.readBytes(), StandardCharsets.UTF_8);
+      }
       else if ((tag >>> 3) == 2 && (tag & 7) == 2) feed = map.readBytes();
       else map.skip(tag & 7);
     }
@@ -326,7 +333,9 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
                 while (marketFeed.hasRemaining()) {
                   int marketTag = marketFeed.readVarint32();
                   if ((marketTag >>> 3) == 1 && (marketTag & 7) == 2) ltpc = marketFeed.readBytes();
-                  else if ((marketTag >>> 3) == 6 && (marketTag & 7) == 0) cumulativeVolume = marketFeed.readVarint64();
+                  else if ((marketTag >>> 3) == 6 && (marketTag & 7) == 0) {
+                    cumulativeVolume = marketFeed.readVarint64();
+                  }
                   else marketFeed.skip(marketTag & 7);
                 }
               } else {
@@ -369,7 +378,9 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
     long readVarint64() {
       long value = 0;
       for (int shift = 0; shift < 64; shift += 7) {
-        if (position >= bytes.length) throw new IllegalArgumentException("Truncated protobuf varint");
+        if (position >= bytes.length) {
+          throw new IllegalArgumentException("Truncated protobuf varint");
+        }
         int b = bytes[position++] & 0xff;
         value |= (long) (b & 0x7f) << shift;
         if ((b & 0x80) == 0) return value;
@@ -377,14 +388,18 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
       throw new IllegalArgumentException("Invalid protobuf varint");
     }
     long readFixed64() {
-      if (position + 8 > bytes.length) throw new IllegalArgumentException("Truncated protobuf fixed64");
+      if (position + 8 > bytes.length) {
+        throw new IllegalArgumentException("Truncated protobuf fixed64");
+      }
       long value = 0;
       for (int i = 0; i < 8; i++) value |= (long) (bytes[position++] & 0xff) << (8 * i);
       return value;
     }
     byte[] readBytes() {
       int length = readVarint32();
-      if (length < 0 || position + length > bytes.length) throw new IllegalArgumentException("Invalid protobuf length");
+      if (length < 0 || position + length > bytes.length) {
+        throw new IllegalArgumentException("Invalid protobuf length");
+      }
       byte[] value = java.util.Arrays.copyOfRange(bytes, position, position + length);
       position += length;
       return value;
@@ -392,9 +407,25 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
     void skip(int wire) {
       switch (wire) {
         case 0 -> readVarint64();
-        case 1 -> { if (position + 8 > bytes.length) throw new IllegalArgumentException("Truncated fixed64"); position += 8; }
-        case 2 -> { int length = readVarint32(); if (length < 0 || position + length > bytes.length) throw new IllegalArgumentException("Invalid length"); position += length; }
-        case 5 -> { if (position + 4 > bytes.length) throw new IllegalArgumentException("Truncated fixed32"); position += 4; }
+        case 1 -> {
+          if (position + 8 > bytes.length) {
+            throw new IllegalArgumentException("Truncated fixed64");
+          }
+          position += 8;
+        }
+        case 2 -> {
+          int length = readVarint32();
+          if (length < 0 || position + length > bytes.length) {
+            throw new IllegalArgumentException("Invalid length");
+          }
+          position += length;
+        }
+        case 5 -> {
+          if (position + 4 > bytes.length) {
+            throw new IllegalArgumentException("Truncated fixed32");
+          }
+          position += 4;
+        }
         default -> throw new IllegalArgumentException("Unsupported protobuf wire type " + wire);
       }
     }
