@@ -607,6 +607,11 @@ type TradeExample = {
   actualRiskPerShare?: number | null;
   stopDistancePct?: number | null;
   netRealizedR?: number | null;
+  entryType?: string | null;
+  entryTriggerPrice?: number | null;
+  maxEntryPrice?: number | null;
+  stopReason?: string | null;
+  plannedRewardRisk?: number | null;
   signalFeatures?: {
     version: string;
     asOf: string;
@@ -642,7 +647,7 @@ function TradeLedger({ rows }: { rows: TradeExample[] }) {
         <table className="w-full min-w-[1480px] text-[10px]">
           <thead className="bg-s2/50 text-left text-tx3">
             <tr>
-              {["Symbol","Signal date","Entry date","Entry","Qty","Stop","Stop distance","Stop / ATR","MAE","MFE","Net P&L","Net R","Exit","Hold","Score","Return 20d","Return 60d","RSI","Volume x","ATR %","20DMA extension","50DMA extension","52w high distance","NIFTY 20d","Relative strength","NIFTY regime","Post exit +5s / +10s / +15s"].map((label) => (
+              {["Symbol","Signal date","Entry date","Entry type","Entry","Trigger / max","Qty","Stop","Stop reason","Stop distance","Stop / ATR","Planned R:R","MAE","MFE","Net P&L","Net R","Exit","Hold","Score","Return 20d","Return 60d","RSI","Volume x","ATR %","20DMA extension","50DMA extension","52w high distance","NIFTY 20d","Relative strength","NIFTY regime","Post exit +5s / +10s / +15s"].map((label) => (
                 <th key={label} className="p-2 font-normal">{label}</th>
               ))}
             </tr>
@@ -653,11 +658,15 @@ function TradeLedger({ rows }: { rows: TradeExample[] }) {
                 <td className="p-2 font-medium text-tx">{trade.symbol}</td>
                 <td className="num p-2">{trade.signalDate}</td>
                 <td className="num p-2">{trade.entryDate}</td>
+                <td className="p-2">{trade.entryType ?? "—"}</td>
                 <td className="num p-2">{trade.entryPrice.toFixed(2)}</td>
+                <td className="num p-2">{trade.entryTriggerPrice != null && trade.maxEntryPrice != null ? `${trade.entryTriggerPrice.toFixed(2)} / ${trade.maxEntryPrice.toFixed(2)}` : "—"}</td>
                 <td className="num p-2">{trade.quantity}</td>
                 <td className="num p-2">{trade.plannedStopPrice?.toFixed(2) ?? "—"}</td>
+                <td className="p-2">{trade.stopReason ?? "—"}</td>
                 <td className="num p-2">{trade.stopDistancePct != null ? `${trade.stopDistancePct.toFixed(2)}%` : "—"}</td>
                 <td className="num p-2">{trade.stopDistancePct != null && trade.signalFeatures?.atrPct14 != null && trade.signalFeatures.atrPct14 > 0 ? `${((trade.stopDistancePct / 100) / trade.signalFeatures.atrPct14).toFixed(2)}x` : "—"}</td>
+                <td className="num p-2">{trade.plannedRewardRisk != null ? `${trade.plannedRewardRisk.toFixed(2)}R` : "—"}</td>
                 <td className="num p-2 text-dn">{trade.maePct != null ? `${trade.maePct.toFixed(2)}%` : "—"}</td>
                 <td className="num p-2 text-up">{trade.mfePct != null ? `${trade.mfePct.toFixed(2)}%` : "—"}</td>
                 <td className={clsx("num p-2", trade.netPnl < 0 ? "text-dn" : "text-up")}>{money(trade.netPnl)}</td>
