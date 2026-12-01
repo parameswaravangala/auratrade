@@ -37,9 +37,17 @@ public class IntradayOpportunityService {
     repository.save(signal, session, clock.instant());
   }
 
+  public List<IntradayOpportunityRepository.TransitionAudit> transitions(long id) {
+    if (repository.findById(id).isEmpty()) throw new IllegalArgumentException("no opportunity " + id);
+    return repository.transitions(id);
+  }
+
   public List<IntradayOpportunityRepository.Opportunity> list(String state, int limit) {
     if (limit < 1 || limit > 500) throw new IllegalArgumentException("limit must be between 1 and 500");
-    return repository.findAll(normalizeState(state), limit);
+    String normalized = normalizeState(state);
+    if (normalized != null && !TRANSITIONS.containsKey(normalized))
+      throw new IllegalArgumentException("unknown opportunity state " + normalized);
+    return repository.findAll(normalized, limit);
   }
 
   @Transactional
