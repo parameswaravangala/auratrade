@@ -49,10 +49,9 @@ public final class MarketRegime {
    */
   public static Optional<Snapshot> classify(List<BigDecimal> closes) {
     return MarketRegimeClassifier.classify(closes)
-        .map(
-            snapshot ->
-                new Snapshot(
-                    Regime.valueOf(snapshot.regime().name()), snapshot.score(), snapshot.evidence()));
+        .map(snapshot ->
+            new Snapshot(
+                Regime.valueOf(snapshot.regime().name()), snapshot.score(), snapshot.evidence()));
   }
 
   /**
