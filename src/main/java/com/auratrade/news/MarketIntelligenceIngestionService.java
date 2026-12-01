@@ -94,7 +94,7 @@ public class MarketIntelligenceIngestionService {
                    normalized_text, ingestion_status, quarantine_reason)
                 values (:source, :externalId, :url, :title, :published, :seen, :available,
                         :licence, :licenceUrl, :hash, cast(:payload as jsonb), :normalized,
-                        case when :available is null then 'QUARANTINED' else 'NORMALIZED' end,
+                        case when cast(:available as timestamptz) is null then 'QUARANTINED' else 'NORMALIZED' end,
                         case when :available is null then 'Source availability timestamp is unknown' end)
                 on conflict (source_name, external_id, content_hash) do nothing
                 returning id
