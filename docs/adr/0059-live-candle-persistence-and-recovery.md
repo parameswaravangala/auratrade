@@ -14,6 +14,7 @@ Introduce a bounded ArrayBlockingQueue between candle events and JDBC persistenc
 - queue capacity and batch size are configurable (auratrade.marketdata.persistence.queue-capacity, auratrade.marketdata.persistence.batch-size);
 - a single background worker drains bounded batches and groups them by instrument and interval;
 - batches are idempotently upserted into the existing candle table with source UPSTOX_LIVE;
+- per-candle quality metadata is stored separately in candle_quality; volume completeness is explicit, and a missing quality row means unknown rather than complete;
 - a failed in-flight batch is retained and retried with exponential backoff (250 ms to 30 seconds);
 - queue saturation never blocks the publisher: the overflow counter increments and the instrument is marked for REST reconciliation;
 - /actuator/health reports a degraded health status when failures, overflow or outstanding gaps exist.
@@ -24,6 +25,7 @@ A gap registry records instruments requiring reconciliation. On every WebSocket 
 
 - REST reconciliation is authoritative for current-session 1-minute OHLCV. It repairs candle rows after a disconnect, restart, queue overflow, or database recovery.
 - It intentionally excludes the currently forming minute.
+- REST-recovered volume is marked complete; streamed volume remains incomplete when the cumulative-volume baseline was unavailable or reset.
 - Derived 3m/5m/15m/30m bars are not rebuilt by this initial recovery service; that is follow-up work.
 - Queue overflow is observable and triggers repair; the live feed callback does not wait for REST.
 - A prolonged database outage can fill the bounded queue. New events then create explicit gap markers; the recovery worker repairs the affected instrument's 1m series after service recovery.
