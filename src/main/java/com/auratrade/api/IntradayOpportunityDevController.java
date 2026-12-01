@@ -43,7 +43,12 @@ class IntradayOpportunityDevController {
   @PostMapping("/{id}/transition")
   IntradayOpportunityRepository.Opportunity transition(
       @PathVariable long id, @RequestBody Transition request) {
-    return service.transition(id, request.expectedState(), request.targetState(), request.by(), request.note());
+    return service.transition(
+        id,
+        request.expectedState(),
+        request.targetState(),
+        request.by(),
+        request.note());
   }
 
   @ExceptionHandler(IllegalArgumentException.class)
