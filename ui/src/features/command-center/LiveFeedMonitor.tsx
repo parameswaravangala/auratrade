@@ -140,9 +140,10 @@ export function LiveFeedMonitor() {
             )}
           </section>
           <p className="text-xs text-[var(--muted)] lg:col-span-2">
-            Socket connectivity, tick reception and candle persistence are independent health signals.
-            Counters and queue depth are process-local; they reset on application restart. Snapshot observed
-            at {time(query.data.observedAt)}.
+            Socket connectivity, tick reception and candle persistence are
+            independent health signals. Counters and queue depth are process-local;
+            they reset on application restart. Snapshot observed at{" "}
+            {time(query.data.observedAt)}.
           </p>
         </div>
       )}
