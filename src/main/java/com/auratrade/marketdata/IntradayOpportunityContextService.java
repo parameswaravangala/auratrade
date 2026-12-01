@@ -100,7 +100,7 @@ public class IntradayOpportunityContextService {
         null,
         null,
         "No provider has at least "
-            + MarketRegime.MIN_HISTORY
+            + MarketRegimeClassifier.MIN_HISTORY
             + " NIFTY 50 daily closes as of "
             + asOf,
         null,
