@@ -27,7 +27,8 @@ class IntradayOpportunityServiceTest {
     when(repository.findById(7L)).thenReturn(Optional.of(opportunity));
     IntradayOpportunityService service = new IntradayOpportunityService(repository, clock);
 
-    var result = service.transition(7L, "discovered", "qualified", " reviewer ", "setup valid");
+    var result =
+        service.transition(7L, "discovered", "qualified", " reviewer ", "setup valid");
 
     assertEquals("QUALIFIED", result.state());
     verify(repository).transition(7L, "DISCOVERED", "QUALIFIED", "reviewer", "setup valid", NOW);
@@ -41,7 +42,9 @@ class IntradayOpportunityServiceTest {
 
     assertThrows(
         IllegalArgumentException.class,
-        () -> service.transition(7L, "DISCOVERED", "CONFIRMED", "reviewer", "direct confirm"));
+        () ->
+            service.transition(
+                7L, "DISCOVERED", "CONFIRMED", "reviewer", "direct confirm"));
     org.mockito.Mockito.verifyNoInteractions(repository);
   }
 
@@ -71,8 +74,22 @@ class IntradayOpportunityServiceTest {
 
   private static IntradayOpportunityRepository.Opportunity opportunity(String state) {
     return new IntradayOpportunityRepository.Opportunity(
-        7L, 42L, "ABC", "Example Ltd", IntradaySignal.Type.OPENING_RANGE_BREAKOUT,
-        NOW, LocalDate.of(2026, 12, 1), BigDecimal.valueOf(101), BigDecimal.valueOf(100),
-        BigDecimal.valueOf(100), BigDecimal.valueOf(2), 80, "breakout", state, 1L, NOW, NOW);
+        7L,
+        42L,
+        "ABC",
+        "Example Ltd",
+        IntradaySignal.Type.OPENING_RANGE_BREAKOUT,
+        NOW,
+        LocalDate.of(2026, 12, 1),
+        BigDecimal.valueOf(101),
+        BigDecimal.valueOf(100),
+        BigDecimal.valueOf(100),
+        BigDecimal.valueOf(2),
+        80,
+        "breakout",
+        state,
+        1L,
+        NOW,
+        NOW);
   }
 }
