@@ -29,6 +29,8 @@ export function Shell() {
     };
   }, []);
 
+  if (path === "/intelligence-center") return <Outlet />;
+
   return (
     <>
       <Aura />
