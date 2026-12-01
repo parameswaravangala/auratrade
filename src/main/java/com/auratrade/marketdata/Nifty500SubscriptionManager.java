@@ -2,12 +2,15 @@ package com.auratrade.marketdata;
 
 import java.io.IOException;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.context.event.EventListener;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import com.auratrade.platform.time.MarketZones;
 
 /**
  * Maintains the NIFTY 500 constituent snapshot and maps its ISINs to active Upstox NSE_EQ keys.
@@ -39,7 +42,7 @@ public final class Nifty500SubscriptionManager {
 
   /** Downloads the authoritative list, atomically persists it, then replaces the live key set. */
   public synchronized RefreshResult refresh() {
-    var members;
+    List<Nifty500ConstituentFeed.Constituent> members;
     try {
       members = feed.fetch();
     } catch (IOException error) {
@@ -50,7 +53,7 @@ public final class Nifty500SubscriptionManager {
       return lastResult;
     }
 
-    LocalDate asOf = LocalDate.now(clock);
+    LocalDate asOf = LocalDate.now(clock.withZone(MarketZones.IST));
     transactions.executeWithoutResult(
         status -> instruments.replaceNifty500Constituents(members, asOf, clock.instant()));
 
@@ -75,6 +78,11 @@ public final class Nifty500SubscriptionManager {
     log.info("NIFTY 500 subscriptions reconciled: {} constituents, {} mapped, {} unmapped",
         members.size(), desired.size(), unmapped);
     return lastResult;
+  }
+
+  @EventListener(ApplicationReadyEvent.class)
+  public void initializeAfterStartup() {
+    refresh();
   }
 
   public RefreshResult status() {
