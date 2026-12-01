@@ -12,8 +12,8 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * In-memory 1m candle aggregation with derived 3m, 5m, 15m and 30m bars.
- * State is isolated per instrument; no database, network or blocking work runs on the tick path.
+ * In-memory 1m candle aggregation with derived 3m, 5m, 15m and 30m bars. State is isolated per
+ * instrument; no database, network or blocking work runs on the tick path.
  */
 public final class IntradayCandleAggregator {
 
@@ -32,7 +32,8 @@ public final class IntradayCandleAggregator {
 
     int minuteOffset = (int) Duration.between(OPEN, time).toMinutes();
     Instant minuteStart =
-        local.toLocalDate()
+        local
+            .toLocalDate()
             .atTime(OPEN)
             .plusMinutes(minuteOffset)
             .atZone(MarketZones.IST)
@@ -108,11 +109,7 @@ public final class IntradayCandleAggregator {
           Candle completed = state.minute.toCandle();
           updates.add(
               new LiveCandleUpdate(
-                  entry.getKey(),
-                  Interval.MINUTE_1,
-                  completed,
-                  true,
-                  state.minute.volumeComplete));
+                  entry.getKey(), Interval.MINUTE_1, completed, true, state.minute.volumeComplete));
           appendDerived(entry.getKey(), state, completed, state.minute.volumeComplete, updates);
           state.minute = null;
         }
@@ -149,8 +146,7 @@ public final class IntradayCandleAggregator {
     for (Interval interval : DERIVED) {
       int width = Math.toIntExact(interval.duration().toMinutes());
       var local = minute.ts().atZone(MarketZones.IST);
-      Instant sessionOpen =
-          local.toLocalDate().atTime(OPEN).atZone(MarketZones.IST).toInstant();
+      Instant sessionOpen = local.toLocalDate().atTime(OPEN).atZone(MarketZones.IST).toInstant();
       int offset = (int) Duration.between(sessionOpen, minute.ts()).toMinutes();
       int bucket = offset / width;
       Instant start = sessionOpen.plus(Duration.ofMinutes((long) bucket * width));
@@ -167,8 +163,7 @@ public final class IntradayCandleAggregator {
         bar.add(minute, volumeComplete);
       }
       if (bar.minuteCount == width && bar.contiguous) {
-        updates.add(
-            new LiveCandleUpdate(id, interval, bar.toCandle(), true, bar.volumeComplete));
+        updates.add(new LiveCandleUpdate(id, interval, bar.toCandle(), true, bar.volumeComplete));
         state.derived.remove(interval);
       }
     }
