@@ -596,7 +596,7 @@ const SignalFeatureSnapshot = z.object({
 });
 const FailureTradeExample = z.object({
   symbol: z.string(),
-  signalDate: isoDate,
+  signalDate: isoDate.optional(),
   entryDate: isoDate,
   entryPrice: dec.optional(),
   quantity: z.number().int().optional(),
