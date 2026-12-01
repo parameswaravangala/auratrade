@@ -12,7 +12,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Maintains the NIFTY 500 snapshot and maps ISINs to active Upstox keys.
- * Failed NSE downloads retain the last-known-good snapshot.
+ *
+ * <p>Retains the last-known-good snapshot when NSE is unavailable.
  */
 public final class Nifty500SubscriptionManager {
   private static final Logger log = LoggerFactory.getLogger(Nifty500SubscriptionManager.class);
@@ -70,15 +71,13 @@ public final class Nifty500SubscriptionManager {
               constituentCount,
               clock.instant(),
               detail);
-      log.warn(
-          "NIFTY 500 has {} constituents but no active Upstox mappings", constituentCount);
+      log.warn("NIFTY 500 has {} constituents but no active Upstox mappings", constituentCount);
       return lastResult;
     }
 
     liveFeed.replaceSubscriptions(desired);
     int unmapped = Math.max(0, constituentCount - desired.size());
-    String state =
-        sourceStale ? "SOURCE_STALE" : unmapped == 0 ? "READY" : "PARTIALLY_MAPPED";
+    String state = sourceStale ? "SOURCE_STALE" : unmapped == 0 ? "READY" : "PARTIALLY_MAPPED";
     String detail =
         sourceStale
             ? "Using last-known-good NSE constituent snapshot"
