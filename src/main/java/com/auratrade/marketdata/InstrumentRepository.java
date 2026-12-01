@@ -199,6 +199,13 @@ public class InstrumentRepository {
     return Map.copyOf(out);
   }
 
+  public int nifty500ConstituentCount() {
+    return jdbc.sql(
+            "select count(*) from index_constituent where index_code = 'NIFTY500'")
+        .query(Integer.class)
+        .single();
+  }
+
   public record Nifty500MappingCounts(long constituents, long mapped) {}
 
   public Nifty500MappingCounts nifty500MappingCounts() {
