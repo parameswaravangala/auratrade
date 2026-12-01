@@ -23,6 +23,7 @@ import org.springframework.stereotype.Component;
 public final class IntradaySignalEngine {
   private static final LocalTime OPEN = LocalTime.of(9, 15);
   private static final LocalTime OPENING_RANGE_END = LocalTime.of(9, 30);
+  private static final int OPENING_RANGE_MINUTES = 15;
   private static final int VOLUME_LOOKBACK = 20;
   private static final double ORB_VOLUME_MULTIPLE = 1.8;
   private static final double VWAP_RECLAIM_VOLUME_MULTIPLE = 1.2;
@@ -52,6 +53,14 @@ public final class IntradaySignalEngine {
       state.lastCandleTime = candle.time;
 
       if (time.isBefore(OPENING_RANGE_END)) {
+        if (state.openingRangeBars == 0) {
+          state.openingRangeContiguous = time.equals(OPEN);
+        } else {
+          state.openingRangeContiguous &=
+              candle.time.equals(state.lastOpeningRangeTime.plusSeconds(60));
+        }
+        state.openingRangeBars++;
+        state.lastOpeningRangeTime = candle.time;
         state.openingRangeHigh = Math.max(state.openingRangeHigh, candle.high);
         state.openingRangeLow = Math.min(state.openingRangeLow, candle.low);
       }
@@ -72,7 +81,9 @@ public final class IntradaySignalEngine {
               : 0.0;
 
       if (update.volumeComplete() && averageVolume > 0 && time.compareTo(OPENING_RANGE_END) >= 0) {
-        if (!state.emitted.contains(IntradaySignal.Type.OPENING_RANGE_BREAKOUT)
+        if (state.openingRangeBars == OPENING_RANGE_MINUTES
+            && state.openingRangeContiguous
+            && !state.emitted.contains(IntradaySignal.Type.OPENING_RANGE_BREAKOUT)
             && candle.close > state.openingRangeHigh
             && candle.close > currentVwap
             && volumeRatio >= ORB_VOLUME_MULTIPLE) {
@@ -160,6 +171,9 @@ public final class IntradaySignalEngine {
     private java.time.Instant lastCandleTime;
     private double openingRangeHigh = Double.NEGATIVE_INFINITY;
     private double openingRangeLow = Double.POSITIVE_INFINITY;
+    private int openingRangeBars;
+    private boolean openingRangeContiguous;
+    private java.time.Instant lastOpeningRangeTime;
     private double priceVolume;
     private long totalVolume;
     private double previousClose;
@@ -172,6 +186,9 @@ public final class IntradaySignalEngine {
       lastCandleTime = null;
       openingRangeHigh = Double.NEGATIVE_INFINITY;
       openingRangeLow = Double.POSITIVE_INFINITY;
+      openingRangeBars = 0;
+      openingRangeContiguous = false;
+      lastOpeningRangeTime = null;
       priceVolume = 0;
       totalVolume = 0;
       previousClose = 0;
