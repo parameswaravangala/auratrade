@@ -14,7 +14,8 @@ public class DatabaseDiagnosticsService {
 
   public record DatabaseIdentity(String database, String user, String serverVersion) {}
 
-  public record MigrationStatus(int appliedMigrations, String latestVersion, String latestDescription) {}
+  public record MigrationStatus(
+      int appliedMigrations, String latestVersion, String latestDescription) {}
 
   public record CandleCoverage(
       String interval,
@@ -71,8 +72,7 @@ public class DatabaseDiagnosticsService {
                 """)
             .query(
                 (rs, row) ->
-                    new MigrationStatus(
-                        rs.getInt(1), rs.getString(2), rs.getString(3)))
+                    new MigrationStatus(rs.getInt(1), rs.getString(2), rs.getString(3)))
             .single();
 
     List<CandleCoverage> candles =
@@ -139,7 +139,7 @@ public class DatabaseDiagnosticsService {
             count("paper_order", "paper_order"),
             count("paper_trade", "paper_trade"));
 
-    return new Report( clock.instant(), identity, migrations, candles, indexes, counts);
+    return new Report(clock.instant(), identity, migrations, candles, indexes, counts);
   }
 
   private TableCount count(String label, String table) {
