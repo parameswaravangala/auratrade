@@ -4,8 +4,7 @@ import type { IntradayOpportunity, OpportunityContextBundle } from "@/api/schema
 import { Panel } from "@/components/Panel";
 import { Empty, ErrorState, Loading } from "@/components/States";
 
-const money = (value: number) =>
-  new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(value);
+const money = (value: number) => new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(value);
 const time = (value: string) =>
   new Intl.DateTimeFormat("en-IN", {
     dateStyle: "medium",
@@ -29,23 +28,16 @@ export function OpportunityRadar() {
         aside="Refreshes every 5 seconds"
       >
         <div className="flex flex-wrap items-center gap-2 p-3">
-          {[
-            "ALL",
-            "DISCOVERED",
-            "QUALIFIED",
-            "CONFIRMED",
-            "INVALIDATED",
-            "EXPIRED",
-          ].map((item) => (
+          {["ALL", "DISCOVERED", "QUALIFIED", "CONFIRMED", "INVALIDATED", "EXPIRED"].map((item) => (
             <button
               key={item}
               type="button"
               aria-pressed={state === item}
-              onClick={() => setState(item)}
+              onClick={() => {
+                setState(item);
+              }}
               className={`rounded-lg border px-3 py-1.5 text-xs transition ${
-                state === item
-                  ? "border-a/50 bg-a/10 text-a"
-                  : "border-line text-tx2 hover:bg-s2"
+                state === item ? "border-a/50 bg-a/10 text-a" : "border-line text-tx2 hover:bg-s2"
               }`}
             >
               {item === "ALL" ? "All states" : item.replaceAll("_", " ")}
@@ -53,7 +45,14 @@ export function OpportunityRadar() {
           ))}
         </div>
         {list.isPending && <Loading label="Loading intraday opportunities" />}
-        {list.error && <ErrorState error={list.error} onRetry={() => { void list.refetch(); }} />}
+        {list.error && (
+          <ErrorState
+            error={list.error}
+            onRetry={() => {
+              void list.refetch();
+            }}
+          />
+        )}
         {list.data && list.data.length === 0 && (
           <Empty title="No intraday opportunities yet">
             Signals will appear here when the live candle engine detects a setup.
@@ -78,7 +77,9 @@ export function OpportunityRadar() {
                     key={item.id}
                     item={item}
                     active={selected === item.id}
-                    onSelect={() => setSelected(item.id)}
+                    onSelect={() => {
+                      setSelected(item.id);
+                    }}
                   />
                 ))}
               </tbody>
@@ -104,16 +105,20 @@ export function OpportunityRadar() {
             </p>
             {context.isPending && <Loading label="Loading point-in-time evidence" />}
             {context.error && (
-              <ErrorState error={context.error} onRetry={() => { void context.refetch(); }} />
+              <ErrorState
+                error={context.error}
+                onRetry={() => {
+                  void context.refetch();
+                }}
+              />
             )}
             {context.data && <EvidenceView bundle={context.data} />}
           </div>
         </Panel>
       )}
       <p className="m-0 px-1 text-xs text-tx3">
-        Research candidates only. Scores are signal-engine scores, not probabilities or buy
-        recommendations. Missing or stale evidence is shown explicitly; no paper order is created
-        from this screen.
+        Research candidates only. Scores are signal-engine scores, not probabilities or buy recommendations.
+        Missing or stale evidence is shown explicitly; no paper order is created from this screen.
       </p>
     </div>
   );
@@ -190,13 +195,7 @@ function EvidenceView({ bundle }: { bundle: OpportunityContextBundle }) {
   );
 }
 
-function ContextCard({
-  title,
-  result,
-}: {
-  title: string;
-  result: OpportunityContextBundle["sector"];
-}) {
+function ContextCard({ title, result }: { title: string; result: OpportunityContextBundle["sector"] }) {
   return (
     <section className="min-w-0 rounded-xl border border-line p-3">
       <div className="flex items-center justify-between gap-2">
@@ -223,9 +222,7 @@ function ContextCard({
               <p className="m-0 mt-1 text-[11px] text-tx3">
                 Available {time(evidence.sourceAvailableAt)} · revision {evidence.revision}
               </p>
-              <pre
-                className="mt-2 max-h-36 overflow-auto whitespace-pre-wrap break-words text-[11px] text-tx2"
-              >
+              <pre className="mt-2 max-h-36 overflow-auto whitespace-pre-wrap break-words text-[11px] text-tx2">
                 {pretty(evidence.payloadJson)}
               </pre>
             </div>
