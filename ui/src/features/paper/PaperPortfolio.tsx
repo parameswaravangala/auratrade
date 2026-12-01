@@ -525,7 +525,6 @@ function Overview({ view, valuation }: { view: PaperAccountView; valuation?: Pap
   const valuationLabel = valuation
     ? `${valuation.freshQuotes}/${valuation.positions} fresh quotes · ${valuationStatus}`
     : "Waiting for live quote valuation";
-  const days = view.equity.map((point) => ({ ...point, benchmark: null }));
 
   return (
     <div className="grid gap-4 px-4 pt-4 pb-4">
@@ -665,17 +664,6 @@ function Overview({ view, valuation }: { view: PaperAccountView; valuation?: Pap
           {view.proposed.length} proposed {view.proposed.length === 1 ? "order waits" : "orders wait"} for
           your decision →
         </Link>
-      )}
-      {days.length >= 2 && (
-        <div className="rounded-xl border border-line bg-s2/20 px-3 pt-3 pb-2">
-          <div className="mb-2 flex items-center justify-between">
-            <h3 className="m-0 text-xs font-semibold text-tx">Portfolio equity curve</h3>
-            <span className="text-[10px] text-tx3">{days.length} sessions</span>
-          </div>
-          <div className="h-[210px]">
-            <EquityChart days={days} />
-          </div>
-        </div>
       )}
     </div>
   );
