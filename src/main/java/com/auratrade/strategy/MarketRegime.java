@@ -36,7 +36,6 @@ public final class MarketRegime {
   /** The longest average used (200 sessions) plus the 10-session slope. */
   public static final int MIN_HISTORY = MarketRegimeClassifier.MIN_HISTORY;
 
-  private static final int SLOPE_SESSIONS = 10;
   private static final BigDecimal NOT_BEARISH = new BigDecimal("0.5");
 
   /** The regime on one session. {@code score} is 1 for bullish, 0.5 for sideways, 0 for bearish. */
