@@ -635,8 +635,8 @@ function TradeLedger({ rows }: { rows: TradeExample[] }) {
                 <td className="num p-2">{trade.entryPrice.toFixed(2)}</td>
                 <td className="num p-2">{trade.quantity}</td>
                 <td className="num p-2">{trade.plannedStopPrice?.toFixed(2) ?? "—"}</td>
-                <td className="num p-2">{trade.stopDistancePct != null ? `${(trade.stopDistancePct * 100).toFixed(2)}%` : "—"}</td>
-                <td className="num p-2">{trade.stopDistancePct != null && trade.signalFeatures?.atrPct14 != null && trade.signalFeatures.atrPct14 > 0 ? `${(trade.stopDistancePct / trade.signalFeatures.atrPct14).toFixed(2)}x` : "—"}</td>
+                <td className="num p-2">{trade.stopDistancePct != null ? `${trade.stopDistancePct.toFixed(2)}%` : "—"}</td>
+                <td className="num p-2">{trade.stopDistancePct != null && trade.signalFeatures?.atrPct14 != null && trade.signalFeatures.atrPct14 > 0 ? `${((trade.stopDistancePct / 100) / trade.signalFeatures.atrPct14).toFixed(2)}x` : "—"}</td>
                 <td className="num p-2 text-dn">{trade.maePct != null ? `${trade.maePct.toFixed(2)}%` : "—"}</td>
                 <td className="num p-2 text-up">{trade.mfePct != null ? `${trade.mfePct.toFixed(2)}%` : "—"}</td>
                 <td className={clsx("num p-2", trade.netPnl < 0 ? "text-dn" : "text-up")}>{money(trade.netPnl)}</td>
