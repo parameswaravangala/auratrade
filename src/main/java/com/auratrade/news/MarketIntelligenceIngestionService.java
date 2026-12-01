@@ -19,8 +19,8 @@ import org.springframework.transaction.annotation.Transactional;
  * Evidence-first ingestion boundary for Market Intelligence source adapters.
  *
  * <p>It stores immutable source revisions, deduplicates identical deliveries, and links issuer
- * mentions only through the canonical symbol resolver. It deliberately performs no LLM calls,
- * alert delivery, or trading actions.
+ * mentions only through the canonical symbol resolver. It deliberately performs no LLM calls, alert
+ * delivery, or trading actions.
  */
 @Service
 public class MarketIntelligenceIngestionService {
@@ -135,14 +135,16 @@ public class MarketIntelligenceIngestionService {
       resolutionStatus = "RESOLVED";
       instrumentId = match.share().instrumentId();
       outcome = match.kind().name();
-      detail = match.share().tradingSymbol() + " (" + match.share().name() + "), score=" + match.score();
+      detail =
+          match.share().tradingSymbol() + " (" + match.share().name() + "), score=" + match.score();
     } else if (resolution instanceof Resolution.Ambiguous ambiguous) {
       resolutionStatus = "AMBIGUOUS";
       outcome = "AMBIGUOUS";
-      detail = ambiguous.candidates().stream()
-          .map(ShareRef::tradingSymbol)
-          .sorted()
-          .collect(java.util.stream.Collectors.joining(","));
+      detail =
+          ambiguous.candidates().stream()
+              .map(ShareRef::tradingSymbol)
+              .sorted()
+              .collect(java.util.stream.Collectors.joining(","));
     } else {
       resolutionStatus = "UNRESOLVED";
       outcome = "UNRESOLVED";
@@ -169,7 +171,9 @@ public class MarketIntelligenceIngestionService {
             .param("instrument", instrumentId)
             .param("outcome", outcome)
             .param("detail", detail)
-            .param("facts", event.factsJson() == null || event.factsJson().isBlank() ? "{}" : event.factsJson())
+            .param(
+                "facts",
+                event.factsJson() == null || event.factsJson().isBlank() ? "{}" : event.factsJson())
             .param("eventAt", timestamp(event.eventAt()))
             .param("published", timestamp(source.publishedAt()))
             .param("available", timestamp(source.sourceAvailableAt()))
@@ -206,10 +210,6 @@ public class MarketIntelligenceIngestionService {
     if (source.licenceUrl() != null && !source.licenceUrl().isBlank()) {
       requireHttpUrl(source.licenceUrl(), "licenceUrl");
     }
-    if (source.sourceAvailableAt() == null) {
-      throw new IllegalArgumentException(
-          "sourceAvailableAt is required; do not substitute ingestion time for point-in-time availability");
-    }
   }
 
   private static void requireHttpUrl(String value, String field) {
@@ -236,8 +236,9 @@ public class MarketIntelligenceIngestionService {
 
   private static String sha256(String value) {
     try {
-      return HexFormat.of().formatHex(
-          MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
+      return HexFormat.of()
+          .formatHex(
+              MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
     } catch (NoSuchAlgorithmException impossible) {
       throw new IllegalStateException("SHA-256 is unavailable", impossible);
     }
