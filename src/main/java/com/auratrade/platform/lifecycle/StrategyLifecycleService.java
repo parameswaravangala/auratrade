@@ -155,8 +155,7 @@ public class StrategyLifecycleService {
         .orElseThrow(() -> new IllegalArgumentException("Unknown strategy lifecycle " + id));
   }
 
-  private static Lifecycle lifecycle(java.sql.ResultSet rs, int n)
-      throws java.sql.SQLException {
+  private static Lifecycle lifecycle(java.sql.ResultSet rs, int n) throws java.sql.SQLException {
     return new Lifecycle(
         rs.getObject(1, UUID.class),
         rs.getString(2),
