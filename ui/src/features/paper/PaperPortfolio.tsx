@@ -528,10 +528,18 @@ function Overview({
   const cashPct = s.equity > 0 ? (a.cash / s.equity) * 100 : 0;
   const investedPct = s.equity > 0 ? (invested / s.equity) * 100 : 0;
   const riskPct = a.initialCapital > 0 ? (openRisk / a.initialCapital) * 100 : 0;
-  const riskBarWidth = `${Math.max(0, Math.min(100, riskPct / Math.max(a.riskPerTrade * 100, 1) * 100))}%`;
-  const allocationLabel = `Cash ${cashPct.toFixed(1)} percent; deployed ${investedPct.toFixed(1)} percent`;
+  const riskBarPercent = Math.max(
+    0,
+    Math.min(100, (riskPct / Math.max(a.riskPerTrade * 100, 1)) * 100),
+  );
+  const riskBarWidth = `${riskBarPercent}%`;
+  const allocationLabel = [
+    `Cash ${cashPct.toFixed(1)} percent`,
+    `deployed ${investedPct.toFixed(1)} percent`,
+  ].join("; ");
+  const valuationStatus = valuation?.status.replaceAll("_", " ");
   const valuationLabel = valuation
-    ? `${valuation.freshQuotes}/${valuation.positions} fresh quotes · ${valuation.status.replaceAll("_", " ")}`
+    ? `${valuation.freshQuotes}/${valuation.positions} fresh quotes · ${valuationStatus}`
     : "Waiting for live quote valuation";
   const days = view.equity.map((point) => ({ ...point, benchmark: null }));
 
