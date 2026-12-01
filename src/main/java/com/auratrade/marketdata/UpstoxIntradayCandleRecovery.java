@@ -73,9 +73,7 @@ public final class UpstoxIntradayCandleRecovery implements SmartLifecycle {
 
   private void recoverSafely() {
     if (!feed.isRunning() || gaps.size() == 0) return;
-    gaps.snapshot().stream()
-        .limit(MAX_INSTRUMENTS_PER_CYCLE)
-        .forEach(this::recoverInstrument);
+    gaps.snapshot().stream().limit(MAX_INSTRUMENTS_PER_CYCLE).forEach(this::recoverInstrument);
   }
 
   private void recoverInstrument(long instrumentId) {
@@ -88,7 +86,8 @@ public final class UpstoxIntradayCandleRecovery implements SmartLifecycle {
       String encodedKey = UriUtils.encodePathSegment(providerKey, StandardCharsets.UTF_8);
       JsonNode response =
           http.get()
-              .uri(URI.create(
+              .uri(
+              URI.create(
                   "https://api.upstox.com/v3/historical-candle/intraday/"
                       + encodedKey
                       + "/minutes/1"))
@@ -100,7 +99,10 @@ public final class UpstoxIntradayCandleRecovery implements SmartLifecycle {
       if (rows == null || !rows.isArray() || rows.isEmpty()) return;
 
       Instant currentMinute =
-          clock.instant().atZone(MarketZones.IST).truncatedTo(java.time.temporal.ChronoUnit.MINUTES)
+          clock
+              .instant()
+              .atZone(MarketZones.IST)
+              .truncatedTo(java.time.temporal.ChronoUnit.MINUTES)
               .toInstant();
       List<Candle> recovered = new ArrayList<>();
       for (JsonNode row : rows) {
