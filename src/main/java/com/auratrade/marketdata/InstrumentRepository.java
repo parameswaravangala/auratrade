@@ -167,7 +167,10 @@ public class InstrumentRepository {
                     .addValue("symbol", c.symbol())
                     .addValue("company", c.companyName())
                     .addValue("snapshotDate", sourceAsOf)
-                    .addValue("loadedAt", OffsetDateTime.ofInstant(loadedAt, ZoneOffset.UTC), java.sql.Types.TIMESTAMP_WITH_TIMEZONE))
+                    .addValue(
+                        "loadedAt",
+                        OffsetDateTime.ofInstant(loadedAt, ZoneOffset.UTC),
+                        java.sql.Types.TIMESTAMP_WITH_TIMEZONE))
             .toArray(SqlParameterSource[]::new);
     batch.batchUpdate(
         """
