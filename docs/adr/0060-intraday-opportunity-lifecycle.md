@@ -34,3 +34,4 @@ human-approval workflow and must not be triggered by an intraday signal.
   explicitly human-approved opportunities and pass existing account risk controls.
 - Sector, institutional, fundamental, news and market-regime context are not yet attached.
 - Observed VWAP remains feed-derived and approximate; relative volume is not time-of-day adjusted.
+- Transition audit reads are exposed separately from the current opportunity state.
