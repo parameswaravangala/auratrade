@@ -63,6 +63,8 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
   private final AtomicBoolean running = new AtomicBoolean();
   private final AtomicBoolean connecting = new AtomicBoolean();
   private final AtomicLong receivedTicks = new AtomicLong();
+  private final long[] tickBucketSeconds = new long[60];
+  private final long[] tickBucketCounts = new long[60];
   private volatile Instant lastConnectedAt;
   private volatile Instant lastDisconnectedAt;
   private volatile Instant lastTickAt;
@@ -79,6 +81,7 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
       Clock clock,
       ApplicationEventPublisher events,
       MarketDataGapRegistry gaps) {
+    java.util.Arrays.fill(tickBucketSeconds, -1L);
     this.accessToken = accessToken == null ? "" : accessToken.trim();
     this.enabled = enabled;
     this.clock = clock;
@@ -104,15 +107,18 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
     else if (running.get() && lastReconnectAt != null) state = "RECONNECTING";
     else if (lastError != null) state = "ERROR";
     else state = "DISCONNECTED";
+    TickRate rate = tickRate();
     return new FeedStatus(
         enabled, !accessToken.isBlank(), running.get(), connecting.get(), connected, state,
-        subscriptions.size(), receivedTicks.get(), lastConnectedAt, lastDisconnectedAt,
-        lastFrameAt, lastTickAt, lastReconnectAt, lastError, clock.instant());
+        subscriptions.size(), receivedTicks.get(), rate.ticksLastMinute(), rate.averagePerSecond(),
+        lastConnectedAt, lastDisconnectedAt, lastFrameAt, lastTickAt, lastReconnectAt,
+        lastError, clock.instant());
   }
 
   public record FeedStatus(
       boolean enabled, boolean configured, boolean running, boolean connecting, boolean connected,
-      String state, int activeSubscriptions, long receivedTicks, Instant lastConnectedAt,
+      String state, int activeSubscriptions, long receivedTicks, long ticksLastMinute,
+      double averageTicksPerSecond, Instant lastConnectedAt,
       Instant lastDisconnectedAt, Instant lastFrameAt, Instant lastTickAt, Instant lastReconnectAt,
       String lastError, Instant observedAt) {}
 
@@ -382,7 +388,9 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
             fields.price,
             fields.cumulativeVolume));
     receivedTicks.incrementAndGet();
-    lastTickAt = clock.instant();
+    Instant receivedAt = clock.instant();
+    lastTickAt = receivedAt;
+    recordTick(receivedAt);
   }
 
   private TickFields decodeFeed(byte[] bytes) {
@@ -442,6 +450,29 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
     }
     return new TickFields(price, timestamp, cumulativeVolume < 0 ? null : cumulativeVolume);
   }
+
+  private synchronized void recordTick(Instant at) {
+    long second = at.getEpochSecond();
+    int slot = Math.floorMod(second, tickBucketSeconds.length);
+    if (tickBucketSeconds[slot] != second) {
+      tickBucketSeconds[slot] = second;
+      tickBucketCounts[slot] = 0;
+    }
+    tickBucketCounts[slot]++;
+  }
+
+  private synchronized TickRate tickRate() {
+    long now = clock.instant().getEpochSecond();
+    long count = 0;
+    for (int i = 0; i < tickBucketSeconds.length; i++) {
+      if (tickBucketSeconds[i] >= now - 59 && tickBucketSeconds[i] <= now) {
+        count += tickBucketCounts[i];
+      }
+    }
+    return new TickRate(count, count / 60.0);
+  }
+
+  private record TickRate(long ticksLastMinute, double averagePerSecond) {}
 
   private static String safeError(Throwable error) {
     return safeText(error == null ? "Unknown error" : error.getClass().getSimpleName() + ": " + error.getMessage());
