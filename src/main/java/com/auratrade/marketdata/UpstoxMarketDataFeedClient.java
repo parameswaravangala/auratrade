@@ -50,6 +50,7 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
   private final boolean enabled;
   private final Clock clock;
   private final ApplicationEventPublisher events;
+  private final MarketDataGapRegistry gaps;
   private final HttpClient http;
   private final RestClient rest;
   private final ScheduledExecutorService reconnect =
@@ -68,13 +69,24 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
       @Value("${UPSTOX_ACCESS_TOKEN:}") String accessToken,
       @Value("${auratrade.marketdata.upstox.stream.enabled:false}") boolean enabled,
       Clock clock,
-      ApplicationEventPublisher events) {
+      ApplicationEventPublisher events,
+      MarketDataGapRegistry gaps) {
     this.accessToken = accessToken == null ? "" : accessToken.trim();
     this.enabled = enabled;
     this.clock = clock;
     this.events = events;
+    this.gaps = gaps;
     this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
     this.rest = RestClient.create();
+  }
+
+  /** Returns the provider key currently mapped to an AuraTrade instrument. */
+  public String providerKey(long instrumentId) {
+    return subscriptions.entrySet().stream()
+        .filter(entry -> entry.getValue() == instrumentId)
+        .map(Map.Entry::getKey)
+        .findFirst()
+        .orElse(null);
   }
 
   /** Atomically replaces the desired subscription set. Keys are Upstox instrument keys. */
@@ -231,6 +243,7 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
       sentSubscriptions = Set.of();
       connecting.set(false);
       if (running.get()) {
+        gaps.markAll(subscriptions.values());
         log.warn("Upstox feed closed: status={}, reason={}", statusCode, reason);
         scheduleReconnect();
       }
@@ -242,6 +255,7 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
       socket.compareAndSet(webSocket, null);
       sentSubscriptions = Set.of();
       connecting.set(false);
+      gaps.markAll(subscriptions.values());
       log.warn("Upstox feed socket error: {}", error.toString());
       scheduleReconnect();
     }
