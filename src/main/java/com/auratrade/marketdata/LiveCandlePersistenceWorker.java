@@ -95,13 +95,14 @@ public final class LiveCandlePersistenceWorker implements SmartLifecycle, Health
       try {
         Map<SeriesKey, List<Candle>> grouped = new LinkedHashMap<>();
         for (LiveCandleUpdate update : batch) {
-          grouped.computeIfAbsent(
-                  new SeriesKey(update.instrumentId(), update.interval()), ignored -> new ArrayList<>())
+          grouped
+              .computeIfAbsent(
+                  new SeriesKey(update.instrumentId(), update.interval()),
+                  ignored -> new ArrayList<>())
               .add(update.candle());
         }
-        grouped.forEach(
-            (key, values) ->
-                candles.upsert(key.instrumentId(), key.interval(), SOURCE, values, clock.instant()));
+        grouped.forEach((key, values) ->
+            candles.upsert(key.instrumentId(), key.interval(), SOURCE, values, clock.instant()));
         persisted.addAndGet(batch.size());
         return;
       } catch (RuntimeException failure) {
@@ -146,16 +147,46 @@ public final class LiveCandlePersistenceWorker implements SmartLifecycle, Health
     }
   }
 
-  @Override public void stop(Runnable callback) { stop(); callback.run(); }
-  @Override public boolean isRunning() { return running.get(); }
-  @Override public boolean isAutoStartup() { return true; }
-  @Override public int getPhase() { return Integer.MAX_VALUE - 100; }
+  @Override
+  public void stop(Runnable callback) {
+    stop();
+    callback.run();
+  }
 
-  public int queueDepth() { return queue.size(); }
-  public int queueCapacity() { return queue.size() + queue.remainingCapacity(); }
-  public long persistedCount() { return persisted.get(); }
-  public long failureCount() { return failures.get(); }
-  public long overflowCount() { return overflows.get(); }
+  @Override
+  public boolean isRunning() {
+    return running.get();
+  }
+
+  @Override
+  public boolean isAutoStartup() {
+    return true;
+  }
+
+  @Override
+  public int getPhase() {
+    return Integer.MAX_VALUE - 100;
+  }
+
+  public int queueDepth() {
+    return queue.size();
+  }
+
+  public int queueCapacity() {
+    return queue.size() + queue.remainingCapacity();
+  }
+
+  public long persistedCount() {
+    return persisted.get();
+  }
+
+  public long failureCount() {
+    return failures.get();
+  }
+
+  public long overflowCount() {
+    return overflows.get();
+  }
 
   @Override
   public Health health() {
