@@ -42,7 +42,11 @@ export function OpportunityRadar() {
               type="button"
               aria-pressed={state === item}
               onClick={() => setState(item)}
-              className={`rounded-lg border px-3 py-1.5 text-xs transition ${state === item ? "border-a/50 bg-a/10 text-a" : "border-line text-tx2 hover:bg-s2"}`}
+              className={`rounded-lg border px-3 py-1.5 text-xs transition ${
+                state === item
+                  ? "border-a/50 bg-a/10 text-a"
+                  : "border-line text-tx2 hover:bg-s2"
+              }`}
             >
               {item === "ALL" ? "All states" : item.replaceAll("_", " ")}
             </button>
@@ -99,7 +103,9 @@ export function OpportunityRadar() {
               {selectedOpportunity.rationale}
             </p>
             {context.isPending && <Loading label="Loading point-in-time evidence" />}
-            {context.error && <ErrorState error={context.error} onRetry={() => { void context.refetch(); }} />}
+            {context.error && (
+              <ErrorState error={context.error} onRetry={() => { void context.refetch(); }} />
+            )}
             {context.data && <EvidenceView bundle={context.data} />}
           </div>
         </Panel>
