@@ -1,12 +1,12 @@
 import { getRouteApi, Link } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useState, type ReactNode } from "react";
-import { useFeedMonitorStatus, useIntradayOpportunities, usePaperAccount, usePaperAccounts, usePaperOrders, usePaperSignalSnapshots, usePaperTrades } from "@/api/queries";
+import { useFeedMonitorStatus, useIntradayOpportunities, usePaperAccount, usePaperAccounts, usePaperOrders, usePaperSignalSnapshots, usePaperTrades, usePaperLiveValuation } from "@/api/queries";
 import type { FeedMonitorStatus, IntradayOpportunity, PaperAccount, PaperAccountView, PaperOrder, PaperSignalSnapshot, PaperTrade } from "@/api/schemas";
 import { Panel } from "@/components/Panel";
 import { Empty, ErrorState, Loading } from "@/components/States";
 import { EquityChart } from "@/features/playbooks/EquityChart";
-import { formatInt, formatPrice, formatSigned } from "@/lib/format";
+import { formatDuration, formatInt, formatPrice, formatSigned } from "@/lib/format";
 import { ORDER_REASON, riskToStop, summarise } from "@/lib/paper";
 import { label, screenTitle } from "@/lib/playbook";
 import { pickAccount } from "./account";
@@ -27,6 +27,7 @@ export function PaperPortfolio() {
   const orders = usePaperOrders(account?.id);
   const opportunities = useIntradayOpportunities();
   const feed = useFeedMonitorStatus();
+  const liveValuation = usePaperLiveValuation(account?.id);
   const [tab, setTab] = useState<"overview" | "activity" | "evidence" | "rules">("overview");
 
   if (accounts.isPending) return <Loading label="Loading paper accounts" />;
@@ -69,13 +70,13 @@ export function PaperPortfolio() {
         <Panel title="Portfolio overview"><ErrorState error={view.error} onRetry={() => void view.refetch()} /></Panel>
       ) : (
         <Panel title="Portfolio overview" badge={<span className="tag tag-w">paper · no broker</span>}>
-          <Overview view={view.data} />
+          <Overview view={view.data} valuation={liveValuation.data} />
         </Panel>
       )}
 
       <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(340px,0.85fr)]">
         <Panel title="Open positions" aside={view.data ? `${String(view.data.positions.length)} / ${String(account.maxPositions)} slots` : undefined}>
-          {view.isPending ? <Loading label="Loading positions" /> : view.isError ? <ErrorState error={view.error} onRetry={() => void view.refetch()} /> : <Positions view={view.data} />}
+          {view.isPending ? <Loading label="Loading positions" /> : view.isError ? <ErrorState error={view.error} onRetry={() => void view.refetch()} /> : <Positions view={view.data} valuation={liveValuation.data} />}
         </Panel>
         <Panel title="Market data health" aside="live feed diagnostics">
           {feed.isPending ? <Loading label="Checking feed health" /> : feed.isError ? <ErrorState error={feed.error} onRetry={() => void feed.refetch()} /> : <MarketDataHealth status={feed.data} />}
@@ -196,7 +197,7 @@ function OrderActivity({ orders }: { orders: PaperOrder[] }) {
   return <div className="overflow-x-auto px-4 pt-2 pb-4"><table className="w-full text-left text-xs"><thead className="text-[10px] uppercase tracking-wider text-tx3"><tr><th className="py-2 font-medium">Order</th><th className="py-2 font-medium">Side</th><th className="py-2 font-medium">Status</th><th className="py-2 text-right font-medium">Qty</th><th className="py-2 font-medium">Fill date</th></tr></thead><tbody>{orders.map((order) => <tr key={order.id} className="border-t border-line"><td className="py-2"><Link to="/dossier" search={{ symbol: order.symbol }} className="font-semibold text-tx hover:text-a">{order.symbol}</Link><div className="text-[10px] text-tx3">#{order.id}</div></td><td className="py-2 text-tx2">{order.side}</td><td className="py-2"><span className="tag">{order.status}</span></td><td className="num py-2 text-right text-tx2">{formatInt(order.approvedQuantity ?? order.quantity)}</td><td className="num py-2 text-tx2">{order.fillDate}</td></tr>)}</tbody></table></div>;
 }
 
-function Overview({ view }: { view: PaperAccountView }) {
+function Overview({ view, valuation }: { view: PaperAccountView; valuation?: PaperLiveValuation }) {
   const a = view.account;
   const s = summarise(view);
   const last = view.equity.at(-1);
@@ -253,6 +254,18 @@ function Overview({ view }: { view: PaperAccountView }) {
           <div className="mt-2 flex justify-between gap-2 text-[10px] text-tx3"><span>{view.positions.length} active positions</span><span>Limit {a.maxPositions}</span></div>
         </section>
       </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="rounded-xl border border-line bg-s2/30 px-3 py-3">
+          <div className="text-[10px] uppercase tracking-wider text-tx3">Live market value</div>
+          <div className="num mt-1 text-lg font-semibold text-tx">{valuation?.marketValue == null ? "—" : formatPrice(valuation.marketValue)}</div>
+          <div className="mt-1 text-[10px] text-tx3">{valuation ? `${valuation.freshQuotes}/${valuation.positions} fresh quotes · ${valuation.status.replaceAll("_", " ")}` : "Waiting for live quote valuation"}</div>
+        </div>
+        <div className="rounded-xl border border-line bg-s2/30 px-3 py-3">
+          <div className="text-[10px] uppercase tracking-wider text-tx3">Unrealised P&amp;L</div>
+          <div className={clsx("num mt-1 text-lg font-semibold", valuation?.unrealisedPnl == null ? "text-tx3" : tone(valuation.unrealisedPnl))}>{valuation?.unrealisedPnl == null ? "—" : formatPrice(valuation.unrealisedPnl)}</div>
+          <div className="mt-1 text-[10px] text-tx3">Marked only when every holding has a fresh tick</div>
+        </div>
+      </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <MiniMetric label="Open positions" value={`${view.positions.length} / ${a.maxPositions}`} />
         <MiniMetric label="Risk / trade" value={`${(a.riskPerTrade * 100).toFixed(2)}% of equity`} />
@@ -264,6 +277,49 @@ function Overview({ view }: { view: PaperAccountView }) {
       </div>
       {view.proposed.length > 0 && <Link to="/approvals" search={{ account: a.id }} className="text-xs text-a hover:underline">{view.proposed.length} proposed {view.proposed.length === 1 ? "order waits" : "orders wait"} for your decision →</Link>}
       {days.length >= 2 && <div className="rounded-xl border border-line bg-s2/20 px-3 pt-3 pb-2"><div className="mb-2 flex items-center justify-between"><h3 className="m-0 text-xs font-semibold text-tx">Portfolio equity curve</h3><span className="text-[10px] text-tx3">{days.length} sessions</span></div><div className="h-[210px]"><EquityChart days={days} /></div></div>}
+    </div>
+  );
+}
+
+function Positions({ view, valuation }: { view: PaperAccountView; valuation?: PaperLiveValuation }) {
+  if (view.positions.length === 0) return <Empty title="No open positions" />;
+  const maxHold = view.account.maxHoldSessions;
+  const liveById = new Map((valuation?.holdings ?? []).map((holding) => [holding.instrumentId, holding]));
+  const totalInvested = view.positions.reduce((total, p) => total + p.entryPrice * p.quantity + p.entryCosts, 0);
+  const totalRisk = view.positions.reduce((total, p) => total + Math.max(0, riskToStop(p)), 0);
+  return (
+    <div className="min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
+        <div><div className="text-xs font-semibold text-tx">Current holdings</div><div className="mt-1 text-[10px] text-tx3">Live quotes refresh every 2 seconds · entry-cost basis · {view.positions.length} active {view.positions.length === 1 ? "position" : "positions"}</div></div>
+        <div className="flex gap-4 text-right"><div><div className="text-[9px] uppercase tracking-wider text-tx3">Invested</div><div className="num text-xs font-semibold text-tx">{formatPrice(totalInvested)}</div></div><div><div className="text-[9px] uppercase tracking-wider text-tx3">Risk to stops</div><div className="num text-xs font-semibold text-dn">{formatPrice(totalRisk)}</div></div></div>
+      </div>
+      <div className="overflow-x-auto px-4 pt-2 pb-3">
+        <table className="w-full min-w-[1050px] border-collapse text-xs" aria-label="Open positions">
+          <thead><tr className="border-b border-line text-left text-[10px] uppercase tracking-wider text-tx3">
+            <Th>Instrument</Th><Th right>Qty</Th><Th right>Avg. entry</Th><Th right>LTP</Th><Th right>Position P&amp;L</Th><Th right>Return</Th><Th right>Market value</Th><Th right>Volume</Th><Th right>Stop loss</Th><Th right>Risk</Th><Th right>Holding</Th><Th>Quote</Th>
+          </tr></thead>
+          <tbody>{view.positions.map((p) => {
+            const live = liveById.get(p.instrumentId);
+            const deployed = p.entryPrice * p.quantity + p.entryCosts;
+            const risk = Math.max(0, riskToStop(p));
+            const fresh = live?.freshness === "LIVE";
+            return <tr key={p.instrumentId} className="border-b border-line/70 transition-colors hover:bg-s2/50">
+              <td className="py-2.5"><Link to="/dossier" search={{ symbol: p.symbol }} className="font-semibold text-tx hover:text-a">{p.symbol}</Link><div className="mt-0.5 text-[9px] text-tx3">NSE · CASH</div></td>
+              <Td>{formatInt(p.quantity)}</Td><Td>{formatPrice(p.entryPrice)}</Td>
+              <Td cls={fresh ? "text-tx" : "text-tx3"}>{live?.lastPrice == null ? "—" : formatPrice(live.lastPrice)}</Td>
+              <Td cls={fresh && live?.unrealisedPnl != null ? tone(live.unrealisedPnl) : "text-tx3"}>{live?.unrealisedPnl == null ? "—" : formatPrice(live.unrealisedPnl)}</Td>
+              <Td cls={fresh && live?.returnPct != null ? tone(live.returnPct) : "text-tx3"}>{live?.returnPct == null ? "—" : formatSigned(live.returnPct, 2)}</Td>
+              <Td>{live?.marketValue == null ? "—" : formatPrice(live.marketValue)}</Td>
+              <Td>{live?.cumulativeVolume == null ? "—" : formatInt(live.cumulativeVolume)}</Td>
+              <Td>{formatPrice(p.stopPrice)}</Td><Td cls="text-dn">{formatPrice(risk)}</Td><Td>{p.sessionsHeld} / {maxHold}</Td>
+              <td className="py-2 text-[10px]"><span className={clsx("tag", fresh ? "tag-g" : live?.freshness === "STALE" ? "tag-w" : "tag-r")}>{live?.freshness ?? "UNAVAILABLE"}</span><div className="mt-1 whitespace-nowrap text-tx3">{live?.quoteAgeMs == null ? "No tick" : `${formatDuration(live.quoteAgeMs)} ago`}</div></td>
+            </tr>;
+          })}</tbody>
+        </table>
+      </div>
+      <div className="mx-4 mb-3 rounded-lg border border-line/80 bg-s2/30 px-3 py-2 text-[10px] leading-relaxed text-tx3">
+        Position P&amp;L is marked against average entry and includes recorded entry costs; it is not today's P&amp;L. Quotes older than 30 seconds are marked stale and excluded from market value and P&amp;L totals. Missing quotes remain unavailable; no synthetic prices are displayed.
+      </div>
     </div>
   );
 }
