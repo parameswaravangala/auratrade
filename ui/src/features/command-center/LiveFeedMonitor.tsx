@@ -34,7 +34,10 @@ function age(value: string | null): string {
 export function LiveFeedMonitor() {
   const query = useFeedMonitorStatus();
   const queue = query.data
-    ? `${query.data.persistence.queueDepth.toLocaleString("en-IN")} / ${query.data.persistence.queueCapacity.toLocaleString("en-IN")}`
+    ? [
+        query.data.persistence.queueDepth.toLocaleString("en-IN"),
+        query.data.persistence.queueCapacity.toLocaleString("en-IN"),
+      ].join(" / ")
     : "—";
   return (
     <Panel
