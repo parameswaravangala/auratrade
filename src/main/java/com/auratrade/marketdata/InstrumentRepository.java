@@ -1,5 +1,6 @@
 package com.auratrade.marketdata;
 
+import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
@@ -165,7 +166,7 @@ public class InstrumentRepository {
                     .addValue("symbol", c.symbol())
                     .addValue("company", c.companyName())
                     .addValue("snapshotDate", sourceAsOf)
-                    .addValue("loadedAt", loadedAt))
+                    .addValue("loadedAt", Timestamp.from(loadedAt)))
             .toArray(SqlParameterSource[]::new);
     batch.batchUpdate(
         """
