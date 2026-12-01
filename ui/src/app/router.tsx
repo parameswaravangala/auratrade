@@ -12,6 +12,7 @@ import { ErrorState } from "@/components/States";
 import { About } from "@/features/about/About";
 import { DataCalendar } from "@/features/calendar/DataCalendar";
 import { StockScanner } from "@/features/scanner/StockScanner";
+import { OpportunityRadar } from "@/features/opportunities/OpportunityRadar";
 import { StrategyGate } from "@/features/gates/StrategyGate";
 import { CommandCenter } from "@/features/command-center/CommandCenter";
 import { ComingSoon } from "@/features/coming/ComingSoon";
@@ -80,6 +81,12 @@ const portfolioRoute = createRoute({
   component: PaperPortfolio,
 });
 
+const opportunitiesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/opportunities",
+  component: OpportunityRadar,
+});
+
 const scannerRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/scanner",
@@ -123,6 +130,7 @@ const routeTree = rootRoute.addChildren([
   coming("/agents"),
   calendarRoute,
   scannerRoute,
+  opportunitiesRoute,
   gatesRoute,
   strategyLabRoute,
   strategyDecisionsRoute,
