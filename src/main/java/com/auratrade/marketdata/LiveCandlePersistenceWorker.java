@@ -29,6 +29,7 @@ public final class LiveCandlePersistenceWorker implements SmartLifecycle, Health
   private static final String SOURCE = "UPSTOX_LIVE";
 
   private final CandleRepository candles;
+  private final CandleQualityRepository quality;
   private final MarketDataGapRegistry gaps;
   private final Clock clock;
   private final ArrayBlockingQueue<LiveCandleUpdate> queue;
@@ -41,6 +42,7 @@ public final class LiveCandlePersistenceWorker implements SmartLifecycle, Health
 
   public LiveCandlePersistenceWorker(
       CandleRepository candles,
+      CandleQualityRepository quality,
       MarketDataGapRegistry gaps,
       Clock clock,
       @Value("${auratrade.marketdata.persistence.queue-capacity:20000}") int capacity,
@@ -49,6 +51,7 @@ public final class LiveCandlePersistenceWorker implements SmartLifecycle, Health
       throw new IllegalArgumentException("Invalid live candle persistence queue/batch sizing");
     }
     this.candles = candles;
+    this.quality = quality;
     this.gaps = gaps;
     this.clock = clock;
     this.queue = new ArrayBlockingQueue<>(capacity);
@@ -93,16 +96,25 @@ public final class LiveCandlePersistenceWorker implements SmartLifecycle, Health
     long delayMillis = 250;
     while (true) {
       try {
-        Map<SeriesKey, List<Candle>> grouped = new LinkedHashMap<>();
+        Map<SeriesKey, List<LiveCandleUpdate>> grouped = new LinkedHashMap<>();
         for (LiveCandleUpdate update : batch) {
           grouped
               .computeIfAbsent(
                   new SeriesKey(update.instrumentId(), update.interval()),
                   ignored -> new ArrayList<>())
-              .add(update.candle());
+              .add(update);
         }
-        grouped.forEach((key, values) ->
-            candles.upsert(key.instrumentId(), key.interval(), SOURCE, values, clock.instant()));
+        grouped.forEach(
+            (key, values) -> {
+              Instant recordedAt = clock.instant();
+              candles.upsert(
+                  key.instrumentId(),
+                  key.interval(),
+                  SOURCE,
+                  values.stream().map(LiveCandleUpdate::candle).toList(),
+                  recordedAt);
+              quality.upsert(key.instrumentId(), key.interval(), SOURCE, values, recordedAt);
+            });
         persisted.addAndGet(batch.size());
         return;
       } catch (RuntimeException failure) {
