@@ -156,20 +156,18 @@ class JdbcPointInTimeContextRepositoryIT extends PostgresIntegrationTest {
     observation(
         "NSE:TESTCO-APPEND", "article-8", 1, AVAILABLE, "VERIFIED", "VALID", false, null, null);
 
-    assertThatThrownBy(
-            () ->
-                jdbc.sql(
-                        "update market_context_observation set quality_status='STALE' "
-                            + "where source_name='PIT_TEST' and source_record_id='article-8'")
-                    .update())
+    assertThatThrownBy(() ->
+            jdbc.sql(
+                    "update market_context_observation set quality_status='STALE' "
+                        + "where source_name='PIT_TEST' and source_record_id='article-8'")
+                .update())
         .isInstanceOf(DataAccessException.class)
         .hasMessageContaining("append-only");
-    assertThatThrownBy(
-            () ->
-                jdbc.sql(
-                        "delete from market_context_observation "
-                            + "where source_name='PIT_TEST' and source_record_id='article-8'")
-                    .update())
+    assertThatThrownBy(() ->
+            jdbc.sql(
+                    "delete from market_context_observation "
+                        + "where source_name='PIT_TEST' and source_record_id='article-8'")
+                .update())
         .isInstanceOf(DataAccessException.class)
         .hasMessageContaining("append-only");
   }
