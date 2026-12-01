@@ -725,3 +725,71 @@ export const StrategyLifecycle = z.object({
 });
 export type StrategyLifecycle = z.infer<typeof StrategyLifecycle>;
 export const StrategyLifecycles = z.array(StrategyLifecycle);
+
+// ---- Intraday opportunity radar and point-in-time evidence ----
+export const IntradayOpportunity = z.object({
+  id: z.number(),
+  instrumentId: z.number(),
+  symbol: z.string(),
+  name: z.string(),
+  signalType: z.enum(["OPENING_RANGE_BREAKOUT", "VWAP_RECLAIM", "FAILED_BREAKOUT"]),
+  candleTime: instant,
+  sessionDate: isoDate,
+  close: z.number(),
+  observedVwap: z.number(),
+  referencePrice: z.number(),
+  relativeVolume: z.number(),
+  score: z.number(),
+  rationale: z.string(),
+  state: z.enum(["DISCOVERED", "QUALIFIED", "CONFIRMED", "INVALIDATED", "EXPIRED"]),
+  version: z.number(),
+  createdAt: instant,
+  updatedAt: instant,
+});
+export type IntradayOpportunity = z.infer<typeof IntradayOpportunity>;
+export const IntradayOpportunities = z.array(IntradayOpportunity);
+
+export const ContextEvidence = z.object({
+  source: z.string(),
+  sourceRecordId: z.string(),
+  revision: z.number(),
+  eventAt: instant.nullable(),
+  publishedAt: instant.nullable(),
+  sourceAvailableAt: instant,
+  effectiveFrom: instant.nullable(),
+  effectiveTo: instant.nullable(),
+  ingestedAt: instant,
+  timestampQuality: z.enum(["VERIFIED", "PROVIDER_ASSERTED", "DATE_ONLY", "UNKNOWN"]),
+  schemaVersion: z.string(),
+  payloadJson: z.string(),
+  provenanceJson: z.string(),
+  retraction: z.boolean(),
+  qualityStatus: z.string(),
+});
+export const ContextResult = z.object({
+  type: z.enum(["SECTOR", "INSTITUTIONAL", "FUNDAMENTAL", "NEWS_EVENT"]),
+  subjectKey: z.string(),
+  decisionAt: instant,
+  availability: z.enum(["AVAILABLE", "PARTIAL", "STALE", "UNAVAILABLE", "QUARANTINED"]),
+  evidence: z.array(ContextEvidence),
+  unavailableReason: z.string().nullable(),
+});
+export const RegimeView = z.object({
+  status: z.string(),
+  regime: z.string().nullable(),
+  score: z.string().nullable(),
+  evidence: z.string(),
+  source: z.string().nullable(),
+  asOf: isoDate,
+});
+export const OpportunityContextBundle = z.object({
+  opportunityId: z.number(),
+  symbol: z.string(),
+  decisionTime: instant,
+  sector: ContextResult,
+  institutional: ContextResult,
+  fundamental: ContextResult,
+  news: ContextResult,
+  marketRegime: RegimeView,
+});
+export type OpportunityContextBundle = z.infer<typeof OpportunityContextBundle>;
