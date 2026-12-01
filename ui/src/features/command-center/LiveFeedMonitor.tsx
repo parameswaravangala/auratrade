@@ -15,7 +15,7 @@ const stateTone: Record<string, string> = {
 };
 
 function time(value: string | null): string {
-  return value ? new Date(value).toLocaleTimeString("en-IN", { hour12: false }) : "—";
+  return value ? new Date(value).toLocaleTimeString("en-IN", { hour12: false, timeZone: "Asia/Kolkata" }) : "—";
 }
 
 function age(value: string | null): string {
@@ -37,7 +37,7 @@ export function LiveFeedMonitor() {
       {query.isPending ? (
         <Loading />
       ) : query.isError ? (
-        <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+        <ErrorState error={query.error} onRetry={() => { void query.refetch(); }} />
       ) : (
         <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
           <section className="rounded-xl border border-[var(--line)] p-4">
