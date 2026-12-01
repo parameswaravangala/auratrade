@@ -56,7 +56,6 @@ class MarketDataStatusController {
     return new FeedMonitorStatus(liveFeed.status(), persistence.status(), clock.instant());
   }
 
-
   @GetMapping("/calendar/coverage")
   CalendarCoverage coverage() {
     return CalendarCoverage.of(calendar, clock.instant());
