@@ -3,6 +3,8 @@ package com.auratrade.api;
 import com.auratrade.marketdata.CalendarCoverage;
 import com.auratrade.marketdata.CalendarNotCoveredException;
 import com.auratrade.marketdata.DataFreshnessService;
+import com.auratrade.marketdata.LiveCandlePersistenceWorker;
+import com.auratrade.marketdata.UpstoxMarketDataFeedClient;
 import com.auratrade.marketdata.TradingCalendar;
 import java.net.URI;
 import java.time.Clock;
