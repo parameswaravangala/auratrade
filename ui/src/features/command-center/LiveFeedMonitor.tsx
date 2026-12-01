@@ -63,7 +63,14 @@ export function LiveFeedMonitor() {
             </div>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <Metric label="Subscriptions" value={String(query.data.feed.activeSubscriptions)} />
-              <Metric label="NIFTY 500 mapped" value={query.data.nifty500.mappedSubscriptions.toLocaleString("en-IN") + " / " + query.data.nifty500.constituents.toLocaleString("en-IN")} />
+              <Metric
+                label="NIFTY 500 mapped"
+                value={
+                  query.data.nifty500.mappedSubscriptions.toLocaleString("en-IN") +
+                  " / " +
+                  query.data.nifty500.constituents.toLocaleString("en-IN")
+                }
+              />
               <Metric label="Universe status" value={query.data.nifty500.state.replaceAll("_", " ")} />
               <Metric label="Ticks received" value={query.data.feed.receivedTicks.toLocaleString("en-IN")} />
               <Metric label="Avg ticks / sec" value={query.data.feed.averageTicksPerSecond.toFixed(1)} />
