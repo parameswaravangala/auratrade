@@ -20,10 +20,11 @@ class LiveCandlePersistenceWorkerTest {
   @Test
   void queuesOnlyCompletedCandlesAndReportsOverflowAsGap() {
     CandleRepository repository = Mockito.mock(CandleRepository.class);
+    CandleQualityRepository quality = Mockito.mock(CandleQualityRepository.class);
     MarketDataGapRegistry gaps = new MarketDataGapRegistry();
     LiveCandlePersistenceWorker worker =
         new LiveCandlePersistenceWorker(
-            repository, gaps, Clock.fixed(TIME, ZoneOffset.UTC), 100, 10);
+            repository, quality, gaps, Clock.fixed(TIME, ZoneOffset.UTC), 100, 10);
 
     worker.onCandle(update(42, false));
     assertEquals(0, worker.queueDepth());
@@ -40,6 +41,7 @@ class LiveCandlePersistenceWorkerTest {
   @Test
   void persistsCompletedCandlesAsynchronouslyInBatches() throws Exception {
     CandleRepository repository = Mockito.mock(CandleRepository.class);
+    CandleQualityRepository quality = Mockito.mock(CandleQualityRepository.class);
     MarketDataGapRegistry gaps = new MarketDataGapRegistry();
     doNothing()
         .when(repository)
@@ -47,7 +49,7 @@ class LiveCandlePersistenceWorkerTest {
 
     LiveCandlePersistenceWorker worker =
         new LiveCandlePersistenceWorker(
-            repository, gaps, Clock.fixed(TIME, ZoneOffset.UTC), 100, 10);
+            repository, quality, gaps, Clock.fixed(TIME, ZoneOffset.UTC), 100, 10);
     worker.start();
     try {
       worker.onCandle(update(42, true));
@@ -57,6 +59,7 @@ class LiveCandlePersistenceWorkerTest {
       }
       assertEquals(1, worker.persistedCount());
       verify(repository).upsert(eq(42L), eq(Interval.MINUTE_1), eq("UPSTOX_LIVE"), any(), any());
+      verify(quality).upsert(eq(42L), eq(Interval.MINUTE_1), eq("UPSTOX_LIVE"), any(), any());
     } finally {
       worker.stop();
     }
