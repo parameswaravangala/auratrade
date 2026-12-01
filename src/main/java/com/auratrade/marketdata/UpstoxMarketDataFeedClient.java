@@ -110,6 +110,8 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
   }
 
   private void connect() {
+    WebSocket current = socket.get();
+    if (current != null && !current.isOutputClosed()) return;
     if (!running.get() || !connecting.compareAndSet(false, true)) return;
     sentSubscriptions = Set.of();
     try {
