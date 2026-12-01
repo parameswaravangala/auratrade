@@ -17,7 +17,7 @@ class LiveCandlePersistenceWorkerTest {
   private static final Instant TIME = Instant.parse("2026-12-01T03:45:00Z");
 
   @Test
-  void queuesOnlyCompletedCandlesAndReportsOverflowAsGap() {
+  void queuesOnlyCompletedCandlesAndReportsOverflowAsGap() throws Exception {
     CandleRepository repository = Mockito.mock(CandleRepository.class);
     CandleQualityRepository quality = Mockito.mock(CandleQualityRepository.class);
     MarketDataGapRegistry gaps = new MarketDataGapRegistry();
@@ -37,7 +37,17 @@ class LiveCandlePersistenceWorkerTest {
     assertEquals(1, gaps.size());
     assertEquals("DEGRADED", worker.health().getStatus().getCode());
     gaps.clear(142);
-    assertEquals("UP", worker.health().getStatus().getCode());
+    worker.start();
+    try {
+      long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2);
+      while (worker.persistedCount() < 100 && System.nanoTime() < deadline) {
+        Thread.sleep(10);
+      }
+      assertEquals(100, worker.persistedCount());
+      assertEquals("UP", worker.health().getStatus().getCode());
+    } finally {
+      worker.stop();
+    }
   }
 
   @Test
