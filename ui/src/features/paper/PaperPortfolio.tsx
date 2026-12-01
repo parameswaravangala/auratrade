@@ -450,13 +450,15 @@ function PendingOrders({ orders }: { orders: PaperOrder[] }) {
           <span className="tag tag-w">Awaiting review</span>
         </div>
       ))}
-      <Link
-        to="/approvals"
-        search={{ account: orders[0].accountId }}
-        className="text-xs text-a hover:underline"
-      >
-        Review all proposed orders →
-      </Link>
+      {orders[0] && (
+        <Link
+          to="/approvals"
+          search={{ account: orders[0].accountId }}
+          className="text-xs text-a hover:underline"
+        >
+          Review all proposed orders →
+        </Link>
+      )}
     </div>
   );
 }
