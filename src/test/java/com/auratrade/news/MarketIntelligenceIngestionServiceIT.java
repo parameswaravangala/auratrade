@@ -1,0 +1,117 @@
+package com.auratrade.news;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.auratrade.PostgresIntegrationTest;
+import com.auratrade.marketdata.SymbolResolverService;
+import java.time.Instant;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+class MarketIntelligenceIngestionServiceIT extends PostgresIntegrationTest {
+
+  @Autowired MarketIntelligenceIngestionService ingestion;
+  @Autowired SymbolResolverService resolver;
+  @Autowired JdbcClient jdbc;
+
+  @Test
+  void persistsSourceEvidenceDeduplicatesDeliveryAndResolvesOnlyCanonicalShares() {
+    String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 10).toUpperCase();
+    String symbol = "MI" + suffix;
+    long instrumentId =
+        jdbc.sql(
+                """
+                insert into instrument (exchange, segment, trading_symbol, series, instrument_type,
+                    name, isin, tick_size, lot_size, first_seen_on, last_seen_on)
+                values ('NSE', 'EQ', :symbol, 'EQ', 'EQ', 'Market Intelligence Test Company',
+                        :isin, 0.05, 1,
+                        (select coalesce(max(last_seen_on), date '2026-01-01') from instrument where exchange = 'NSE'),
+                        (select coalesce(max(last_seen_on), date '2026-01-01') from instrument where exchange = 'NSE'))
+                returning id
+                """)
+            .param("symbol", symbol)
+            .param("isin", "INE" + suffix.substring(0, 6) + "001")
+            .query(Long.class)
+            .single();
+    resolver.refresh();
+
+    String externalId = UUID.randomUUID().toString();
+    var source =
+        new MarketIntelligenceIngestionService.SourceDocument(
+            "test-source",
+            externalId,
+            "https://example.test/news/" + externalId,
+            "Test company announces a new manufacturing facility",
+            Instant.parse("2026-12-01T05:00:00Z"),
+            Instant.parse("2026-12-01T05:01:00Z"),
+            Instant.parse("2026-12-01T05:00:00Z"),
+            "Test licence",
+            "https://example.test/licence",
+            "{\"headline\":\"facility announcement\"}",
+            "Test company announces a new manufacturing facility");
+    var event =
+        new MarketIntelligenceIngestionService.EventInput(
+            MarketIntelligenceIngestionService.EventType.CORPORATE_ANNOUNCEMENT,
+            MarketIntelligenceIngestionService.Materiality.MEDIUM,
+            symbol,
+            "{\"facilityCount\":1}",
+            Instant.parse("2026-12-01T04:55:00Z"));
+
+    var first = ingestion.ingest(source, event);
+    var duplicate = ingestion.ingest(source, event);
+
+    assertThat(first.sourceDocumentCreated()).isTrue();
+    assertThat(first.eventCreated()).isTrue();
+    assertThat(first.resolutionStatus()).isEqualTo("RESOLVED");
+    assertThat(first.instrumentId()).isEqualTo(instrumentId);
+    assertThat(duplicate.sourceDocumentCreated()).isFalse();
+    assertThat(duplicate.eventCreated()).isFalse();
+    assertThat(duplicate.sourceDocumentId()).isEqualTo(first.sourceDocumentId());
+    assertThat(duplicate.eventId()).isEqualTo(first.eventId());
+  }
+
+  @Test
+  void unknownSourceAvailabilityIsRetainedButQuarantined() {
+    String externalId = UUID.randomUUID().toString();
+    var source =
+        new MarketIntelligenceIngestionService.SourceDocument(
+            "test-source",
+            externalId,
+            "https://example.test/news/" + externalId,
+            "Timestamp quality test",
+            null,
+            Instant.parse("2026-12-01T05:01:00Z"),
+            null,
+            "Test licence",
+            null,
+            "{\"headline\":\"timestamp quality test\"}",
+            null);
+    var event =
+        new MarketIntelligenceIngestionService.EventInput(
+            MarketIntelligenceIngestionService.EventType.OTHER,
+            MarketIntelligenceIngestionService.Materiality.UNKNOWN,
+            "Unknown Issuer",
+            "{}",
+            null);
+
+    var result = ingestion.ingest(source, event);
+    String documentStatus =
+        jdbc.sql("select ingestion_status from market_intelligence_source_document where id=:id")
+            .param("id", result.sourceDocumentId())
+            .query(String.class)
+            .single();
+    String interpretationStatus =
+        jdbc.sql("select interpretation_status from market_intelligence_event where id=:id")
+            .param("id", result.eventId())
+            .query(String.class)
+            .single();
+
+    assertThat(documentStatus).isEqualTo("QUARANTINED");
+    assertThat(interpretationStatus).isEqualTo("QUARANTINED");
+    assertThat(result.resolutionStatus()).isEqualTo("UNRESOLVED");
+  }
+}
