@@ -164,14 +164,14 @@ public class InstrumentRepository {
                     .addValue("isin", c.isin())
                     .addValue("symbol", c.symbol())
                     .addValue("company", c.companyName())
-                    .addValue("sourceAsOf", sourceAsOf)
+                    .addValue("snapshotDate", sourceAsOf)
                     .addValue("loadedAt", loadedAt))
             .toArray(SqlParameterSource[]::new);
     batch.batchUpdate(
         """
         insert into index_constituent
-          (index_code, isin, trading_symbol, company_name, source_as_of, loaded_at)
-        values (:indexCode, :isin, :symbol, :company, :sourceAsOf, :loadedAt)
+          (index_code, isin, trading_symbol, company_name, snapshot_date, loaded_at)
+        values (:indexCode, :isin, :symbol, :company, :snapshotDate, :loadedAt)
         """,
         rows);
   }
