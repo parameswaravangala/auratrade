@@ -282,7 +282,6 @@ export function usePaperAccount(id: number | undefined) {
   });
 }
 
-
 /** Live mark-to-market for held instruments, refreshed independently of the slower paper ledger. */
 export function usePaperLiveValuation(id: number | undefined) {
   return useQuery({
