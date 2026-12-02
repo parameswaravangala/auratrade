@@ -146,6 +146,9 @@ const aboutRoute = createRoute({ getParentRoute: () => rootRoute, path: "/about"
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
+  v2IndexRoute,
+  v2DashboardRoute,
+  legacyHomeRoute,
   intelligenceCenterRoute,
   dossierRoute,
   coming("/research"),
