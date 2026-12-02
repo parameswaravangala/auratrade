@@ -37,7 +37,7 @@ export function Shell() {
     };
   }, []);
 
-  if (path.startsWith("/v2/")) return <Outlet />;
+  if (isV2) return <Outlet />;
 
   return (
     <>
