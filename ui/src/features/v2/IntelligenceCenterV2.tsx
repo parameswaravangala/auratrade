@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { Link } from "@tanstack/react-router";
 import {
   Activity, ArrowRight, Bell, Bot, BrainCircuit, CandlestickChart, CheckCircle2,
   ChevronRight, CircleHelp, Command, Compass, Gauge, Layers3,
@@ -85,8 +86,8 @@ export function IntelligenceCenter() {
       <div className="ic-brand"><div className="ic-logo" role="img" aria-label="AuraTrade"/><div><b>AuraTrade</b><small>INTELLIGENCE CREATES ALPHA</small></div></div>
       <nav className="ic-nav" aria-label="Intelligence navigation">
         {[
-          { icon: BrainCircuit, label: "Intelligence Center", active: true },
-          { icon: Compass, label: "Opportunity Radar" },
+          { icon: BrainCircuit, label: "Intelligence Center", to: "/v2/intelligence-center" as const, active: true },
+          { icon: Compass, label: "Opportunity Radar", to: "/v2/opportunities" as const },
           { icon: Activity, label: "Market Intelligence" },
           { icon: CandlestickChart, label: "Stock Matrix" },
           { icon: Layers3, label: "Strategy Studio" },
@@ -99,10 +100,14 @@ export function IntelligenceCenter() {
           { icon: Bell, label: "Alerts Center" },
           { icon: Command, label: "Trade Journal" },
           { icon: Bot, label: "Aura AI" },
-          { icon: Gauge, label: "Data Health" },
-        ].map(({ icon: Icon, label, active = false }) => (
-          <button type="button" key={label} className={"ic-navitem" + (active ? " active" : "")} onClick={() => { if (label !== "Intelligence Center") setAnswer(label + " module is part of the AuraTrade navigation; this reference build keeps you on the Intelligence Center."); }}>
-            <Icon size={16} /><span>{label}</span>{label === "Alerts Center" && <i>3</i>}
+          { icon: Gauge, label: "Data Health", to: "/v2/dashboard" as const },
+        ].map(({ icon: Icon, label, to, active = false }) => to ? (
+          <Link key={label} to={to} className={"ic-navitem" + (active ? " active" : "")} aria-current={active ? "page" : undefined}>
+            <Icon size={16} /><span>{label}</span>
+          </Link>
+        ) : (
+          <button type="button" key={label} className="ic-navitem ic-navitem-disabled" disabled title="This V2 module is not available yet" aria-disabled="true">
+            <Icon size={16} /><span>{label}</span><small>SOON</small>
           </button>
         ))}
       </nav>
