@@ -1,10 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
 import {
-  Activity, Bell, BrainCircuit, BriefcaseBusiness, CalendarDays, ChartNoAxesCombined,
-  ChevronDown, ChevronRight, CircleHelp, Crosshair, Expand, Filter, FlaskConical,
-  Gauge, LayoutGrid, List, Maximize2, Radar, RefreshCw, Search, Settings, Shield,
-  SlidersHorizontal, Sparkles, Star, Target, TrendingUp, Wallet, Zap
+  CalendarDays, ChevronDown, ChevronRight, Expand, Filter, Radar, RefreshCw,
+  SlidersHorizontal, Sparkles, Star, Target, Zap
 } from "lucide-react";
 import "./opportunity-radar-v2.css";
 import { V2DataStatus } from "./V2DataStatus";
@@ -39,23 +36,6 @@ const signals=[["10:01","RELIANCE entered Top 3","Breakout signal with strong vo
 const sectorsFilter=["Banking","Capital Goods","Energy","IT","Pharma","Automobiles","FMCG","Metals","Realty","Others"];
 const strategies=["Momentum Breakout","EMA Pullback","Relative Strength","52 Week High","Earnings Momentum","Volume Surge","Mean Reversion"];
 
-const radarNav = [
- {icon:BrainCircuit,label:"Intelligence Center",to:"/v2/intelligence-center"},
- {icon:Radar,label:"Opportunity Radar",to:"/v2/opportunities"},
- {icon:LayoutGrid,label:"Market Intelligence"},
- {icon:ChartNoAxesCombined,label:"Stock Matrix"},
- {icon:SlidersHorizontal,label:"Strategy Studio"},
- {icon:FlaskConical,label:"Research Lab"},
- {icon:Gauge,label:"Scoring Profiles"},
- {icon:Activity,label:"Paper Trading"},
- {icon:BriefcaseBusiness,label:"Portfolio Intelligence"},
- {icon:Shield,label:"Risk Cockpit"},
- {icon:CalendarDays,label:"Event Intelligence"},
- {icon:Bell,label:"Alerts Center"},
- {icon:List,label:"Trade Journal"},
- {icon:Sparkles,label:"Aura AI"},
-] as const;
-
 export function OpportunityRadar() {
  const [selected,setSelected]=useState("RELIANCE");
  const [regime,setRegime]=useState("All");
@@ -67,23 +47,7 @@ export function OpportunityRadar() {
  const [range,setRange]=useState("Last 7 Days");
  const stock=stocks.find(s=>s.symbol===selected)??stocks[0];
  const visible=useMemo(()=>stocks.filter(s=>(sector==="All Sectors"||s.sector===sector)&&(s.score>=score)),[sector,score]);
- return <div className="or-shell">
-  <aside className="or-sidebar">
-   <Link to="/v2/intelligence-center" className="or-brand"><span className="or-brand-mark">A</span><span><b>AuraTrade</b><small>INTELLIGENCE CREATES ALPHA</small></span></Link>
-   <nav aria-label="AuraTrade navigation">{radarNav.map(({icon:Icon,label,to})=>to ? <Link to={to} key={label} className={`${label==="Opportunity Radar"?"active":""}`} aria-current={label==="Opportunity Radar"?"page":undefined}><Icon size={17}/><span>{label}</span></Link> : <button type="button" key={label} disabled className="or-nav-disabled" title="V2 screen not migrated yet" aria-disabled="true"><Icon size={17}/><span>{label}</span><small>SOON</small></button>)}</nav>
-   <div className="or-sidebar-art"><div className="or-mountain"></div><p>MARKETS MOVE.<br/>INTELLIGENCE<br/>FINDS OPPORTUNITY.</p><small>v1.0.0</small></div>
-  </aside>
-  <div className="or-main">
-   <header className="or-topbar">
-    <div className="or-search"><Search size={16}/><span>Search stocks, strategies, sectors or ask Aura...</span></div>
-    <button className="or-ask"><Sparkles size={15}/> Ask Aura</button>
-    <div className="or-index"><small>NIFTY</small><b>24,379.60 <em>▲ +1.24%</em></b></div>
-    <div className="or-index"><small>BANKNIFTY</small><b>52,341.20 <em>▲ +1.08%</em></b></div>
-    <div className="or-index"><small>INDIAVIX</small><b>12.34 <strong>▼ -3.21%</strong></b></div>
-    <button className="or-icon"><Bell size={18}/><i>3</i></button><button className="or-icon"><Settings size={19}/></button>
-    <div className="or-user"><span>A</span><b>Anand<small>Pro Plan</small></b></div>
-   </header>
-   <main className="or-content">\n    <V2DataStatus/>
+ return <div className="or-main"><main className="or-content">\n    <V2DataStatus/>
     <div className="or-heading"><div className="or-heading-icon"><Radar size={25}/></div><div><h1>Opportunity Radar</h1><p>Explore high-conviction opportunities across the market using AI-powered multi-strategy intelligence.</p></div><div className="or-data-source">Live Market Data via <b>upstox</b></div><blockquote>“See the entire opportunity landscape. Not just a watchlist.”</blockquote></div>
     <section className="or-kpis">
      <Kpi icon={<Target/>} value="500" label="Stocks Scanned" tone="cyan"/><Kpi icon={<Filter/>} value="42" label="Qualified Opportunities" tone="green"/><Kpi icon={<Star/>} value="18" label="High Conviction" tone="lime"/><Kpi icon={<Zap/>} value="6" label="New Breakouts" tone="blue"/><Kpi icon={<CalendarDays/>} value="4" label="Earnings Catalysts" tone="purple"/>
@@ -129,9 +93,8 @@ export function OpportunityRadar() {
      </aside>
     </div>
     <footer className="or-footer">More opportunities. Smarter selection. Higher conviction.</footer>
-   </main>
-  </div>
- </div>;
+    </main>
+  </div>;
 }
 function Kpi({icon,value,label,tone}:{icon:ReactNode;value:string;label:string;tone:string}){return <div className="or-kpi"><i className={tone}>{icon}</i><span><b>{value}</b><small>{label}</small></span></div>}
 function FilterGroup({title,children}:{title:string;children:ReactNode}){return <div className="or-filter-group"><b>{title}</b><div>{children}</div></div>}
