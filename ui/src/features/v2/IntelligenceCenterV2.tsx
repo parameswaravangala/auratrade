@@ -285,7 +285,7 @@ export function IntelligenceCenter() {
               Top Opportunities <ArrowRight size={15} />
             </h2>
             <div className="ic-filters">
-              {[
+              {([
                 ["ALL", "All"],
                 ["BREAKOUT", "Breakouts"],
                 ["MOMENTUM", "Momentum"],
