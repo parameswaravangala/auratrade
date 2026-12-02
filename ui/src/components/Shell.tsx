@@ -14,7 +14,15 @@ export function Shell() {
   const [theme, toggleTheme] = useTheme();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const path = useRouterState({ select: (s) => s.location.pathname });
-  const current = NAV.find((n) => n.to === path) ?? (path === "/about" ? null : NAV[0]);
+  const isV2 = path === "/" || path === "/v2" || path.startsWith("/v2/");
+  const v2Nav = [
+    { to: "/v2/dashboard", label: "Dashboard", subtitle: "workspace overview", icon: LayoutDashboard },
+    { to: "/v2/intelligence-center", label: "Intelligence Center", subtitle: "market intelligence", icon: BrainCircuit },
+    { to: "/v2/opportunities", label: "Opportunity Radar", subtitle: "ranked opportunities", icon: Radar },
+  ] as const;
+  const current = isV2
+    ? (path === "/" || path === "/v2" ? v2Nav[0] : v2Nav.find((n) => n.to === path) ?? v2Nav[0])
+    : NAV.find((n) => n.to === path) ?? (path === "/about" ? null : NAV[0]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -29,8 +37,6 @@ export function Shell() {
     };
   }, []);
 
-  if (path === "/" || path === "/v2" || path.startsWith("/v2/")) return <V2Shell theme={theme} toggleTheme={toggleTheme} />;
-
   return (
     <>
       <Aura />
@@ -40,11 +46,11 @@ export function Shell() {
           className="row-span-2 flex flex-col items-center gap-2 border-r border-line bg-s1 py-3.5 backdrop-blur-xl"
         >
           <Mark />
-          {NAV.map((n) => (
+          {(isV2 ? v2Nav : NAV).map((n) => (
             <Link
               key={n.to}
               to={n.to}
-              title={n.live ? n.label : `${n.label} (designed, not built yet)`}
+              title={"live" in n && !n.live ? `${n.label} (designed, not built yet)` : n.label}
               aria-label={n.label}
               className="group relative grid size-11 place-items-center rounded-xl text-tx3 transition hover:bg-s2 hover:text-tx"
               activeOptions={{ exact: true, includeSearch: false }}
@@ -54,17 +60,17 @@ export function Shell() {
               }}
             >
               <n.icon size={18} strokeWidth={1.7} />
-              {!n.live && <span className="absolute right-1.5 bottom-1.5 size-1.5 rounded-full bg-tx3" />}
+              {"live" in n && !n.live && <span className="absolute right-1.5 bottom-1.5 size-1.5 rounded-full bg-tx3" />}
             </Link>
           ))}
           <div className="flex-1" />
-          <Link
+          {!isV2 && <Link
             to="/about"
             aria-label="About and notices"
             className="grid size-11 place-items-center rounded-xl text-tx3 hover:bg-s2 hover:text-tx"
           >
             <Info size={18} strokeWidth={1.7} />
-          </Link>
+          </Link>}
           <button
             type="button"
             onClick={toggleTheme}
@@ -153,32 +159,3 @@ function Clock() {
   return <span className="num text-xs text-tx2">{istTime(now)} IST</span>;
 }
 
-function V2Shell({theme,toggleTheme}:{theme:"dark"|"light";toggleTheme:()=>void}) {
-  const links = [
-    {to:"/v2/dashboard",label:"Dashboard",icon:LayoutDashboard},
-    {to:"/v2/intelligence-center",label:"Intelligence Center",icon:BrainCircuit},
-    {to:"/v2/opportunities",label:"Opportunity Radar",icon:Radar},
-  ] as const;
-  const path = useRouterState({select:(s)=>s.location.pathname});
-  return <>
-    <div style={{minHeight:"100vh",display:"grid",gridTemplateColumns:"230px minmax(0,1fr)",background:"#07111f",color:"#e7f0ff"}}>
-      <aside style={{borderRight:"1px solid rgba(130,160,190,.2)",padding:"22px 14px",background:"#091625",display:"flex",flexDirection:"column",gap:8}}>
-        <Link to="/v2/dashboard" style={{display:"flex",alignItems:"center",gap:11,padding:"8px 10px 22px",color:"#e7f0ff",textDecoration:"none"}}>
-          <span style={{width:34,height:34,borderRadius:11,display:"grid",placeItems:"center",background:"linear-gradient(135deg,#31d8c3,#2879b9)",fontWeight:900,color:"#03121d"}}>A</span>
-          <span><b style={{display:"block",letterSpacing:".04em"}}>AuraTrade</b><small style={{color:"#7f99b5",fontSize:9,letterSpacing:".16em"}}>INTELLIGENCE V2</small></span>
-        </Link>
-        <small style={{color:"#69839f",padding:"8px 10px",letterSpacing:".14em"}}>WORKSPACE</small>
-        {links.map(({to,label,icon:Icon})=><Link key={to} to={to} style={{display:"flex",alignItems:"center",gap:12,padding:"12px 11px",borderRadius:10,textDecoration:"none",fontSize:13,fontWeight:650,color:path===to?"#79e5d2":"#a3b5ca",background:path===to?"rgba(48,208,185,.12)":"transparent",border:path===to?"1px solid rgba(48,208,185,.24)":"1px solid transparent"}}><Icon size={17}/>{label}</Link>)}
-        <div style={{marginTop:"auto",padding:"12px 10px",fontSize:11,color:"#7189a3",lineHeight:1.6}}>V2 navigation is isolated from legacy screens. Modules appear here as they are migrated.</div>
-      </aside>
-      <div style={{minWidth:0,display:"flex",flexDirection:"column"}}>
-        <header style={{height:58,display:"flex",alignItems:"center",justifyContent:"space-between",padding:"0 24px",borderBottom:"1px solid rgba(130,160,190,.2)",background:"#091625"}}>
-          <span style={{fontSize:12,color:"#90a5be"}}>AuraTrade <span style={{color:"#5ddac7"}}>/</span> V2 workspace</span>
-          <div style={{display:"flex",alignItems:"center",gap:14,fontSize:12,color:"#8fa4be"}}><span>● Backend status is shown on each screen</span><button type="button" onClick={toggleTheme} aria-label="Toggle theme" style={{background:"transparent",border:0,color:"inherit",cursor:"pointer"}}>{theme==="dark"?<Moon size={17}/>:<Sun size={17}/>}</button></div>
-        </header>
-        <main style={{minWidth:0,minHeight:0,flex:1,overflow:"auto"}}><Outlet/></main>
-      </div>
-    </div>
-    <Toaster theme={theme} position="bottom-right" toastOptions={{className:"glass"}}/>
-  </>;
-}
