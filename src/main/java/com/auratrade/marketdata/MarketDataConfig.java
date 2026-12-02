@@ -219,13 +219,18 @@ class MarketDataConfig {
     return new CandleSeriesReader(jdbc, adjust ? adjustments : null);
   }
 
+  /** At most 300 provider checks per run (about a minute at the rate limit); the rest wait. */
   @Bean
   PriceAdjustmentService priceAdjustmentService(
       CandleSeriesReader reader,
       PriceAdjustmentRepository adjustments,
+      CandleRepository candles,
+      CandleIngestionService ingestion,
       MarketDataProvider candleProvider,
-      Clock clock) {
-    return new PriceAdjustmentService(reader.raw(), adjustments, candleProvider, clock);
+      Clock clock,
+      @Value("${auratrade.jobs.price-adjustments.max-provider-checks:300}") int maxChecks) {
+    return new PriceAdjustmentService(
+        reader.raw(), adjustments, candles, ingestion, candleProvider, clock, maxChecks);
   }
 
   /**

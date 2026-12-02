@@ -42,9 +42,17 @@ public class PriceAdjustmentJob implements ScheduledJob {
     PriceAdjustmentService.Result r = service.detectAll();
     return new JobOutcome(
         r.shares(),
-        0,
+        r.resyncFailed().size(),
         String.format(
-            "%d shares scanned (%s): %s; %d reviewed rows kept",
-            r.shares(), r.source(), r.byStatus(), r.keptReviewed()));
+            "%d shares scanned (%s): %s; %d provider checks, re-synced %s, failed %s, %d checks"
+                + " left%s",
+            r.shares(),
+            r.source(),
+            r.byStatus(),
+            r.providerChecks(),
+            r.resynced(),
+            r.resyncFailed(),
+            r.checksLeft(),
+            r.stoppedBecause() == null ? "" : "; stopped: " + r.stoppedBecause()));
   }
 }

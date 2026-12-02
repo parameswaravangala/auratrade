@@ -46,7 +46,14 @@ class SplitDetectorTest {
     // 0.37 of the previous close: nearest ratios 1/3 (11% away) and 2/5 (7.5% away).
     List<Candle> bars = series(40, "500", 100_000, 20, "0.37", 400_000);
 
-    assertThat(SplitDetector.detect(bars)).isEmpty();
+    assertThat(SplitDetector.detect(bars))
+        .singleElement()
+        .satisfies(d -> {
+          assertThat(d.status()).isEqualTo(SplitDetector.Status.UNMATCHED);
+          assertThat(d.ratio()).isNull();
+          assertThat(d.previousDate()).isEqualTo(START.plusDays(19));
+          assertThat(d.previousClose()).isEqualByComparingTo("500");
+        });
   }
 
   @Test
@@ -70,7 +77,10 @@ class SplitDetectorTest {
             new BigDecimal("470"),
             gapDay.volume()));
 
-    assertThat(SplitDetector.detect(bars)).isEmpty();
+    // The recovered gap day is unmatched; it is not treated as a split.
+    var gap = SplitDetector.detect(bars).get(0);
+    assertThat(gap.exDate()).isEqualTo(START.plusDays(20));
+    assertThat(gap.status()).isEqualTo(SplitDetector.Status.UNMATCHED);
   }
 
   @Test
