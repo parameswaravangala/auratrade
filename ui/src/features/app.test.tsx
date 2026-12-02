@@ -13,7 +13,7 @@ vi.mock("@/features/dossier/CandleChart", () => ({
 
 describe("command center", () => {
   it("shows job narrative, budget and instrument universe from the backend", async () => {
-    renderApp("/");
+    renderApp("/legacy");
     const narrative = await screen.findByRole("region", { name: "System narrative" });
     expect(await within(narrative).findByText(/Upstox token not set/)).toBeInTheDocument();
     expect(await screen.findByRole("img", { name: /LLM budget 0.8% used/ })).toBeInTheDocument();
@@ -23,7 +23,7 @@ describe("command center", () => {
 
   it("resolves a name and shows which stage matched", async () => {
     const user = userEvent.setup();
-    renderApp("/");
+    renderApp("/legacy");
     await user.type(await screen.findByLabelText("Company name or symbol"), "Acme Cookers Ltd{Enter}");
     const stages = await screen.findByRole("list", { name: "Resolver stages" });
     const states = within(stages)
@@ -39,7 +39,7 @@ describe("command center", () => {
 
   it("lists every candidate for an ambiguous name and picks none", async () => {
     const user = userEvent.setup();
-    renderApp("/");
+    renderApp("/legacy");
     await user.type(await screen.findByLabelText("Company name or symbol"), "Acme{Enter}");
     expect(await screen.findByText("AMBIGUOUS")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "ACMEFIN" })).toBeInTheDocument();
@@ -48,7 +48,7 @@ describe("command center", () => {
 
   it("shows a clear error when the backend is down", async () => {
     server.use(http.get("*/dev/jobs/runs", () => new HttpResponse(null, { status: 502 })));
-    renderApp("/");
+    renderApp("/legacy");
     expect((await screen.findAllByRole("alert"))[0]).toHaveTextContent(/Backend unavailable/);
   });
 });
@@ -104,7 +104,7 @@ describe("dossier", () => {
 describe("shell", () => {
   it("opens the command palette with Ctrl K and navigates", async () => {
     const user = userEvent.setup();
-    const { router } = renderApp("/");
+    const { router } = renderApp("/legacy");
     await screen.findByRole("region", { name: "Data pipeline" });
     await user.keyboard("{Control>}k{/Control}");
     const dialog = await screen.findByRole("dialog");
