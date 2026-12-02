@@ -1,5 +1,4 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
 import {
   Activity, Bell, BrainCircuit, BriefcaseBusiness, CalendarDays, ChartNoAxesCombined,
   ChevronDown, ChevronRight, CircleHelp, Crosshair, Expand, Filter, FlaskConical,
@@ -68,8 +67,8 @@ export function OpportunityRadar() {
  const visible=useMemo(()=>stocks.filter(s=>(sector==="All Sectors"||s.sector===sector)&&(s.score>=score)),[sector,score]);
  return <div className="or-shell">
   <aside className="or-sidebar">
-   <Link to="/" className="or-brand"><span className="or-brand-mark">A</span><span><b>AuraTrade</b><small>INTELLIGENCE CREATES ALPHA</small></span></Link>
-   <nav>{radarNav.map(({icon:Icon,label,to})=><Link key={label} to={to} className={label==="Opportunity Radar"?"active":""}><Icon size={17}/><span>{label}</span>{label==="Alerts Center"&&<i>3</i>}</Link>)}</nav>
+   <a href="/" className="or-brand"><span className="or-brand-mark">A</span><span><b>AuraTrade</b><small>INTELLIGENCE CREATES ALPHA</small></span></a>
+   <nav aria-label="AuraTrade navigation">{radarNav.map(({icon:Icon,label,to})=><a key={label} href={to} className={label==="Opportunity Radar"?"active":""} aria-current={label==="Opportunity Radar"?"page":undefined}><Icon size={17}/><span>{label}</span>{label==="Alerts Center"&&<i>3</i>}</a>)}</nav>
    <div className="or-sidebar-art"><div className="or-mountain"></div><p>MARKETS MOVE.<br/>INTELLIGENCE<br/>FINDS OPPORTUNITY.</p><small>v1.0.0</small></div>
   </aside>
   <div className="or-main">
