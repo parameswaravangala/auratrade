@@ -35,14 +35,14 @@ export function V2DataStatus() {
           ? "UNAVAILABLE"
           : selection.isPending
             ? "LOADING"
-            : (candidates ?? 0) + " backend shortlist candidates"}
+            : `${candidates ?? 0} backend shortlist candidates`}
       </span>
       <span>
         Market data freshness:{" "}
         {freshness.isError
           ? "UNAVAILABLE"
           : freshness.data
-            ? (freshness.data.sessionsBehind ?? "?") + " sessions behind"
+            ? `${freshness.data.sessionsBehind ?? "?"} sessions behind`
             : "LOADING"}
       </span>
       <span>Feed monitor: {feed.isError ? "UNAVAILABLE" : feed.data ? "CONNECTED" : "LOADING"}</span>
