@@ -1477,3 +1477,88 @@
   min-height: 0;
   overflow: auto;
 }
+
+/* Backend-driven radar (M0): empty states, notes and the list view. */
+.or-map-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #8fa4be;
+  font-size: 12px;
+}
+.or-filter-note,
+.or-panel-note {
+  display: block;
+  margin: 8px 0 0;
+  font-size: 10px;
+  color: #8fa4be;
+}
+.or-signals > p {
+  margin: 8px 0;
+  font-size: 11px;
+  color: #8fa4be;
+}
+.or-signals > div[role="button"] {
+  cursor: pointer;
+}
+a.or-analysis {
+  text-decoration: none;
+}
+.or-list {
+  max-height: 420px;
+  overflow: auto;
+  border: 1px solid #173452;
+  border-radius: 8px;
+}
+.or-list table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+.or-list th,
+.or-list td {
+  padding: 7px 9px;
+  text-align: right;
+  border-bottom: 1px solid #12263d;
+  white-space: nowrap;
+}
+.or-list th:first-child,
+.or-list td:first-child,
+.or-list th:last-child,
+.or-list td:last-child {
+  text-align: left;
+}
+.or-list th {
+  position: sticky;
+  top: 0;
+  background: #0b1a2e;
+  color: #8fa4be;
+  font-weight: 600;
+}
+.or-list tbody tr {
+  cursor: pointer;
+}
+.or-list tbody tr:hover,
+.or-list tbody tr.focused {
+  background: #0f2a44;
+}
+/* Only the top-scoring and the selected bubble carry a label; others show it on hover. */
+.or-bubble:not(.labelled):not(:hover) span {
+  display: none;
+}
+.or-bubble span {
+  font-size: 10px;
+  white-space: nowrap;
+}
+.or-bubble.focused span {
+  font-weight: 700;
+  color: #00e6cb;
+}
+.or-map-note {
+  position: absolute;
+  left: 9%;
+  bottom: 9%;
+  font-size: 10px;
+  color: #8fa4be;
+}
