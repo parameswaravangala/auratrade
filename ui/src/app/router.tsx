@@ -84,13 +84,13 @@ const portfolioRoute = createRoute({
 
 const intelligenceCenterRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: "/intelligence-center",
+  path: "/v2/intelligence-center",
   component: IntelligenceCenter,
 });
 
 const opportunitiesRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: "/opportunities",
+  path: "/v2/opportunities",
   component: OpportunityRadar,
 });
 
