@@ -22,7 +22,7 @@ Items parked outside the current sprint. Keep each one small and say what unbloc
 
 | ID | Item | Why | Unblocked by |
 |---|---|---|---|
-| B-020 | Corporate-action adjustment (splits, bonuses, dividends) | Raw prices jump at splits; EXTREME_MOVE warnings will fire until adjusted | Corporate-actions data source |
+| B-020 | Corporate-action adjustment (splits, bonuses, dividends) | Raw prices jump at splits; EXTREME_MOVE warnings will fire until adjusted | **Splits and bonuses done 2026-12-02 (ADR 0068)**: re-sync from the provider plus detected factors. Open: review 31 UNCONFIRMED and 89 UNMATCHED gaps (`GET /dev/marketdata/adjustments`); demergers and rights are not adjusted; dividends deliberately not adjusted |
 | B-021 | Intraday gap detection (missing candles inside a session) | Only daily gaps are checked today | Intraday data (paid plan) |
 | B-022 | Kite as a second `MarketDataProvider` (ADR 0016): Kite instrument feed mapped onto ISIN instruments by symbol and series, `/auth/kite/login` and callback with the daily token stored encrypted, a morning "login needed" alert, historical candles, later websocket ticks | User accepts one Kite login per day; production provider not decided | Kite Connect subscription (INR 500/month) and the production decision |
 | B-023 | Static-IP and order-placement requirements | Live phase only | Phase 2 |

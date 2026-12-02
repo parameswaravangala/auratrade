@@ -43,7 +43,8 @@ public class ScreenBacktestService {
       List.of(
           "Survivorship bias: the universe is today's listed shares; delisted shares are missing,"
               + " which flatters results.",
-          "Prices are not adjusted for corporate actions; samples with a one-day move over 40%"
+          "Prices are adjusted only for splits and bonuses confirmed by ADR 0068; samples with any"
+              + " other one-day move over 40%"
               + " are dropped, smaller adjustments are not.",
           "Returns are before costs unless costBps is set; verify current brokerage, STT and fees"
               + " before choosing a cost.",
