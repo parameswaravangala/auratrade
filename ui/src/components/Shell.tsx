@@ -29,7 +29,7 @@ export function Shell() {
     };
   }, []);
 
-  if (path === "/intelligence-center") return <Outlet />;
+  if (path === "/intelligence-center" || path === "/opportunities") return <Outlet />;
 
   return (
     <>
