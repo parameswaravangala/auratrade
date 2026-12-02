@@ -38,6 +38,23 @@ const signals=[["10:01","RELIANCE entered Top 3","Breakout signal with strong vo
 const sectorsFilter=["Banking","Capital Goods","Energy","IT","Pharma","Automobiles","FMCG","Metals","Realty","Others"];
 const strategies=["Momentum Breakout","EMA Pullback","Relative Strength","52 Week High","Earnings Momentum","Volume Surge","Mean Reversion"];
 
+const radarNav = [
+ {icon:BrainCircuit,label:"Intelligence Center",to:"/intelligence-center"},
+ {icon:Radar,label:"Opportunity Radar",to:"/opportunities"},
+ {icon:LayoutGrid,label:"Market Intelligence",to:"/scanner"},
+ {icon:ChartNoAxesCombined,label:"Stock Matrix",to:"/dossier"},
+ {icon:SlidersHorizontal,label:"Strategy Studio",to:"/strategy-lab"},
+ {icon:FlaskConical,label:"Research Lab",to:"/research"},
+ {icon:Gauge,label:"Scoring Profiles",to:"/gates"},
+ {icon:Activity,label:"Paper Trading",to:"/approvals"},
+ {icon:BriefcaseBusiness,label:"Portfolio Intelligence",to:"/portfolio"},
+ {icon:Shield,label:"Risk Cockpit",to:"/gates"},
+ {icon:CalendarDays,label:"Event Intelligence",to:"/calendar"},
+ {icon:Bell,label:"Alerts Center",to:"/calendar"},
+ {icon:List,label:"Trade Journal",to:"/portfolio"},
+ {icon:Sparkles,label:"Aura AI",to:"/"},
+] as const;
+
 export function OpportunityRadar() {
  const [selected,setSelected]=useState("RELIANCE");
  const [regime,setRegime]=useState("All");
@@ -52,9 +69,7 @@ export function OpportunityRadar() {
  return <div className="or-shell">
   <aside className="or-sidebar">
    <Link to="/" className="or-brand"><span className="or-brand-mark">A</span><span><b>AuraTrade</b><small>INTELLIGENCE CREATES ALPHA</small></span></Link>
-   <nav>{[
-    [BrainCircuit,"Intelligence Center","/intelligence-center"],[Radar,"Opportunity Radar","/opportunities"],[LayoutGrid,"Market Intelligence","/scanner"],[ChartNoAxesCombined,"Stock Matrix","/dossier"],[SlidersHorizontal,"Strategy Studio","/strategy-lab"],[FlaskConical,"Research Lab","/research"],[Gauge,"Scoring Profiles","/gates"],[Activity,"Paper Trading","/approvals"],[BriefcaseBusiness,"Portfolio Intelligence","/portfolio"],[Shield,"Risk Cockpit","/gates"],[CalendarDays,"Event Intelligence","/calendar"],[Bell,"Alerts Center","/calendar"],[List,"Trade Journal","/portfolio"],[Sparkles,"Aura AI","/"]
-   ].map(([Icon,label,to]:any)=><Link key={label} to={to} className={label==="Opportunity Radar"?"active":""}><Icon size={17}/><span>{label}</span>{label==="Alerts Center"&&<i>3</i>}</Link>)}</nav>
+   <nav>{radarNav.map(({icon:Icon,label,to})=><Link key={label} to={to} className={label==="Opportunity Radar"?"active":""}><Icon size={17}/><span>{label}</span>{label==="Alerts Center"&&<i>3</i>}</Link>)}</nav>
    <div className="or-sidebar-art"><div className="or-mountain"></div><p>MARKETS MOVE.<br/>INTELLIGENCE<br/>FINDS OPPORTUNITY.</p><small>v1.0.0</small></div>
   </aside>
   <div className="or-main">
