@@ -39,3 +39,15 @@ heavy selling. The Opportunity Radar showed this list as "opportunities", which 
   the results.
 - Callers that read `discovered` as "all scored shares" now get the qualifying count; `scored`
   holds the old meaning.
+
+## Results (2026-12-02)
+
+First tag backtest (`/dev/backtest/discovery-tags`, 2019-01 to 2026-08, gross of costs, prices
+adjusted per ADR 0068; `docs/research/2026-12-02-discovery-tag-backtest.md`):
+- Only pullback-continuation beats the all-eligible control on every measure, by a small margin
+  (median excess +0.10% at 20 sessions, +0.85% at 60). It is a candidate for a pre-registered
+  strategy version through the gate, not evidence on its own.
+- Volume expansion is worse than the average share; relative-strength leadership as a one-day tag
+  is not better than it; the 10 best discovery scores per date have a lower median than the
+  average share.
+- No threshold was changed after seeing these results.
