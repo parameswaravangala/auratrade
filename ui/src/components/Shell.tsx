@@ -1,6 +1,6 @@
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import clsx from "clsx";
-import { Activity, BrainCircuit, Gauge, Info, LayoutDashboard, Moon, Radar, Search, Sun } from "lucide-react";
+import { Info, Moon, Search, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Toaster } from "sonner";
 import { NAV } from "@/app/nav";
@@ -14,15 +14,8 @@ export function Shell() {
   const [theme, toggleTheme] = useTheme();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const path = useRouterState({ select: (s) => s.location.pathname });
-  const isV2 = path === "/" || path === "/v2" || path.startsWith("/v2/");
-  const v2Nav = [
-    { to: "/v2/dashboard", label: "Dashboard", subtitle: "workspace overview", icon: LayoutDashboard },
-    { to: "/v2/intelligence-center", label: "Intelligence Center", subtitle: "market intelligence", icon: BrainCircuit },
-    { to: "/v2/opportunities", label: "Opportunity Radar", subtitle: "ranked opportunities", icon: Radar },
-  ] as const;
-  const current = isV2
-    ? (path === "/" || path === "/v2" ? v2Nav[0] : v2Nav.find((n) => n.to === path) ?? v2Nav[0])
-    : NAV.find((n) => n.to === path) ?? (path === "/about" ? null : NAV[0]);
+  const isV2 = path.startsWith("/v2/");
+  const current = NAV.find((n) => n.to === path) ?? (path === "/about" ? null : NAV[0]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -48,11 +41,11 @@ export function Shell() {
           className="row-span-2 flex flex-col items-center gap-2 border-r border-line bg-s1 py-3.5 backdrop-blur-xl"
         >
           <Mark />
-          {(isV2 ? v2Nav : NAV).map((n) => (
+          {NAV.map((n) => (
             <Link
               key={n.to}
               to={n.to}
-              title={"live" in n && !n.live ? `${n.label} (designed, not built yet)` : n.label}
+              title={n.live ? n.label : `${n.label} (designed, not built yet)`}
               aria-label={n.label}
               className="group relative grid size-11 place-items-center rounded-xl text-tx3 transition hover:bg-s2 hover:text-tx"
               activeOptions={{ exact: true, includeSearch: false }}
@@ -62,17 +55,17 @@ export function Shell() {
               }}
             >
               <n.icon size={18} strokeWidth={1.7} />
-              {"live" in n && !n.live && <span className="absolute right-1.5 bottom-1.5 size-1.5 rounded-full bg-tx3" />}
+              {!n.live && <span className="absolute right-1.5 bottom-1.5 size-1.5 rounded-full bg-tx3" />}
             </Link>
           ))}
           <div className="flex-1" />
-          {!isV2 && <Link
+          <Link
             to="/about"
             aria-label="About and notices"
             className="grid size-11 place-items-center rounded-xl text-tx3 hover:bg-s2 hover:text-tx"
           >
             <Info size={18} strokeWidth={1.7} />
-          </Link>}
+          </Link>
           <button
             type="button"
             onClick={toggleTheme}
@@ -160,4 +153,3 @@ function Clock() {
   }, []);
   return <span className="num text-xs text-tx2">{istTime(now)} IST</span>;
 }
-
