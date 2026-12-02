@@ -117,10 +117,11 @@ describe("shell", () => {
   });
 });
 
-
 describe("versioned entry routes", () => {
   it("opens the V2 Intelligence Center at the root path", async () => {
     renderApp("/");
-    expect(await screen.findByRole("heading", { name: "Intelligence Center" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Intelligence Center" }),
+    ).toBeInTheDocument();
   });
 });
