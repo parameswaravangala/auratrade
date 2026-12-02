@@ -1,8 +1,7 @@
 import { useMemo, useState } from "react";
 import {
-  ArrowDownRight, ArrowUpRight, BrainCircuit, CheckCircle2, CircleHelp,
-  Clock3, Database, MessageCircle, RefreshCw, Send, ShieldAlert, Sparkles,
-  TrendingUp, Wifi, WifiOff,
+  ArrowUpRight, BrainCircuit, CheckCircle2, CircleHelp, Clock3, Database,
+  MessageCircle, RefreshCw, Send, ShieldAlert, Sparkles, Wifi, WifiOff,
 } from "lucide-react";
 import {
   useAsk, useDiscovery, useFeedMonitorStatus, useFreshness,
@@ -19,7 +18,7 @@ const suggestedQuestions = [
 const number = (value: number | null | undefined, digits = 2) =>
   value == null || !Number.isFinite(value) ? "—" : value.toFixed(digits);
 const signedPct = (value: number | null | undefined) =>
-  value == null || !Number.isFinite(value) ? "—" : `${value > 0 ? "+" : ""}${value.toFixed(2)}%`;
+  value == null || !Number.isFinite(value) ? "—" : `${value > 0 ? "+" : ""}${(value * 100).toFixed(2)}%`;
 const shortTime = (value: string | null | undefined) =>
   value ? new Date(value).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }) : "Not reported";
 
@@ -166,7 +165,7 @@ export function IntelligenceCenter() {
           <header><div><span className="ic-eyebrow">STRATEGY OBSERVABILITY</span><h2>Selection strategy activity</h2></div><Database size={17}/></header>
           {selection.data?.approvedStrategies.length ? <div className="ic-dynamic-strategy-list">{selection.data.approvedStrategies.map((strategy) => {
             const evaluations = selection.data?.shortlist.flatMap((candidate) => candidate.evaluations.filter((evaluation) => evaluation.strategy === strategy)) ?? [];
-            const passed = evaluations.filter((evaluation) => evaluation.status === "PASS").length;
+            const passed = evaluations.filter((evaluation) => evaluation.status === "PASSED").length;
             return <div key={strategy}><span>{strategy}</span><b>{passed} / {evaluations.length} passing in shortlist</b></div>;
           })}</div> : <div className="ic-dynamic-empty">No approved strategies are configured in the current selection response. Historical returns, win rate and drawdown are not exposed by this endpoint.</div>}
         </article>
