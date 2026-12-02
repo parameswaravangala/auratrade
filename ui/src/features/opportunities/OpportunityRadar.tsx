@@ -38,20 +38,20 @@ const sectorsFilter=["Banking","Capital Goods","Energy","IT","Pharma","Automobil
 const strategies=["Momentum Breakout","EMA Pullback","Relative Strength","52 Week High","Earnings Momentum","Volume Surge","Mean Reversion"];
 
 const radarNav = [
- {icon:BrainCircuit,label:"Intelligence Center",to:"/intelligence-center"},
- {icon:Radar,label:"Opportunity Radar",to:"/opportunities"},
- {icon:LayoutGrid,label:"Market Intelligence",to:"/scanner"},
- {icon:ChartNoAxesCombined,label:"Stock Matrix",to:"/dossier"},
- {icon:SlidersHorizontal,label:"Strategy Studio",to:"/strategy-lab"},
- {icon:FlaskConical,label:"Research Lab",to:"/research"},
- {icon:Gauge,label:"Scoring Profiles",to:"/gates"},
- {icon:Activity,label:"Paper Trading",to:"/approvals"},
- {icon:BriefcaseBusiness,label:"Portfolio Intelligence",to:"/portfolio"},
- {icon:Shield,label:"Risk Cockpit",to:"/gates"},
- {icon:CalendarDays,label:"Event Intelligence",to:"/calendar"},
- {icon:Bell,label:"Alerts Center",to:"/calendar"},
- {icon:List,label:"Trade Journal",to:"/portfolio"},
- {icon:Sparkles,label:"Aura AI",to:"/"},
+ {icon:BrainCircuit,label:"Intelligence Center",to:"/v2/intelligence-center"},
+ {icon:Radar,label:"Opportunity Radar",to:"/v2/opportunities"},
+ {icon:LayoutGrid,label:"Market Intelligence"},
+ {icon:ChartNoAxesCombined,label:"Stock Matrix"},
+ {icon:SlidersHorizontal,label:"Strategy Studio"},
+ {icon:FlaskConical,label:"Research Lab"},
+ {icon:Gauge,label:"Scoring Profiles"},
+ {icon:Activity,label:"Paper Trading"},
+ {icon:BriefcaseBusiness,label:"Portfolio Intelligence"},
+ {icon:Shield,label:"Risk Cockpit"},
+ {icon:CalendarDays,label:"Event Intelligence"},
+ {icon:Bell,label:"Alerts Center"},
+ {icon:List,label:"Trade Journal"},
+ {icon:Sparkles,label:"Aura AI"},
 ] as const;
 
 export function OpportunityRadar() {
@@ -67,8 +67,8 @@ export function OpportunityRadar() {
  const visible=useMemo(()=>stocks.filter(s=>(sector==="All Sectors"||s.sector===sector)&&(s.score>=score)),[sector,score]);
  return <div className="or-shell">
   <aside className="or-sidebar">
-   <button type="button" className="or-brand" onClick={()=>window.location.assign("/")}><span className="or-brand-mark">A</span><span><b>AuraTrade</b><small>INTELLIGENCE CREATES ALPHA</small></span></button>
-   <nav aria-label="AuraTrade navigation">{radarNav.map(({icon:Icon,label,to})=><button type="button" key={label} onClick={()=>window.location.assign(to)} className={label==="Opportunity Radar"?"active":""} aria-current={label==="Opportunity Radar"?"page":undefined}><Icon size={17}/><span>{label}</span>{label==="Alerts Center"&&<i>3</i>}</button>)}</nav>
+   <button type="button" className="or-brand" onClick={()=>window.location.assign("/v2/intelligence-center")}><span className="or-brand-mark">A</span><span><b>AuraTrade</b><small>INTELLIGENCE CREATES ALPHA</small></span></button>
+   <nav aria-label="AuraTrade navigation">{radarNav.map(({icon:Icon,label,to})=><button type="button" key={label} disabled={!to} onClick={()=>to&&window.location.assign(to)} className={`${label==="Opportunity Radar"?"active":""} ${!to?"or-nav-disabled":""}`} aria-current={label==="Opportunity Radar"?"page":undefined} title={!to?"V2 screen not migrated yet":label}><Icon size={17}/><span>{label}</span>{label==="Alerts Center"&&<i>3</i>}</button>)}</nav>
    <div className="or-sidebar-art"><div className="or-mountain"></div><p>MARKETS MOVE.<br/>INTELLIGENCE<br/>FINDS OPPORTUNITY.</p><small>v1.0.0</small></div>
   </aside>
   <div className="or-main">
