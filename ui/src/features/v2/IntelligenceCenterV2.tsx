@@ -290,7 +290,7 @@ export function IntelligenceCenter() {
                 ["BREAKOUT", "Breakouts"],
                 ["MOMENTUM", "Momentum"],
                 ["RELATIVE", "Relative strength"],
-              ].map(([value, label]) => (
+              ] as const).map(([value, label]) => (
                 <button
                   key={value}
                   className={filter === value ? "selected" : ""}
