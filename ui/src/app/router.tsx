@@ -12,6 +12,7 @@ import { ErrorState } from "@/components/States";
 import { About } from "@/features/about/About";
 import { DataCalendar } from "@/features/calendar/DataCalendar";
 import { StockScanner } from "@/features/scanner/StockScanner";
+import { OpportunityRadar } from "@/features/opportunities/OpportunityRadar";
 import { OpportunityRadar as OpportunityRadarV2 } from "@/features/v2/OpportunityRadarV2";
 import { StrategyGate } from "@/features/gates/StrategyGate";
 import { CommandCenter } from "@/features/command-center/CommandCenter";
@@ -107,6 +108,12 @@ const intelligenceCenterRoute = createRoute({
 });
 
 const opportunitiesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/opportunities",
+  component: OpportunityRadar,
+});
+
+const v2OpportunitiesRoute = createRoute({
   getParentRoute: () => v2LayoutRoute,
   path: "/v2/opportunities",
   component: OpportunityRadarV2,
@@ -148,8 +155,9 @@ const aboutRoute = createRoute({ getParentRoute: () => rootRoute, path: "/about"
 const routeTree = rootRoute.addChildren([
   indexRoute,
   v2IndexRoute,
-  v2LayoutRoute.addChildren([v2DashboardRoute, intelligenceCenterRoute, opportunitiesRoute]),
+  v2LayoutRoute.addChildren([v2DashboardRoute, intelligenceCenterRoute, v2OpportunitiesRoute]),
   legacyHomeRoute,
+  opportunitiesRoute,
   dossierRoute,
   coming("/research"),
   playbooksRoute,
