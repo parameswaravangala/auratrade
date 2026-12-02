@@ -15,7 +15,7 @@ import { TodayStrip } from "./TodayStrip";
 import { LiveFeedMonitor } from "./LiveFeedMonitor";
 import { Universe } from "./Universe";
 
-const route = getRouteApi("/");
+const route = getRouteApi("/legacy");
 
 export function CommandCenter() {
   const { q } = route.useSearch();
