@@ -500,7 +500,13 @@ export function OpportunityRadar() {
             </div>
             <FilterGroup title="Market Regime">
               {["All", "Bullish", "Sideways", "Bearish"].map((x) => (
-                <button key={x} className={regime === x ? "chosen" : ""} onClick={() => setRegime(x)}>
+                <button
+                  key={x}
+                  className={regime === x ? "chosen" : ""}
+                  onClick={() => {
+                    setRegime(x);
+                  }}
+                >
                   {x}
                 </button>
               ))}
@@ -510,7 +516,9 @@ export function OpportunityRadar() {
                 <input
                   type="checkbox"
                   checked={sector === "All Sectors"}
-                  onChange={() => setSector("All Sectors")}
+                  onChange={() => {
+                    setSector("All Sectors");
+                  }}
                 />{" "}
                 All Sectors
               </label>
@@ -519,7 +527,9 @@ export function OpportunityRadar() {
                   <input
                     type="checkbox"
                     checked={sector === s}
-                    onChange={() => setSector(sector === s ? "All Sectors" : s)}
+                    onChange={() => {
+                      setSector(sector === s ? "All Sectors" : s);
+                    }}
                   />
                   {s} ({[12, 8, 6, 5, 6, 7, 4, 5, 3, 10][i]})
                 </label>
@@ -530,13 +540,21 @@ export function OpportunityRadar() {
                 <input
                   type="checkbox"
                   checked={strategy === "All Strategies"}
-                  onChange={() => setStrategy("All Strategies")}
+                  onChange={() => {
+                    setStrategy("All Strategies");
+                  }}
                 />{" "}
                 All Strategies
               </label>
               {strategies.map((s) => (
                 <label className="or-check" key={s}>
-                  <input type="checkbox" checked={strategy === s} onChange={() => setStrategy(s)} />
+                  <input
+                    type="checkbox"
+                    checked={strategy === s}
+                    onChange={() => {
+                      setStrategy(s);
+                    }}
+                  />
                   {s}
                 </label>
               ))}
@@ -549,14 +567,21 @@ export function OpportunityRadar() {
                 min="0"
                 max="100"
                 value={score}
-                onChange={(e) => setScore(Number(e.target.value))}
+                onChange={(e) => {
+                  setScore(Number(e.target.value));
+                }}
               />
               <div className="or-range-label">
                 <span>{score}</span>
                 <span>100</span>
               </div>
             </div>
-            <button className="or-apply" onClick={() => setSelected(visible[0]?.symbol ?? "RELIANCE")}>
+            <button
+              className="or-apply"
+              onClick={() => {
+                setSelected(visible[0]?.symbol ?? "RELIANCE");
+              }}
+            >
               Apply Filters
             </button>
           </aside>
@@ -564,7 +589,13 @@ export function OpportunityRadar() {
             <div className="or-viewbar">
               <div>
                 {["Opportunity Map", "Sector View", "Strategy View", "Heatmap View", "List View"].map((v) => (
-                  <button key={v} onClick={() => setView(v)} className={view === v ? "selected" : ""}>
+                  <button
+                    key={v}
+                    onClick={() => {
+                      setView(v);
+                    }}
+                    className={view === v ? "selected" : ""}
+                  >
                     {v}
                   </button>
                 ))}
@@ -692,7 +723,12 @@ export function OpportunityRadar() {
               <Panel title="Opportunity Trends">
                 <div className="or-trend-head">
                   <span></span>
-                  <select value={range} onChange={(e) => setRange(e.target.value)}>
+                  <select
+                    value={range}
+                    onChange={(e) => {
+                      setRange(e.target.value);
+                    }}
+                  >
                     <option>Last 7 Days</option>
                     <option>Last 30 Days</option>
                   </select>
@@ -720,7 +756,13 @@ export function OpportunityRadar() {
             </div>
             <div className="or-tabs">
               {["Overview", "Strategy Signals", "Key Metrics", "News"].map((t) => (
-                <button key={t} onClick={() => setTab(t)} className={tab === t ? "active" : ""}>
+                <button
+                  key={t}
+                  onClick={() => {
+                    setTab(t);
+                  }}
+                  className={tab === t ? "active" : ""}
+                >
                   {t}
                 </button>
               ))}
@@ -790,7 +832,12 @@ export function OpportunityRadar() {
                 </p>
               </div>
             )}
-            <button className="or-analysis" onClick={() => setTab("Key Metrics")}>
+            <button
+              className="or-analysis"
+              onClick={() => {
+                setTab("Key Metrics");
+              }}
+            >
               View Full Analysis <span>→</span>
             </button>
           </aside>
