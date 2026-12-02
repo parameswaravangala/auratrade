@@ -24,6 +24,8 @@ export function Shell() {
     ? (path === "/" || path === "/v2" ? v2Nav[0] : v2Nav.find((n) => n.to === path) ?? v2Nav[0])
     : NAV.find((n) => n.to === path) ?? (path === "/about" ? null : NAV[0]);
 
+  if (path === "/v2/intelligence-center") return <Outlet />;
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
