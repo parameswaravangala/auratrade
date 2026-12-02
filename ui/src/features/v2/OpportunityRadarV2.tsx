@@ -441,6 +441,7 @@ export function OpportunityRadar() {
   const [tab, setTab] = useState("Overview");
   const [range, setRange] = useState("Last 7 Days");
   const stock = stocks.find((s) => s.symbol === selected) ?? stocks[0];
+  if (!stock) return null;
   const visible = useMemo(
     () => stocks.filter((s) => (sector === "All Sectors" || s.sector === sector) && s.score >= score),
     [sector, score],
