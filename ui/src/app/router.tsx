@@ -24,6 +24,7 @@ import { StrategyCreationStudio } from "@/features/strategy-create/StrategyCreat
 import { StrategyIntelligenceLab } from "@/features/strategy-lab/StrategyIntelligenceLab";
 import { RANGES, type RangeKey } from "@/lib/candles";
 import { IntelligenceCenterV2 } from "@/features/v2/IntelligenceCenterV2";
+import { V2Dashboard } from "@/features/v2/V2Dashboard";
 
 const rootRoute = createRootRoute({ component: Shell });
 
@@ -32,7 +33,7 @@ const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
   validateSearch: (s) => CommandCenterSearch.parse(s),
-  component: CommandCenter,
+  component: V2Dashboard,
 });
 
 const rangeKeys = Object.keys(RANGES) as [RangeKey, ...RangeKey[]];
@@ -82,7 +83,23 @@ const portfolioRoute = createRoute({
   component: PaperPortfolio,
 });
 
-const intelligenceCenterRoute = createRoute({
+
+const v2DashboardRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/v2/dashboard",
+  component: V2Dashboard,
+});
+const v2IndexRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/v2",
+  beforeLoad: () => redirect({ to: "/v2/dashboard", replace: true }),
+});
+const legacyHomeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/legacy",
+  component: CommandCenter,
+});
+\nconst intelligenceCenterRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/v2/intelligence-center",
   component: IntelligenceCenterV2,
