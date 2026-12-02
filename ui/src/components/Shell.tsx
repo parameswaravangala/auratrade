@@ -14,6 +14,7 @@ export function Shell() {
   const [theme, toggleTheme] = useTheme();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const path = useRouterState({ select: (s) => s.location.pathname });
+  const isV2 = path.startsWith("/v2/");
   const current = NAV.find((n) => n.to === path) ?? (path === "/about" ? null : NAV[0]);
 
   useEffect(() => {
@@ -28,6 +29,8 @@ export function Shell() {
       removeEventListener("keydown", onKey);
     };
   }, []);
+
+  if (isV2) return <Outlet />;
 
   return (
     <>

@@ -13,6 +13,7 @@ import { About } from "@/features/about/About";
 import { DataCalendar } from "@/features/calendar/DataCalendar";
 import { StockScanner } from "@/features/scanner/StockScanner";
 import { OpportunityRadar } from "@/features/opportunities/OpportunityRadar";
+import { OpportunityRadar as OpportunityRadarV2 } from "@/features/v2/OpportunityRadarV2";
 import { StrategyGate } from "@/features/gates/StrategyGate";
 import { CommandCenter } from "@/features/command-center/CommandCenter";
 import { ComingSoon } from "@/features/coming/ComingSoon";
@@ -23,15 +24,17 @@ import { BacktestStudio } from "@/features/backtest/BacktestStudio";
 import { StrategyCreationStudio } from "@/features/strategy-create/StrategyCreationStudio";
 import { StrategyIntelligenceLab } from "@/features/strategy-lab/StrategyIntelligenceLab";
 import { RANGES, type RangeKey } from "@/lib/candles";
+import { IntelligenceCenter as IntelligenceCenterV2 } from "@/features/v2/IntelligenceCenterV2";
+import { V2Dashboard } from "@/features/v2/V2Dashboard";
+import { V2Layout } from "@/features/v2/V2Layout";
 
 const rootRoute = createRootRoute({ component: Shell });
+const v2LayoutRoute = createRoute({ getParentRoute: () => rootRoute, id: "v2-layout", component: V2Layout });
 
-const CommandCenterSearch = z.object({ q: z.string().optional().catch(undefined) });
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  validateSearch: (s) => CommandCenterSearch.parse(s),
-  component: CommandCenter,
+  beforeLoad: () => redirect({ to: "/v2/intelligence-center", replace: true }),
 });
 
 const rangeKeys = Object.keys(RANGES) as [RangeKey, ...RangeKey[]];
@@ -81,10 +84,39 @@ const portfolioRoute = createRoute({
   component: PaperPortfolio,
 });
 
+
+const v2DashboardRoute = createRoute({
+  getParentRoute: () => v2LayoutRoute,
+  path: "/v2/dashboard",
+  component: V2Dashboard,
+});
+const v2IndexRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/v2",
+  beforeLoad: () => redirect({ to: "/v2/intelligence-center", replace: true }),
+});
+const legacyHomeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/legacy",
+  component: CommandCenter,
+});
+
+const intelligenceCenterRoute = createRoute({
+  getParentRoute: () => v2LayoutRoute,
+  path: "/v2/intelligence-center",
+  component: IntelligenceCenterV2,
+});
+
 const opportunitiesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/opportunities",
   component: OpportunityRadar,
+});
+
+const v2OpportunitiesRoute = createRoute({
+  getParentRoute: () => v2LayoutRoute,
+  path: "/v2/opportunities",
+  component: OpportunityRadarV2,
 });
 
 const scannerRoute = createRoute({
@@ -122,6 +154,10 @@ const aboutRoute = createRoute({ getParentRoute: () => rootRoute, path: "/about"
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
+  v2IndexRoute,
+  v2LayoutRoute.addChildren([v2DashboardRoute, intelligenceCenterRoute, v2OpportunitiesRoute]),
+  legacyHomeRoute,
+  opportunitiesRoute,
   dossierRoute,
   coming("/research"),
   playbooksRoute,
@@ -130,7 +166,6 @@ const routeTree = rootRoute.addChildren([
   coming("/agents"),
   calendarRoute,
   scannerRoute,
-  opportunitiesRoute,
   gatesRoute,
   strategyLabRoute,
   strategyDecisionsRoute,
