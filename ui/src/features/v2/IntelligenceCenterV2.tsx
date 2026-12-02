@@ -1,10 +1,9 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
 import {
   Activity, ArrowRight, Bell, Bot, BrainCircuit, CandlestickChart, CheckCircle2,
-  ChevronRight, CircleHelp, Command, Compass, Gauge, Layers3,
-  Lightbulb, LockKeyhole, MessageCircle, Moon, Search, Send, ShieldCheck,
-  SlidersHorizontal, Sparkles, Sun, TrendingUp, Wallet, X, CircleDollarSign, UsersRound, Rocket, ChartNoAxesCombined, CalendarDays
+  ChevronRight, CircleHelp, Command, Compass, Gauge, Layers3, Lightbulb, LockKeyhole,
+  MessageCircle, Send, ShieldCheck, SlidersHorizontal, Sparkles, TrendingUp, Wallet,
+  X, CircleDollarSign, UsersRound, Rocket, ChartNoAxesCombined, CalendarDays
 } from "lucide-react";
 import "./intelligence-center-v2.css";
 import { V2DataStatus } from "./V2DataStatus";
@@ -74,53 +73,12 @@ export function IntelligenceCenter() {
   const [question,setQuestion] = useState("");
   const [answer,setAnswer] = useState("");
   const [showAll,setShowAll] = useState(false);
-  const [theme,setTheme] = useState(false);
-  const [alerts,setAlerts] = useState(false);
   const [period,setPeriod] = useState("Today");
   const [selected,setSelected] = useState("");
   const [marketRegime,setMarketRegime] = useState<"BULLISH"|"BEARISH">("BULLISH");
   const visible = useMemo(() => filter.startsWith("Breakouts") ? opportunities.filter(x=>x.tags.includes("Breakout")) : filter.startsWith("Earnings") ? opportunities.filter(x=>x.tags.includes("Earnings Play")) : filter.startsWith("RS") ? opportunities.filter(x=>x.tags.includes("Relative Strength")) : filter.startsWith("52W") ? opportunities.filter(x=>x.tags.includes("52W High")) : filter.startsWith("Pullbacks") ? opportunities.filter(x=>x.tags.includes("Pullback")) : opportunities, [filter]);
   const ask = (value:string) => { const q=value.trim(); if(!q) return; setQuestion(""); setAnswer("Demo research response: " + q + " — the reference screen’s sample market snapshot shows broadening participation, with Banking and Capital Goods leading. Connect verified market, news and strategy services to replace this illustrative response with source-linked analysis."); };
-  return <div className={"ic-app" + (theme ? " ic-light" : "")}>
-    <aside className="ic-sidebar">
-      <div className="ic-brand"><div className="ic-logo" role="img" aria-label="AuraTrade"/><div><b>AuraTrade</b><small>INTELLIGENCE CREATES ALPHA</small></div></div>
-      <nav className="ic-nav" aria-label="Intelligence navigation">
-        {[
-          { icon: BrainCircuit, label: "Intelligence Center", to: "/v2/intelligence-center" as const, active: true },
-          { icon: Compass, label: "Opportunity Radar", to: "/v2/opportunities" as const },
-          { icon: Activity, label: "Market Intelligence" },
-          { icon: CandlestickChart, label: "Stock Matrix" },
-          { icon: Layers3, label: "Strategy Studio" },
-          { icon: Lightbulb, label: "Research Lab" },
-          { icon: SlidersHorizontal, label: "Scoring Profiles" },
-          { icon: Wallet, label: "Paper Trading" },
-          { icon: TrendingUp, label: "Portfolio Intelligence" },
-          { icon: ShieldCheck, label: "Risk Cockpit" },
-          { icon: Sparkles, label: "Event Intelligence" },
-          { icon: Bell, label: "Alerts Center" },
-          { icon: Command, label: "Trade Journal" },
-          { icon: Bot, label: "Aura AI" },
-          { icon: Gauge, label: "Data Health", to: "/v2/dashboard" as const },
-        ].map(({ icon: Icon, label, to, active = false }) => to ? (
-          <Link key={label} to={to} className={"ic-navitem" + (active ? " active" : "")} aria-current={active ? "page" : undefined}>
-            <Icon size={16} /><span>{label}</span>
-          </Link>
-        ) : (
-          <button type="button" key={label} className="ic-navitem ic-navitem-disabled" disabled title="This V2 module is not available yet" aria-disabled="true">
-            <Icon size={16} /><span>{label}</span><small>SOON</small>
-          </button>
-        ))}
-      </nav>
-      <div className="ic-mountain" aria-hidden="true"/>
-      <div className="ic-motto">DISCIPLINE<br/>DATA<br/>INTELLIGENCE<br/>A BRIGHTER TOMORROW</div><div className="ic-version">v1.0.0</div>
-    </aside>
-    <header className="ic-topbar">
-      <div className="ic-search"><Search size={17}/><input aria-label="Global search" placeholder="Ask Aura anything... (e.g. “Why is Reliance ranked #1 today?”)" value={question} onChange={e=>setQuestion(e.target.value)} onKeyDown={e=>{if(e.key==="Enter") ask(question);}}/><kbd>⌘ K</kbd></div>
-      <div className="ic-tickers"><div><small>NIFTY</small><b>24,379.60 <em>+1.24%</em></b></div><div><small>BANKNIFTY</small><b>52,341.20 <em>+1.08%</em></b></div><div><small>INDIAVIX</small><b>12.34 <strong>−3.21%</strong></b></div></div>
-      <button className="ic-topicon" aria-label="Notifications" onClick={()=>setAlerts(!alerts)}><Bell size={18}/><i/></button><button className="ic-topicon" aria-label="Toggle theme" onClick={()=>setTheme(!theme)}>{theme?<Moon size={19}/>:<Sun size={19}/>}</button><div className="ic-user"><span>A</span><b>Good Morning<br/>Anand</b></div>
-      {alerts && <div className="ic-alert-pop"><b>Alerts Center</b><p>3 sample alerts · RBI policy tomorrow</p><button onClick={()=>setAlerts(false)}>Dismiss</button></div>}
-    </header>
-    <main className="ic-main">\n      <V2DataStatus/>
+  return <main className="ic-main">\n      <V2DataStatus/>
       <div className="ic-heading"><div className="ic-heading-mark"><BrainCircuit size={23}/></div><div><h1>Intelligence Center</h1><p>AI-powered market insights. Systematic strategies. Smarter decisions.</p></div><div className="ic-heading-right"><span>Tue, 26 Nov 2024</span><span>10:24 AM</span><b><i/> Markets Open</b><q>“Better Insights. Better Trades. A Smarter You.”</q></div></div>
       <section className="ic-overview">
         <article className="ic-panel ic-regime"><div className="ic-panel-head"><b>MARKET REGIME <CircleHelp size={13}/></b><span className="ic-live"><i/> Live</span></div><h2 className={"ic-regime-label " + (marketRegime === "BEARISH" ? "bearish" : "")} title="Click to preview the opposite market regime" onClick={()=>setMarketRegime(marketRegime === "BULLISH" ? "BEARISH" : "BULLISH")}>{marketRegime}</h2><div className="ic-confidence"><span>Confidence</span><div><b>87%</b><div className="ic-bars"><i/><i/><i/><i/><i/></div></div></div><div className="ic-regime-bottom"><Ring value={87}/><ul>{["NIFTY above 20 EMA","NIFTY above 50 EMA","Market breadth expansion","Strong sector participation","Volatility under control"].map(t=><li key={t}><CheckCircle2 size={14}/>{t}</li>)}</ul></div></article>
@@ -137,6 +95,5 @@ export function IntelligenceCenter() {
         <article className="ic-panel ic-sectors"><div className="ic-section-head"><h2>Sector Leadership</h2><select value={period} onChange={e=>setPeriod(e.target.value)}><option>Today</option><option>1 Week</option><option>1 Month</option></select><button className="ic-link" onClick={()=>setAnswer("Sector leadership view: reference snapshot only. Live sector returns require a licensed market data feed.")}>View All <ArrowRight size={13}/></button></div><div className="ic-sector-body"><div className="ic-sector-list">{sectors.map(s=><div key={s.name}><span>{s.name}</span><b className={s.v.startsWith("-")?"negative":""}>{s.v}</b><i><span className={s.v.startsWith("-")?"negative":""} style={{width:s.w+"%"}}/></i></div>)}</div><div className="ic-breadth"><b>Market Breadth</b><Ring value={78} label="Advancing"/><div><strong>387</strong> Advances <em>113</em> Declines</div></div></div></article>
       </section>
       <div className="ic-demo-note"><LockKeyhole size={11}/> Reference snapshot / illustrative values — not a live market feed. No orders are placed from this screen.</div>
-    </main>
-  </div>;
+  </main>;
 }
