@@ -1631,3 +1631,18 @@ a.or-analysis {
     animation: none;
   }
 }
+/* Honest validation status above the KPIs. */
+.or-validation {
+  margin: 0 0 12px;
+  padding: 9px 13px;
+  border: 1px solid #8a6a1f;
+  border-left: 3px solid #ffb84d;
+  border-radius: 8px;
+  background: #2a1f0a99;
+  color: #f2dcb3;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.or-validation b {
+  color: #ffcf7a;
+}

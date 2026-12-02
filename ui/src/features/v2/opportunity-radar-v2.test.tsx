@@ -75,6 +75,7 @@ describe("V2 opportunity radar", () => {
 
     const summary = await screen.findByRole("region", { name: "Discovery summary" });
     expect(await within(summary).findByText("480")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Validation status" })).toHaveTextContent(/Not validated/);
     expect(within(summary).getByText("UNAVAILABLE")).toBeInTheDocument();
     expect(screen.getByLabelText("Data source")).toHaveTextContent("as of 2026-12-01");
 

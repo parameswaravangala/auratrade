@@ -5,7 +5,7 @@ import { useDiscovery, useIntradayOpportunities, useSelection } from "@/api/quer
 import type { DiscoveryView, IntradayOpportunity } from "@/api/schemas";
 import { istHm } from "@/lib/time";
 import "./opportunity-radar-v2.css";
-import { placeLabels } from "./radar-labels";
+import { placeLabels, spreadBubbles, type LabelSide } from "./radar-labels";
 
 type Candidate = DiscoveryView["candidates"][number];
 
@@ -139,27 +139,53 @@ export function OpportunityRadar() {
       ),
     [plotted],
   );
-  const position = (c: Candidate) => ({
-    x: scale(c.relativeStrength60d ?? 0, xDomain, PLOT.left, PLOT.right),
-    y: scale(c.discoveryScore, yDomain, PLOT.bottom, PLOT.top),
-  });
+  // Bubbles start at their data position (pixels) and are nudged apart so none overlap. Until the
+  // map is measured they sit at their data position in percent.
+  const layout = useMemo(() => {
+    const { width, height } = mapPx;
+    if (width <= 0 || height <= 0) return null;
+    return spreadBubbles(
+      plotted.map((c) => ({
+        id: c.symbol,
+        x: (scale(c.relativeStrength60d ?? 0, xDomain, PLOT.left, PLOT.right) / 100) * width,
+        y: (scale(c.discoveryScore, yDomain, PLOT.bottom, PLOT.top) / 100) * height,
+        r: mapSize(c) / 2,
+      })),
+      {
+        left: (PLOT.left / 100) * width,
+        right: (PLOT.right / 100) * width,
+        top: (PLOT.top / 100) * height,
+        bottom: (PLOT.bottom / 100) * height,
+      },
+    );
+  }, [plotted, xDomain, yDomain, mapPx]);
+  const position = (c: Candidate) => {
+    const p = layout?.get(c.symbol);
+    return p
+      ? { x: (p.x / mapPx.width) * 100, y: (p.y / mapPx.height) * 100 }
+      : {
+          x: scale(c.relativeStrength60d ?? 0, xDomain, PLOT.left, PLOT.right),
+          y: scale(c.discoveryScore, yDomain, PLOT.bottom, PLOT.top),
+        };
+  };
   const selectedOnMap = selectedSymbol ?? visible[0]?.symbol ?? null;
   // Highest scores first (plotted is sorted); the selected bubble always gets a label.
   const labels = useMemo(
     () =>
-      placeLabels(
-        plotted.map((c) => ({
-          id: c.symbol,
-          x: (scale(c.relativeStrength60d ?? 0, xDomain, PLOT.left, PLOT.right) / 100) * mapPx.width,
-          y: (scale(c.discoveryScore, yDomain, PLOT.bottom, PLOT.top) / 100) * mapPx.height,
-          r: mapSize(c) / 2,
-          text: c.symbol,
-        })),
-        mapPx.width,
-        mapPx.height,
-        new Set(selectedOnMap ? [selectedOnMap] : []),
-      ),
-    [plotted, xDomain, yDomain, mapPx.width, mapPx.height, selectedOnMap],
+      layout
+        ? placeLabels(
+            plotted.map((c) => ({
+              id: c.symbol,
+              ...(layout.get(c.symbol) ?? { x: 0, y: 0 }),
+              r: mapSize(c) / 2,
+              text: c.symbol,
+            })),
+            mapPx.width,
+            mapPx.height,
+            new Set(selectedOnMap ? [selectedOnMap] : []),
+          )
+        : new Map<string, LabelSide>(),
+    [plotted, layout, mapPx.width, mapPx.height, selectedOnMap],
   );
   const signals = useMemo(
     () => [...(intraday.data ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
@@ -194,8 +220,8 @@ export function OpportunityRadar() {
           <div>
             <h1>Opportunity Radar</h1>
             <p>
-              Research candidates from end-of-day discovery and today&apos;s intraday signals. Candidates are
-              not trade approvals.
+              Unvalidated research ranking from end-of-day discovery, plus today&apos;s intraday signals. Not
+              trade approvals.
             </p>
           </div>
           <div className="or-data-source" aria-label="Data source">
@@ -219,9 +245,23 @@ export function OpportunityRadar() {
           </p>
         )}
 
+        <section className="or-validation" aria-label="Validation status">
+          <b>Not validated.</b> Discovery scores every liquid share on momentum, trend, volume and
+          52-week-high factors; nothing is filtered out. Patterns are one-day rule tags (for example, relative
+          strength means any outperformance of NIFTY over 60 sessions), not backtested strategies.{" "}
+          {selection.data ? (
+            <span>
+              Validated selection: <b>{selection.data.approvedStrategies.length}</b> strategies approved by
+              the gate, <b>{selection.data.passing}</b> shares passing today.
+            </span>
+          ) : selection.isError ? (
+            <span>Validated selection is unavailable.</span>
+          ) : null}
+        </section>
+
         <section className="or-kpis" aria-label="Discovery summary">
           <Kpi icon={<Target />} value={discovery.data?.evaluated} label="Shares evaluated" tone="cyan" />
-          <Kpi icon={<Filter />} value={discovery.data?.discovered} label="Candidates" tone="green" />
+          <Kpi icon={<Filter />} value={discovery.data?.discovered} label="Shares scored" tone="green" />
           <Kpi
             icon={<BarChart3 />}
             value={discovery.data ? highScore : undefined}
@@ -268,7 +308,7 @@ export function OpportunityRadar() {
                 Reset all
               </button>
             </div>
-            <FilterGroup title="Discovery pattern">
+            <FilterGroup title="Pattern tag (not validated)">
               <label className="or-check">
                 <input
                   type="radio"
@@ -410,9 +450,11 @@ export function OpportunityRadar() {
                     Other
                   </span>
                 </div>
-                {plotted.length < visible.length && (
+                {plotted.length > 0 && (
                   <small className="or-map-note">
-                    Showing the top {plotted.length} of {visible.length}; all are in the list view.
+                    {plotted.length < visible.length &&
+                      `Showing the top ${plotted.length} of ${visible.length}; all are in the list view. `}
+                    Close bubbles are nudged apart so each can be clicked; exact values are in the panel.
                   </small>
                 )}
                 {plotted.length === 0 && (
