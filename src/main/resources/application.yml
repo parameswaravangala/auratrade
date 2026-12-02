@@ -70,7 +70,7 @@ auratrade:
       stream:
         # Live feed is opt-in; requires UPSTOX_ACCESS_TOKEN. Subscription universe is supplied by
         # the application after the NIFTY 500 constituent set has been loaded and validated.
-        enabled: true
+        enabled: false
       recovery:
         enabled: true
     persistence:
