@@ -294,7 +294,9 @@ export function IntelligenceCenter() {
                 <button
                   key={value}
                   className={filter === value ? "selected" : ""}
-                  onClick={() => setFilter(value)}
+                  onClick={() => {
+                    setFilter(value);
+                  }}
                 >
                   {label}
                 </button>
@@ -324,7 +326,9 @@ export function IntelligenceCenter() {
                 <button
                   key={candidate.symbol}
                   className={`ic-stock-card ${index % 2 ? "blue" : "mint"} ${selected?.symbol === candidate.symbol ? "chosen" : ""}`}
-                  onClick={() => setSelectedSymbol(candidate.symbol)}
+                  onClick={() => {
+                    setSelectedSymbol(candidate.symbol);
+                  }}
                 >
                   <div className="ic-stock-title">
                     <span className="ic-stock-logo">{candidate.symbol.slice(0, 1)}</span>
@@ -413,7 +417,9 @@ export function IntelligenceCenter() {
             <input
               placeholder="Ask Aura anything…"
               value={question}
-              onChange={(event) => setQuestion(event.target.value)}
+              onChange={(event) => {
+                setQuestion(event.target.value);
+              }}
             />
             <button aria-label="Send question" disabled={!question.trim() || ask.isPending}>
               <Send size={15} />
