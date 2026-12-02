@@ -37,7 +37,7 @@ export function Shell() {
     };
   }, []);
 
-  if (path === "/v2/intelligence-center") return <Outlet />;
+  if (path.startsWith("/v2/")) return <Outlet />;
 
   return (
     <>
