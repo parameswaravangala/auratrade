@@ -29,7 +29,7 @@ export function Shell() {
     };
   }, []);
 
-  if (path === "/intelligence-center" || path === "/opportunities") return <Outlet />;
+  if (path.startsWith("/v2/")) return <Outlet />;
 
   return (
     <>
