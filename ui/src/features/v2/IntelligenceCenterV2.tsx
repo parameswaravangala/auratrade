@@ -1,8 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import {
-  Activity, ArrowRight, Bell, Bot, BrainCircuit, CandlestickChart, CheckCircle2,
-  ChevronRight, CircleHelp, Command, Compass, Gauge, Layers3, Lightbulb, LockKeyhole,
-  MessageCircle, Send, ShieldCheck, SlidersHorizontal, Sparkles, TrendingUp, Wallet,
+  ArrowRight, BrainCircuit, CheckCircle2, ChevronRight, CircleHelp, LockKeyhole,
+  MessageCircle, Send, Sparkles,
   X, CircleDollarSign, UsersRound, Rocket, ChartNoAxesCombined, CalendarDays
 } from "lucide-react";
 import "./intelligence-center-v2.css";
