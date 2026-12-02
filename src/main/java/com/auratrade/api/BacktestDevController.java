@@ -3,8 +3,11 @@ package com.auratrade.api;
 import com.auratrade.backtest.PortfolioSimulationService;
 import com.auratrade.backtest.ScreenBacktestService;
 import com.auratrade.backtest.StrategySweepService;
+import com.auratrade.selection.DiscoveryScorer;
+import com.auratrade.selection.DiscoveryTagScreens;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -56,6 +59,29 @@ class BacktestDevController {
       @RequestParam(defaultValue = "10") int topN,
       @RequestParam(defaultValue = "0") int costBps) {
     return backtests.run(from, to, step, horizons, topN, costBps);
+  }
+
+  /**
+   * Replays the discovery pattern tags (ADR 0067) like the screens, plus the all-eligible control.
+   * For example /dev/backtest/discovery-tags?from=2019-01-01&to=2026-08-31&step=5.
+   */
+  @GetMapping("/discovery-tags")
+  ScreenBacktestService.Report discoveryTags(
+      @RequestParam LocalDate from,
+      @RequestParam LocalDate to,
+      @RequestParam(defaultValue = "5") int step,
+      @RequestParam(defaultValue = "5,20,60") List<Integer> horizons,
+      @RequestParam(defaultValue = "10") int topN,
+      @RequestParam(defaultValue = "0") int costBps) {
+    return backtests.run(
+        from,
+        to,
+        step,
+        horizons,
+        topN,
+        costBps,
+        DiscoveryTagScreens.all(),
+        Map.of(DiscoveryScorer.RELATIVE_STRENGTH_LEADERSHIP, DiscoveryTagScreens.LEADER_FRACTION));
   }
 
   /**

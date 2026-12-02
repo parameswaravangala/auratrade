@@ -73,4 +73,22 @@ class BacktestStatsTest {
   void emptyInputGivesEmptyStatsNotAnError() {
     assertThat(BacktestStats.of(5, List.of(), BigDecimal.ZERO).samples()).isZero();
   }
+
+  @Test
+  void topFractionKeepsTheBestTenPercentPerDateAndOnlyPositiveScores() {
+    List<Sample> day1 = new java.util.ArrayList<>();
+    for (int i = 1; i <= 20; i++) {
+      day1.add(sample("A" + i, "2024-01-02", "0." + String.format("%02d", i), "0", "0"));
+    }
+    List<Sample> day2 =
+        List.of(
+            sample("B1", "2024-01-09", "-0.01", "0", "0"),
+            sample("B2", "2024-01-09", "-0.02", "0", "0"));
+    List<Sample> all = new java.util.ArrayList<>(day1);
+    all.addAll(day2);
+
+    assertThat(BacktestStats.topFractionPerDate(all, 0.10))
+        .extracting(Sample::symbol)
+        .containsExactlyInAnyOrder("A20", "A19");
+  }
 }
