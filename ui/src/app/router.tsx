@@ -12,7 +12,7 @@ import { ErrorState } from "@/components/States";
 import { About } from "@/features/about/About";
 import { DataCalendar } from "@/features/calendar/DataCalendar";
 import { StockScanner } from "@/features/scanner/StockScanner";
-import { OpportunityRadarV2 } from "@/features/v2/OpportunityRadarV2";
+import { OpportunityRadar as OpportunityRadarV2 } from "@/features/v2/OpportunityRadarV2";
 import { StrategyGate } from "@/features/gates/StrategyGate";
 import { CommandCenter } from "@/features/command-center/CommandCenter";
 import { ComingSoon } from "@/features/coming/ComingSoon";
@@ -23,7 +23,7 @@ import { BacktestStudio } from "@/features/backtest/BacktestStudio";
 import { StrategyCreationStudio } from "@/features/strategy-create/StrategyCreationStudio";
 import { StrategyIntelligenceLab } from "@/features/strategy-lab/StrategyIntelligenceLab";
 import { RANGES, type RangeKey } from "@/lib/candles";
-import { IntelligenceCenterV2 } from "@/features/v2/IntelligenceCenterV2";
+import { IntelligenceCenter as IntelligenceCenterV2 } from "@/features/v2/IntelligenceCenterV2";
 import { V2Dashboard } from "@/features/v2/V2Dashboard";
 
 const rootRoute = createRootRoute({ component: Shell });
