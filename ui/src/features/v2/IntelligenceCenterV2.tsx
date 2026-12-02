@@ -285,12 +285,14 @@ export function IntelligenceCenter() {
               Top Opportunities <ArrowRight size={15} />
             </h2>
             <div className="ic-filters">
-              {([
-                ["ALL", "All"],
-                ["BREAKOUT", "Breakouts"],
-                ["MOMENTUM", "Momentum"],
-                ["RELATIVE", "Relative strength"],
-              ] as const).map(([value, label]) => (
+              {(
+                [
+                  ["ALL", "All"],
+                  ["BREAKOUT", "Breakouts"],
+                  ["MOMENTUM", "Momentum"],
+                  ["RELATIVE", "Relative strength"],
+                ] as const
+              ).map(([value, label]) => (
                 <button
                   key={value}
                   className={filter === value ? "selected" : ""}
