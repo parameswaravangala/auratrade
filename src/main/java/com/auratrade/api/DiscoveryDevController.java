@@ -27,15 +27,24 @@ class DiscoveryDevController {
     this.discovery = discovery;
   }
 
-  /** Example: /dev/discovery?asOf=2026-11-27&limit=30 */
+  /** Example: /dev/discovery?asOf=2026-11-27&limit=30&minScore=60 */
   @GetMapping("/discovery")
-  View run(@RequestParam Optional<LocalDate> asOf, @RequestParam(defaultValue = "30") int limit) {
-    var r = discovery.run(asOf, limit);
+  View run(
+      @RequestParam Optional<LocalDate> asOf,
+      @RequestParam(defaultValue = "30") int limit,
+      @RequestParam Optional<BigDecimal> minScore) {
+    var r =
+        discovery.run(asOf, limit, minScore.orElse(OpportunityDiscoveryService.DEFAULT_MIN_SCORE));
     return new View(
         r.asOf(),
         r.source(),
         r.evaluated(),
         r.skipped(),
+        r.scored(),
+        r.minScore(),
+        DiscoveryScorer.PATTERN_RULES.entrySet().stream()
+            .map(e -> new PatternRuleView(e.getKey(), e.getValue()))
+            .toList(),
         r.discovered(),
         r.candidates().stream().map(DiscoveryDevController::candidate).toList());
   }
@@ -73,8 +82,13 @@ class DiscoveryDevController {
       String source,
       int evaluated,
       Map<String, Integer> skipped,
+      int scored,
+      BigDecimal minScore,
+      List<PatternRuleView> patternRules,
       int discovered,
       List<CandidateView> candidates) {}
+
+  record PatternRuleView(String id, String rule) {}
 
   record CandidateView(
       String symbol,

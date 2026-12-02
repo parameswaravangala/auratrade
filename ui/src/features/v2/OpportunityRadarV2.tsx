@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { Activity, BarChart3, ChevronRight, Filter, Radar, RefreshCw, Target, Zap } from "lucide-react";
+import { Activity, ChevronRight, Filter, Radar, RefreshCw, Target, Zap } from "lucide-react";
 import { useDiscovery, useIntradayOpportunities, useSelection } from "@/api/queries";
 import type { DiscoveryView, IntradayOpportunity } from "@/api/schemas";
 import { istHm } from "@/lib/time";
@@ -104,6 +104,8 @@ export function OpportunityRadar() {
   const [mapRef, mapPx] = useElementSize<HTMLDivElement>();
 
   const candidates = useMemo(() => discovery.data?.candidates ?? [], [discovery.data?.candidates]);
+  const ruleFor = (id: string) =>
+    discovery.data?.patternRules.find((r) => r.id === id)?.rule ?? "Rule not reported by the backend";
   const patternCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const c of candidates) for (const p of c.strategyPatterns) counts.set(p, (counts.get(p) ?? 0) + 1);
@@ -195,7 +197,6 @@ export function OpportunityRadar() {
   const selected = candidates.find((c) => c.symbol === selectedSymbol) ?? visible[0] ?? null;
   const selectedSignals = selected ? signals.filter((s) => s.symbol === selected.symbol) : [];
   const regime = selection.data?.regime;
-  const highScore = candidates.filter((c) => c.discoveryScore >= 70).length;
   const skipped = Object.entries(discovery.data?.skipped ?? {}).filter(([, n]) => n > 0);
 
   const donut = (() => {
@@ -247,8 +248,9 @@ export function OpportunityRadar() {
 
         <section className="or-validation" aria-label="Validation status">
           <b>Not validated.</b> Discovery scores every liquid share on momentum, trend, volume and
-          52-week-high factors; nothing is filtered out. Patterns are one-day rule tags (for example, relative
-          strength means any outperformance of NIFTY over 60 sessions), not backtested strategies.{" "}
+          52-week-high factors and shows only shares that qualify: a score of at least{" "}
+          {discovery.data ? num(discovery.data.minScore, 0) : "—"} and at least one pattern tag. The tags are
+          rules on the latest session (hover a tag for its rule), not backtested strategies.{" "}
           {selection.data ? (
             <span>
               Validated selection: <b>{selection.data.approvedStrategies.length}</b> strategies approved by
@@ -261,11 +263,11 @@ export function OpportunityRadar() {
 
         <section className="or-kpis" aria-label="Discovery summary">
           <Kpi icon={<Target />} value={discovery.data?.evaluated} label="Shares evaluated" tone="cyan" />
-          <Kpi icon={<Filter />} value={discovery.data?.discovered} label="Shares scored" tone="green" />
+          <Kpi icon={<Filter />} value={discovery.data?.scored} label="Shares scored" tone="green" />
           <Kpi
-            icon={<BarChart3 />}
-            value={discovery.data ? highScore : undefined}
-            label={`Score ≥ 70 in top ${candidates.length}`}
+            icon={<Filter />}
+            value={discovery.data?.discovered}
+            label={`Qualified (score ≥ ${discovery.data ? num(discovery.data.minScore, 0) : "—"} + tag)`}
             tone="lime"
           />
           <Kpi
@@ -321,7 +323,7 @@ export function OpportunityRadar() {
                 All patterns ({candidates.length})
               </label>
               {patternCounts.map(([id, n]) => (
-                <label className="or-check" key={id}>
+                <label className="or-check" key={id} title={ruleFor(id)}>
                   <input
                     type="radio"
                     name="pattern"

@@ -235,7 +235,7 @@ export function IntelligenceCenter() {
           </div>
           {[
             { value: discovery.data?.evaluated, label: "Stocks evaluated", tone: "mint" },
-            { value: discovery.data?.discovered, label: "Discovered candidates", tone: "orange" },
+            { value: discovery.data?.discovered, label: "Qualified candidates", tone: "orange" },
             { value: selection.data?.passing, label: "Selection passing", tone: "purple" },
             { value: intraday.data?.length, label: "Intraday signals", tone: "blue" },
           ].map((metric) => (

@@ -24,7 +24,44 @@ public final class DiscoveryScorer {
   private static final BigDecimal ZERO = BigDecimal.ZERO;
   private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
 
+  public static final String MOMENTUM_BREAKOUT = "momentum-breakout";
+  public static final String PULLBACK_CONTINUATION = "pullback-continuation";
+  public static final String RELATIVE_STRENGTH_LEADERSHIP = "relative-strength-leadership";
+  public static final String VOLUME_EXPANSION = "volume-expansion";
+  public static final String HIGH_MOMENTUM = "52w-high-momentum";
+  public static final String TREND_REVERSAL = "potential-trend-reversal";
+
+  static final BigDecimal BREAKOUT_VOLUME = new BigDecimal("1.5");
+  static final BigDecimal EXPANSION_VOLUME = new BigDecimal("2.0");
+  static final BigDecimal PULLBACK_DEEPEST = new BigDecimal("-0.08");
+  static final BigDecimal PULLBACK_SHALLOWEST = new BigDecimal("-0.02");
+  static final BigDecimal NEAR_HIGH = new BigDecimal("-0.01");
+  static final BigDecimal OVERSOLD_RSI = new BigDecimal("35");
+
+  /** The rule behind each pattern tag, as shown to the user. Order is display order. */
+  public static final Map<String, String> PATTERN_RULES =
+      orderedRules(
+          MOMENTUM_BREAKOUT,
+          "Close at or above the prior 252-session high, volume at least 1.5x the 20-session"
+              + " average, up on the day, above EMA50",
+          PULLBACK_CONTINUATION,
+          "EMA50 above EMA200, close above EMA50, 2% to 8% below the prior 252-session high",
+          RELATIVE_STRENGTH_LEADERSHIP,
+          "60-session return beats the benchmark and ranks in the top 10% of scored shares",
+          VOLUME_EXPANSION,
+          "Volume at least 2x the 20-session average on an up day",
+          HIGH_MOMENTUM,
+          "Within 1% of the prior 252-session high, close above EMA50, EMA50 above EMA200",
+          TREND_REVERSAL,
+          "RSI(14) below 35 while the close is above EMA200, up on the day");
+
   private DiscoveryScorer() {}
+
+  private static Map<String, String> orderedRules(String... pairs) {
+    Map<String, String> rules = new LinkedHashMap<>();
+    for (int i = 0; i < pairs.length; i += 2) rules.put(pairs[i], pairs[i + 1]);
+    return java.util.Collections.unmodifiableMap(rules);
+  }
 
   public record Factor(String id, BigDecimal score, BigDecimal weight, String evidence) {}
 
@@ -46,6 +83,25 @@ public final class DiscoveryScorer {
       availableFactors = List.copyOf(availableFactors);
       unavailableFactors = List.copyOf(unavailableFactors);
     }
+  }
+
+  /** Same result with one more pattern tag (used for cross-sectional tags). */
+  static Result withPattern(Result r, String pattern) {
+    List<String> patterns = new ArrayList<>(r.strategyPatterns());
+    patterns.add(pattern);
+    return new Result(
+        r.symbol(),
+        r.name(),
+        r.discoveryScore(),
+        patterns,
+        r.availableFactors(),
+        r.unavailableFactors(),
+        r.return20d(),
+        r.return60d(),
+        r.relativeStrength60d(),
+        r.volumeRatio20d(),
+        r.rsi14(),
+        r.distanceFrom52wHigh());
   }
 
   public static Optional<Result> score(Series share, Optional<Series> benchmark) {
@@ -125,25 +181,29 @@ public final class DiscoveryScorer {
     if (weights.signum() == 0) return Optional.empty();
     BigDecimal total = weighted.divide(weights, MC).setScale(2, RoundingMode.HALF_UP);
 
+    BigDecimal previousClose = closes.get(closes.size() - 2);
+    boolean upDay = close.compareTo(previousClose) > 0;
+    boolean aboveEma50 = ema50.map(e -> close.compareTo(e) > 0).orElse(false);
+    boolean aboveEma200 = ema200.map(e -> close.compareTo(e) > 0).orElse(false);
+    boolean uptrend =
+        ema50.isPresent() && ema200.isPresent() && ema50.get().compareTo(ema200.get()) > 0;
     List<String> patterns = new ArrayList<>();
-    if (distance.map(v -> v.compareTo(new BigDecimal("-0.03")) >= 0).orElse(false)
-        && vol.map(v -> v.compareTo(new BigDecimal("1.5")) >= 0).orElse(false))
-      patterns.add("momentum-breakout");
-    if (ema50.isPresent()
-        && close.compareTo(ema50.get()) > 0
+    // Thresholds are documented in ADR 0067. They tag a one-session state; none is backtested.
+    if (distance.map(v -> v.signum() >= 0).orElse(false)
+        && vol.map(v -> v.compareTo(BREAKOUT_VOLUME) >= 0).orElse(false)
+        && upDay
+        && aboveEma50) patterns.add(MOMENTUM_BREAKOUT);
+    if (uptrend
+        && aboveEma50
         && distance
-            .map(v ->
-                v.compareTo(new BigDecimal("-0.08")) < 0
-                    && v.compareTo(new BigDecimal("-0.02")) >= 0)
-            .orElse(false)) patterns.add("pullback-continuation");
-    if (relative.map(v -> v.signum() > 0).orElse(false))
-      patterns.add("relative-strength-leadership");
-    if (vol.map(v -> v.compareTo(new BigDecimal("1.5")) >= 0).orElse(false))
-      patterns.add("volume-expansion");
-    if (distance.map(v -> v.compareTo(new BigDecimal("-0.01")) >= 0).orElse(false))
-      patterns.add("52w-high-momentum");
-    if (rsi.map(v -> v.compareTo(new BigDecimal("35")) < 0).orElse(false)
-        && r20.map(v -> v.signum() > 0).orElse(false)) patterns.add("potential-trend-reversal");
+            .map(v -> v.compareTo(PULLBACK_DEEPEST) >= 0 && v.compareTo(PULLBACK_SHALLOWEST) < 0)
+            .orElse(false)) patterns.add(PULLBACK_CONTINUATION);
+    if (vol.map(v -> v.compareTo(EXPANSION_VOLUME) >= 0).orElse(false) && upDay)
+      patterns.add(VOLUME_EXPANSION);
+    if (uptrend && aboveEma50 && distance.map(v -> v.compareTo(NEAR_HIGH) >= 0).orElse(false))
+      patterns.add(HIGH_MOMENTUM);
+    if (rsi.map(v -> v.compareTo(OVERSOLD_RSI) < 0).orElse(false) && aboveEma200 && upDay)
+      patterns.add(TREND_REVERSAL);
 
     List<String> unavailable =
         List.of(
