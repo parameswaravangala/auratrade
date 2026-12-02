@@ -52,7 +52,7 @@ export function IntelligenceCenter() {
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
 
-  const candidates = discovery.data?.candidates ?? [];
+  const candidates = useMemo(() => discovery.data?.candidates ?? [], [discovery.data?.candidates]);
   const visible = useMemo(() => {
     if (filter === "ALL") return candidates;
     return candidates.filter((candidate) =>
@@ -441,10 +441,9 @@ export function IntelligenceCenter() {
           {selection.data?.approvedStrategies.length ? (
             <div className="ic-reference-strategy-list">
               {selection.data.approvedStrategies.map((strategy) => {
-                const evaluations =
-                  selection.data?.shortlist.flatMap((candidate) =>
-                    candidate.evaluations.filter((evaluation) => evaluation.strategy === strategy),
-                  ) ?? [];
+                const evaluations = selection.data.shortlist.flatMap((candidate) =>
+                  candidate.evaluations.filter((evaluation) => evaluation.strategy === strategy),
+                );
                 const passed = evaluations.filter((evaluation) => evaluation.status === "PASSED").length;
                 return (
                   <div key={strategy}>
