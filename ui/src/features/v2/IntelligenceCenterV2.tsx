@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import {
-  ArrowRight, ArrowUpRight, BrainCircuit, CheckCircle2, CircleHelp, Clock3,
+  ArrowRight, ArrowUpRight, BrainCircuit, CheckCircle2, CircleHelp,
   Database, MessageCircle, RefreshCw, Send, ShieldAlert, Sparkles, Wifi, WifiOff,
 } from "lucide-react";
 import {
@@ -16,8 +16,6 @@ const prompts = [
 ];
 const number = (value: number | null | undefined, digits = 1) =>
   value == null || !Number.isFinite(value) ? "—" : value.toFixed(digits);
-const pct = (value: number | null | undefined) =>
-  value == null || !Number.isFinite(value) ? "—" : `${value > 0 ? "+" : ""}${(value * 100).toFixed(2)}%`;
 const shortTime = (value: string | null | undefined) =>
   value ? new Date(value).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }) : "Not reported";
 
