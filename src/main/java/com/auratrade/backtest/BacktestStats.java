@@ -68,6 +68,29 @@ final class BacktestStats {
     return out;
   }
 
+  /**
+   * Keeps, per screen, date and horizon, the best {@code fraction} of samples by score (at least
+   * one, rounded up), and of those only samples with a positive score.
+   */
+  static List<Sample> topFractionPerDate(List<Sample> samples, double fraction) {
+    if (!(fraction > 0 && fraction <= 1)) {
+      throw new IllegalArgumentException("fraction must be in (0, 1]");
+    }
+    Map<String, List<Sample>> groups =
+        samples.stream()
+            .collect(Collectors.groupingBy(s -> s.screen() + "|" + s.date() + "|" + s.horizon()));
+    List<Sample> out = new ArrayList<>();
+    for (List<Sample> g : groups.values()) {
+      int keep = Math.max(1, (int) Math.ceil(g.size() * fraction));
+      g.stream()
+          .sorted(Comparator.comparing(Sample::score).reversed().thenComparing(Sample::symbol))
+          .limit(keep)
+          .filter(s -> s.score().signum() > 0)
+          .forEach(out::add);
+    }
+    return out;
+  }
+
   /** Mean excess return per calendar year of the signal date, net of costs. */
   static Map<Integer, BigDecimal> meanExcessByYear(List<Sample> samples, BigDecimal cost) {
     Map<Integer, List<BigDecimal>> byYear = new TreeMap<>();

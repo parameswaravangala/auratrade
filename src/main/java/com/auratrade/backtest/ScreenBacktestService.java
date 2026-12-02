@@ -99,6 +99,27 @@ public class ScreenBacktestService {
    */
   public Report run(
       LocalDate from, LocalDate to, int step, List<Integer> horizons, int topN, int costBps) {
+    return run(from, to, step, horizons, topN, costBps, screener.definitions(), Map.of());
+  }
+
+  /**
+   * Same replay for any screens, for example the discovery tags (ADR 0067).
+   *
+   * @param topFraction per screen name: before any statistics, keep per signal date and horizon
+   *     only the best {@code fraction} of that screen's samples by score, and only positive scores.
+   *     This turns a "score every share" screen into a cross-sectional rule such as "top 10% by
+   *     relative strength".
+   */
+  public Report run(
+      LocalDate from,
+      LocalDate to,
+      int step,
+      List<Integer> horizons,
+      int topN,
+      int costBps,
+      List<Screen> screens,
+      Map<String, Double> topFraction) {
+    if (screens.isEmpty()) throw new IllegalArgumentException("no screens to backtest");
     if (to.isBefore(from) || step < 1 || horizons.isEmpty() || topN < 1 || costBps < 0) {
       throw new IllegalArgumentException("check from, to, step, horizons, topN and costBps");
     }
@@ -119,7 +140,6 @@ public class ScreenBacktestService {
     for (int i = 0; i < days.size(); i += step) {
       sampleDates.add(days.get(i));
     }
-    List<Screen> screens = screener.definitions();
     List<Integer> hs = List.copyOf(horizons);
 
     List<Sample> samples = Collections.synchronizedList(new ArrayList<>());
@@ -169,6 +189,8 @@ public class ScreenBacktestService {
     List<ScreenReport> reports = new ArrayList<>();
     for (Screen screen : screens) {
       List<Sample> own = samples.stream().filter(s -> s.screen().equals(screen.name())).toList();
+      Double fraction = topFraction.get(screen.name());
+      if (fraction != null) own = BacktestStats.topFractionPerDate(own, fraction);
       List<Sample> top = BacktestStats.topPerDate(own, topN);
       List<HorizonStats> all = new ArrayList<>();
       List<HorizonStats> best = new ArrayList<>();

@@ -3,44 +3,50 @@
 Where AuraTrade stands now and what comes next. Keep it short. Update it when a PR changes the picture.
 What exists in the code, module by module, is in `CLAUDE.md` under "Current state". Decisions live in `docs/adr`, open work in `docs/backlog.md`, and the sprint plan in `docs/product/roadmap-90-day.md`.
 
-Last updated: 2026-11-28 (from `main` at 556c803).
+Last updated: 2026-12-02 (from `main` at 49ccf71, plus the M0 branch).
 
 ## Phase and sprint
 - Phase 1: research, playbooks and paper trading only. No live orders, no paid data and no LLM spend.
 - Phase 0 reset is done: ADRs 0030 to 0037 and the 90-day roadmap (PR #35).
 - Sprint R1 "Trustworthy decisions" runs 2026-11-30 to 2026-12-11. The end-of-R1 demo is on Fri 2026-12-11 at 08:30 IST (`docs/product/demo-r1.md`).
+- Focus since 2026-12-01: UI V2 and intraday intelligence. The R1 core stories (R1-04 sign-in, R1-05 audit) have no commits yet; see Risks.
 
 ## Running today
-- Market data: instrument master (07:00 IST), EOD candles (19:30 IST), resumable backfill, NSE calendar 2018 to 2026.
-- Research: three screens, the screen backtest, portfolio simulation, and the 18-setting sweep with out-of-sample results.
-- Paper account 1 `relative-strength-1` has been open since 2026-11-26, with the paper job at 20:15 IST. Since V10, a BUY can be approved for fewer shares or with a limit price. Since V11, a possible split or bonus gap holds automatic exits until a person reviews them.
-- UI: shell, Command center (with the Today strip), Instrument dossier and Playbook lab.
+- Market data: instrument master (07:00 IST), EOD candles (19:30 IST), resumable backfill, NSE calendar 2018 to 2026. Opt-in Upstox live feed over the NIFTY 500 with live candles and intraday signals.
+- Research: screens, screen backtest, portfolio simulation, sweep, strategy gate, daily selection with scoring profiles and the NIFTY 50 regime, OHLCV opportunity discovery.
+- Paper account 1 `relative-strength-1` since 2026-11-26, paper job at 20:15 IST. Strategies can be bound to explicit paper accounts (V20).
+- UI V2 at `/` (Intelligence Center, Opportunity Radar, Data Health); V1 screens stay reachable (V1 home at `/legacy`).
 - Local-only request guard in every profile. There is no authentication yet (B-031).
 
-## Recently merged
-| PR | Change |
-|---|---|
-| #47 | R0-02: the corporate-action guard holds automatic exits on a possible split or bonus gap |
-| #45 | End-of-R1 demo plan |
-| #43 | Today strip on the Command center (B-040) |
-| #42, #38 | MIA golden sets and B-003 injection cases i26 to i31 |
-| #39 | R0-01: localhost bind, Host and Origin guard, pinned images and Actions |
-| #44, #46 | UI dev proxy on 127.0.0.1; `data/` git-ignored |
-| #34, #37, #40, #41 | Business-user review, compliance verification, paper account validity, R1-12 spec and go-live proposal |
+## UI V2 milestones
+Approach: V2 becomes the only UI. Screens move one at a time; a V1 screen and its route are removed once its V2 version matches it.
 
-## Next (R0 and R1)
+| Milestone | Target | Scope |
+|---|---|---|
+| M0 Clean up | 2026-12-05 | Opportunity Radar V2 on real data (done on branch `chore/m0-v2-cleanup`); duplicate ADR 0059 renumbered to 0065; ADR 0066 on `double` in the live path; this file and CLAUDE.md current; branch protection on `main` so every change, including ChatGPT edits, goes through a PR with green CI |
+| M1 V2 foundation | 2026-12-11 demo | ADR for the V2 shell and migration (what we adapt from `docs/ui/Designer*.png`, what we do not build); one shared theme; carry over the Ctrl K palette, backend health, PAPER · DEV badge and IST clock; copilot prompt built on the server behind `LlmGateway`; route-level code splitting (bundle is 971 kB); V2 test baseline with MSW |
+| M2 Decisions in V2 | R2, 12-14 to 12-25 | Paper Trading (portfolio + approval queue; approve or reject proposals, no Buy/Sell buttons); Stock Analysis (the dossier); morning brief R2-00 on the Intelligence Center; V2 sign-in for the single local user (ADR 0035) |
+| M3 Research in V2 | R3, 12-28 to 01-08 | Strategy Studio (Strategy Lab + Creation + Backtest Studio + gate); Scoring Profiles; Stock Matrix (scanner); remove each `/legacy` screen once matched |
+| M4 Intelligence | R4 to R5 | Market Pulse (`docs/ui/market-pulse.md`), Market Intelligence (evidence ledger), Event Intelligence, Alerts Center, Trade Journal, Risk Cockpit, Aura AI (agent observatory) |
+
+Not planned: LSTM price forecasts, Buy/Sell order buttons, Google or Microsoft sign-in (all shown in the generic `Designer*.png` reference).
+
+## Next
 - R0-03: load the 2027 calendar once NSE publishes it. The deadline is 2026-12-31, and the calendar throws for 2027 until then.
-- R0-04: terms review of data sources (research).
-- R1 core for the demo: R1-04 sign-in, R1-05 audit of decisions, R1-09 freshness API, R1-12 next-open reference rerun. The rest of R1 (R1-01 to R1-03, R1-06 to R1-08, R1-10, R1-11, R1-13) is in the roadmap.
-- Also open: the first paper proposals and decisions, B-028 batch quotes, walk-forward test, corporate actions B-020, delisted instruments.
+- M0 merge, then M1 for the demo. Decide whether R1-04 and R1-05 still make the 12-11 demo or slip to R2.
+- Follow-ups from ADR 0066: keep derived intraday bars in `BigDecimal`; ArchUnit rule against `double` in `paperbroker`.
+- Move ADRs 0049 to 0051 and 0059 to 0064 from "Proposed" to "Accepted" or revise them.
 
 ## Risks and blockers
-- 2027 calendar: there is no coverage, and the startup warning starts on 2026-12-01.
-- Machine load: with every session running, tests time out (PR #43). Only one `verify`, Testcontainers or eval run at a time.
-- Prices are not adjusted for corporate actions yet (B-020). The V11 guard only holds exits; it does not correct prices.
+- 2027 calendar: no coverage; the startup warning has been active since 2026-12-01.
+- Process: 151 commits landed 12-01 to 12-02, many edited on github.com with temporary formatter workflows, and one direct push to `main` broke CI for every PR. Branch protection is the fix (M0).
+- R1 demo scope: the R1 core stories have not started; V2 work competes with them.
+- Test depth: about 1,700 added backend test lines against about 21,900 added lines in total; V2 has one component test file (Opportunity Radar) plus a route check.
+- Prices are not adjusted for corporate actions yet (B-020). The V11 guard only holds exits.
 - Prompt injection case n21 still fails, so model output never triggers an action.
-- Not verified from the repo: whether account 1 has proposals or decisions yet. Check `GET /api/v1/paper` on a running stack.
 
 ## Handover
 Each finished work package adds one line here (date, PR, what changed, what is next) and updates the sections above.
 - 2026-11-28: PROJECT_STATUS.md created. Next: keep it current as R1 PRs land.
+- 2026-12-02: PR #96 merged (V2 Intelligence Center on backend data; CI prints the Prettier patch on failure). M0 branch: Opportunity Radar V2 on real data, ADR 0065 renumber, ADR 0066, docs current. Next: branch protection, then M1.
+- 2026-12-02: branch `feat/discovery-qualification` (ADR 0067, Proposed): discovery returns only qualifying shares (score ≥ 60 and at least one stricter tag; relative strength = top 10%). On 2026-12-02 data: 1,360 scored, 252 qualify. Next: backtest each tag before treating it as evidence.

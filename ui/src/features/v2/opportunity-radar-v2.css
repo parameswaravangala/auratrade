@@ -1477,3 +1477,172 @@
   min-height: 0;
   overflow: auto;
 }
+
+/* Backend-driven radar (M0): empty states, notes and the list view. */
+.or-map-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #8fa4be;
+  font-size: 12px;
+}
+.or-filter-note,
+.or-panel-note {
+  display: block;
+  margin: 8px 0 0;
+  font-size: 10px;
+  color: #8fa4be;
+}
+.or-signals > p {
+  margin: 8px 0;
+  font-size: 11px;
+  color: #8fa4be;
+}
+.or-signals > div[role="button"] {
+  cursor: pointer;
+}
+a.or-analysis {
+  text-decoration: none;
+}
+.or-list {
+  max-height: 420px;
+  overflow: auto;
+  border: 1px solid #173452;
+  border-radius: 8px;
+}
+.or-list table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+.or-list th,
+.or-list td {
+  padding: 7px 9px;
+  text-align: right;
+  border-bottom: 1px solid #12263d;
+  white-space: nowrap;
+}
+.or-list th:first-child,
+.or-list td:first-child,
+.or-list th:last-child,
+.or-list td:last-child {
+  text-align: left;
+}
+.or-list th {
+  position: sticky;
+  top: 0;
+  background: #0b1a2e;
+  color: #8fa4be;
+  font-weight: 600;
+}
+.or-list tbody tr {
+  cursor: pointer;
+}
+.or-list tbody tr:hover,
+.or-list tbody tr.focused {
+  background: #0f2a44;
+}
+/* Only the top-scoring and the selected bubble carry a label; others show it on hover. */
+.or-bubble:not(.labelled):not(:hover) span {
+  display: none;
+}
+.or-bubble span {
+  font-size: 10px;
+  white-space: nowrap;
+}
+.or-bubble.focused span {
+  font-weight: 700;
+  color: #00e6cb;
+}
+.or-map-note {
+  position: absolute;
+  left: 9%;
+  bottom: 9%;
+  font-size: 10px;
+  color: #8fa4be;
+}
+/* Label sides chosen by radar-labels.ts (default: below the bubble). */
+.or-bubble.lbl-above span {
+  top: auto;
+  bottom: calc(100% + 2px);
+}
+.or-bubble.lbl-right span {
+  top: 50%;
+  left: calc(100% + 2px);
+  transform: translateY(-50%);
+}
+.or-bubble.lbl-left span {
+  top: 50%;
+  right: calc(100% + 2px);
+  transform: translateY(-50%);
+}
+.or-bubble:hover span {
+  z-index: 6;
+  background: #07172acc;
+  padding: 0 3px;
+  border-radius: 3px;
+}
+.or-map-count {
+  display: flex;
+  gap: 4px;
+  margin-right: 6px;
+}
+/* Glass-sphere bubbles: specular highlight, darker core, light rim, coloured glow. */
+.or-bubble {
+  border: 1px solid color-mix(in srgb, var(--bubble) 55%, #ffffff);
+  background:
+    radial-gradient(circle at 32% 26%, #ffffffee 0, #ffffff99 7%, transparent 24%),
+    radial-gradient(circle at 70% 78%, color-mix(in srgb, var(--bubble) 70%, #ffffff) 0, transparent 30%),
+    radial-gradient(
+      circle at 45% 40%,
+      var(--bubble) 0,
+      color-mix(in srgb, var(--bubble) 55%, #02101f) 62%,
+      #020b17 100%
+    );
+  box-shadow:
+    0 0 6px 1px color-mix(in srgb, var(--bubble) 80%, transparent),
+    0 0 18px 4px color-mix(in srgb, var(--bubble) 35%, transparent),
+    inset 0 -3px 6px #00000080,
+    inset 0 2px 4px #ffffff40;
+}
+.or-bubble.focused {
+  outline: none;
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--bubble) 35%, transparent),
+    0 0 0 6px #00e6cb30,
+    0 0 26px 8px color-mix(in srgb, var(--bubble) 60%, transparent),
+    inset 0 -3px 6px #00000080,
+    inset 0 2px 4px #ffffff50;
+  animation: or-bubble-pulse 2.4s ease-in-out infinite;
+}
+@keyframes or-bubble-pulse {
+  50% {
+    box-shadow:
+      0 0 0 5px color-mix(in srgb, var(--bubble) 25%, transparent),
+      0 0 0 10px #00e6cb18,
+      0 0 34px 12px color-mix(in srgb, var(--bubble) 50%, transparent),
+      inset 0 -3px 6px #00000080,
+      inset 0 2px 4px #ffffff50;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .or-bubble.focused {
+    animation: none;
+  }
+}
+/* Honest validation status above the KPIs. */
+.or-validation {
+  margin: 0 0 12px;
+  padding: 9px 13px;
+  border: 1px solid #8a6a1f;
+  border-left: 3px solid #ffb84d;
+  border-radius: 8px;
+  background: #2a1f0a99;
+  color: #f2dcb3;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.or-validation b {
+  color: #ffcf7a;
+}

@@ -502,6 +502,10 @@ export const DiscoveryView = z.object({
   source: z.string(),
   evaluated: z.number().int(),
   skipped: z.record(z.string(), z.number().int()),
+  /** Shares that got a score; `discovered` counts those that also qualify (ADR 0067). */
+  scored: z.number().int(),
+  minScore: z.number(),
+  patternRules: z.array(z.object({ id: z.string(), rule: z.string() })),
   discovered: z.number().int(),
   candidates: z.array(
     z.object({
