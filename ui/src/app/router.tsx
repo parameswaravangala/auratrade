@@ -28,12 +28,10 @@ import { V2Dashboard } from "@/features/v2/V2Dashboard";
 
 const rootRoute = createRootRoute({ component: Shell });
 
-const CommandCenterSearch = z.object({ q: z.string().optional().catch(undefined) });
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  validateSearch: (s) => CommandCenterSearch.parse(s),
-  component: V2Dashboard,
+  beforeLoad: () => redirect({ to: "/v2/intelligence-center", replace: true }),
 });
 
 const rangeKeys = Object.keys(RANGES) as [RangeKey, ...RangeKey[]];
@@ -92,7 +90,7 @@ const v2DashboardRoute = createRoute({
 const v2IndexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/v2",
-  beforeLoad: () => redirect({ to: "/v2/dashboard", replace: true }),
+  beforeLoad: () => redirect({ to: "/v2/intelligence-center", replace: true }),
 });
 const legacyHomeRoute = createRoute({
   getParentRoute: () => rootRoute,
