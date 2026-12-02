@@ -1,10 +1,11 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { Activity, BarChart3, ChevronRight, Filter, Radar, RefreshCw, Target, Zap } from "lucide-react";
 import { useDiscovery, useIntradayOpportunities, useSelection } from "@/api/queries";
 import type { DiscoveryView, IntradayOpportunity } from "@/api/schemas";
 import { istHm } from "@/lib/time";
 import "./opportunity-radar-v2.css";
+import { placeLabels } from "./radar-labels";
 
 type Candidate = DiscoveryView["candidates"][number];
 
@@ -52,9 +53,27 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
  */
 type Domain = { lo: number; hi: number };
 const PLOT = { left: 9, right: 96, top: 16, bottom: 84 };
-/** At most this many labels, and only where a label keeps this distance (in % of the map) from others. */
-const LABELLED = 12;
-const LABEL_GAP = { x: 8, y: 6 };
+/** How many of the highest-scoring candidates the map draws; the list view shows all of them. */
+const MAP_SIZES = [25, 50, 100] as const;
+type MapSize = (typeof MAP_SIZES)[number];
+
+/** The map's size in pixels, so labels can be placed without overlapping. 0 x 0 until measured. */
+function useElementSize<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setSize({ width: entry.contentRect.width, height: entry.contentRect.height });
+    });
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+  return [ref, size] as const;
+}
 
 function domain(values: number[], step: number, minSpan: number): Domain {
   if (values.length === 0) return { lo: 0, hi: minSpan };
@@ -69,7 +88,8 @@ function domain(values: number[], step: number, minSpan: number): Domain {
 }
 const scale = (v: number, d: Domain, from: number, to: number) =>
   from + ((v - d.lo) / (d.hi - d.lo)) * (to - from);
-const mapSize = (c: Candidate) => 12 + clamp(c.volumeRatio20d ?? 1, 0, 3) * 6;
+/** Bubble diameter in px grows with volume vs its 20-day average (capped at 3x). */
+const mapSize = (c: Candidate) => 16 + clamp(c.volumeRatio20d ?? 1, 0, 3) * 8;
 const signedPct = (v: number) => `${v > 0 ? "+" : ""}${Math.round(v * 100)}%`;
 
 export function OpportunityRadar() {
@@ -80,6 +100,8 @@ export function OpportunityRadar() {
   const [minScore, setMinScore] = useState(0);
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
   const [view, setView] = useState<"map" | "list">("map");
+  const [mapCount, setMapCount] = useState<MapSize>(50);
+  const [mapRef, mapPx] = useElementSize<HTMLDivElement>();
 
   const candidates = useMemo(() => discovery.data?.candidates ?? [], [discovery.data?.candidates]);
   const patternCounts = useMemo(() => {
@@ -94,7 +116,11 @@ export function OpportunityRadar() {
       ),
     [candidates, minScore, pattern],
   );
-  const plotted = useMemo(() => visible.filter((c) => c.relativeStrength60d != null), [visible]);
+  const withRs = useMemo(() => visible.filter((c) => c.relativeStrength60d != null), [visible]);
+  const plotted = useMemo(
+    () => [...withRs].sort((a, b) => b.discoveryScore - a.discoveryScore).slice(0, mapCount),
+    [withRs, mapCount],
+  );
   const xDomain = useMemo(
     () =>
       domain(
@@ -117,21 +143,24 @@ export function OpportunityRadar() {
     x: scale(c.relativeStrength60d ?? 0, xDomain, PLOT.left, PLOT.right),
     y: scale(c.discoveryScore, yDomain, PLOT.bottom, PLOT.top),
   });
-  // Highest scores first; skip a label that would overlap one already placed. Others show on hover.
-  const labelled = useMemo(() => {
-    const placed: { symbol: string; x: number; y: number }[] = [];
-    for (const c of [...plotted].sort((a, b) => b.discoveryScore - a.discoveryScore)) {
-      if (placed.length >= LABELLED) break;
-      const p = {
-        x: scale(c.relativeStrength60d ?? 0, xDomain, PLOT.left, PLOT.right),
-        y: scale(c.discoveryScore, yDomain, PLOT.bottom, PLOT.top),
-      };
-      if (placed.every((q) => Math.abs(q.x - p.x) >= LABEL_GAP.x || Math.abs(q.y - p.y) >= LABEL_GAP.y)) {
-        placed.push({ symbol: c.symbol, ...p });
-      }
-    }
-    return new Set(placed.map((q) => q.symbol));
-  }, [plotted, xDomain, yDomain]);
+  const selectedOnMap = selectedSymbol ?? visible[0]?.symbol ?? null;
+  // Highest scores first (plotted is sorted); the selected bubble always gets a label.
+  const labels = useMemo(
+    () =>
+      placeLabels(
+        plotted.map((c) => ({
+          id: c.symbol,
+          x: (scale(c.relativeStrength60d ?? 0, xDomain, PLOT.left, PLOT.right) / 100) * mapPx.width,
+          y: (scale(c.discoveryScore, yDomain, PLOT.bottom, PLOT.top) / 100) * mapPx.height,
+          r: mapSize(c) / 2,
+          text: c.symbol,
+        })),
+        mapPx.width,
+        mapPx.height,
+        new Set(selectedOnMap ? [selectedOnMap] : []),
+      ),
+    [plotted, xDomain, yDomain, mapPx.width, mapPx.height, selectedOnMap],
+  );
   const signals = useMemo(
     () => [...(intraday.data ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     [intraday.data],
@@ -311,6 +340,23 @@ export function OpportunityRadar() {
                 </button>
               </div>
               <div>
+                {view === "map" && (
+                  <span className="or-map-count" role="group" aria-label="Bubbles on the map">
+                    {MAP_SIZES.map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        aria-pressed={mapCount === n}
+                        className={mapCount === n ? "selected" : ""}
+                        onClick={() => {
+                          setMapCount(n);
+                        }}
+                      >
+                        Top {n}
+                      </button>
+                    ))}
+                  </span>
+                )}
                 <button
                   type="button"
                   className="or-square"
@@ -326,7 +372,7 @@ export function OpportunityRadar() {
             </div>
 
             {view === "map" ? (
-              <div className="or-map" role="group" aria-label="Opportunity map">
+              <div className="or-map" role="group" aria-label="Opportunity map" ref={mapRef}>
                 <div className="or-map-grid"></div>
                 <div className="or-map-vertical">
                   <span>{yDomain.hi}</span>
@@ -366,7 +412,7 @@ export function OpportunityRadar() {
                 </div>
                 {plotted.length < visible.length && (
                   <small className="or-map-note">
-                    {visible.length - plotted.length} without relative strength are in the list view.
+                    Showing the top {plotted.length} of {visible.length}; all are in the list view.
                   </small>
                 )}
                 {plotted.length === 0 && (
@@ -382,7 +428,7 @@ export function OpportunityRadar() {
                       "or-bubble " +
                       bubbleColor(c) +
                       (selected?.symbol === c.symbol ? " focused" : "") +
-                      (labelled.has(c.symbol) || selected?.symbol === c.symbol ? " labelled" : "")
+                      (labels.has(c.symbol) ? ` labelled lbl-${labels.get(c.symbol)}` : "")
                     }
                     style={{
                       left: `${position(c).x}%`,
