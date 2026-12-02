@@ -49,3 +49,4 @@ Not planned: LSTM price forecasts, Buy/Sell order buttons, Google or Microsoft s
 Each finished work package adds one line here (date, PR, what changed, what is next) and updates the sections above.
 - 2026-11-28: PROJECT_STATUS.md created. Next: keep it current as R1 PRs land.
 - 2026-12-02: PR #96 merged (V2 Intelligence Center on backend data; CI prints the Prettier patch on failure). M0 branch: Opportunity Radar V2 on real data, ADR 0065 renumber, ADR 0066, docs current. Next: branch protection, then M1.
+- 2026-12-02: branch `feat/discovery-qualification` (ADR 0067, Proposed): discovery returns only qualifying shares (score ≥ 60 and at least one stricter tag; relative strength = top 10%). On 2026-12-02 data: 1,360 scored, 252 qualify. Next: backtest each tag before treating it as evidence.

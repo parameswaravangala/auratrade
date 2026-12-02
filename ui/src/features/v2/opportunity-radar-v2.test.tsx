@@ -11,6 +11,12 @@ const DISCOVERY = {
   source: "EOD candles",
   evaluated: 480,
   skipped: { STALE: 12, SHORT_HISTORY: 0 },
+  scored: 470,
+  minScore: 60,
+  patternRules: [
+    { id: "momentum-breakout", rule: "Synthetic breakout rule" },
+    { id: "pullback-continuation", rule: "Synthetic pullback rule" },
+  ],
   discovered: 2,
   candidates: [
     {
@@ -30,7 +36,7 @@ const DISCOVERY = {
     {
       symbol: "ZETA",
       name: "Zeta Fabrics Limited",
-      discoveryScore: 41,
+      discoveryScore: 61,
       strategyPatterns: ["pullback-continuation"],
       availableFactors: [],
       unavailableFactors: [],

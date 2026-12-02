@@ -21,7 +21,9 @@ class DiscoveryScorerTest {
 
     assertThat(result.discoveryScore()).isBetween(new BigDecimal("60"), new BigDecimal("100"));
     assertThat(result.strategyPatterns())
-        .contains("relative-strength-leadership", "volume-expansion", "52w-high-momentum");
+        .contains("momentum-breakout", "volume-expansion", "52w-high-momentum")
+        // Leadership is ranked across all scored shares by the discovery service, not per share.
+        .doesNotContain("relative-strength-leadership");
     assertThat(result.availableFactors())
         .extracting(DiscoveryScorer.Factor::id)
         .contains(
@@ -51,6 +53,41 @@ class DiscoveryScorerTest {
         .extracting(DiscoveryScorer.Factor::id)
         .doesNotContain("relative-strength-60d", "market-context");
     assertThat(result.unavailableFactors()).contains("fundamentals", "institutional-flows");
+  }
+
+  @Test
+  void heavyVolumeOnADownDayIsNotTaggedAsExpansionOrBreakout() {
+    Series rising = series(1, "SELLOFF", new BigDecimal("100"), new BigDecimal("0.002"));
+    List<Candle> bars = new ArrayList<>(rising.candles());
+    Candle last = bars.remove(bars.size() - 1);
+    BigDecimal lower = bars.get(bars.size() - 1).close().multiply(new BigDecimal("0.99"));
+    bars.add(
+        Candle.daily(
+            last.tradingDate(),
+            bars.get(bars.size() - 1).close(),
+            bars.get(bars.size() - 1).close(),
+            lower,
+            lower,
+            500_000));
+    var result =
+        DiscoveryScorer.score(
+                new Series(1, "SELLOFF", "SELLOFF", List.copyOf(bars)), Optional.empty())
+            .orElseThrow();
+
+    assertThat(result.volumeRatio20d()).isGreaterThan(new BigDecimal("2"));
+    assertThat(result.strategyPatterns()).doesNotContain("volume-expansion", "momentum-breakout");
+  }
+
+  @Test
+  void everyPatternHasAPublishedRule() {
+    assertThat(DiscoveryScorer.PATTERN_RULES.keySet())
+        .containsExactly(
+            "momentum-breakout",
+            "pullback-continuation",
+            "relative-strength-leadership",
+            "volume-expansion",
+            "52w-high-momentum",
+            "potential-trend-reversal");
   }
 
   private static Series series(long id, String symbol, BigDecimal start, BigDecimal dailyReturn) {
