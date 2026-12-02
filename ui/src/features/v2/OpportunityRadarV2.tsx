@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import {
   CalendarDays, ChevronDown, ChevronRight, Expand, Filter, Radar, RefreshCw,
-  SlidersHorizontal, Sparkles, Star, Target, Zap
+  Star, Target, Zap
 } from "lucide-react";
 import "./opportunity-radar-v2.css";
 import { V2DataStatus } from "./V2DataStatus";
