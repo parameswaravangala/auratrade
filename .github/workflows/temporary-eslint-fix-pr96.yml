@@ -24,7 +24,7 @@ jobs:
       - run: npm ci
       - name: Fix V2 lint issues and format
         run: |
-          npx eslint src/features/v2/IntelligenceCenterV2.tsx src/features/v2/OpportunityRadarV2.tsx src/features/v2/V2DataStatus.tsx src/features/v2/V2Layout.tsx --fix
+          npx eslint src/features/v2/IntelligenceCenterV2.tsx src/features/v2/OpportunityRadarV2.tsx src/features/v2/V2DataStatus.tsx src/features/v2/V2Layout.tsx --fix || true
           npx prettier --write src/features/v2/IntelligenceCenterV2.tsx src/features/v2/OpportunityRadarV2.tsx src/features/v2/V2DataStatus.tsx src/features/v2/V2Layout.tsx
       - name: Emit fixed source
         run: |
