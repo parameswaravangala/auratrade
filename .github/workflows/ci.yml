@@ -64,6 +64,14 @@ jobs:
         run: npm ci
       - name: Format, lint, type-check, test, build
         run: npm run check
+      # Prettier --check only names files. On failure, print the exact patch so the fix can be
+      # applied without a local Node setup (for example when editing on github.com).
+      - name: Show Prettier fix on failure
+        if: failure()
+        run: |
+          npx prettier --write . > /dev/null
+          git --no-pager diff --stat
+          git --no-pager diff
 
   dependency-review:
     if: github.event_name == 'pull_request'
