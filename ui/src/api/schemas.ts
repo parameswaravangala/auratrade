@@ -929,3 +929,72 @@ export const FeedMonitorStatus = z.object({
   observedAt: instant,
 });
 export type FeedMonitorStatus = z.infer<typeof FeedMonitorStatus>;
+
+/** com.auratrade.overview.MarketOverview.IndexQuote */
+const IndexQuote = z.object({
+  symbol: z.string(),
+  label: z.string(),
+  loaded: z.boolean(),
+  session: isoDate.nullable(),
+  close: z.number().nullable(),
+  change: z.number().nullable(),
+  changePct: z.number().nullable(),
+  spark: z.array(z.number()),
+});
+export type IndexQuote = z.infer<typeof IndexQuote>;
+
+/** com.auratrade.overview.MarketOverview (GET /api/v1/market/overview, ADR 0070) */
+export const MarketOverview = z.object({
+  session: isoDate,
+  market: z.enum(["PRE_OPEN", "OPEN", "CLOSED", "NON_TRADING_DAY", "UNKNOWN"]),
+  computedAt: instant,
+  source: z.string(),
+  indices: z.array(IndexQuote),
+  volatility: IndexQuote.nullable(),
+  breadth: z
+    .object({
+      session: isoDate,
+      advances: z.number().int(),
+      declines: z.number().int(),
+      unchanged: z.number().int(),
+      skipped: z.number().int(),
+      aboveSma50: z.number().int(),
+      withSma50: z.number().int(),
+      advancingPct: z.number(),
+      aboveSma50Pct: z.number(),
+    })
+    .nullable(),
+  sectors: z.array(
+    z.object({
+      label: z.string(),
+      symbol: z.string(),
+      loaded: z.boolean(),
+      session: isoDate.nullable(),
+      changePct: z.number().nullable(),
+      change5Pct: z.number().nullable(),
+      aboveEma50: z.boolean().nullable(),
+    }),
+  ),
+  regime: z.object({
+    label: z.string(),
+    evidence: z.string(),
+    conditions: z.array(
+      z.object({
+        id: z.string(),
+        label: z.string(),
+        met: z.boolean().nullable(),
+        evidence: z.string(),
+      }),
+    ),
+    met: z.number().int(),
+    known: z.number().int(),
+    total: z.number().int(),
+  }),
+  story: z.object({
+    headline: z.string(),
+    body: z.string(),
+    tags: z.array(z.object({ label: z.string(), tone: z.enum(["positive", "negative", "neutral"]) })),
+  }),
+  caveats: z.array(z.string()),
+});
+export type MarketOverview = z.infer<typeof MarketOverview>;

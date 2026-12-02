@@ -3,6 +3,7 @@ package com.auratrade.marketdata;
 import com.auratrade.platform.jobs.JobRunRepository.Trigger;
 import com.auratrade.platform.jobs.JobRunner;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
 import org.slf4j.Logger;
@@ -45,13 +46,23 @@ class MarketDataJobsConfig {
       @Value("${auratrade.jobs.eod-candles.min-coverage:0.9}") double minCoverage,
       @Value("${auratrade.jobs.eod-candles.benchmarks:NIFTY}") List<String> benchmarks,
       @Value("${auratrade.jobs.eod-candles.correct-previous-session:true}") boolean correct,
+      @Value("${auratrade.jobs.eod-candles.context-indices:}") List<String> contextIndices,
+      @Value("${auratrade.jobs.eod-candles.context-history-from:2019-01-01}")
+          LocalDate contextHistoryFrom,
       BackfillService backfills) {
     return new EodCandleJob(
         ingestion,
         calendar,
         clock,
         new EodCandleJob.Settings(
-            cutoff, maxCatchUp, series, maxInstruments, minCoverage, benchmarks),
+            cutoff,
+            maxCatchUp,
+            series,
+            maxInstruments,
+            minCoverage,
+            benchmarks,
+            contextIndices.stream().map(String::strip).filter(s -> !s.isEmpty()).toList(),
+            contextHistoryFrom),
         correct ? backfillCorrections(backfills, series) : session -> "no correction (disabled)");
   }
 

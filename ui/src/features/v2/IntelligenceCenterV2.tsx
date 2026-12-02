@@ -1,9 +1,10 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import {
   ArrowRight,
   ArrowUpRight,
   BrainCircuit,
   CheckCircle2,
+  CircleDashed,
   CircleHelp,
   Database,
   MessageCircle,
@@ -13,6 +14,7 @@ import {
   Sparkles,
   Wifi,
   WifiOff,
+  XCircle,
 } from "lucide-react";
 import {
   useAsk,
@@ -20,9 +22,45 @@ import {
   useFeedMonitorStatus,
   useFreshness,
   useIntradayOpportunities,
+  useMarketOverview,
   useSelection,
 } from "@/api/queries";
+import { formatIndex, signedPct } from "./market-format";
 import "./intelligence-center-v2.css";
+
+const marketStatusText = {
+  PRE_OPEN: "Pre-open",
+  OPEN: "Market open",
+  CLOSED: "Market closed",
+  NON_TRADING_DAY: "Market holiday",
+  UNKNOWN: "Calendar not loaded",
+} as const;
+
+/** A small line of closes, oldest first; colour by direction over the window. */
+function Sparkline({ values, label }: { values: number[]; label: string }) {
+  if (values.length < 2) return null;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = max - min || 1;
+  const points = values
+    .map(
+      (v, i) =>
+        `${((i / (values.length - 1)) * 100).toFixed(1)},${(28 - ((v - min) / span) * 26).toFixed(1)}`,
+    )
+    .join(" ");
+  const up = (values.at(-1) ?? 0) >= (values[0] ?? 0);
+  return (
+    <svg
+      className={`ic-spark ${up ? "up" : "down"}`}
+      viewBox="0 0 100 30"
+      preserveAspectRatio="none"
+      role="img"
+      aria-label={`${label}: last ${values.length} sessions`}
+    >
+      <polyline points={points} fill="none" />
+    </svg>
+  );
+}
 
 const prompts = [
   "Summarise the latest market regime evidence",
@@ -46,6 +84,8 @@ export function IntelligenceCenter() {
   const intraday = useIntradayOpportunities();
   const freshness = useFreshness();
   const feed = useFeedMonitorStatus();
+  const overview = useMarketOverview();
+  const ov = overview.data;
   const ask = useAsk();
   const [filter, setFilter] = useState("ALL");
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
@@ -62,8 +102,9 @@ export function IntelligenceCenter() {
   const selected =
     candidates.find((candidate) => candidate.symbol === selectedSymbol) ?? visible[0] ?? candidates[0];
   const regime = selection.data?.regime;
-  const regimeName = regime?.regime ?? "UNAVAILABLE";
-  const sourceAsOf = discovery.data?.asOf ?? selection.data?.asOf ?? null;
+  const regimeName = ov?.regime.label ?? regime?.regime ?? "UNAVAILABLE";
+  const sourceAsOf = ov?.session ?? discovery.data?.asOf ?? selection.data?.asOf ?? null;
+  const ringPct = ov && ov.regime.known > 0 ? (ov.regime.met / ov.regime.known) * 100 : 0;
   const feedState = feed.data?.feed.state ?? "UNAVAILABLE";
 
   const askAura = async (value: string) => {
@@ -85,6 +126,12 @@ export function IntelligenceCenter() {
           .join("; ") || "unavailable"
       }.`,
       `Intraday signals available: ${intraday.data?.length ?? "unavailable"}.`,
+      `Market overview (end of day ${ov?.session ?? "unavailable"}): ${ov?.story.body ?? "unavailable"}`,
+      `Regime conditions: ${
+        ov?.regime.conditions
+          .map((c) => `${c.label}: ${c.met == null ? "unknown" : c.met ? "met" : "not met"} (${c.evidence})`)
+          .join("; ") ?? "unavailable"
+      }.`,
       `Question: ${prompt}`,
       "Separate verified inputs from missing information. Research only; do not place or imply orders.",
     ].join("\n");
@@ -97,6 +144,13 @@ export function IntelligenceCenter() {
   };
 
   const sourceStatus = [
+    {
+      label: "Market overview",
+      state: overview.isError ? "ERROR" : overview.isPending ? "LOADING" : "AVAILABLE",
+      detail: ov
+        ? `EOD ${ov.session} · ${ov.indices.filter((q) => q.loaded).length + ov.sectors.filter((s) => s.loaded).length} indices · ${ov.source}`
+        : "No market overview response",
+    },
     {
       label: "Selection engine",
       state: selection.isError ? "ERROR" : selection.isPending ? "LOADING" : "AVAILABLE",
@@ -138,11 +192,15 @@ export function IntelligenceCenter() {
           <p>AI-powered market insights. Systematic strategies. Smarter decisions.</p>
         </div>
         <div className="ic-heading-right">
-          <span>Research snapshot</span>
+          <span>End of day</span>
           <span>{sourceAsOf ?? "Awaiting backend data"}</span>
-          <b className="ic-heading-status">
+          <b className={`ic-heading-status ${ov?.market === "OPEN" ? "" : "is-closed"}`}>
             <i />
-            {regimeName === "UNAVAILABLE" ? "Regime unavailable" : "Evidence available"}
+            {ov
+              ? marketStatusText[ov.market]
+              : regimeName === "UNAVAILABLE"
+                ? "Regime unavailable"
+                : "Evidence available"}
           </b>
           <q>Evidence first. Decisions with discipline.</q>
         </div>
@@ -155,45 +213,65 @@ export function IntelligenceCenter() {
               MARKET REGIME <CircleHelp size={13} />
             </b>
             <span className="ic-data-pill">
-              {selection.isError ? "ERROR" : selection.isPending ? "LOADING" : "BACKEND"}
+              {overview.isError ? "ERROR" : overview.isPending ? "LOADING" : "EOD"}
             </span>
           </div>
-          <h2 className={`ic-regime-label ${regimeName === "BEARISH" ? "bearish" : ""}`}>{regimeName}</h2>
+          <h2
+            className={`ic-regime-label ${regimeName === "BEARISH" ? "bearish" : regimeName === "SIDEWAYS" ? "sideways" : ""}`}
+            title={ov?.regime.evidence ?? regime?.evidence}
+          >
+            {regimeName}
+          </h2>
           <div className="ic-confidence">
-            <span>Model score</span>
+            <span>Conditions met</span>
             <div>
-              <b>{number(regime?.score, 1)}</b>
+              <b>{ov ? `${ov.regime.met} / ${ov.regime.known}` : "—"}</b>
               <div className="ic-bars">
-                <i />
-                <i />
-                <i />
-                <i />
-                <i />
+                {(ov?.regime.conditions ?? []).map((c) => (
+                  <i key={c.id} className={c.met == null ? "unknown" : c.met ? "met" : "unmet"} />
+                ))}
               </div>
             </div>
           </div>
           <div className="ic-regime-bottom">
-            <div className="ic-reference-ring">
-              <strong>{regime ? number(regime.score, 0) : "—"}</strong>
-              <small>Score</small>
+            <div
+              className="ic-reference-ring"
+              style={{ "--ring": `${ringPct.toFixed(0)}%` } as CSSProperties}
+              title="Share of conditions with data that hold; a count, not a probability"
+            >
+              <strong>{ov && ov.regime.known > 0 ? `${ringPct.toFixed(0)}%` : "—"}</strong>
+              <small>of checks</small>
             </div>
-            <ul>
-              {(regime?.evidence
-                ? [regime.evidence]
-                : [
-                    "No regime evidence returned by selection service.",
-                    "Confidence and supporting conditions are not available.",
-                  ]
-              ).map((item) => (
-                <li key={item}>
-                  <CheckCircle2 size={14} />
-                  {item}
+            {ov ? (
+              <ul className="ic-conditions">
+                {ov.regime.conditions.map((c) => (
+                  <li
+                    key={c.id}
+                    title={c.evidence}
+                    className={c.met == null ? "unknown" : c.met ? "met" : "unmet"}
+                  >
+                    {c.met == null ? (
+                      <CircleDashed size={14} />
+                    ) : c.met ? (
+                      <CheckCircle2 size={14} />
+                    ) : (
+                      <XCircle size={14} />
+                    )}
+                    {c.label}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <ul>
+                <li>
+                  <CircleDashed size={14} />
+                  {overview.isError ? "Market overview unavailable." : "Loading regime conditions…"}
                 </li>
-              ))}
-            </ul>
+              </ul>
+            )}
           </div>
           <small className="ic-reference-source">
-            Source: {selection.data?.source ?? "not reported"} · {shortTime(selection.data?.asOf)}
+            NIFTY rules (ADR 0048) · conditions are a count, not a probability · EOD {ov?.session ?? "—"}
           </small>
         </article>
 
@@ -205,23 +283,28 @@ export function IntelligenceCenter() {
           />
           <div className="ic-story-copy">
             <div className="ic-story-top">
-              <b>Market Intelligence Brief</b>
-              <span>Evidence status</span>
+              <b>Today&apos;s Market Story</b>
+              <span title="Written by code from the numbers on this page; no language model">
+                Computed from EOD data
+              </span>
               <ShieldAlert size={15} />
             </div>
             <h2>
-              {regimeName === "UNAVAILABLE"
-                ? "Market narrative awaiting verified evidence"
-                : `${regimeName === "BULLISH" ? "Constructive" : regimeName === "BEARISH" ? "Defensive" : "Mixed"} regime signal detected`}
+              {ov?.story.headline ??
+                (overview.isError ? "Market story unavailable" : "Loading the market story…")}
             </h2>
             <p>
-              {regime?.evidence ??
-                "The current API provides a regime label and score only when a selection snapshot is available. A verified cross-market narrative requires index, breadth, sector, news and macro evidence; those inputs are not yet connected."}
+              {ov?.story.body ??
+                (overview.isError
+                  ? "The market overview endpoint did not respond. Index and breadth evidence is needed for the story."
+                  : "")}
             </p>
             <div className="ic-story-tags">
-              <span>{regimeName}</span>
-              <span>Selection snapshot</span>
-              <span className="warn">Narrative synthesis pending</span>
+              {(ov?.story.tags ?? []).map((tag) => (
+                <span key={tag.label} className={`tone-${tag.tone}`}>
+                  {tag.label}
+                </span>
+              ))}
             </div>
           </div>
         </article>
@@ -265,16 +348,28 @@ export function IntelligenceCenter() {
             <b>KEY INDICES</b>
             <ShieldAlert size={15} />
           </div>
-          {["NIFTY 50", "BANK NIFTY", "NIFTY MIDCAP 100", "INDIA VIX"].map((name) => (
-            <div className="ic-index" key={name}>
-              <small>{name}</small>
+          {(ov?.indices ?? []).map((q) => (
+            <div className="ic-index ic-index-live" key={q.symbol}>
               <div>
-                <b>—</b>
-                <em className="ic-index-unavailable">Not connected</em>
+                <small>{q.label}</small>
+                <div>
+                  <b>{q.close != null ? formatIndex(q.close) : "—"}</b>
+                  {q.changePct != null ? (
+                    <em className={q.changePct >= 0 ? "" : "down"}>{signedPct(q.changePct)}</em>
+                  ) : (
+                    <em className="ic-index-unavailable">Not loaded</em>
+                  )}
+                </div>
               </div>
-              <small>Verified quote unavailable</small>
+              <Sparkline values={q.spark} label={q.label} />
             </div>
           ))}
+          {!ov && (
+            <div className="ic-index">
+              <small>{overview.isError ? "Market overview unavailable" : "Loading indices…"}</small>
+            </div>
+          )}
+          <small className="ic-reference-source">End-of-day closes · {ov?.session ?? "—"}</small>
         </article>
       </section>
 
@@ -470,20 +565,67 @@ export function IntelligenceCenter() {
             <h2>Market Breadth &amp; Sector Leadership</h2>
             <ShieldAlert size={15} />
           </div>
-          <div className="ic-reference-unavailable-grid">
-            <div>
-              <b>Sector leadership</b>
-              <strong>Not available</strong>
-              <small>Requires verified sector index candles and effective-dated sector mappings.</small>
+          {ov ? (
+            <div className="ic-sector-breadth">
+              <div className="ic-sector-list" aria-label="Sector indices, one-session change">
+                {(() => {
+                  const loaded = ov.sectors.filter((s) => s.loaded && s.changePct != null);
+                  const scale = Math.max(0.5, ...loaded.map((s) => Math.abs(s.changePct ?? 0)));
+                  return ov.sectors.map((s) => (
+                    <div
+                      key={s.symbol}
+                      className="ic-sector-row"
+                      title={`${s.symbol} · 5 sessions ${s.change5Pct != null ? signedPct(s.change5Pct) : "—"} · ${s.aboveEma50 == null ? "EMA50 n/a" : s.aboveEma50 ? "above EMA50" : "below EMA50"}`}
+                    >
+                      <span>{s.label}</span>
+                      <b className={s.changePct == null ? "" : s.changePct >= 0 ? "up" : "down"}>
+                        {s.changePct != null ? signedPct(s.changePct) : "Not loaded"}
+                      </b>
+                      <i>
+                        <span
+                          className={s.changePct != null && s.changePct < 0 ? "down" : "up"}
+                          style={{
+                            width: `${s.changePct == null ? 0 : (Math.abs(s.changePct) / scale) * 100}%`,
+                          }}
+                        />
+                      </i>
+                    </div>
+                  ));
+                })()}
+              </div>
+              {ov.breadth ? (
+                <div className="ic-breadth">
+                  <b>Market breadth</b>
+                  <div
+                    className="ic-breadth-ring"
+                    style={{ "--adv": `${ov.breadth.advancingPct}%` } as CSSProperties}
+                    role="img"
+                    aria-label={`${ov.breadth.advancingPct}% of shares advancing`}
+                  >
+                    <strong>{ov.breadth.advancingPct.toFixed(0)}%</strong>
+                    <small>Advancing</small>
+                  </div>
+                  <div className="ic-breadth-counts">
+                    <span className="up">{ov.breadth.advances} Advances</span>
+                    <span className="down">{ov.breadth.declines} Declines</span>
+                  </div>
+                  <small>
+                    {ov.breadth.aboveSma50Pct.toFixed(1)}% above 50-day average · {ov.breadth.unchanged}{" "}
+                    unchanged
+                  </small>
+                </div>
+              ) : (
+                <div className="ic-breadth">
+                  <b>Market breadth</b>
+                  <small>No share candles for {ov.session}.</small>
+                </div>
+              )}
             </div>
-            <div>
-              <b>Market breadth</b>
-              <strong>Not available</strong>
-              <small>
-                Requires constituent-level advances, declines and unchanged counts for a common timestamp.
-              </small>
+          ) : (
+            <div className="ic-dynamic-empty">
+              {overview.isError ? "Market overview unavailable." : "Loading sectors and breadth…"}
             </div>
-          </div>
+          )}
         </article>
       </section>
 
@@ -535,7 +677,7 @@ export function IntelligenceCenter() {
       </section>
       <div className="ic-demo-note">
         <CheckCircle2 size={12} /> Connected panels use backend responses. Unavailable market inputs are
-        intentionally not simulated.
+        intentionally not simulated.{ov ? ` ${ov.caveats.join(" ")}` : ""}
       </div>
     </main>
   );
