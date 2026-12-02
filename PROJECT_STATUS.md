@@ -33,7 +33,7 @@ Not planned: LSTM price forecasts, Buy/Sell order buttons, Google or Microsoft s
 
 ## Next
 - R0-03: load the 2027 calendar once NSE publishes it. The deadline is 2026-12-31, and the calendar throws for 2027 until then.
-- M0 merge, then M1 for the demo. Decide whether R1-04 and R1-05 still make the 12-11 demo or slip to R2.
+- M1 for the demo. Decide whether R1-04 and R1-05 still make the 12-11 demo or slip to R2.
 - Follow-ups from ADR 0066: keep derived intraday bars in `BigDecimal`; ArchUnit rule against `double` in `paperbroker`.
 - Move ADRs 0049 to 0051 and 0059 to 0064 from "Proposed" to "Accepted" or revise them.
 
@@ -42,11 +42,13 @@ Not planned: LSTM price forecasts, Buy/Sell order buttons, Google or Microsoft s
 - Process: 151 commits landed 12-01 to 12-02, many edited on github.com with temporary formatter workflows, and one direct push to `main` broke CI for every PR. Branch protection is the fix (M0).
 - R1 demo scope: the R1 core stories have not started; V2 work competes with them.
 - Test depth: about 1,700 added backend test lines against about 21,900 added lines in total; V2 has one component test file (Opportunity Radar) plus a route check.
-- Prices are not adjusted for corporate actions yet (B-020). The V11 guard only holds exits.
+- Corporate actions (B-020, ADR 0068): research reads adjust only detected and confirmed splits and bonuses; 31 unconfirmed and 89 unmatched gaps remain, dividends are not adjusted, and delisted shares are missing (survivorship bias). The V11 guard only holds exits.
 - Prompt injection case n21 still fails, so model output never triggers an action.
 
 ## Handover
 Each finished work package adds one line here (date, PR, what changed, what is next) and updates the sections above.
 - 2026-11-28: PROJECT_STATUS.md created. Next: keep it current as R1 PRs land.
 - 2026-12-02: PR #96 merged (V2 Intelligence Center on backend data; CI prints the Prettier patch on failure). M0 branch: Opportunity Radar V2 on real data, ADR 0065 renumber, ADR 0066, docs current. Next: branch protection, then M1.
-- 2026-12-02: branch `feat/discovery-qualification` (ADR 0067, Proposed): discovery returns only qualifying shares (score ≥ 60 and at least one stricter tag; relative strength = top 10%). On 2026-12-02 data: 1,360 scored, 252 qualify. Next: backtest each tag before treating it as evidence.
+- 2026-12-02: PR #97 merged (M0); branch protection on `main` (required checks build, ui, secret-scan, docker-build).
+- 2026-12-02: PR #103 merged (ADR 0067, Proposed): discovery returns only qualifying shares (score ≥ 60 and at least one stricter tag; relative strength = top 10%). `/dev/backtest/discovery-tags` replays each tag against an all-eligible control: only pullback-continuation beats it, by a small margin; the discovery score ranks no better than chance. Next: a pre-registered pullback-continuation strategy through the gate, with costs.
+- 2026-12-02: PR #104 merged (ADR 0068, B-020): V22 `price_adjustment`, `SplitDetector`, job `price-adjustments` (20:00 IST, re-syncs history from Upstox when its close disagrees by more than 2%), adjusted reads in `CandleSeriesReader`. First run: 22 ACTIVE, 31 UNCONFIRMED, 89 UNMATCHED. Next: review the unconfirmed gaps. Dependabot action bumps #98 to #102 merged.
