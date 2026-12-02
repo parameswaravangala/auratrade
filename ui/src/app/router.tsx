@@ -25,8 +25,10 @@ import { StrategyIntelligenceLab } from "@/features/strategy-lab/StrategyIntelli
 import { RANGES, type RangeKey } from "@/lib/candles";
 import { IntelligenceCenter as IntelligenceCenterV2 } from "@/features/v2/IntelligenceCenterV2";
 import { V2Dashboard } from "@/features/v2/V2Dashboard";
+import { V2Layout } from "@/features/v2/V2Layout";
 
 const rootRoute = createRootRoute({ component: Shell });
+const v2LayoutRoute = createRoute({ getParentRoute: () => rootRoute, id: "v2-layout", component: V2Layout });
 
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -83,7 +85,7 @@ const portfolioRoute = createRoute({
 
 
 const v2DashboardRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => v2LayoutRoute,
   path: "/v2/dashboard",
   component: V2Dashboard,
 });
@@ -99,13 +101,13 @@ const legacyHomeRoute = createRoute({
 });
 
 const intelligenceCenterRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => v2LayoutRoute,
   path: "/v2/intelligence-center",
   component: IntelligenceCenterV2,
 });
 
 const opportunitiesRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => v2LayoutRoute,
   path: "/v2/opportunities",
   component: OpportunityRadarV2,
 });
@@ -146,9 +148,8 @@ const aboutRoute = createRoute({ getParentRoute: () => rootRoute, path: "/about"
 const routeTree = rootRoute.addChildren([
   indexRoute,
   v2IndexRoute,
-  v2DashboardRoute,
+  v2LayoutRoute.addChildren([v2DashboardRoute, intelligenceCenterRoute, opportunitiesRoute]),
   legacyHomeRoute,
-  intelligenceCenterRoute,
   dossierRoute,
   coming("/research"),
   playbooksRoute,
@@ -157,7 +158,6 @@ const routeTree = rootRoute.addChildren([
   coming("/agents"),
   calendarRoute,
   scannerRoute,
-  opportunitiesRoute,
   gatesRoute,
   strategyLabRoute,
   strategyDecisionsRoute,
