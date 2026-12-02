@@ -1,6 +1,7 @@
-# ADR 0059: Bounded asynchronous live-candle persistence and recovery
+# ADR 0065: Bounded asynchronous live-candle persistence and recovery
 
 - Status: Accepted (initial implementation)
+- Renumbered: was a second ADR 0059 (2026-12-02); ADR 0059 is "Deterministic intraday signal candidates".
 - Date: 2026-12-01
 
 ## Context
