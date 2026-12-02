@@ -5,7 +5,7 @@
 
 ## Context
 
-ADR 0059 introduced deterministic one-minute signal candidates. Those events were in-memory only:
+ADR 0059 (intraday signal candidates) introduced deterministic one-minute signal candidates. Those events were in-memory only:
 they were not queryable after emission and had no review lifecycle. Paper trading has a separate
 human-approval workflow and must not be triggered by an intraday signal.
 
