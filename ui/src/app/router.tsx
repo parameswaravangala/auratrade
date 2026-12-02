@@ -84,7 +84,6 @@ const portfolioRoute = createRoute({
   component: PaperPortfolio,
 });
 
-
 const v2DashboardRoute = createRoute({
   getParentRoute: () => v2LayoutRoute,
   path: "/v2/dashboard",
