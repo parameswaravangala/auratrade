@@ -99,7 +99,8 @@ const legacyHomeRoute = createRoute({
   path: "/legacy",
   component: CommandCenter,
 });
-\nconst intelligenceCenterRoute = createRoute({
+
+const intelligenceCenterRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/v2/intelligence-center",
   component: IntelligenceCenterV2,
