@@ -496,6 +496,36 @@ export const CalendarCoverage = z.object({
 });
 export type CalendarCoverage = z.infer<typeof CalendarCoverage>;
 
+
+/** Broad OHLCV-based opportunity discovery (GET /dev/discovery). */
+export const DiscoveryView = z.object({
+  asOf: isoDate,
+  source: z.string(),
+  evaluated: z.number().int(),
+  skipped: z.record(z.string(), z.number().int()),
+  discovered: z.number().int(),
+  candidates: z.array(z.object({
+    symbol: z.string(),
+    name: z.string(),
+    discoveryScore: z.number(),
+    strategyPatterns: z.array(z.string()),
+    availableFactors: z.array(z.object({
+      id: z.string(),
+      score: z.number(),
+      weight: z.number(),
+      evidence: z.string(),
+    })),
+    unavailableFactors: z.array(z.string()),
+    return20d: z.number().nullable(),
+    return60d: z.number().nullable(),
+    relativeStrength60d: z.number().nullable(),
+    volumeRatio20d: z.number().nullable(),
+    rsi14: z.number().nullable(),
+    distanceFrom52wHigh: z.number().nullable(),
+  })),
+});
+export type DiscoveryView = z.infer<typeof DiscoveryView>;
+
 /** com.auratrade.selection.Selection.Result as returned by GET /dev/selection */
 const SelectionCondition = z.object({
   id: z.string(),
