@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   Activity, Bell, BrainCircuit, BriefcaseBusiness, CalendarDays, ChartNoAxesCombined,
@@ -132,7 +132,7 @@ export function OpportunityRadar() {
   </div>
  </div>;
 }
-function Kpi({icon,value,label,tone}:{icon:React.ReactNode;value:string;label:string;tone:string}){return <div className="or-kpi"><i className={tone}>{icon}</i><span><b>{value}</b><small>{label}</small></span></div>}
-function FilterGroup({title,children}:{title:string;children:React.ReactNode}){return <div className="or-filter-group"><b>{title}</b><div>{children}</div></div>}
-function Panel({title,aside,action,children}:{title:string;aside?:React.ReactNode;action?:string;children:React.ReactNode}){return <section className="or-panel"><header><b>{title}</b>{aside}{action&&<button>{action}</button>}</header>{children}</section>}
+function Kpi({icon,value,label,tone}:{icon:ReactNode;value:string;label:string;tone:string}){return <div className="or-kpi"><i className={tone}>{icon}</i><span><b>{value}</b><small>{label}</small></span></div>}
+function FilterGroup({title,children}:{title:string;children:ReactNode}){return <div className="or-filter-group"><b>{title}</b><div>{children}</div></div>}
+function Panel({title,aside,action,children}:{title:string;aside?:ReactNode;action?:string;children:ReactNode}){return <section className="or-panel"><header><b>{title}</b>{aside}{action&&<button>{action}</button>}</header>{children}</section>}
 function TrendChart(){return <svg className="or-trend-chart" viewBox="0 0 400 150" role="img" aria-label="Opportunity count trend over seven days"><g className="grid-lines"><path d="M35 15H390M35 55H390M35 95H390M35 130H390"/></g><g className="axis-labels"><text x="4" y="18">60</text><text x="4" y="58">40</text><text x="4" y="98">20</text><text x="10" y="133">0</text></g><path className="trend-bars" d="M52 85V130H75V85ZM105 99V130H128V99ZM158 79V130H181V79ZM211 86V130H234V86ZM264 82V130H287V82ZM317 72V130H340V72ZM370 58V130H393V58Z"/><path className="trend-line" d="M52 91L116 88L169 83L222 78L275 70L328 65L381 51"/><g className="trend-dots"><circle cx="52" cy="91" r="3"/><circle cx="116" cy="88" r="3"/><circle cx="169" cy="83" r="3"/><circle cx="222" cy="78" r="3"/><circle cx="275" cy="70" r="3"/><circle cx="328" cy="65" r="3"/><circle cx="381" cy="51" r="3"/></g><g className="x-labels"><text x="44" y="145">Nov 19</text><text x="98" y="145">Nov 20</text><text x="151" y="145">Nov 21</text><text x="204" y="145">Nov 22</text><text x="257" y="145">Nov 23</text><text x="310" y="145">Nov 24</text><text x="363" y="145">Nov 25</text></g></svg>}
