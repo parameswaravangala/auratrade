@@ -84,7 +84,6 @@ const portfolioRoute = createRoute({
   component: PaperPortfolio,
 });
 
-
 const v2DashboardRoute = createRoute({
   getParentRoute: () => v2LayoutRoute,
   path: "/v2/dashboard",
@@ -95,9 +94,11 @@ const v2IndexRoute = createRoute({
   path: "/v2",
   beforeLoad: () => redirect({ to: "/v2/intelligence-center", replace: true }),
 });
+const LegacySearch = z.object({ q: z.string().optional().catch(undefined) });
 const legacyHomeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/legacy",
+  validateSearch: (s) => LegacySearch.parse(s),
   component: CommandCenter,
 });
 

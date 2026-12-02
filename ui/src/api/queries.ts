@@ -14,6 +14,7 @@ import {
   ExecutionJobCancel,
   Health,
   SelectionView,
+  DiscoveryView,
   IngestionResult,
   JobRuns,
   JobTriggered,
@@ -572,6 +573,16 @@ export function useFeedMonitorStatus() {
     queryKey: ["marketdata", "feed-status"] as const,
     queryFn: ({ signal }) => getJson("/api/v1/marketdata/feed-status", FeedMonitorStatus, { signal }),
     refetchInterval: 3_000,
+    retry: false,
+  });
+}
+
+/** Broad OHLCV opportunity discovery; research candidates, not trade approvals. */
+export function useDiscovery(limit = 30) {
+  return useQuery({
+    queryKey: ["discovery", limit] as const,
+    queryFn: ({ signal }) => getJson(`/dev/discovery?limit=${limit}`, DiscoveryView, { signal }),
+    refetchInterval: 5 * 60_000,
     retry: false,
   });
 }
