@@ -67,8 +67,8 @@ export function OpportunityRadar() {
  const visible=useMemo(()=>stocks.filter(s=>(sector==="All Sectors"||s.sector===sector)&&(s.score>=score)),[sector,score]);
  return <div className="or-shell">
   <aside className="or-sidebar">
-   <a href="/" className="or-brand"><span className="or-brand-mark">A</span><span><b>AuraTrade</b><small>INTELLIGENCE CREATES ALPHA</small></span></a>
-   <nav aria-label="AuraTrade navigation">{radarNav.map(({icon:Icon,label,to})=><a key={label} href={to} className={label==="Opportunity Radar"?"active":""} aria-current={label==="Opportunity Radar"?"page":undefined}><Icon size={17}/><span>{label}</span>{label==="Alerts Center"&&<i>3</i>}</a>)}</nav>
+   <button type="button" className="or-brand" onClick={()=>window.location.assign("/")}><span className="or-brand-mark">A</span><span><b>AuraTrade</b><small>INTELLIGENCE CREATES ALPHA</small></span></button>
+   <nav aria-label="AuraTrade navigation">{radarNav.map(({icon:Icon,label,to})=><button type="button" key={label} onClick={()=>window.location.assign(to)} className={label==="Opportunity Radar"?"active":""} aria-current={label==="Opportunity Radar"?"page":undefined}><Icon size={17}/><span>{label}</span>{label==="Alerts Center"&&<i>3</i>}</button>)}</nav>
    <div className="or-sidebar-art"><div className="or-mountain"></div><p>MARKETS MOVE.<br/>INTELLIGENCE<br/>FINDS OPPORTUNITY.</p><small>v1.0.0</small></div>
   </aside>
   <div className="or-main">
