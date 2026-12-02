@@ -7,6 +7,7 @@ import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -15,6 +16,10 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  * Read side for analysis (screens, later backtests): the most recent candles of many instruments,
  * handed over one instrument at a time. Instruments are read in chunks, because the PostgreSQL
  * driver holds a whole result set in memory; chunking keeps memory bounded for thousands of shares.
+ *
+ * <p>Share prices are back-adjusted for ACTIVE split and bonus factors with an ex-date on or before
+ * the as-of date (ADR 0068); {@link #raw()} reads stored prices unchanged. Indices are never
+ * adjusted.
  */
 public class CandleSeriesReader {
 
@@ -38,8 +43,21 @@ public class CandleSeriesReader {
 
   private final JdbcClient jdbc;
 
-  CandleSeriesReader(JdbcClient jdbc) {
+  /** Null means raw: no adjustment. */
+  private final PriceAdjustmentRepository adjustments;
+
+  CandleSeriesReader(JdbcClient jdbc, PriceAdjustmentRepository adjustments) {
     this.jdbc = jdbc;
+    this.adjustments = adjustments;
+  }
+
+  /** The same reader without split and bonus adjustment, for example to detect splits. */
+  public CandleSeriesReader raw() {
+    return adjustments == null ? this : new CandleSeriesReader(jdbc, null);
+  }
+
+  public boolean adjusted() {
+    return adjustments != null;
   }
 
   /** The newest candle date from this source, if any candles exist. */
@@ -110,7 +128,23 @@ public class CandleSeriesReader {
       Consumer<Series> consumer) {
     for (int from = 0; from < ids.size(); from += CHUNK) {
       List<Long> chunk = ids.subList(from, Math.min(from + CHUNK, ids.size()));
-      SeriesCollector collector = new SeriesCollector(consumer);
+      Map<Long, List<PriceAdjustments.Factor>> factors =
+          adjustments == null ? Map.of() : adjustments.activeFactors(chunk, source, asOf);
+      Consumer<Series> sink =
+          factors.isEmpty()
+              ? consumer
+              : series -> {
+                List<PriceAdjustments.Factor> own = factors.get(series.instrumentId());
+                consumer.accept(
+                    own == null
+                        ? series
+                        : new Series(
+                            series.instrumentId(),
+                            series.symbol(),
+                            series.name(),
+                            PriceAdjustments.apply(series.candles(), own)));
+              };
+      SeriesCollector collector = new SeriesCollector(sink);
       jdbc.sql(
               """
               with recent as (

@@ -45,7 +45,8 @@ public class PortfolioSimulationService {
       List.of(
           "Survivorship bias: only today's listed shares; delisted shares are missing, which"
               + " flatters results.",
-          "Prices are not adjusted for corporate actions; a held share that gaps more than 40% is"
+          "Prices are adjusted only for splits and bonuses confirmed by ADR 0068; a held share that"
+              + " gaps more than 40% for any other reason is"
               + " closed at the previous close and reported as CORPORATE_ACTION.",
           "Costs are Zerodha's published equity-delivery charges read 2026-11-26 (a broker's"
               + " schedule, not checked against NSE, SEBI or the Stamp Act); slippage is an"

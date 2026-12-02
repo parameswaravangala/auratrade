@@ -69,7 +69,8 @@ public class GateRunService {
       List.of(
           "Survivorship bias: only today's listed shares; delisted shares are missing, which flatters"
               + " results.",
-          "Prices are not adjusted for corporate actions; a gap over 40% is screened out, not corrected.",
+          "Prices are adjusted only for splits and bonuses confirmed by ADR 0068 (re-synced from the"
+              + " provider or detected); other gaps over 40% are screened out, not corrected.",
           "Costs are Zerodha's published delivery charges read 2026-11-26; slippage is an assumption.",
           "Signals are daily; the trade plan is executed on daily bars, so intraday order is unknown and"
               + " a bar touching both stop and target counts as the stop.",

@@ -203,8 +203,34 @@ class MarketDataConfig {
   }
 
   @Bean
-  CandleSeriesReader candleSeriesReader(JdbcClient jdbc) {
-    return new CandleSeriesReader(jdbc);
+  PriceAdjustmentRepository priceAdjustmentRepository(JdbcClient jdbc) {
+    return new PriceAdjustmentRepository(jdbc);
+  }
+
+  /**
+   * Back-adjusts share prices for confirmed splits and bonuses (ADR 0068) unless
+   * auratrade.marketdata.adjust-prices is false.
+   */
+  @Bean
+  CandleSeriesReader candleSeriesReader(
+      JdbcClient jdbc,
+      PriceAdjustmentRepository adjustments,
+      @Value("${auratrade.marketdata.adjust-prices:true}") boolean adjust) {
+    return new CandleSeriesReader(jdbc, adjust ? adjustments : null);
+  }
+
+  /** At most 300 provider checks per run (about a minute at the rate limit); the rest wait. */
+  @Bean
+  PriceAdjustmentService priceAdjustmentService(
+      CandleSeriesReader reader,
+      PriceAdjustmentRepository adjustments,
+      CandleRepository candles,
+      CandleIngestionService ingestion,
+      MarketDataProvider candleProvider,
+      Clock clock,
+      @Value("${auratrade.jobs.price-adjustments.max-provider-checks:300}") int maxChecks) {
+    return new PriceAdjustmentService(
+        reader.raw(), adjustments, candles, ingestion, candleProvider, clock, maxChecks);
   }
 
   /**

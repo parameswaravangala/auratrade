@@ -2,7 +2,7 @@
 
 - Owner: Chief Data Officer / Market Data Engineer. Reviewers: Compliance, Legal Research. Approver: founder.
 - Rule: a source is enabled in a non-personal setting only when **Commercial use** says "Permitted (verified ...)". "Unverified" blocks any external user from seeing data derived from that source. Never bypass paywalls, logins, captchas or rate limits (brief section 9.2).
-- Checked 2026-11-27 unless stated. "Unverified" means we have not read the governing terms ourselves.
+- Checked 2026-11-27 unless stated. 2026-12-02: NSE Terms of Use (updated 29/10/2025) prohibit "systematic or automated data collection activities" and use for "virtual trading or simulation"; this applies to S-03 and S-04 (ADR 0068). "Unverified" means we have not read the governing terms ourselves.
 
 | ID | Source | Data | Access | Frequency | History | Personal research use | Commercial redistribution | API limits | Status |
 |---|---|---|---|---|---|---|---|---|---|
@@ -19,6 +19,7 @@
 | S-11 | News RSS of publishers | headlines + snippets | RSS | minutes | short | headline + link likely acceptable for personal use | **Unverified per publisher**. Store headline, link and our own summary; never the full article | per feed | TO EVALUATE |
 | S-12 | Licensed news API (vendor TBD) | full news | paid | realtime | varies | yes | yes under licence | per plan | CANDIDATE (cost approval) |
 | S-13 | Zerodha Kite Connect | ticks, historical, orders | INR 500/month per ADR 0012 (from Zerodha's support page, read then) | realtime | | yes | personal-use licence assumed; **unverified** | 3 req/s historical (unverified) | RETIRED loader (B-022 parked) |
+| S-14 | Upstox corporate actions API (`/v2/fundamentals/{isin}/corporate-actions`) | dividends, bonus, splits, rights with ex-dates | Analytics token | on demand | recent events only (2021-22 splits returned nothing, tested 2026-12-02) | private use; local storage allowed for private use (Upstox API usage policy, read 2026-12-02) | **No**: policy forbids showing market data to other users | as S-02 | CANDIDATE (ADR 0068) |
 
 ## Per-source checklist (fill before enabling)
 
