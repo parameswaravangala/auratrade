@@ -656,7 +656,7 @@ export function OpportunityRadar() {
                 <button
                   key={s.symbol}
                   className={"or-bubble " + s.color + (selected === s.symbol ? " focused" : "")}
-                  style={{ left: s.x + "%", top: s.y + "%", width: s.size, height: s.size }}
+                  style={{ left: `${s.x}%`, top: `${s.y}%`, width: s.size, height: s.size }}
                   onClick={() => {
                     setSelected(s.symbol);
                     setTab("Overview");
@@ -666,7 +666,7 @@ export function OpportunityRadar() {
                   <span>{s.symbol}</span>
                 </button>
               ))}
-              <div className="or-map-tooltip" style={{ left: stock.x + "%", top: stock.y + "%" }}>
+              <div className="or-map-tooltip" style={{ left: `${stock.x}%`, top: `${stock.y}%` }}>
                 <b>{stock.symbol}</b>
                 <span>Score: {stock.score}</span>
                 <span>Confidence: {stock.confidence}%</span>
@@ -710,7 +710,7 @@ export function OpportunityRadar() {
                   <div className="or-sector-legend">
                     {sectors.map(([n, v, p], i) => (
                       <div key={n}>
-                        <i className={"c" + i} />
+                        <i className={`c${i}`} />
                         <span>{n}</span>
                         <b>
                           {v} ({p}%)
@@ -778,7 +778,7 @@ export function OpportunityRadar() {
                   <div
                     className="or-confidence"
                     style={{
-                      background: "conic-gradient(#10d9c3 " + stock.confidence * 3.6 + "deg,#123044 0deg)",
+                      background: `conic-gradient(#10d9c3 ${stock.confidence * 3.6}deg,#123044 0deg)`,
                     }}
                   >
                     <div>
