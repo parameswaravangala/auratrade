@@ -12,7 +12,7 @@ import { ErrorState } from "@/components/States";
 import { About } from "@/features/about/About";
 import { DataCalendar } from "@/features/calendar/DataCalendar";
 import { StockScanner } from "@/features/scanner/StockScanner";
-import { OpportunityRadar } from "@/features/opportunities/OpportunityRadar";
+import { OpportunityRadarV2 } from "@/features/v2/OpportunityRadarV2";
 import { StrategyGate } from "@/features/gates/StrategyGate";
 import { CommandCenter } from "@/features/command-center/CommandCenter";
 import { ComingSoon } from "@/features/coming/ComingSoon";
@@ -23,7 +23,7 @@ import { BacktestStudio } from "@/features/backtest/BacktestStudio";
 import { StrategyCreationStudio } from "@/features/strategy-create/StrategyCreationStudio";
 import { StrategyIntelligenceLab } from "@/features/strategy-lab/StrategyIntelligenceLab";
 import { RANGES, type RangeKey } from "@/lib/candles";
-import { IntelligenceCenter } from "@/features/intelligence-center/IntelligenceCenter";
+import { IntelligenceCenterV2 } from "@/features/v2/IntelligenceCenterV2";
 
 const rootRoute = createRootRoute({ component: Shell });
 
@@ -85,13 +85,13 @@ const portfolioRoute = createRoute({
 const intelligenceCenterRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/v2/intelligence-center",
-  component: IntelligenceCenter,
+  component: IntelligenceCenterV2,
 });
 
 const opportunitiesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/v2/opportunities",
-  component: OpportunityRadar,
+  component: OpportunityRadarV2,
 });
 
 const scannerRoute = createRoute({
