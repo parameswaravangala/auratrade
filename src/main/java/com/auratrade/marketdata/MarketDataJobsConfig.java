@@ -100,6 +100,11 @@ class MarketDataJobsConfig {
     return new BackfillJob(backfills, batch);
   }
 
+  @Bean
+  PriceAdjustmentJob priceAdjustmentJob(PriceAdjustmentService service, Clock clock) {
+    return new PriceAdjustmentJob(service, clock);
+  }
+
   /** Triggers: cron schedules and a catch-up right after startup. */
   @Configuration(proxyBeanMethods = false)
   @EnableScheduling
@@ -113,14 +118,17 @@ class MarketDataJobsConfig {
     private final Nifty500SubscriptionManager nifty500;
     private final EodCandleJob eod;
     private final BackfillJob backfill;
+    private final PriceAdjustmentJob adjustments;
 
     Triggers(
         JobRunner runner,
         InstrumentMasterJob instruments,
         Nifty500SubscriptionManager nifty500,
         EodCandleJob eod,
-        BackfillJob backfill) {
+        BackfillJob backfill,
+        PriceAdjustmentJob adjustments) {
       this.runner = runner;
+      this.adjustments = adjustments;
       this.instruments = instruments;
       this.nifty500 = nifty500;
       this.eod = eod;
@@ -144,6 +152,14 @@ class MarketDataJobsConfig {
       runner.run(eod, Trigger.SCHEDULE);
     }
 
+    /** After the EOD candles (19:30) and before the paper-trading job (20:15). */
+    @Scheduled(
+        cron = "${auratrade.jobs.price-adjustments.cron:0 0 20 * * *}",
+        zone = "Asia/Kolkata")
+    void priceAdjustments() {
+      runner.run(adjustments, Trigger.SCHEDULE);
+    }
+
     /** Heals anything missed while the app was down, without delaying startup. */
     @EventListener(ApplicationReadyEvent.class)
     void catchUpAfterStartup() {
@@ -154,6 +170,7 @@ class MarketDataJobsConfig {
             runner.run(instruments, Trigger.STARTUP);
             nifty500.refresh();
             runner.run(eod, Trigger.STARTUP);
+            runner.run(adjustments, Trigger.STARTUP);
             runner.run(backfill, Trigger.STARTUP);
           });
     }

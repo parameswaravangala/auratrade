@@ -89,4 +89,51 @@ class CandleSeriesReaderIT extends PostgresIntegrationTest {
     assertThat(reader.latestDate("TESTSRC", Interval.DAY)).contains(LocalDate.parse("2026-01-10"));
     assertThat(reader.latestDate("NOSUCH", Interval.DAY)).isEmpty();
   }
+
+  private void adjustment(String symbol, String exDate, String factor, String status) {
+    jdbc.sql(
+            """
+            insert into price_adjustment (instrument_id, candle_source, ex_date, factor,
+              observed_ratio, source, status, detail, detected_at)
+            select id, 'TESTSRC', :exDate, :factor, :factor, 'INFERRED', :status, 'test', now()
+            from instrument where trading_symbol = :symbol
+            """)
+        .param("exDate", LocalDate.parse(exDate))
+        .param("factor", new BigDecimal(factor))
+        .param("status", status)
+        .param("symbol", symbol)
+        .update();
+  }
+
+  private CandleSeriesReader.Series read(CandleSeriesReader r, String asOf, String symbol) {
+    List<CandleSeriesReader.Series> seen = new ArrayList<>();
+    r.forEachShare("TESTSRC", Interval.DAY, LocalDate.parse(asOf), 10, List.of("EQ"), seen::add);
+    return seen.stream().filter(x -> x.symbol().equals(symbol)).findFirst().orElseThrow();
+  }
+
+  @Test
+  void appliesActiveFactorsBeforeTheExDateOnly() {
+    adjustment("ALPHA", "2026-01-06", "0.5", "ACTIVE");
+    adjustment("BETA", "2026-01-02", "0.5", "UNCONFIRMED");
+
+    var alpha = read(reader, "2026-01-08", "ALPHA");
+    // 2026-01-05 closed at 104 raw; 2026-01-06 (the ex-date) stays raw at 105.
+    assertThat(alpha.candles().get(4).close()).isEqualByComparingTo("52");
+    assertThat(alpha.candles().get(4).volume()).isEqualTo(20);
+    assertThat(alpha.candles().get(5).close()).isEqualByComparingTo("105");
+    assertThat(read(reader, "2026-01-08", "BETA").candles().get(0).close())
+        .isEqualByComparingTo("100");
+  }
+
+  @Test
+  void aBacktestReadBeforeTheExDateSeesRawPricesAndRawReadsNeverAdjust() {
+    adjustment("ALPHA", "2026-01-06", "0.5", "ACTIVE");
+
+    assertThat(reader.adjusted()).isTrue();
+    assertThat(read(reader, "2026-01-05", "ALPHA").candles().get(4).close())
+        .isEqualByComparingTo("104");
+    assertThat(reader.raw().adjusted()).isFalse();
+    assertThat(read(reader.raw(), "2026-01-08", "ALPHA").candles().get(4).close())
+        .isEqualByComparingTo("104");
+  }
 }

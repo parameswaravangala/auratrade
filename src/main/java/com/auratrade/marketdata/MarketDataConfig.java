@@ -203,8 +203,29 @@ class MarketDataConfig {
   }
 
   @Bean
-  CandleSeriesReader candleSeriesReader(JdbcClient jdbc) {
-    return new CandleSeriesReader(jdbc);
+  PriceAdjustmentRepository priceAdjustmentRepository(JdbcClient jdbc) {
+    return new PriceAdjustmentRepository(jdbc);
+  }
+
+  /**
+   * Back-adjusts share prices for confirmed splits and bonuses (ADR 0068) unless
+   * auratrade.marketdata.adjust-prices is false.
+   */
+  @Bean
+  CandleSeriesReader candleSeriesReader(
+      JdbcClient jdbc,
+      PriceAdjustmentRepository adjustments,
+      @Value("${auratrade.marketdata.adjust-prices:true}") boolean adjust) {
+    return new CandleSeriesReader(jdbc, adjust ? adjustments : null);
+  }
+
+  @Bean
+  PriceAdjustmentService priceAdjustmentService(
+      CandleSeriesReader reader,
+      PriceAdjustmentRepository adjustments,
+      MarketDataProvider candleProvider,
+      Clock clock) {
+    return new PriceAdjustmentService(reader.raw(), adjustments, candleProvider, clock);
   }
 
   /**
