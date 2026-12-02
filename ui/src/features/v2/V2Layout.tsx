@@ -99,7 +99,9 @@ export function V2Layout() {
             aria-label="Global search"
             placeholder="Ask Aura anything..."
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter") setQuery("");
             }}
@@ -126,11 +128,23 @@ export function V2Layout() {
             </b>
           </div>
         </div>
-        <button className="ic-topicon" aria-label="Notifications" onClick={() => setAlerts(!alerts)}>
+        <button
+          className="ic-topicon"
+          aria-label="Notifications"
+          onClick={() => {
+            setAlerts(!alerts);
+          }}
+        >
           <Bell size={18} />
           <i />
         </button>
-        <button className="ic-topicon" aria-label="Toggle theme" onClick={() => setLight(!light)}>
+        <button
+          className="ic-topicon"
+          aria-label="Toggle theme"
+          onClick={() => {
+            setLight(!light);
+          }}
+        >
           <Sun size={19} />
         </button>
         <div className="ic-user">
@@ -145,7 +159,13 @@ export function V2Layout() {
           <div className="ic-alert-pop">
             <b>Alerts Center</b>
             <p>No connected alert feed is available in this preview.</p>
-            <button onClick={() => setAlerts(false)}>Dismiss</button>
+            <button
+              onClick={() => {
+                setAlerts(false);
+              }}
+            >
+              Dismiss
+            </button>
           </div>
         )}
       </header>
