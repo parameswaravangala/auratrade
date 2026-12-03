@@ -1075,3 +1075,25 @@ export function useEditAccountSettings() {
     },
   });
 }
+
+// ---- Clone with changes (ADR 0079 slice 6) ----
+
+export type CloneRequest = {
+  name: string;
+  capital?: number;
+  changes?: Omit<SettingsEdit, "reason"> & { reason?: string };
+};
+
+/** Owner only: a new account from another's current settings with some changed. */
+export function useCloneAccount() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { accountId: number; request: CloneRequest }) =>
+      postJson(`/api/v1/paper/accounts/${String(v.accountId)}/clone`, PaperAccount, v.request),
+    retry: false,
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["paper"] });
+      await qc.invalidateQueries({ queryKey: ownerKey });
+    },
+  });
+}

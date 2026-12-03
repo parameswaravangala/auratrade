@@ -980,4 +980,14 @@ public class PaperRepository {
         .param("i", instrumentId)
         .update();
   }
+
+  /** Account id to the account it was cloned from (ADR 0079 slice 6). */
+  public java.util.Map<Long, Long> clonedFrom() {
+    java.util.Map<Long, Long> out = new java.util.HashMap<>();
+    jdbc.sql("select id, cloned_from from paper_account where cloned_from is not null")
+        .query(rs -> {
+          out.put(rs.getLong(1), rs.getLong(2));
+        });
+    return out;
+  }
 }

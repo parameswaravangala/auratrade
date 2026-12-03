@@ -9,8 +9,9 @@ import {
   useSetAutonomy,
   useSetHolder,
 } from "@/api/queries";
-import type { AutonomyEvent, OwnerAccountRow, OwnerConsole, OwnerUser } from "@/api/schemas";
+import type { AutonomyEvent, OwnerAccountRow, OwnerConsole, OwnerUser, ShadowRow } from "@/api/schemas";
 import { AccountStatusControl } from "./AccountStatusControl";
+import { CloneAccountForm } from "./CloneAccountForm";
 import { AuditTable } from "./AuditTable";
 import { OwnerUsersPanel } from "./OwnerUsersPanel";
 import { formatInt, formatPrice, formatSigned } from "@/lib/format";
@@ -128,6 +129,7 @@ export function OwnerConsoleV2() {
                     masterOn={c.master.enabled}
                     busy={setAutonomy.isPending}
                     users={users.data ?? []}
+                    allNames={new Map(c.accounts.map((x) => [x.id, x.name]))}
                     holderBusy={setHolder.isPending}
                     onFlip={(on) => {
                       flip(a.id, on);
@@ -141,10 +143,11 @@ export function OwnerConsoleV2() {
             </table>
           </div>
         )}
-        <p className="dd-note">
-          Shadow accounts (research only) are not listed here; they always trade without approval.
-        </p>
       </section>
+
+      <CloneAccountForm accounts={c.accounts.filter((a) => a.status !== "CLOSED")} />
+
+      <ShadowAccounts rows={c.shadowAccounts} />
 
       <section className="dd-card" aria-label="Switch changes">
         <h2 className="dd-h2">Switch changes</h2>
@@ -164,6 +167,60 @@ export function OwnerConsoleV2() {
 
       <AuditSection />
     </div>
+  );
+}
+
+/** Shadow accounts (ADR 0074), read-only: research forward tests, never orders or approvals. */
+function ShadowAccounts({ rows }: { rows: ShadowRow[] }) {
+  return (
+    <section className="dd-card" aria-label="Shadow accounts">
+      <h2 className="dd-h2">Shadow accounts</h2>
+      <p className="dd-note">
+        Research only: each replays one frozen strategy setting without approval and places no orders.
+        Read-only here; they never count as approval for a strategy.
+      </p>
+      {rows.length === 0 ? (
+        <p className="dd-note">No shadow accounts.</p>
+      ) : (
+        <div className="oc-scroll">
+          <table className="dd-table" aria-label="Shadow accounts">
+            <thead>
+              <tr>
+                <th>Account</th>
+                <th>Strategy</th>
+                <th>Equity</th>
+                <th>Return</th>
+                <th>Trades</th>
+                <th>Drift</th>
+                <th>State</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((s) => (
+                <tr key={s.id}>
+                  <th scope="row" title={s.hypothesis ?? undefined}>
+                    {s.name}
+                    <div className="dd-muted">since {s.startedOn}</div>
+                  </th>
+                  <td>
+                    {s.strategyId} {s.strategyVersion}
+                  </td>
+                  <td title={s.equitySession ? `booked to ${s.equitySession}` : "no session booked yet"}>
+                    {formatPrice(s.equity)}
+                  </td>
+                  <td className={s.returnPct > 0 ? "dd-up" : s.returnPct < 0 ? "dd-down" : undefined}>
+                    {formatSigned(s.returnPct)}
+                  </td>
+                  <td>{s.trades}</td>
+                  <td className={s.drift > 0 ? "dd-warn" : undefined}>{s.drift}</td>
+                  <td>{s.active ? "running" : "stopped"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -207,6 +264,7 @@ function AccountRow(props: {
   busy: boolean;
   users: OwnerUser[];
   holderBusy: boolean;
+  allNames: Map<number, string>;
   onFlip: (on: boolean) => void;
   onHolder: (userId: number | null) => void;
 }) {
@@ -225,6 +283,11 @@ function AccountRow(props: {
           {a.name}
         </Link>
         <div className="dd-muted">since {a.startedOn}</div>
+        {a.clonedFrom !== null && (
+          <div className="dd-muted">
+            cloned from {props.allNames.get(a.clonedFrom) ?? `#${String(a.clonedFrom)}`}
+          </div>
+        )}
       </th>
       <td>{a.screen}</td>
       <td title={a.equitySession ? `valued at the ${a.equitySession} close` : "no valuation yet"}>

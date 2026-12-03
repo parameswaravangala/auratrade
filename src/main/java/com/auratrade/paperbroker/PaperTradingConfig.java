@@ -35,6 +35,13 @@ class PaperTradingConfig {
     return new AccountAccess(jdbc);
   }
 
+  /** Clone with changes (ADR 0079 slice 6). */
+  @Bean
+  AccountCloning accountCloning(
+      PaperRepository repo, PaperTradingService paper, AuditLog audit, JdbcClient jdbc) {
+    return new AccountCloning(repo, paper, audit, jdbc);
+  }
+
   /** Versioned trading settings (ADR 0079 slice 5). */
   @Bean
   AccountSettingsService accountSettingsService(

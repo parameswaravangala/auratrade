@@ -249,3 +249,11 @@ Gaps:
   Not done: paper accounts run screens, which have no versions, so "new strategy version
   available" has no source yet. Choosing another screen is the opt-in for now; the notification
   kind exists for when strategy-bound accounts arrive.
+- Slice 6 (2026-12-04): V33 `paper_account.cloned_from`. `paperbroker.AccountCloning` opens a new
+  account from another's current settings with the given changes (name required and unique;
+  capital, go-live criteria and start session default to the source's, the criteria, and the latest
+  session); it is opened like any account (version 1, own cash and history, no holder, autonomy off)
+  and audited as `ACCOUNT_CLONED` with the changed fields. `POST /api/v1/paper/accounts/{id}/clone`
+  is owner-only (opening accounts is). The owner console lists shadow accounts (ADR 0074)
+  read-only next to paper accounts (strategy and version, equity booked, return, trades, drift)
+  and shows which account a clone came from. All six slices are delivered.

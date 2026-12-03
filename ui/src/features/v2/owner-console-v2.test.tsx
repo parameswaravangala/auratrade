@@ -28,6 +28,7 @@ const row = (over: Partial<OwnerAccountRow>): OwnerAccountRow => ({
   autonomous: false,
   holderUserId: null,
   holderUsername: null,
+  clonedFrom: null,
   ...over,
 });
 
@@ -37,6 +38,7 @@ function backend(masterOn: boolean, events: AutonomyEvent[] = []) {
   let autoSwitch = true;
   const console_ = (): OwnerConsole => ({
     master: { enabled: master, changedAt: "2026-12-03T10:00:00Z", changedBy: "owner", note: null },
+    shadowAccounts: [],
     accounts: [
       row({}),
       row({

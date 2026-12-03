@@ -40,6 +40,7 @@ class OwnerConsoleController {
   private final AccountAccess access;
   private final UserAccounts users;
   private final AuditLog auditLog;
+  private final com.auratrade.shadow.ShadowRepository shadows;
 
   OwnerConsoleController(
       PaperRepository paper,
@@ -47,8 +48,10 @@ class OwnerConsoleController {
       WatchlistRepository watchlists,
       AccountAccess access,
       UserAccounts users,
-      AuditLog auditLog) {
+      AuditLog auditLog,
+      com.auratrade.shadow.ShadowRepository shadows) {
     this.auditLog = auditLog;
+    this.shadows = shadows;
     this.paper = paper;
     this.switches = switches;
     this.watchlists = watchlists;
@@ -77,9 +80,30 @@ class OwnerConsoleController {
       boolean autonomySwitch,
       boolean autonomous,
       Long holderUserId,
-      String holderUsername) {}
+      String holderUsername,
+      Long clonedFrom) {}
 
-  record Console(AutonomySwitches.Switch master, List<AccountRow> accounts) {}
+  /**
+   * A shadow account (ADR 0074), read-only here: research forward tests that trade without approval
+   * and never place orders. Equity is the last booked session.
+   */
+  record ShadowRow(
+      long id,
+      String name,
+      String strategyId,
+      String strategyVersion,
+      LocalDate startedOn,
+      boolean active,
+      BigDecimal initialCapital,
+      BigDecimal equity,
+      LocalDate equitySession,
+      BigDecimal returnPct,
+      int trades,
+      int drift,
+      String hypothesis) {}
+
+  record Console(
+      AutonomySwitches.Switch master, List<AccountRow> accounts, List<ShadowRow> shadowAccounts) {}
 
   record SetSwitch(Boolean enabled, String note) {}
 
@@ -90,11 +114,46 @@ class OwnerConsoleController {
     Map<Long, Long> holders = access.holders();
     Map<Long, String> names =
         users.all().stream().collect(Collectors.toMap(AppUser::id, AppUser::username));
+    Map<Long, Long> clones = paper.clonedFrom();
     List<AccountRow> rows =
         paper.accounts().stream()
-            .map(a -> row(a, master, own, holders.get(a.id()), names.get(holders.get(a.id()))))
+            .map(a ->
+                row(
+                    a,
+                    master,
+                    own,
+                    holders.get(a.id()),
+                    names.get(holders.get(a.id())),
+                    clones.get(a.id())))
             .toList();
-    return new Console(master, rows);
+    return new Console(master, rows, shadowRows());
+  }
+
+  private List<ShadowRow> shadowRows() {
+    return shadows.accounts().stream()
+        .map(s -> {
+          var days = shadows.equity(s.id());
+          var last = days.isEmpty() ? null : days.get(days.size() - 1);
+          BigDecimal equity = last == null ? s.initialCapital() : last.equity();
+          return new ShadowRow(
+              s.id(),
+              s.name(),
+              s.strategyId(),
+              s.strategyVersion(),
+              s.startedOn(),
+              s.active(),
+              s.initialCapital(),
+              equity,
+              last == null ? null : last.date(),
+              equity
+                  .subtract(s.initialCapital())
+                  .multiply(BigDecimal.valueOf(100))
+                  .divide(s.initialCapital(), 2, RoundingMode.HALF_UP),
+              shadows.trades(s.id()).size(),
+              shadows.drift(s.id()).size(),
+              s.hypothesis());
+        })
+        .toList();
   }
 
   /** The audit log (ADR 0079), newest first; optionally one account or one actor. */
@@ -126,7 +185,8 @@ class OwnerConsoleController {
       AutonomySwitches.Switch master,
       Map<Long, AutonomySwitches.Switch> own,
       Long holderId,
-      String holderName) {
+      String holderName,
+      Long clonedFrom) {
     List<PaperRepository.EquityPoint> curve = paper.equity(a.id());
     PaperRepository.EquityPoint last = curve.isEmpty() ? null : curve.get(curve.size() - 1);
     BigDecimal equity = last == null ? a.cash() : last.equity();
@@ -156,7 +216,8 @@ class OwnerConsoleController {
         accountOn,
         accountOn && master.enabled(),
         holderId,
-        holderName);
+        holderName,
+        clonedFrom);
   }
 
   private static boolean required(SetSwitch body) {

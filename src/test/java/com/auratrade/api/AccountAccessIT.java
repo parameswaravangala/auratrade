@@ -36,7 +36,8 @@ class AccountAccessIT extends PostgresIntegrationTest {
   /** Account-scoped paths with ids, and endpoints that only the owner may call (403 instead). */
   static final Pattern ACCOUNT_SCOPED = Pattern.compile("^/api/v1/paper/.*\\{[a-zA-Z]+}.*");
 
-  static final Set<String> OWNER_ONLY = Set.of("/api/v1/paper/accounts/{id}/process");
+  static final Set<String> OWNER_ONLY =
+      Set.of("/api/v1/paper/accounts/{id}/process", "/api/v1/paper/accounts/{id}/clone");
 
   @Value("${local.server.port}")
   int port;

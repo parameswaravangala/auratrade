@@ -106,6 +106,8 @@ class SecurityConfig {
                   .hasRole(OWNER)
                   .requestMatchers("/api/v1/paper/accounts/*/process")
                   .hasRole(OWNER)
+                  .requestMatchers("/api/v1/paper/accounts/*/clone")
+                  .hasRole(OWNER)
                   // Cross-account results (strategy health and the copilot's fact sheet list every
                   // paper account) stay with the owner until they are filtered per user.
                   .requestMatchers("/api/v1/strategies/health", "/api/v1/copilot/**")
