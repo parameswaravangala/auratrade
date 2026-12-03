@@ -1,0 +1,699 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Portfolio Intelligence</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<!--
+  AuraTrade V2 — Portfolio Intelligence design mock-up (static, no backend).
+  Same visual system as strategy-studio-mockup.html.
+  Every number is ILLUSTRATIVE sample data from the design brief, not the paper account.
+  Interactions: hover or click a bubble in the conviction map, hover a sunburst
+  segment or a gauge, ask the copilot a suggested question.
+-->
+<style>
+:root {
+  --obsidian: #04060d;
+  --panel: rgba(13, 21, 44, 0.62);
+  --panel-solid: #0b1328;
+  --raise: rgba(22, 34, 68, 0.55);
+  --line: rgba(122, 162, 255, 0.11);
+  --line-strong: rgba(122, 162, 255, 0.22);
+  --text: #e9efff;
+  --muted: #93a3c4;
+  --dim: #5d6c8e;
+  --cyan: #22d3ee;
+  --blue: #4f8cff;
+  --violet: #9b7bff;
+  --teal: #2dd4bf;
+  --mint: #34d399;
+  --green: #22e58b;
+  --amber: #f5b547;
+  --rose: #fb7185;
+  --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+  background:
+    radial-gradient(1100px 560px at 80% -10%, rgba(34, 211, 238, 0.11), transparent 60%),
+    radial-gradient(900px 500px at 20% 110%, rgba(34, 229, 139, 0.07), transparent 60%),
+    radial-gradient(800px 420px at 50% 40%, rgba(79, 140, 255, 0.06), transparent 60%),
+    var(--obsidian);
+  color: var(--text);
+  font: 12px/1.45 Inter, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+button, input { font: inherit; color: inherit; background: none; border: 0; }
+button { cursor: pointer; }
+input:focus { outline: none; }
+.mono { font-family: var(--mono); font-feature-settings: "zero"; }
+
+/* ---------- Shell (shared with Strategy Studio) ---------- */
+.app { display: grid; grid-template-columns: 224px minmax(0, 1fr); height: 100vh; }
+.side { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 16px 12px; border-right: 1px solid var(--line); background: linear-gradient(180deg, rgba(10, 16, 36, 0.92), rgba(5, 8, 18, 0.96)); }
+.brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 16px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+.brand-mark { width: 32px; height: 32px; flex: none; border-radius: 9px; position: relative; background: conic-gradient(from 210deg, var(--cyan), var(--blue), var(--violet), var(--cyan)); box-shadow: 0 0 22px rgba(34, 211, 238, 0.35), inset 0 0 0 1px rgba(255,255,255,.2); }
+.brand-mark::after { content: ""; position: absolute; inset: 7px; border-radius: 5px; background: var(--obsidian); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.brand b { display: block; font-size: 15px; letter-spacing: -0.2px; }
+.brand small { display: block; font-size: 9px; color: var(--dim); letter-spacing: 1.4px; text-transform: uppercase; }
+.nav-label { font-size: 9px; letter-spacing: 1.6px; color: var(--dim); text-transform: uppercase; padding: 8px 10px 4px; }
+.nav a { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px; color: var(--muted); text-decoration: none; font-weight: 500; position: relative; white-space: nowrap; transition: background .15s, color .15s; }
+.nav a:hover { background: rgba(122, 162, 255, 0.07); color: var(--text); }
+.nav a svg { width: 15px; height: 15px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.nav a.active { color: var(--text); background: linear-gradient(90deg, rgba(34, 211, 238, 0.16), rgba(79, 140, 255, 0.06)); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.22); }
+.nav a.active::before { content: ""; position: absolute; left: -12px; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--cyan); box-shadow: 0 0 12px var(--cyan); }
+.nav a.active svg { color: var(--cyan); }
+.side-foot { margin-top: auto; padding: 12px; border-radius: 10px; background: var(--raise); border: 1px solid var(--line); }
+.side-foot .row { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; margin-top: 4px; }
+.side-foot b { font-size: 11px; }
+.dot { display: inline-block; width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--mint); box-shadow: 0 0 8px var(--mint); margin-right: 6px; }
+@media (max-width: 1480px) {
+  .app { grid-template-columns: 64px minmax(0, 1fr); }
+  .side { padding: 16px 10px; align-items: center; }
+  .brand { padding: 4px 0 16px; justify-content: center; width: 100%; }
+  .brand > div:last-child, .nav-label, .nav .txt, .side-foot { display: none; }
+  .nav { display: grid; gap: 2px; }
+  .nav-label + a { margin-top: 10px; }
+  .nav a { padding: 9px; justify-content: center; }
+  .nav a.active::before { left: -10px; }
+  .side::after { content: ""; margin-top: auto; width: 9px; height: 9px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 10px var(--mint); }
+}
+.main { display: grid; grid-template-rows: 68px minmax(0, 1fr); min-width: 0; height: 100vh; }
+.top { display: flex; align-items: center; gap: 14px; padding: 0 20px; min-width: 0; border-bottom: 1px solid var(--line); background: rgba(6, 10, 22, 0.7); backdrop-filter: blur(14px); }
+.title { min-width: 0; }
+.title h1 { font-size: 17px; font-weight: 700; letter-spacing: -0.3px; display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+.title p { color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pill { font-size: 9.5px; font-weight: 600; letter-spacing: 1px; padding: 3px 8px; border-radius: 99px; text-transform: uppercase; font-family: var(--mono); }
+.pill.paper { color: var(--amber); background: rgba(245, 181, 71, 0.1); box-shadow: inset 0 0 0 1px rgba(245, 181, 71, 0.3); }
+.pill.mock { color: var(--violet); background: rgba(155, 123, 255, 0.1); box-shadow: inset 0 0 0 1px rgba(155, 123, 255, 0.3); }
+.search { margin-left: auto; display: flex; align-items: center; gap: 8px; flex: 0 1 300px; min-width: 160px; height: 36px; padding: 0 12px; border-radius: 10px; background: rgba(15, 24, 50, 0.8); border: 1px solid var(--line); color: var(--dim); }
+.search span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+kbd { font-family: var(--mono); font-size: 10px; padding: 2px 6px; border-radius: 5px; border: 1px solid var(--line-strong); color: var(--muted); white-space: nowrap; }
+.ask { height: 36px; padding: 0 14px; border-radius: 10px; display: flex; align-items: center; gap: 8px; white-space: nowrap; flex: 0 1 auto; min-width: 0; color: var(--muted); background: linear-gradient(135deg, rgba(34, 211, 238, 0.16), rgba(34, 229, 139, 0.12)); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.32), 0 0 24px rgba(34, 211, 238, 0.1); transition: box-shadow .2s, transform .2s; }
+.ask b { color: var(--text); font-weight: 600; }
+.ask span { overflow: hidden; text-overflow: ellipsis; }
+.ask:hover { box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.6), 0 0 30px rgba(34, 211, 238, 0.22); transform: translateY(-1px); }
+.spark { width: 14px; height: 14px; color: var(--cyan); flex: none; }
+.icon-btn { width: 36px; height: 36px; flex: none; border-radius: 10px; display: grid; place-items: center; border: 1px solid var(--line); background: rgba(15, 24, 50, 0.6); position: relative; color: var(--muted); }
+.icon-btn i { position: absolute; top: 8px; right: 9px; width: 7px; height: 7px; border-radius: 50%; background: var(--rose); box-shadow: 0 0 8px var(--rose); }
+.avatar { width: 32px; height: 32px; flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: 700; background: linear-gradient(135deg, var(--blue), var(--violet)); }
+@media (max-width: 1360px) { .ask span { display: none; } }
+
+/* ---------- Grid ---------- */
+.scroll { overflow: auto; min-height: 0; }
+.ws { display: grid; gap: 14px; padding: 14px 18px 22px; grid-template-columns: repeat(12, minmax(0, 1fr)); min-width: 1120px; }
+.card { position: relative; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); backdrop-filter: blur(16px); box-shadow: 0 1px 0 rgba(255,255,255,0.04) inset, 0 20px 50px -20px rgba(0, 0, 0, 0.7); min-width: 0; display: flex; flex-direction: column; }
+.card-h { display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px; }
+.card-h h2 { font-size: 10.5px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); font-weight: 700; white-space: nowrap; }
+.card-h .aside { margin-left: auto; color: var(--dim); font-size: 10.5px; display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+.chip { font-size: 10px; padding: 3px 8px; border-radius: 6px; background: rgba(122, 162, 255, 0.08); border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.chip.on { color: var(--cyan); border-color: rgba(34,211,238,.4); background: rgba(34,211,238,.08); }
+.hero { grid-column: span 8; height: 268px; flex-direction: row; overflow: hidden; }
+.advisor { grid-column: span 4; height: 268px; }
+.kpis { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+.map { grid-column: span 6; height: 430px; }
+.comp { grid-column: span 3; height: 430px; }
+.strat { grid-column: span 3; height: 430px; }
+.risks { grid-column: span 5; height: 330px; }
+.changes { grid-column: span 3; height: 330px; }
+.copilot { grid-column: span 4; height: 330px; overflow: hidden; }
+
+/* ---------- Hero ---------- */
+.hero::before { content: ""; position: absolute; inset: 0; background: radial-gradient(420px 260px at 14% 50%, rgba(34, 211, 238, 0.12), transparent 70%), radial-gradient(500px 240px at 90% 120%, rgba(34, 229, 139, 0.08), transparent 70%); pointer-events: none; }
+.health { position: relative; flex: none; width: 268px; display: grid; place-items: center; border-right: 1px solid var(--line); }
+.health svg { width: 232px; height: 232px; overflow: visible; }
+.health .center { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+.health .center small { font-size: 9.5px; letter-spacing: 1.6px; color: var(--muted); text-transform: uppercase; }
+.health .center b { font: 600 54px/1 var(--mono); letter-spacing: -2px; background: linear-gradient(180deg, #fff, #9ff3ff); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 18px rgba(34, 211, 238, 0.45)); }
+.health .center span { font: 500 12px var(--mono); color: var(--dim); }
+.health .center em { font-style: normal; font-size: 10px; color: var(--green); margin-top: 4px; }
+.hero-body { position: relative; flex: 1; min-width: 0; display: grid; grid-template-rows: auto 1fr; padding: 16px 18px 14px; gap: 10px; }
+.hero-top { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 12px; }
+.stat small { display: block; font-size: 9.5px; letter-spacing: 1.4px; color: var(--dim); text-transform: uppercase; font-weight: 700; }
+.stat .v { font: 600 27px/1.15 var(--mono); letter-spacing: -1px; margin-top: 4px; white-space: nowrap; }
+.stat .s { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+.up { color: var(--green); }
+.down { color: var(--rose); }
+.outlook { display: inline-flex; align-items: center; gap: 8px; margin-top: 6px; padding: 5px 11px; border-radius: 99px; font-weight: 700; font-size: 14px; color: var(--green); background: rgba(34, 229, 139, 0.09); box-shadow: inset 0 0 0 1px rgba(34, 229, 139, 0.32), 0 0 22px -4px rgba(34, 229, 139, 0.5); }
+.outlook i { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px var(--green); }
+.conf { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 10.5px; color: var(--muted); }
+.conf .bar { flex: 1; height: 4px; border-radius: 4px; background: rgba(122, 162, 255, 0.12); overflow: hidden; }
+.conf .bar i { display: block; height: 100%; width: 84%; background: linear-gradient(90deg, var(--cyan), var(--green)); }
+.equity { position: relative; border-radius: 11px; border: 1px solid var(--line); background: rgba(6, 10, 22, 0.42); padding: 8px 10px 4px; min-height: 0; display: flex; flex-direction: column; }
+.equity .lg { display: flex; gap: 14px; font-size: 10px; color: var(--muted); align-items: center; }
+.equity .lg i { display: inline-block; width: 12px; height: 2px; vertical-align: 3px; margin-right: 5px; }
+.equity .lg .tabs { margin-left: auto; display: flex; gap: 2px; }
+.equity .lg .tabs button { padding: 1px 7px; border-radius: 5px; font: 500 10px var(--mono); color: var(--dim); }
+.equity .lg .tabs button.on { background: rgba(34, 211, 238, 0.12); color: var(--cyan); }
+.equity svg { flex: 1; width: 100%; min-height: 0; display: block; }
+.subscores { display: flex; gap: 12px; position: absolute; left: 0; right: 0; bottom: 10px; justify-content: center; font-size: 9.5px; color: var(--muted); }
+.subscores span { display: flex; align-items: center; gap: 4px; }
+.subscores i { width: 6px; height: 6px; border-radius: 50%; }
+
+/* ---------- Advisor ---------- */
+.advisor { background: linear-gradient(160deg, rgba(34, 211, 238, 0.10), rgba(13, 21, 44, 0.7) 45%, rgba(34, 229, 139, 0.06)); border-color: rgba(34, 211, 238, 0.22); overflow: hidden; }
+.advisor::after { content: ""; position: absolute; right: -60px; top: -60px; width: 200px; height: 200px; border-radius: 50%; background: radial-gradient(circle, rgba(34, 211, 238, 0.22), transparent 70%); filter: blur(10px); pointer-events: none; }
+.orb { width: 22px; height: 22px; border-radius: 50%; background: conic-gradient(from 0deg, var(--cyan), var(--green), var(--blue), var(--cyan)); box-shadow: 0 0 16px rgba(34, 211, 238, 0.7); animation: spin 6s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.adv-text { padding: 2px 16px 0; font-size: 14px; line-height: 1.55; color: #d4def5; flex: 1; }
+.adv-text b { color: var(--text); font-weight: 600; }
+.adv-text .hl-g { color: var(--green); font-weight: 600; }
+.adv-text .hl-r { color: var(--amber); font-weight: 600; }
+.adv-text .hl-c { color: var(--cyan); font-weight: 600; }
+.adv-foot { display: flex; gap: 6px; padding: 10px 16px 14px; align-items: center; flex-wrap: wrap; }
+.adv-foot .src { margin-left: auto; font: 9.5px var(--mono); color: var(--dim); }
+.tag { font-size: 10px; padding: 4px 9px; border-radius: 99px; border: 1px solid var(--line-strong); color: var(--muted); background: rgba(6, 10, 22, 0.5); transition: all .15s; }
+.tag:hover { color: var(--cyan); border-color: rgba(34, 211, 238, 0.45); }
+
+/* ---------- KPI cards ---------- */
+.kpi { padding: 13px 15px; flex-direction: row; align-items: center; gap: 14px; overflow: hidden; }
+.kpi::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 0 3px 3px 0; background: var(--c); box-shadow: 0 0 12px var(--c); }
+.kpi .ic { width: 40px; height: 40px; flex: none; border-radius: 11px; display: grid; place-items: center; font-size: 17px; color: var(--c); background: color-mix(in srgb, var(--c) 13%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 30%, transparent); }
+.kpi .body { min-width: 0; flex: 1; }
+.kpi small { display: block; font-size: 10.5px; color: var(--muted); }
+.kpi b { display: block; font: 600 26px/1.1 var(--mono); letter-spacing: -0.5px; }
+.kpi .names { font-size: 10px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); }
+.kpi svg { flex: none; width: 70px; height: 34px; }
+
+/* ---------- Conviction map ---------- */
+.map-wrap { position: relative; flex: 1; margin: 0 14px 14px; border-radius: 12px; border: 1px solid var(--line); overflow: hidden; background: radial-gradient(circle at 1px 1px, rgba(122, 162, 255, 0.12) 1px, transparent 1.4px) 0 0 / 22px 22px, radial-gradient(500px 280px at 70% 30%, rgba(34, 229, 139, 0.06), transparent 70%), rgba(6, 10, 22, 0.35); }
+.map-wrap svg { width: 100%; height: 100%; display: block; }
+.bubble { cursor: pointer; transition: opacity .2s; }
+.bubble .core { transition: stroke-width .2s; }
+.bubble:hover .core, .bubble.sel .core { stroke-width: 2.5; }
+.dimmed .bubble:not(.sel) { opacity: .35; }
+.tip { position: absolute; pointer-events: none; z-index: 5; width: 228px; padding: 10px 12px; border-radius: 11px; background: rgba(8, 13, 28, 0.96); border: 1px solid var(--line-strong); box-shadow: 0 20px 40px -12px #000; opacity: 0; transform: translateY(4px); transition: opacity .15s, transform .15s; }
+.tip.on { opacity: 1; transform: none; }
+.tip h4 { font-size: 13px; display: flex; align-items: center; gap: 8px; }
+.tip h4 i { width: 8px; height: 8px; border-radius: 50%; }
+.tip .rows { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; margin-top: 7px; font-size: 10.5px; color: var(--muted); }
+.tip .rows b { font-family: var(--mono); color: var(--text); font-weight: 500; text-align: right; }
+.tip p { margin-top: 7px; font-size: 10.5px; color: #cbd6f0; border-top: 1px solid var(--line); padding-top: 7px; }
+.map-legend { position: absolute; left: 10px; bottom: 10px; display: flex; gap: 10px; padding: 6px 10px; border-radius: 9px; background: rgba(7, 11, 24, 0.85); border: 1px solid var(--line); font-size: 10px; color: var(--muted); flex-wrap: wrap; max-width: calc(100% - 20px); }
+.map-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: -0.5px; }
+
+/* ---------- Composition ---------- */
+.sun { position: relative; flex: 1; display: grid; place-items: center; min-height: 0; }
+.sun svg { width: 100%; height: 100%; max-height: 250px; }
+.sun .center { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; pointer-events: none; }
+.sun .center b { font: 600 22px var(--mono); }
+.sun .center small { color: var(--muted); font-size: 10px; }
+.seg { cursor: pointer; transition: opacity .15s; }
+.sun.hov .seg:not(.hot) { opacity: .3; }
+.seglist { padding: 0 14px 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
+.seglist div { display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--muted); padding: 3px 0; }
+.seglist i { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.seglist b { margin-left: auto; font: 500 11px var(--mono); color: var(--text); }
+
+/* ---------- Strategy exposure ---------- */
+.sx { padding: 2px 14px 0; display: grid; gap: 11px; flex: 1; align-content: start; }
+.sx-row .h { display: flex; align-items: center; gap: 8px; font-size: 11.5px; }
+.sx-row .h i { width: 8px; height: 8px; border-radius: 2px; box-shadow: 0 0 8px var(--c); background: var(--c); }
+.sx-row .h b { margin-left: auto; font: 600 13px var(--mono); }
+.sx-row .h em { font-style: normal; font-size: 10px; font-family: var(--mono); width: 42px; text-align: right; }
+.sx-row .track { position: relative; height: 8px; border-radius: 8px; margin-top: 6px; background: rgba(122, 162, 255, 0.1); overflow: hidden; }
+.sx-row .track i { position: absolute; inset: 0 auto 0 0; border-radius: 8px; background: linear-gradient(90deg, color-mix(in srgb, var(--c) 45%, transparent), var(--c)); box-shadow: 0 0 12px color-mix(in srgb, var(--c) 60%, transparent); }
+.sx-row .track u { position: absolute; top: -2px; bottom: -2px; width: 2px; background: #fff; opacity: .6; border-radius: 2px; }
+.sx-row .meta { display: flex; justify-content: space-between; font-size: 9.5px; color: var(--dim); margin-top: 4px; font-family: var(--mono); }
+.sx-note { margin: 10px 14px 12px; padding: 8px 10px; border-radius: 9px; font-size: 10.5px; color: var(--muted); background: rgba(245, 181, 71, 0.06); border: 1px solid rgba(245, 181, 71, 0.2); }
+.sx-note b { color: var(--amber); }
+
+/* ---------- Risk gauges ---------- */
+.gauges { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding: 0 14px 14px; }
+.gauge { position: relative; border-radius: 12px; border: 1px solid var(--line); background: radial-gradient(circle at 50% 70%, rgba(34, 211, 238, 0.05), transparent 70%), rgba(6, 10, 22, 0.45); padding: 10px 8px 10px; display: flex; flex-direction: column; align-items: center; transition: border-color .2s; }
+.gauge:hover { border-color: var(--line-strong); }
+.gauge svg { width: 100%; max-width: 150px; height: auto; overflow: visible; }
+.gauge h4 { font-size: 11px; font-weight: 600; margin-top: 2px; text-align: center; }
+.gauge .lvl { font: 700 9px var(--mono); letter-spacing: 1px; padding: 2px 7px; border-radius: 99px; margin-top: 5px; }
+.gauge p { font-size: 10px; color: var(--dim); text-align: center; margin-top: 6px; line-height: 1.35; }
+.needle { transform-origin: 70px 70px; transition: transform 1.2s cubic-bezier(.2, .9, .2, 1.15); }
+
+/* ---------- What changed today ---------- */
+.tl { flex: 1; overflow: auto; padding: 4px 14px 12px; position: relative; }
+.ev { position: relative; display: grid; grid-template-columns: 44px 22px 1fr; gap: 8px; padding-bottom: 14px; }
+.ev::before { content: ""; position: absolute; left: 62px; top: 22px; bottom: 0; width: 1px; background: linear-gradient(var(--line-strong), transparent); }
+.ev:last-child::before { display: none; }
+.ev time { font: 500 10.5px var(--mono); color: var(--dim); padding-top: 3px; }
+.ev .nd { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 10px; color: var(--c); background: color-mix(in srgb, var(--c) 14%, var(--panel-solid)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 45%, transparent), 0 0 12px -2px var(--c); }
+.ev b { display: block; font-size: 11.5px; font-weight: 600; }
+.ev span { display: block; font-size: 10.5px; color: var(--muted); margin-top: 1px; }
+.ev em { font-style: normal; font: 600 9px var(--mono); letter-spacing: .8px; color: var(--c); }
+.ev.new { animation: slide .5s ease; }
+@keyframes slide { from { opacity: 0; transform: translateX(-6px); } }
+
+/* ---------- Copilot ---------- */
+.copilot.flash { animation: flash 1.2s ease; }
+@keyframes flash { 30% { box-shadow: 0 0 0 2px var(--cyan), 0 0 40px rgba(34, 211, 238, 0.4); } }
+.cp-badge { font: 600 9px var(--mono); padding: 2px 7px; border-radius: 99px; color: var(--cyan); background: rgba(34, 211, 238, 0.08); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.28); }
+.thread { flex: 1; overflow: auto; padding: 0 14px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.msg { padding: 8px 10px; border-radius: 10px; font-size: 11px; max-width: 92%; }
+.msg.u { align-self: flex-end; background: rgba(79, 140, 255, 0.16); border: 1px solid rgba(79, 140, 255, 0.3); }
+.msg.a { align-self: flex-start; background: rgba(13, 21, 44, 0.9); border: 1px solid var(--line); color: #cbd6f0; }
+.msg.a .who { font-size: 9.5px; color: var(--cyan); font-weight: 700; letter-spacing: 1px; margin-bottom: 4px; }
+.msg.a b { color: var(--text); }
+.msg.a .src { margin-top: 5px; font: 9.5px var(--mono); color: var(--dim); }
+.typing span { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--cyan); margin-right: 3px; animation: blink 1s infinite; }
+.typing span:nth-child(2) { animation-delay: .15s; } .typing span:nth-child(3) { animation-delay: .3s; }
+@keyframes blink { 50% { opacity: .2; } }
+.sugg { display: flex; gap: 5px; padding: 9px 14px 6px; overflow-x: auto; scrollbar-width: none; mask-image: linear-gradient(90deg, #000 85%, transparent); }
+.sugg button { flex: none; white-space: nowrap; font-size: 10.5px; padding: 5px 9px; border-radius: 99px; border: 1px solid var(--line-strong); color: var(--muted); background: rgba(15, 24, 50, 0.6); transition: all .15s; }
+.sugg button:hover { color: var(--cyan); border-color: rgba(34, 211, 238, 0.45); background: rgba(34, 211, 238, 0.06); }
+.composer { margin: 4px 14px 12px; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 6px 0 12px; border-radius: 10px; background: rgba(6, 10, 22, 0.7); border: 1px solid var(--line-strong); transition: border-color .15s, box-shadow .15s; }
+.composer:focus-within { border-color: rgba(34, 211, 238, 0.5); box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.1); }
+.composer input { flex: 1; font-size: 11px; min-width: 0; }
+.composer input::placeholder { color: var(--dim); }
+.composer button { width: 26px; height: 26px; border-radius: 7px; background: linear-gradient(135deg, var(--cyan), var(--green)); color: #041019; font-weight: 800; }
+
+.note { grid-column: 1 / -1; color: var(--dim); font-size: 10.5px; padding: 0 4px; }
+.note b { color: var(--violet); }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: rgba(122, 162, 255, 0.18); border-radius: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
+    <filter id="bigglow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="9" /></filter>
+    <linearGradient id="gHealth" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset=".6" stop-color="#22e58b"/><stop offset="1" stop-color="#4f8cff"/></linearGradient>
+  </defs>
+</svg>
+
+<div class="app">
+  <aside class="side">
+    <div class="brand"><div class="brand-mark"></div><div><b>AuraTrade</b><small>Portfolio Intelligence</small></div></div>
+    <nav class="nav" id="nav"></nav>
+    <div class="side-foot">
+      <div style="display:flex;align-items:center"><span class="dot"></span><b>Upstox feed · live</b></div>
+      <div class="row"><span>Account</span><span class="mono">paper</span></div>
+      <div class="row"><span>Last EOD</span><span class="mono">02 Dec 19:31</span></div>
+      <div class="row"><span>LLM tier</span><span class="mono">LOCAL</span></div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="top">
+      <div class="title">
+        <h1>Portfolio Intelligence <span class="pill paper">Paper</span><span class="pill mock">Mock-up</span></h1>
+        <p>Understand risk. Optimize conviction.</p>
+      </div>
+      <div class="search">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <span>Search holdings, sectors, signals…</span><kbd>Ctrl K</kbd>
+      </div>
+      <button class="ask" id="askAura"><svg class="spark" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l1.9 6.1L20 10l-6.1 1.9L12 18l-1.9-6.1L4 10l6.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" opacity=".7"/></svg><b>Ask Aura</b><span>“How is my portfolio evolving?”</span></button>
+      <button class="icon-btn" aria-label="Notifications"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><i></i></button>
+      <div class="avatar">P</div>
+    </header>
+
+    <div class="scroll">
+      <div class="ws">
+        <!-- ================= Hero ================= -->
+        <section class="card hero">
+          <div class="health">
+            <svg id="healthSvg" viewBox="-120 -120 240 240"></svg>
+            <div class="center"><small>Portfolio health</small><b>86</b><span>/ 100</span><em>▲ 3 vs last week</em></div>
+            <div class="subscores" id="subscores"></div>
+          </div>
+          <div class="hero-body">
+            <div class="hero-top">
+              <div class="stat"><small>Portfolio value</small><div class="v">₹52,34,560</div><div class="s">22 positions · 8% cash</div></div>
+              <div class="stat"><small>Today's change</small><div class="v up">+₹1,24,552</div><div class="s"><span class="up mono">+2.44%</span> · NIFTY <span class="mono up">+0.91%</span></div></div>
+              <div class="stat"><small>AI outlook</small><div class="outlook"><i></i>Constructive</div><div class="conf">Confidence<div class="bar"><i></i></div><b class="mono" style="color:var(--text)">84%</b></div></div>
+            </div>
+            <div class="equity">
+              <div class="lg"><span><i style="background:var(--cyan)"></i>Portfolio</span><span><i style="background:var(--dim)"></i>NIFTY 50</span><span class="mono" style="color:var(--green)">+11.8% vs +6.2%</span><div class="tabs"><button>1M</button><button class="on">3M</button><button>6M</button><button>1Y</button></div></div>
+              <svg id="eqSvg" viewBox="0 0 600 110" preserveAspectRatio="none"></svg>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= AI advisor ================= -->
+        <section class="card advisor">
+          <div class="card-h"><div class="orb"></div><h2 style="color:var(--text)">AI Portfolio Advisor</h2><span class="aside">updated 10:05 IST</span></div>
+          <div class="adv-text">
+            Your portfolio remains <span class="hl-g">aligned with current market leadership</span>.
+            <b>Banking</b> and <b>Capital Goods</b> continue to support performance.
+            <span class="hl-r">Two positions</span> show weakening technical and relative strength.
+            <span class="hl-c">One new high-conviction opportunity</span> has emerged.
+          </div>
+          <div class="adv-foot">
+            <button class="tag" data-q="What holdings are deteriorating?">See weakening</button>
+            <button class="tag" data-q="Which positions are highest conviction?">See opportunity</button>
+            <span class="src">read-only · LOCAL tier</span>
+          </div>
+        </section>
+
+        <!-- ================= Intelligence KPIs ================= -->
+        <div class="kpis" id="kpis"></div>
+
+        <!-- ================= Conviction map ================= -->
+        <section class="card map">
+          <div class="card-h"><h2>Conviction Map</h2><span class="aside">size = position · glow = conviction · colour = strategy</span></div>
+          <div class="map-wrap" id="mapWrap">
+            <svg id="mapSvg" viewBox="0 0 640 360" preserveAspectRatio="xMidYMid meet"></svg>
+            <div class="tip" id="tip"></div>
+            <div class="map-legend" id="mapLegend"></div>
+          </div>
+        </section>
+
+        <!-- ================= Composition ================= -->
+        <section class="card comp">
+          <div class="card-h"><h2>Composition</h2><span class="aside">sector → strategy</span></div>
+          <div class="sun" id="sun"><svg id="sunSvg" viewBox="-120 -120 240 240"></svg><div class="center"><b id="sunVal">92%</b><small id="sunLbl">invested</small></div></div>
+          <div class="seglist" id="segList"></div>
+        </section>
+
+        <!-- ================= Strategy exposure ================= -->
+        <section class="card strat">
+          <div class="card-h"><h2>Strategy Exposure</h2><span class="aside">| = target</span></div>
+          <div class="sx" id="sx"></div>
+          <div class="sx-note"><b>Drift:</b> Momentum Breakout is 8 points over its 30% target while two of its holdings weaken.</div>
+        </section>
+
+        <!-- ================= Risks ================= -->
+        <section class="card risks">
+          <div class="card-h"><h2>Portfolio Risks</h2><span class="aside">0 low · 100 high</span></div>
+          <div class="gauges" id="gauges"></div>
+        </section>
+
+        <!-- ================= What changed ================= -->
+        <section class="card changes">
+          <div class="card-h"><h2>What Changed Today</h2><span class="aside"><span class="dot" style="margin:0"></span>live</span></div>
+          <div class="tl" id="tl"></div>
+        </section>
+
+        <!-- ================= Copilot ================= -->
+        <section class="card copilot" id="copilot">
+          <div class="card-h"><h2>Aura AI</h2><span class="aside"><span class="cp-badge">READ-ONLY · LOCAL</span></span></div>
+          <div class="thread" id="thread">
+            <div class="msg u">How is my portfolio evolving?</div>
+            <div class="msg a"><div class="who">✦ AURA</div>Up <b>11.8%</b> over 3 months against NIFTY's 6.2%. Health rose from 83 to <b>86</b> this week, driven by Banking and Capital Goods. The main drag is concentration: Momentum Breakout now holds <b>38%</b> of the book.<div class="src">illustrative answer · mock-up</div></div>
+          </div>
+          <div class="sugg" id="sugg"></div>
+          <form class="composer" id="composer"><input id="cpIn" placeholder="Ask about your portfolio…" autocomplete="off" /><button type="submit" aria-label="Send">↑</button></form>
+        </section>
+
+        <p class="note"><b>Design mock-up.</b> All figures are illustrative values from the design brief, not the paper account. Company names are placeholders for layout; positions, conviction and events are invented. The screen explains and ranks; it has no order entry.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const NS = "http://www.w3.org/2000/svg";
+const arc = (r, a0, a1) => { // angles in radians, 0 = top, clockwise
+  const p = (a) => [Math.sin(a) * r, -Math.cos(a) * r];
+  const [x0, y0] = p(a0), [x1, y1] = p(a1);
+  return `M${x0},${y0} A${r},${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${x1},${y1}`;
+};
+const wedge = (r0, r1, a0, a1) => {
+  const p = (r, a) => [Math.sin(a) * r, -Math.cos(a) * r];
+  const big = a1 - a0 > Math.PI ? 1 : 0;
+  const [a, b] = p(r1, a0), [c, d] = p(r1, a1), [e, f] = p(r0, a1), [g, h] = p(r0, a0);
+  return `M${a},${b} A${r1},${r1} 0 ${big} 1 ${c},${d} L${e},${f} A${r0},${r0} 0 ${big} 0 ${g},${h}Z`;
+};
+
+/* ---------- Sidebar ---------- */
+const ICON = {
+  brain: '<path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V5a2 2 0 0 0-3-1z"/><path d="M15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1"/>',
+  radar: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6-6"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+  flow: '<rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="15" y="15" width="6" height="6" rx="1.5"/><path d="M9 6h4a2 2 0 0 1 2 2v7"/>',
+  flask: '<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/>',
+  pie: '<path d="M12 3v9h9a9 9 0 1 1-9-9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/>',
+  shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
+  cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  bot: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
+};
+const NAV = [
+  ["Workspace"], ["Intelligence Center", "brain"], ["Opportunity Radar", "radar"], ["Market Intelligence", "globe"], ["Stock Matrix", "grid"],
+  ["Research"], ["Strategy Studio", "flow"], ["Research Lab", "flask"],
+  ["Operate"], ["Portfolio Intelligence", "pie", true], ["Risk Cockpit", "shield"], ["Event Intelligence", "cal"], ["Aura AI", "bot"],
+];
+$("#nav").innerHTML = NAV.map(([l, ic, a]) => !ic ? `<div class="nav-label">${l}</div>` : `<a href="#" title="${l}" class="${a ? "active" : ""}"><svg viewBox="0 0 24 24">${ICON[ic]}</svg><span class="txt">${l}</span></a>`).join("");
+
+/* ---------- Health ring: overall score plus four sub-scores ---------- */
+const SUBS = [["Diversification", 74, "#4f8cff"], ["Momentum", 91, "#22d3ee"], ["Risk control", 83, "#22e58b"], ["Conviction", 88, "#9b7bff"]];
+(function () {
+  const total = 86, T = 2 * Math.PI, gap = 0.035;
+  let s = "";
+  // tick ring
+  for (let i = 0; i < 100; i++) {
+    const a = (i / 100) * T, r0 = i % 10 ? 108 : 104, on = i < total;
+    s += `<line x1="${Math.sin(a) * r0}" y1="${-Math.cos(a) * r0}" x2="${Math.sin(a) * 112}" y2="${-Math.cos(a) * 112}" stroke="${on ? "rgba(34,211,238,.75)" : "rgba(122,162,255,.18)"}" stroke-width="${i % 10 ? 1 : 1.6}"/>`;
+  }
+  // main arc
+  s += `<path d="${arc(94, 0, T * 0.9999)}" fill="none" stroke="rgba(122,162,255,.1)" stroke-width="10"/>`;
+  s += `<path d="${arc(94, 0, (total / 100) * T)}" fill="none" stroke="url(#gHealth)" stroke-width="10" stroke-linecap="round" filter="url(#glow)"/>`;
+  const [ex, ey] = [Math.sin((total / 100) * T) * 94, -Math.cos((total / 100) * T) * 94];
+  s += `<circle cx="${ex}" cy="${ey}" r="6" fill="#fff" filter="url(#glow)"/>`;
+  // four sub-score arcs, one per quarter
+  SUBS.forEach(([, v, c], i) => {
+    const a0 = (i / 4) * T + gap, span = T / 4 - 2 * gap;
+    s += `<path d="${arc(78, a0, a0 + span)}" fill="none" stroke="rgba(122,162,255,.1)" stroke-width="5" stroke-linecap="round"/>`;
+    s += `<path d="${arc(78, a0, a0 + span * (v / 100))}" fill="none" stroke="${c}" stroke-width="5" stroke-linecap="round"/>`;
+  });
+  s += `<circle r="66" fill="rgba(4,6,13,.55)" stroke="rgba(122,162,255,.12)"/>`;
+  $("#healthSvg").innerHTML = s;
+  $("#subscores").innerHTML = SUBS.map(([n, v, c]) => `<span title="${n}"><i style="background:${c};box-shadow:0 0 6px ${c}"></i>${n === "Diversification" ? "Divers." : n.split(" ")[0]} <b class="mono" style="color:var(--text)">${v}</b></span>`).join("");
+})();
+
+/* ---------- Equity curve vs NIFTY ---------- */
+function walk(seed, drift, vol, n) {
+  let x = 100, r = seed; const out = [x];
+  for (let i = 1; i < n; i++) { r = (r * 16807) % 2147483647; x *= 1 + drift + vol * (r / 2147483647 - 0.5); out.push(x); }
+  return out;
+}
+(function () {
+  const p = walk(19, 0.0019, 0.022, 63), n = walk(5, 0.001, 0.014, 63);
+  // pin the end points to the stated 3-month returns
+  const fix = (a, end) => a.map((v, i) => v * Math.pow(end / a[a.length - 1], i / (a.length - 1)));
+  const P = fix(p, 111.8), N = fix(n, 106.2), all = [...P, ...N], lo = Math.min(...all) - 1, hi = Math.max(...all) + 1;
+  const pts = (a) => a.map((v, i) => `${(i / (a.length - 1)) * 600},${104 - ((v - lo) / (hi - lo)) * 96}`).join(" ");
+  $("#eqSvg").innerHTML = `<defs><linearGradient id="eqF" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22d3ee" stop-opacity=".3"/><stop offset="1" stop-color="#22d3ee" stop-opacity="0"/></linearGradient></defs>` +
+    [0.33, 0.66].map((f) => `<line x1="0" x2="600" y1="${8 + 96 * f}" y2="${8 + 96 * f}" stroke="rgba(122,162,255,.08)"/>`).join("") +
+    `<polygon points="0,110 ${pts(P)} 600,110" fill="url(#eqF)"/>` +
+    `<polyline points="${pts(N)}" fill="none" stroke="#5d6c8e" stroke-width="1.4" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>` +
+    `<polyline points="${pts(P)}" fill="none" stroke="#22d3ee" stroke-width="2.2" vector-effect="non-scaling-stroke" filter="url(#glow)"/>`;
+})();
+
+/* ---------- KPI cards ---------- */
+const KPI = [
+  ["Opportunities added", 3, "+", "#22d3ee", "new candidate · 2 watchlist", [1, 1, 2, 1, 2, 2, 3]],
+  ["Risk alerts", 2, "!", "#f5b547", "correlation · earnings window", [0, 1, 1, 3, 2, 2, 2]],
+  ["Positions strengthening", 5, "▲", "#22e58b", "RELIANCE · LT · ICICIBANK +2", [2, 3, 3, 4, 4, 5, 5]],
+  ["Positions deteriorating", 2, "▼", "#fb7185", "TATAMOTORS · 1 tech holding", [1, 1, 0, 1, 1, 2, 2]],
+];
+$("#kpis").innerHTML = KPI.map(([l, v, ic, c, names, sp]) => {
+  const mx = Math.max(...sp, 1), pts = sp.map((x, i) => `${(i / (sp.length - 1)) * 70},${30 - (x / mx) * 26}`).join(" ");
+  return `<div class="card kpi" style="--c:${c}"><div class="ic">${ic}</div><div class="body"><small>${l}</small><b>${v}</b><div class="names">${names}</div></div>
+    <svg viewBox="0 0 70 34"><polyline points="${pts}" fill="none" stroke="${c}" stroke-width="1.6" stroke-linejoin="round"/><circle cx="70" cy="${30 - (sp[sp.length - 1] / mx) * 26}" r="2.5" fill="${c}"/></svg></div>`;
+}).join("");
+
+/* ---------- Strategies (shared colours) ---------- */
+const STRAT = {
+  "Momentum Breakout": ["#22d3ee", 38, 30],
+  "Relative Strength": ["#4f8cff", 24, 25],
+  "EMA Pullback": ["#9b7bff", 18, 20],
+  "52 Week High": ["#2dd4bf", 12, 15],
+  "Earnings Momentum": ["#f5b547", 8, 10],
+};
+$("#sx").innerHTML = Object.entries(STRAT).map(([n, [c, v, tgt]]) => {
+  const d = v - tgt;
+  return `<div class="sx-row" style="--c:${c}"><div class="h"><i></i>${n}<b>${v}%</b><em class="${d > 3 ? "down" : d < -3 ? "" : "up"}" style="${d < -3 ? "color:var(--dim)" : ""}">${d > 0 ? "+" : ""}${d}</em></div>
+    <div class="track"><i style="width:${v / 0.45}%"></i><u style="left:${tgt / 0.45}%"></u></div>
+    <div class="meta"><span>target ${tgt}%</span><span>${Math.round(v * 0.22)} positions</span></div></div>`;
+}).join("");
+
+/* ---------- Conviction map ---------- */
+// x: relative-strength trend (-1 weakening … +1 strengthening); y: conviction 0–100; w: weight %
+const HOLD = [
+  { n: "RELIANCE", w: 14, conv: 90, x: 0.5, s: "Momentum Breakout", sector: "Energy", note: "Conviction raised at 08:55: breakout held above prior high on 2.1× volume." },
+  { n: "HDFCBANK", w: 12, conv: 80, x: 0.78, s: "Relative Strength", sector: "Banking", note: "Banking leadership broadening; RS percentile 84." },
+  { n: "LT", w: 11, conv: 84, x: 0.22, s: "52 Week High", sector: "Capital Goods", note: "New 52-week high; order-book news flow positive." },
+  { n: "ICICIBANK", w: 10, conv: 74, x: 0.45, s: "Relative Strength", sector: "Banking", note: "Strongest RS gain in the book this week." },
+  { n: "TATAMOTORS", w: 6, conv: 41, x: -0.62, s: "Momentum Breakout", sector: "Auto", note: "Rank fell from 7 to 19 at 09:42. Below EMA 20; stop 4.1% away.", alert: true },
+  { n: "Tech · 3", w: 18, conv: 58, x: -0.2, s: "EMA Pullback", sector: "Technology", note: "Three holdings. One is weakening: RS percentile fell to 38.", group: true },
+  { n: "Cap goods · 2", w: 7, conv: 66, x: 0.62, s: "52 Week High", sector: "Capital Goods", note: "Two holdings near highs.", group: true },
+  { n: "Banking · 2", w: 6, conv: 68, x: 0.12, s: "Relative Strength", sector: "Banking", note: "Two smaller bank holdings.", group: true },
+  { n: "Pharma · 2", w: 7, conv: 61, x: 0.3, s: "Earnings Momentum", sector: "Pharma", note: "Both report results within 10 sessions.", group: true },
+];
+let selHold = null;
+(function () {
+  const W = 640, H = 360, L = 44, R = 16, T = 18, B = 34;
+  const X = (x) => L + ((x + 1) / 2) * (W - L - R), Y = (c) => T + (1 - (c - 20) / 80) * (H - T - B);
+  let s = "";
+  // quadrants
+  const midX = X(0), midY = Y(65);
+  s += `<rect x="${midX}" y="${T}" width="${W - R - midX}" height="${midY - T}" fill="rgba(34,229,139,.045)"/>`;
+  s += `<rect x="${L}" y="${midY}" width="${midX - L}" height="${H - B - midY}" fill="rgba(251,113,133,.05)"/>`;
+  s += `<line x1="${midX}" x2="${midX}" y1="${T}" y2="${H - B}" stroke="rgba(122,162,255,.2)" stroke-dasharray="3 4"/><line x1="${L}" x2="${W - R}" y1="${midY}" y2="${midY}" stroke="rgba(122,162,255,.2)" stroke-dasharray="3 4"/>`;
+  [["CORE LEADERS", W - R - 8, T + 14, "end", "#22e58b"], ["RISING", L + 8, T + 14, "start", "#5d6c8e"], ["WATCH", W - R - 8, H - B - 8, "end", "#5d6c8e"], ["REVIEW", L + 8, H - B - 8, "start", "#fb7185"]]
+    .forEach(([t, x, y, a, c]) => { s += `<text x="${x}" y="${y}" text-anchor="${a}" font-size="9.5" font-weight="700" letter-spacing="1.4" fill="${c}" font-family="JetBrains Mono, Consolas, monospace" opacity=".8">${t}</text>`; });
+  s += `<text x="${(L + W - R) / 2}" y="${H - 8}" text-anchor="middle" font-size="9.5" fill="#5d6c8e" font-family="Inter, system-ui, sans-serif">← weakening · relative-strength trend · strengthening →</text>`;
+  s += `<text transform="translate(14 ${(T + H - B) / 2}) rotate(-90)" text-anchor="middle" font-size="9.5" fill="#5d6c8e" font-family="Inter, system-ui, sans-serif">conviction →</text>`;
+  [40, 60, 80, 100].forEach((c) => { s += `<text x="${L - 6}" y="${Y(c) + 3}" text-anchor="end" font-size="9" fill="#5d6c8e" font-family="JetBrains Mono, Consolas, monospace">${c}</text>`; });
+  // bubbles, biggest first so small ones stay on top
+  [...HOLD].map((h, i) => ({ ...h, i })).sort((a, b) => b.w - a.w).forEach((h) => {
+    const c = STRAT[h.s][0], r = 8 + Math.sqrt(h.w) * 6.3, cx = X(h.x), cy = Y(h.conv), glow = Math.max(0, (h.conv - 40) / 60);
+    s += `<g class="bubble" data-i="${h.i}">
+      <circle cx="${cx}" cy="${cy}" r="${r * 1.15}" fill="${c}" opacity="${0.12 + glow * 0.45}" filter="url(#bigglow)"/>
+      <circle class="core" cx="${cx}" cy="${cy}" r="${r}" fill="${c}" fill-opacity="${h.group ? 0.1 : 0.2}" stroke="${h.alert ? "#fb7185" : c}" stroke-width="1.4" ${h.group ? 'stroke-dasharray="3 3"' : ""}/>
+      <circle cx="${cx - r * 0.3}" cy="${cy - r * 0.35}" r="${r * 0.45}" fill="#fff" opacity=".05"/>
+      ${h.alert ? `<circle cx="${cx}" cy="${cy}" r="${r + 5}" fill="none" stroke="#fb7185" stroke-opacity=".6"><animate attributeName="r" values="${r + 3};${r + 12};${r + 3}" dur="2.4s" repeatCount="indefinite"/><animate attributeName="stroke-opacity" values=".7;0;.7" dur="2.4s" repeatCount="indefinite"/></circle>` : ""}
+      <text x="${cx}" y="${cy + (r > 27 ? -1 : 3)}" text-anchor="middle" font-size="${r > 27 ? 10.5 : 9}" font-weight="700" fill="#e9efff" font-family="Inter, system-ui, sans-serif">${h.n}</text>
+      ${r > 27 ? `<text x="${cx}" y="${cy + 12}" text-anchor="middle" font-size="9" fill="${c}" font-family="JetBrains Mono, Consolas, monospace">${h.w}% · ${h.conv}</text>` : ""}
+    </g>`;
+  });
+  $("#mapSvg").innerHTML = s;
+  $("#mapLegend").innerHTML = Object.entries(STRAT).map(([n, [c]]) => `<span><i style="background:${c};box-shadow:0 0 6px ${c}"></i>${n}</span>`).join("");
+
+  const tip = $("#tip"), wrap = $("#mapWrap");
+  $$(".bubble").forEach((g) => {
+    const h = HOLD[+g.dataset.i], c = STRAT[h.s][0];
+    g.addEventListener("mousemove", (e) => {
+      const r = wrap.getBoundingClientRect();
+      tip.innerHTML = `<h4><i style="background:${c};box-shadow:0 0 8px ${c}"></i>${h.n}</h4>
+        <div class="rows"><span>Weight</span><b>${h.w}%</b><span>Conviction</span><b>${h.conv}</b><span>RS trend</span><b class="${h.x >= 0 ? "up" : "down"}">${h.x >= 0 ? "strengthening" : "weakening"}</b><span>Strategy</span><b>${h.s}</b><span>Sector</span><b>${h.sector}</b></div><p>${h.note}</p>`;
+      let x = e.clientX - r.left + 14, y = e.clientY - r.top + 14;
+      if (x + 236 > r.width) x -= 252;
+      if (y + tip.offsetHeight > r.height) y = r.height - tip.offsetHeight - 6;
+      tip.style.left = x + "px"; tip.style.top = y + "px"; tip.classList.add("on");
+    });
+    g.addEventListener("mouseleave", () => tip.classList.remove("on"));
+    g.addEventListener("click", () => {
+      selHold = selHold === +g.dataset.i ? null : +g.dataset.i;
+      $$(".bubble").forEach((b) => b.classList.toggle("sel", +b.dataset.i === selHold));
+      wrap.classList.toggle("dimmed", selHold !== null);
+    });
+  });
+})();
+
+/* ---------- Composition sunburst: sector (inner) → strategy (outer) ---------- */
+const SECT = [
+  ["Banking", 28, "#4f8cff", { "Relative Strength": 22, "Momentum Breakout": 6 }],
+  ["Technology", 18, "#9b7bff", { "EMA Pullback": 12, "Momentum Breakout": 6 }],
+  ["Capital Goods", 18, "#2dd4bf", { "52 Week High": 12, "Momentum Breakout": 6 }],
+  ["Energy", 15, "#22d3ee", { "Momentum Breakout": 14, "EMA Pullback": 1 }],
+  ["Pharma", 7, "#f5b547", { "Earnings Momentum": 7 }],
+  ["Auto", 6, "#fb7185", { "Momentum Breakout": 6 }],
+  ["Cash", 8, "#3b4867", {}],
+];
+(function () {
+  const T = 2 * Math.PI, gap = 0.012;
+  let a = 0, s = "";
+  SECT.forEach(([n, v, c, split], i) => {
+    const span = (v / 100) * T;
+    s += `<path class="seg" data-i="${i}" d="${wedge(54, 84, a + gap, a + span - gap)}" fill="${c}" fill-opacity="${n === "Cash" ? 0.35 : 0.75}" stroke="rgba(4,6,13,.6)"/>`;
+    let b = a;
+    Object.entries(split).forEach(([sn, sv]) => {
+      const sp = (sv / 100) * T;
+      s += `<path class="seg" data-i="${i}" d="${wedge(88, 106, b + gap, b + sp - gap)}" fill="${STRAT[sn][0]}" fill-opacity=".55"><title>${n} · ${sn} ${sv}%</title></path>`;
+      b += sp;
+    });
+    if (span > 0.35) {
+      const m = a + span / 2, [x, y] = [Math.sin(m) * 69, -Math.cos(m) * 69];
+      s += `<text x="${x}" y="${y + 3}" text-anchor="middle" font-size="9" font-weight="700" fill="#04060d" font-family="JetBrains Mono, Consolas, monospace" pointer-events="none">${v}%</text>`;
+    }
+    a += span;
+  });
+  s += `<circle r="48" fill="rgba(4,6,13,.6)" stroke="rgba(122,162,255,.14)"/>`;
+  $("#sunSvg").innerHTML = s;
+  $("#segList").innerHTML = SECT.map(([n, v, c]) => `<div><i style="background:${c}"></i>${n}<b>${v}%</b></div>`).join("");
+  const sun = $("#sun");
+  $$(".seg").forEach((p) => {
+    p.addEventListener("mouseenter", () => {
+      const [n, v] = SECT[+p.dataset.i];
+      sun.classList.add("hov"); $$(`.seg[data-i="${p.dataset.i}"]`).forEach((q) => q.classList.add("hot"));
+      $("#sunVal").textContent = v + "%"; $("#sunLbl").textContent = n;
+    });
+    p.addEventListener("mouseleave", () => {
+      sun.classList.remove("hov"); $$(".seg.hot").forEach((q) => q.classList.remove("hot"));
+      $("#sunVal").textContent = "92%"; $("#sunLbl").textContent = "invested";
+    });
+  });
+})();
+
+/* ---------- Risk gauges (aircraft style) ---------- */
+const RISKS = [
+  ["Correlation risk", 72, "Top 5 holdings move together (avg ρ 0.61)"],
+  ["Sector concentration", 64, "Banking 28% · top two sectors 46%"],
+  ["Liquidity risk", 22, "All exits within 1 day at 10% of volume"],
+  ["Event exposure", 41, "3 holdings report within 10 sessions"],
+];
+function gaugeSvg(v) {
+  const cx = 70, cy = 70, R = 54, a0 = -0.75 * Math.PI, a1 = 0.75 * Math.PI, A = (x) => a0 + (x / 100) * (a1 - a0);
+  const pt = (r, a) => [cx + Math.sin(a) * r, cy - Math.cos(a) * r];
+  const band = (from, to, c) => { const [x0, y0] = pt(R, A(from)), [x1, y1] = pt(R, A(to)); return `<path d="M${x0},${y0} A${R},${R} 0 ${A(to) - A(from) > Math.PI ? 1 : 0} 1 ${x1},${y1}" fill="none" stroke="${c}" stroke-width="7"/>`; };
+  let s = `<circle cx="${cx}" cy="${cy}" r="${R + 10}" fill="rgba(6,10,22,.7)" stroke="rgba(122,162,255,.16)"/>`;
+  s += band(0, 40, "rgba(34,229,139,.55)") + band(40, 70, "rgba(245,181,71,.55)") + band(70, 100, "rgba(251,113,133,.6)");
+  for (let i = 0; i <= 50; i++) {
+    const a = A(i * 2), major = i % 5 === 0, [x0, y0] = pt(R - 6, a), [x1, y1] = pt(R - (major ? 15 : 10), a);
+    s += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="${major ? "rgba(233,239,255,.7)" : "rgba(122,162,255,.35)"}" stroke-width="${major ? 1.4 : 0.8}"/>`;
+    if (major && i % 10 === 0) { const [tx, ty] = pt(R - 24, a); s += `<text x="${tx}" y="${ty + 3}" text-anchor="middle" font-size="7.5" fill="#5d6c8e" font-family="JetBrains Mono, Consolas, monospace">${i * 2}</text>`; }
+  }
+  const c = v >= 70 ? "#fb7185" : v >= 40 ? "#f5b547" : "#22e58b";
+  s += `<g class="needle" style="transform:rotate(${(A(0) * 180) / Math.PI}deg)" data-to="${(A(v) * 180) / Math.PI}"><path d="M${cx - 2.5},${cy} L${cx},${cy - R + 4} L${cx + 2.5},${cy} Z" fill="${c}" filter="url(#glow)"/></g>`;
+  s += `<circle cx="${cx}" cy="${cy}" r="7" fill="#0b1328" stroke="${c}" stroke-width="2"/>`;
+  s += `<text x="${cx}" y="${cy + 33}" text-anchor="middle" font-size="20" font-weight="600" fill="#e9efff" font-family="JetBrains Mono, Consolas, monospace">${v}</text>`;
+  return [s, c];
+}
+$("#gauges").innerHTML = RISKS.map(([n, v, d]) => {
+  const [s, c] = gaugeSvg(v), lvl = v >= 70 ? "HIGH" : v >= 40 ? "ELEVATED" : "LOW";
+  return `<div class="gauge"><svg viewBox="0 0 140 118">${s}</svg><h4>${n}</h4><span class="lvl" style="color:${c};background:${c}1a;box-shadow:inset 0 0 0 1px ${c}55">${lvl}</span><p>${d}</p></div>`;
+}).join("");
+requestAnimationFrame(() => setTimeout(() => $$(".needle").forEach((n) => (n.style.transform = `rotate(${n.dataset.to}deg)`)), 120));
+
+/* ---------- What changed today ---------- */
+const EVENTS = [
+  ["10:05", "+", "#22d3ee", "New opportunity added", "High-conviction candidate passed all Momentum Breakout filters", "OPPORTUNITY"],
+  ["09:42", "▼", "#fb7185", "TATAMOTORS rank declined", "Rank 7 → 19; closed below EMA 20", "DETERIORATING"],
+  ["09:20", "▲", "#22e58b", "Banking leadership strengthened", "Sector RS moved to 1st of 12", "SECTOR"],
+  ["08:55", "◆", "#9b7bff", "RELIANCE conviction increased", "Conviction 81 → 90 after pre-open review", "CONVICTION"],
+  ["Yesterday", "!", "#f5b547", "Correlation risk crossed 70", "Banking and Capital Goods converging", "RISK"],
+];
+$("#tl").innerHTML = EVENTS.map(([t, ic, c, h, d, k]) => `<div class="ev" style="--c:${c}"><time>${t}</time><div class="nd">${ic}</div><div><em>${k}</em><b>${h}</b><span>${d}</span></div></div>`).join("");
+
+/* ---------- Copilot ---------- */
+const QA = {
+  "How concentrated is my portfolio?": "<b>Moderately high.</b> Top 5 positions hold 53%. Banking is the largest sector at 28%, and Momentum Breakout carries 38% of the book against a 30% target.",
+  "What holdings are deteriorating?": "<b>Two:</b> TATAMOTORS (rank 7 → 19, below EMA 20, stop 4.1% away) and one technology holding whose RS percentile fell to 38. Both sit in the Review quadrant of the conviction map.",
+  "Which positions are highest conviction?": "<b>RELIANCE (90)</b>, LT (84) and HDFCBANK (80). All three are in the Core Leaders quadrant and strengthening. The new opportunity added at 10:05 scores 86.",
+  "What would happen if I add HDFC?": "Banking would rise from 28% to about <b>33%</b> and correlation risk from 72 to about <b>77</b> (High). The health score would drop 2 points on diversification. Consider trimming another bank first.",
+  "Which holdings have earnings risk?": "<b>3 holdings</b> report within 10 sessions: the two Pharma positions and one technology holding, 13% of the book together. Event exposure reads 41 (Elevated).",
+};
+function ask(q) {
+  const t = $("#thread");
+  t.insertAdjacentHTML("beforeend", `<div class="msg u"></div><div class="msg a typing"><span></span><span></span><span></span></div>`);
+  t.children[t.children.length - 2].textContent = q;
+  t.scrollTop = t.scrollHeight;
+  setTimeout(() => {
+    t.lastElementChild.outerHTML = `<div class="msg a"><div class="who">✦ AURA</div>${QA[q] || "In the live app this goes to the LLM gateway (LOCAL tier) with your measured portfolio data. This mock-up only answers the suggested questions."}<div class="src">illustrative answer · mock-up</div></div>`;
+    t.scrollTop = t.scrollHeight;
+  }, 700);
+}
+function focusCopilot(q) {
+  const cp = $("#copilot");
+  cp.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  cp.classList.remove("flash"); void cp.offsetWidth; cp.classList.add("flash");
+  if (q) ask(q); else setTimeout(() => $("#cpIn").focus({ preventScroll: true }), 350);
+}
+$("#sugg").innerHTML = Object.keys(QA).map((q) => `<button>${q}</button>`).join("");
+$$(".sugg button").forEach((b) => b.addEventListener("click", () => ask(b.textContent)));
+$$(".adv-foot .tag").forEach((b) => b.addEventListener("click", () => focusCopilot(b.dataset.q)));
+$("#askAura").addEventListener("click", () => focusCopilot("How is my portfolio evolving?"));
+QA["How is my portfolio evolving?"] = "Up <b>11.8%</b> over 3 months against NIFTY's 6.2%. Health rose from 83 to <b>86</b> this week. The main drag is concentration in Momentum Breakout.";
+$("#composer").addEventListener("submit", (e) => { e.preventDefault(); const v = $("#cpIn").value.trim(); if (v) { ask(v); $("#cpIn").value = ""; } });
+</script>
+</body>
+</html>
