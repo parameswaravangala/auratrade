@@ -3519,3 +3519,42 @@
 .ic-answer.is-error {
   color: #ff657d;
 }
+
+/* Layout polish (slice 4): rows grow with their content instead of clipping it, and Key Indices
+   moves to a full-width strip on narrower screens instead of disappearing. */
+.ic-reference .ic-overview {
+  height: auto;
+  min-height: 282px;
+  align-items: stretch;
+}
+.ic-reference .ic-overview > .ic-panel {
+  min-height: 282px;
+}
+@media (max-width: 1350px) {
+  .ic-reference .ic-overview > .ic-reference-indices {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    column-gap: 14px;
+    min-height: 0;
+  }
+  .ic-reference .ic-reference-indices > .ic-panel-head,
+  .ic-reference .ic-reference-indices > .ic-reference-source {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 1050px) {
+  .ic-reference .ic-overview > .ic-reference-indices {
+    grid-column: auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  .ic-reference .ic-overview > .ic-reference-indices {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ic-reference .ic-health-paper {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
