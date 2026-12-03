@@ -60,6 +60,11 @@ public class OpportunityBoardService {
     return cache.get();
   }
 
+  /** The board if one is cached; never waits for discovery. */
+  public java.util.Optional<OpportunityBoard> cached() {
+    return cache.peek();
+  }
+
   public void warmUp() {
     cache.warmUp();
   }

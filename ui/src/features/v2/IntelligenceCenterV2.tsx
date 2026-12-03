@@ -17,14 +17,16 @@ import {
   XCircle,
 } from "lucide-react";
 import {
-  useAsk,
+  useCopilotAsk,
   useFeedMonitorStatus,
   useFreshness,
   useIntradayOpportunities,
   useMarketOverview,
   useOpportunityBoard,
   useSelection,
+  useStrategyHealth,
 } from "@/api/queries";
+import type { CopilotAnswer } from "@/api/schemas";
 import { formatIndex, signedPct } from "./market-format";
 import "./intelligence-center-v2.css";
 
@@ -93,9 +95,9 @@ function rankMove(card: { rankChange: number | null; newToday: boolean }) {
 }
 
 const prompts = [
-  "Summarise the latest market regime evidence",
-  "Explain the highest-ranked opportunity",
-  "What data is missing from today's research?",
+  "Summarise today's market regime and breadth",
+  "Explain the top-ranked opportunity and its tag evidence",
+  "How are the strategies doing in the gate?",
 ];
 const number = (value: number | null | undefined, digits = 1) =>
   value == null || !Number.isFinite(value) ? "—" : value.toFixed(digits);
@@ -116,11 +118,13 @@ export function IntelligenceCenter() {
   const feed = useFeedMonitorStatus();
   const overview = useMarketOverview();
   const ov = overview.data;
-  const ask = useAsk();
+  const ask = useCopilotAsk();
+  const health = useStrategyHealth();
   const [filter, setFilter] = useState<FilterKey>("ALL");
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
   const [question, setQuestion] = useState("");
-  const [answer, setAnswer] = useState("");
+  const [answer, setAnswer] = useState<CopilotAnswer | null>(null);
+  const [askError, setAskError] = useState("");
 
   const candidates = useMemo(() => board.data?.cards ?? [], [board.data?.cards]);
   const visible = useMemo(() => {
@@ -141,35 +145,12 @@ export function IntelligenceCenter() {
     const prompt = value.trim();
     if (!prompt || ask.isPending) return;
     setQuestion("");
-    setAnswer("");
-    const context = [
-      "You are AuraTrade's read-only Indian equity research assistant. Never invent market facts, prices, news or recommendations.",
-      `Selection as of: ${selection.data?.asOf ?? "unavailable"}; regime: ${regimeName}; evidence: ${regime?.evidence ?? "unavailable"}.`,
-      `Discovery as of: ${board.data?.session ?? "unavailable"}; scanned: ${board.data?.engine.scanned ?? "unavailable"}; qualified: ${board.data?.engine.qualified ?? "unavailable"}; new today: ${board.data?.engine.newToday ?? "unavailable"}.`,
-      `Top candidates: ${
-        candidates
-          .slice(0, 8)
-          .map(
-            (c) =>
-              `#${c.rank} ${c.symbol} score ${c.score}; tags ${c.tags.join(",")}; close ${c.price?.close ?? "unavailable"}; best tag hit rate ${c.bestTag ? `${c.bestTag.hitRatePct}% vs all shares ${board.data?.evidence.control.hitRatePct ?? "?"}%` : "not measured"}; unavailable ${c.unavailableFactors.join(",")}`,
-          )
-          .join("; ") || "unavailable"
-      }.`,
-      `Intraday signals available: ${intraday.data?.length ?? "unavailable"}.`,
-      `Market overview (end of day ${ov?.session ?? "unavailable"}): ${ov?.story.body ?? "unavailable"}`,
-      `Regime conditions: ${
-        ov?.regime.conditions
-          .map((c) => `${c.label}: ${c.met == null ? "unknown" : c.met ? "met" : "not met"} (${c.evidence})`)
-          .join("; ") ?? "unavailable"
-      }.`,
-      `Question: ${prompt}`,
-      "Separate verified inputs from missing information. Research only; do not place or imply orders.",
-    ].join("\n");
+    setAnswer(null);
+    setAskError("");
     try {
-      const result = await ask.mutateAsync(context);
-      setAnswer(result.text);
+      setAnswer(await ask.mutateAsync(prompt));
     } catch (error) {
-      setAnswer(`Aura AI is unavailable: ${error instanceof Error ? error.message : "request failed"}`);
+      setAskError(`Aura AI is unavailable: ${error instanceof Error ? error.message : "request failed"}`);
     }
   };
 
@@ -581,7 +562,7 @@ export function IntelligenceCenter() {
               <b>
                 Aura AI <i>READ ONLY</i>
               </b>
-              <small>Evidence-aware research copilot</small>
+              <small>Answers from AuraTrade data only; numbers are checked</small>
             </div>
           </div>
           <div className="ic-prompts">
@@ -592,10 +573,22 @@ export function IntelligenceCenter() {
               </button>
             ))}
           </div>
-          {answer && <div className="ic-answer">{answer}</div>}
-          {ask.isPending && (
-            <div className="ic-answer">Aura AI is analysing the supplied backend snapshot…</div>
+          {answer && (
+            <div className="ic-answer">
+              {answer.answer}
+              <small className="ic-answer-grounding">
+                From {answer.facts.length} AuraTrade facts{answer.session ? ` · EOD ${answer.session}` : ""}
+                {answer.model ? ` · ${answer.model}` : ""}
+              </small>
+              {answer.unverifiedNumbers.length > 0 && (
+                <small className="ic-answer-warning">
+                  Not in AuraTrade data, do not rely on: {answer.unverifiedNumbers.join(", ")}
+                </small>
+              )}
+            </div>
           )}
+          {askError && <div className="ic-answer is-error">{askError}</div>}
+          {ask.isPending && <div className="ic-answer">Aura AI is reading the AuraTrade fact sheet…</div>}
           <form
             className="ic-ask"
             onSubmit={(event) => {
@@ -624,32 +617,96 @@ export function IntelligenceCenter() {
         <article className="ic-panel ic-strategies">
           <div className="ic-section-head">
             <h2>
-              Strategy Activity <span className="ic-data-pill">SELECTION</span>
+              Strategy Health <span className="ic-data-pill">GATE</span>
             </h2>
           </div>
-          {selection.data?.approvedStrategies.length ? (
-            <div className="ic-reference-strategy-list">
-              {selection.data.approvedStrategies.map((strategy) => {
-                const evaluations = selection.data.shortlist.flatMap((candidate) =>
-                  candidate.evaluations.filter((evaluation) => evaluation.strategy === strategy),
-                );
-                const passed = evaluations.filter((evaluation) => evaluation.status === "PASSED").length;
-                return (
-                  <div key={strategy}>
-                    <span>{strategy}</span>
-                    <b>
-                      {passed} / {evaluations.length}
-                    </b>
-                    <small>Passing in returned shortlist</small>
-                  </div>
-                );
-              })}
-            </div>
+          {health.isPending ? (
+            <div className="ic-dynamic-empty">Loading strategy health…</div>
+          ) : health.isError ? (
+            <div className="ic-dynamic-empty is-error">Strategy health unavailable.</div>
           ) : (
-            <div className="ic-dynamic-empty">
-              No approved strategies returned. Historical returns, win rate, drawdown and strategy health
-              scores are not exposed by this API.
-            </div>
+            <>
+              <div className="ic-health-grid">
+                {health.data.strategies.map((s) => {
+                  const v = s.validation;
+                  const pct = v && v.checksTotal > 0 ? (v.checksPassed / v.checksTotal) * 100 : 0;
+                  return (
+                    <div className="ic-health-card" key={s.id}>
+                      <div
+                        className={`ic-health-ring ${v?.passed ? "pass" : ""}`}
+                        style={{ "--ring": `${pct.toFixed(0)}%` } as CSSProperties}
+                        role="img"
+                        aria-label={
+                          v
+                            ? `${s.name}: ${v.checksPassed} of ${v.checksTotal} gate checks passed`
+                            : `${s.name}: not validated`
+                        }
+                      >
+                        <strong>{v ? `${v.checksPassed}/${v.checksTotal}` : "—"}</strong>
+                        <small>checks</small>
+                      </div>
+                      <div className="ic-health-body">
+                        <b>{s.name}</b>
+                        <span className={`ic-health-verdict ${v ? (v.passed ? "pass" : "fail") : "none"}`}>
+                          {v ? (v.passed ? "Gate passed" : "Gate failed") : "No completed gate run"}
+                          {" · "}
+                          {s.lifecycle ?? "Not approved"}
+                        </span>
+                        {v ? (
+                          <small>
+                            Out of sample: {v.oosTrades ?? "—"} trades · win {number(v.oosWinRatePct, 1)}% ·
+                            PF {number(v.oosProfitFactor, 2)} · max DD {number(v.maxDrawdownPct, 1)}%
+                          </small>
+                        ) : (
+                          <small>
+                            {s.lastAttempt
+                              ? `Last run ${s.lastAttempt.status.toLowerCase()}${s.lastAttempt.error ? `: ${s.lastAttempt.error}` : ""}`
+                              : "Never submitted"}
+                          </small>
+                        )}
+                        {v && (
+                          <small>
+                            {v.ref} · run {shortTime(v.finishedAt)}
+                          </small>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              {health.data.paper.map((p) => (
+                <div className="ic-health-paper" key={p.id}>
+                  <span>
+                    <b>Paper · {p.name}</b>
+                    <small>
+                      {p.screen} · since {p.startedOn}
+                      {p.session ? ` to ${p.session}` : ""}
+                    </small>
+                  </span>
+                  <span>
+                    <small>Return</small>
+                    <b className={p.returnPct != null && p.returnPct < 0 ? "down" : "up"}>
+                      {p.returnPct != null ? signedPct(p.returnPct) : "—"}
+                    </b>
+                  </span>
+                  <span>
+                    <small>NIFTY same period</small>
+                    <b>{p.niftyReturnPct != null ? signedPct(p.niftyReturnPct) : "—"}</b>
+                  </span>
+                  <span>
+                    <small>Positions · closed trades</small>
+                    <b>
+                      {p.positions ?? "—"} · {p.closedTrades}
+                    </b>
+                  </span>
+                </div>
+              ))}
+              <small className="ic-dynamic-footnote">
+                Latest stored gate run per strategy (out-of-sample, after costs). Only approved strategies
+                produce signals: {selection.data ? selection.data.approvedStrategies.length : "—"} approved.
+                {health.data.caveats.length > 0 ? ` ${health.data.caveats.join(" · ")}` : ""}
+              </small>
+            </>
           )}
         </article>
         <article className="ic-panel ic-sectors">

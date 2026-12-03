@@ -63,6 +63,11 @@ public class MarketOverviewService {
     return withStatus(cache.get(), status(clock.instant()));
   }
 
+  /** The overview if one is cached; never waits. */
+  public java.util.Optional<MarketOverview> cached() {
+    return cache.peek().map(o -> withStatus(o, status(clock.instant())));
+  }
+
   /** Computes the overview once in the background, for example at startup. */
   public void warmUp() {
     cache.warmUp();
