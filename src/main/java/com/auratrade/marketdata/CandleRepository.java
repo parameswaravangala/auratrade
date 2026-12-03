@@ -101,6 +101,20 @@ public class CandleRepository {
         .findFirst();
   }
 
+  /** True when at least one candle is stored for the instrument, interval and source. */
+  boolean hasAny(long instrumentId, Interval interval, String source) {
+    return jdbc.sql(
+            """
+            select exists (select 1 from candle
+              where instrument_id = :id and bar_interval = :interval and source = :source)
+            """)
+        .param("id", instrumentId)
+        .param("interval", interval.name())
+        .param("source", source)
+        .query(Boolean.class)
+        .single();
+  }
+
   /** Inserts candles or refreshes them; the key is instrument, interval, source and time. */
   void upsert(
       long instrumentId,

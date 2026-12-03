@@ -3138,3 +3138,206 @@
     grid-template-columns: 1fr 1fr;
   }
 }
+
+/* Market overview (ADR 0070): EOD indices, regime conditions, sectors and breadth. */
+.ic-tickers .ic-ticker-eod {
+  color: #6f8bab;
+}
+.ic-tickers em.ic-ticker-na {
+  color: #8aa2bf;
+}
+.ic-heading-status.is-closed i {
+  background: #8aa2bf;
+  box-shadow: none;
+}
+.ic-reference .ic-regime-label.sideways {
+  color: #f6c453;
+}
+.ic-reference .ic-regime-label:not(.bearish):not(.sideways) {
+  color: #00e5a8;
+}
+.ic-bars i.met {
+  background: linear-gradient(#00e5a8, #0a8f6c);
+}
+.ic-bars i.unmet {
+  background: linear-gradient(#ff657d, #a32842);
+}
+.ic-bars i.unknown {
+  background: #23405f;
+}
+.ic-reference-ring {
+  border: 0;
+  background:
+    radial-gradient(closest-side, #071a33 79%, transparent 80% 100%),
+    conic-gradient(#00e5a8 var(--ring, 0%), #1a4264 0);
+}
+.ic-reference .ic-regime-bottom li.met svg {
+  color: #00e5a8;
+}
+.ic-reference .ic-regime-bottom li.unmet svg {
+  color: #ff657d;
+}
+.ic-reference .ic-regime-bottom li.unknown {
+  color: #8aa2bf;
+}
+.ic-story-tags span.tone-positive {
+  border-color: #126c69;
+  color: #00d9ad;
+  background: #003b3b55;
+}
+.ic-story-tags span.tone-negative {
+  border-color: #8f3046;
+  color: #ff6578;
+  background: #3c1527;
+}
+.ic-story-tags span.tone-neutral {
+  border-color: #145d9b;
+  color: #43b9ff;
+  background: #062c4d;
+}
+.ic-index-live {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px;
+  align-items: center;
+  gap: 8px;
+}
+.ic-index-live > div > div {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 4px;
+}
+.ic-index-live em {
+  margin-left: 0;
+}
+.ic-index em.down {
+  color: #ff657d;
+}
+.ic-spark {
+  width: 100%;
+  height: 26px;
+}
+.ic-spark polyline {
+  stroke-width: 1.6;
+  vector-effect: non-scaling-stroke;
+}
+.ic-spark.up polyline {
+  stroke: #00e5a8;
+}
+.ic-spark.down polyline {
+  stroke: #ff657d;
+}
+.ic-sector-breadth {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(150px, 1fr);
+  gap: 14px;
+  padding: 6px 4px 2px;
+}
+.ic-sector-list {
+  display: grid;
+  gap: 6px;
+}
+.ic-sector-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 1.1fr) 58px minmax(60px, 1.4fr);
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: #c3d6ed;
+}
+.ic-sector-row b {
+  font-weight: 600;
+  text-align: right;
+}
+.ic-sector-row b.up {
+  color: #00e5a8;
+}
+.ic-sector-row b.down {
+  color: #ff657d;
+}
+.ic-sector-row i {
+  display: block;
+  height: 7px;
+  border-radius: 4px;
+  background: #102a46;
+  overflow: hidden;
+}
+.ic-sector-row i span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+}
+.ic-sector-row i span.up {
+  background: linear-gradient(90deg, #0a8f6c, #00e5a8);
+}
+.ic-sector-row i span.down {
+  background: linear-gradient(90deg, #a32842, #ff657d);
+}
+.ic-breadth {
+  border: 1px solid #173353;
+  border-radius: 8px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+.ic-breadth > b {
+  align-self: flex-start;
+  font-size: 12px;
+}
+.ic-breadth > small {
+  color: #8aa2bf;
+  font-size: 10px;
+}
+.ic-breadth-ring {
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(closest-side, #071a33 76%, transparent 77% 100%),
+    conic-gradient(#00e5a8 var(--adv, 0%), #ff657d 0);
+}
+.ic-breadth-ring strong {
+  font-size: 20px;
+  color: #e8f3ff;
+}
+.ic-breadth-ring small {
+  font-size: 10px;
+  color: #8aa2bf;
+}
+.ic-breadth-counts {
+  display: flex;
+  gap: 12px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.ic-breadth-counts .up {
+  color: #00e5a8;
+}
+.ic-breadth-counts .down {
+  color: #ff657d;
+}
+@media (max-width: 720px) {
+  .ic-sector-breadth {
+    grid-template-columns: 1fr;
+  }
+}
+/* The illustration is cropped from the design reference, whose bottom strip carries sample tags
+   (for example "Banking"); fade that strip out so no sample data shows as if it were real. */
+.ic-reference-story .ic-bull {
+  background-image:
+    linear-gradient(to top, #041329 0 26%, transparent 38%),
+    url("https://github.com/user-attachments/assets/b9376cb2-e2c9-4318-aab7-b23e46236f68");
+  background-size:
+    100% 100%,
+    931% 343.6%;
+  background-position:
+    0 0,
+    39.1% 18.1%;
+}

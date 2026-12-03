@@ -19,6 +19,9 @@ import {
   TrendingUp,
   Wallet,
 } from "lucide-react";
+import { useMarketOverview } from "@/api/queries";
+import type { IndexQuote } from "@/api/schemas";
+import { formatIndex, signedPct } from "./market-format";
 import "./intelligence-center-v2.css";
 
 const navigation = [
@@ -38,6 +41,52 @@ const navigation = [
   { icon: Command, label: "Trade Journal", to: undefined },
   { icon: Bot, label: "Aura AI", to: undefined },
 ] as const;
+
+/** End-of-day closes from the market overview (ADR 0070); never a live quote. */
+function TickerStrip() {
+  const overview = useMarketOverview();
+  const wanted = ["NIFTY", "BANKNIFTY"];
+  const quotes: (IndexQuote | undefined)[] = [
+    ...wanted.map((s) => overview.data?.indices.find((q) => q.symbol === s)),
+    overview.data?.volatility ?? undefined,
+  ];
+  const names = ["NIFTY", "BANKNIFTY", "INDIAVIX"];
+  return (
+    <div
+      className="ic-tickers"
+      title={overview.data ? `End-of-day closes for ${overview.data.session}` : undefined}
+    >
+      {names.map((name, i) => {
+        const q = quotes[i];
+        return (
+          <div key={name}>
+            <small>
+              {name}
+              {q?.session && <span className="ic-ticker-eod"> · EOD {q.session.slice(5)}</span>}
+            </small>
+            <b>
+              {q?.loaded && q.close != null ? (
+                <>
+                  {formatIndex(q.close)}
+                  {q.changePct != null &&
+                    (q.changePct >= 0 ? (
+                      <em>{signedPct(q.changePct)}</em>
+                    ) : (
+                      <strong>{signedPct(q.changePct)}</strong>
+                    ))}
+                </>
+              ) : (
+                <>
+                  — <em className="ic-ticker-na">{overview.isPending ? "Loading" : "Not loaded"}</em>
+                </>
+              )}
+            </b>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 export function V2Layout() {
   const path = useRouterState({ select: (s) => s.location.pathname });
@@ -108,26 +157,7 @@ export function V2Layout() {
           />
           <kbd>⌘ K</kbd>
         </div>
-        <div className="ic-tickers">
-          <div>
-            <small>NIFTY</small>
-            <b>
-              — <em>Data unavailable</em>
-            </b>
-          </div>
-          <div>
-            <small>BANKNIFTY</small>
-            <b>
-              — <em>Data unavailable</em>
-            </b>
-          </div>
-          <div>
-            <small>INDIAVIX</small>
-            <b>
-              — <strong>Data unavailable</strong>
-            </b>
-          </div>
-        </div>
+        <TickerStrip />
         <button
           className="ic-topicon"
           aria-label="Notifications"

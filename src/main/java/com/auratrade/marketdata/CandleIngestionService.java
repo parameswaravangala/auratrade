@@ -91,6 +91,11 @@ public class CandleIngestionService {
     return candles.shareTargets(EXCHANGE, provider.name(), series, limit);
   }
 
+  /** True when daily candles from the selected provider are stored for this target. */
+  public boolean hasDailyHistory(CandleRepository.Target target) {
+    return candles.hasAny(target.instrumentId(), Interval.DAY, provider.name());
+  }
+
   /** True when the provider can give many instruments' latest session bar in one call. */
   public boolean supportsSessionBars() {
     return provider instanceof SessionBarProvider;

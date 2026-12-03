@@ -38,6 +38,7 @@ import {
   IntradayOpportunities,
   OpportunityContextBundle,
   FeedMonitorStatus,
+  MarketOverview,
 } from "./schemas";
 
 export const JOBS = ["instrument-master", "eod-candles"] as const;
@@ -583,6 +584,19 @@ export function useDiscovery(limit = 30) {
     queryKey: ["discovery", limit] as const,
     queryFn: ({ signal }) => getJson(`/dev/discovery?limit=${limit}`, DiscoveryView, { signal }),
     refetchInterval: 5 * 60_000,
+    retry: false,
+  });
+}
+
+/**
+ * Market overview from stored end-of-day candles (ADR 0070): indices, sectors, breadth, regime
+ * conditions and a narrative computed in Java. The backend reuses a result for 10 minutes.
+ */
+export function useMarketOverview() {
+  return useQuery({
+    queryKey: ["market", "overview"] as const,
+    queryFn: ({ signal }) => getJson("/api/v1/market/overview", MarketOverview, { signal }),
+    refetchInterval: 300_000,
     retry: false,
   });
 }

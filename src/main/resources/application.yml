@@ -84,3 +84,22 @@ auratrade:
     # Schedules and startup catch-up (ADR 0017). Off by default so tests and tools never start
     # jobs; the dev and prod profiles turn them on.
     enabled: false
+    eod-candles:
+      # Optional indices for the market overview (ADR 0070), loaded after the shares; a failure
+      # is reported in the run detail and never fails the run. A newly listed index gets its
+      # history from context-history-from (default 2019-01-01: Upstox repeats some daily bars before
+      # 2018-12, which fails validation) on its first run. Names are Upstox trading symbols.
+      context-indices: >-
+        BANKNIFTY, INDIA VIX, NIFTY MIDCAP 100, NIFTY SMLCAP 100, NIFTY IT, NIFTY FMCG,
+        NIFTY PHARMA, NIFTY AUTO, NIFTY METAL, NIFTY REALTY, NIFTY ENERGY, NIFTY INFRA,
+        NIFTY PSU BANK, FINNIFTY
+  overview:
+    # Market overview (ADR 0070). Every index here should also be in
+    # jobs.eod-candles.context-indices (or benchmarks); one that is not loaded is shown as such.
+    regime-index: NIFTY
+    key-indices: NIFTY, BANKNIFTY, NIFTY MIDCAP 100, NIFTY SMLCAP 100
+    volatility-index: INDIA VIX
+    sectors: >-
+      Banking=BANKNIFTY, Financial services=FINNIFTY, IT=NIFTY IT, FMCG=NIFTY FMCG,
+      Pharma=NIFTY PHARMA, Automobiles=NIFTY AUTO, Metals=NIFTY METAL, Realty=NIFTY REALTY,
+      Energy=NIFTY ENERGY, Infrastructure=NIFTY INFRA, PSU banks=NIFTY PSU BANK

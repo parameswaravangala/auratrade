@@ -52,6 +52,9 @@ public class EodCandleJob implements ScheduledJob {
    * @param minCoverage share of instruments that must have a candle for the last day (default 0.9;
    *     a run that crossed midnight IST on 2026-11-26 loaded 61% and passed the old 0.5)
    * @param benchmarks indices loaded alongside the shares, for example NIFTY (relative strength)
+   * @param contextIndices optional indices for the market overview (sectors, VIX, size indices),
+   *     loaded after the shares; a failure is reported in the run detail and never fails the run
+   * @param contextHistoryFrom first day loaded for a context index that has no stored history yet
    */
   public record Settings(
       LocalTime cutoff,
@@ -59,7 +62,20 @@ public class EodCandleJob implements ScheduledJob {
       List<String> series,
       int maxInstruments,
       double minCoverage,
-      List<String> benchmarks) {}
+      List<String> benchmarks,
+      List<String> contextIndices,
+      LocalDate contextHistoryFrom) {
+
+    public Settings(
+        LocalTime cutoff,
+        int maxCatchUp,
+        List<String> series,
+        int maxInstruments,
+        double minCoverage,
+        List<String> benchmarks) {
+      this(cutoff, maxCatchUp, series, maxInstruments, minCoverage, benchmarks, List.of(), null);
+    }
+  }
 
   private final CandleIngestionService ingestion;
   private final TradingCalendar calendar;
@@ -183,6 +199,7 @@ public class EodCandleJob implements ScheduledJob {
               "only %d of %d shares have a candle for %s; data probably not published yet",
               withLastDay, universe.size(), last));
     }
+    String context = loadContextIndices(historyFrom, historyTo, last, snapshots);
     // A catch-up window has just read the previous session from history: nothing to correct.
     String correction =
         snapshots && !needHistory
@@ -190,7 +207,7 @@ public class EodCandleJob implements ScheduledJob {
             : "";
     String detail =
         String.format(
-            "%d shares, %d with a candle for %s%s, %d failed%s%s",
+            "%d shares, %d with a candle for %s%s, %d failed%s%s%s",
             universe.size(),
             withLastDay,
             last,
@@ -202,8 +219,67 @@ public class EodCandleJob implements ScheduledJob {
                     + String.join(
                         ", ", failed.subList(0, Math.min(failed.size(), MAX_LISTED_FAILURES)))
                     + (failed.size() > MAX_LISTED_FAILURES ? ", ..." : ""),
+            context,
             correction);
     return new JobOutcome(ok, failed.size(), detail);
+  }
+
+  /**
+   * Context indices are best effort: the shares and benchmarks are already stored, so a missing or
+   * failing index is only reported. An index without stored history is loaded from {@code
+   * contextHistoryFrom} once, so adding one to the list needs no manual backfill.
+   */
+  private String loadContextIndices(
+      LocalDate historyFrom, LocalDate historyTo, LocalDate last, boolean snapshots) {
+    if (settings.contextIndices().isEmpty()) {
+      return "";
+    }
+    List<String> problems = new ArrayList<>();
+    List<CandleRepository.Target> targets = new ArrayList<>();
+    for (String symbol : settings.contextIndices()) {
+      try {
+        CandleRepository.Target target = ingestion.indexTarget(symbol);
+        boolean fresh = !ingestion.hasDailyHistory(target) && settings.contextHistoryFrom() != null;
+        LocalDate from = fresh ? settings.contextHistoryFrom() : historyFrom;
+        LocalDate to = snapshots ? historyTo : last;
+        if (!from.isAfter(to)) {
+          var r = ingestion.ingest(target, Interval.DAY, from, to);
+          if (r.hasErrors()) {
+            problems.add(symbol + " (validation)");
+            continue;
+          }
+        }
+        targets.add(target);
+      } catch (ProviderException.Auth | ProviderException.RateLimited e) {
+        problems.add(symbol + " (" + e.getClass().getSimpleName() + ", stopped)");
+        break;
+      } catch (RuntimeException e) {
+        problems.add(symbol + " (" + e.getClass().getSimpleName() + ")");
+      }
+    }
+    int withLast = 0;
+    if (snapshots && !targets.isEmpty()) {
+      try {
+        for (var e : ingestion.ingestSessionBars(targets, last).entrySet()) {
+          if (e.getValue().hasErrors()) {
+            problems.add(e.getKey().tradingSymbol() + " (validation)");
+          } else if (last.equals(e.getValue().newestDate())) {
+            withLast++;
+          } else {
+            problems.add(e.getKey().tradingSymbol() + " (no bar for " + last + ")");
+          }
+        }
+      } catch (RuntimeException e) {
+        problems.add("session bars (" + e.getClass().getSimpleName() + ")");
+      }
+    } else {
+      withLast = targets.size();
+    }
+    return String.format(
+        "; context indices %d of %d%s",
+        withLast,
+        settings.contextIndices().size(),
+        problems.isEmpty() ? "" : " (" + String.join(", ", problems) + ")");
   }
 
   private static void requireClean(

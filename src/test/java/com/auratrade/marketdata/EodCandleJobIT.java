@@ -384,4 +384,96 @@ class EodCandleJobIT extends PostgresIntegrationTest {
     assertThat(job(0.5).plan(java.util.Optional.of(LocalDate.parse("2026-01-22"))))
         .contains(FRIDAY);
   }
+
+  private void addIndex(String symbol, String key) {
+    long id =
+        jdbc.sql(
+                """
+                insert into instrument (exchange, segment, trading_symbol, series,
+                                        instrument_type, name, isin, tick_size, lot_size,
+                                        first_seen_on, last_seen_on)
+                values ('NSE', 'INDEX', :symbol, 'INDEX', 'INDEX', :symbol, null, 0.05, 1,
+                        '2026-01-23', '2026-01-23')
+                returning id
+                """)
+            .param("symbol", symbol)
+            .query(Long.class)
+            .single();
+    jdbc.sql(
+            """
+            insert into instrument_provider_key (provider, provider_key, instrument_id,
+                                                 first_seen_on, last_seen_on)
+            values ('FAKE', :key, :id, '2026-01-23', '2026-01-23')
+            """)
+        .param("key", key)
+        .param("id", id)
+        .update();
+  }
+
+  private EodCandleJob jobWithContext(MarketDataProvider active, List<String> context) {
+    var ingestion =
+        new CandleIngestionService(
+            active, candles, new CandleValidator(calendar, QualityRules.defaults()), clock);
+    return new EodCandleJob(
+        ingestion,
+        calendar,
+        clock,
+        new EodCandleJob.Settings(
+            LocalTime.of(19, 0),
+            30,
+            List.of("EQ"),
+            0,
+            0.5,
+            List.of(),
+            context,
+            LocalDate.parse("2025-01-01")),
+        session -> "correction for " + session);
+  }
+
+  @Test
+  void aNewContextIndexGetsItsHistoryAndAMissingOneDoesNotFailTheRun() {
+    addIndex("VOLX", "KV");
+    var s = snapshots(FRIDAY.to());
+    LocalDate thursday = calendar.previousTradingDay(FRIDAY.to());
+
+    var outcome = jobWithContext(s, List.of("VOLX", "NOPE")).execute(FRIDAY);
+
+    assertThat(s.historyCalls).contains("KV 2025-01-01.." + thursday);
+    assertThat(outcome.ok()).isEqualTo(4);
+    assertThat(outcome.detail())
+        .contains("context indices 1 of 2 (NOPE (IllegalArgumentException))");
+    assertThat(
+            jdbc.sql(
+                    "select count(*) from candle c join instrument i on i.id = c.instrument_id"
+                        + " where i.trading_symbol = 'VOLX'")
+                .query(Long.class)
+                .single())
+        .isEqualTo(2); // Thursday from history, Friday from the snapshot
+  }
+
+  @Test
+  void aContextIndexWithHistoryReadsOnlyTheWindow() {
+    addIndex("VOLX", "KV");
+    var s = snapshots(FRIDAY.to());
+    LocalDate thursday = calendar.previousTradingDay(FRIDAY.to());
+    jobWithContext(s, List.of("VOLX")).execute(FRIDAY);
+    s.historyCalls.clear();
+
+    var outcome = jobWithContext(s, List.of("VOLX")).execute(FRIDAY);
+
+    assertThat(s.historyCalls).contains("KV " + thursday + ".." + thursday);
+    assertThat(outcome.detail()).contains("context indices 1 of 1");
+  }
+
+  @Test
+  void aFailingContextIndexIsReportedNotFatal() {
+    addIndex("VOLX", "KV");
+    var s = snapshots(FRIDAY.to());
+    s.history.script.put("KV", new ProviderException.BadResponse("FAKE", "boom"));
+
+    var outcome = jobWithContext(s, List.of("VOLX")).execute(FRIDAY);
+
+    assertThat(outcome.ok()).isEqualTo(4);
+    assertThat(outcome.detail()).contains("context indices 0 of 1 (VOLX (BadResponse))");
+  }
 }
