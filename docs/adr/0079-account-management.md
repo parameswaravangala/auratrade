@@ -234,3 +234,18 @@ Gaps:
   are read-only. The holder is notified when someone else pauses or closes the account.
   `POST /api/v1/paper/accounts/{id}/status` (holder or owner), `GET .../status-events`. UI: status
   and Pause, Resume, Close (two clicks) on the Accounts screen and the Paper Trading header.
+- Slice 5 (2026-12-04): V32 `paper_account_settings` (account, version, screen, sizing, stop,
+  holding limit, regime filter, slippage, effective session, reason, who). Version 1 of every account
+  is its opening settings (backfilled; a trigger adds it for each new account).
+  `paperbroker.AccountSettingsService` stores an edit as the next version, for that account only,
+  effective from the next trading session after the edit (IST), with a required reason; refused on a
+  closed account, for no change or an unknown screen; audited as `SETTINGS_CHANGED` with the changed
+  fields. `paper_account` keeps the latest version's values; the paper job uses the version in
+  effect on the session it processes. A position keeps its stop and the holding limit it was bought
+  under (`paper_position.max_hold_sessions`). Performance reports each version's window (return,
+  Nifty, drawdown, closed trades, net P&L), and the go-live criteria count from the start of the
+  current version (`goLiveFrom`). `GET` and `POST /api/v1/paper/accounts/{id}/settings`. UI:
+  settings versions and an edit form under Rules, results by version under Go-live.
+  Not done: paper accounts run screens, which have no versions, so "new strategy version
+  available" has no source yet. Choosing another screen is the opt-in for now; the notification
+  kind exists for when strategy-bound accounts arrive.

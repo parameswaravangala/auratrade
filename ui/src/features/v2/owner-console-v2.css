@@ -144,3 +144,24 @@
 .oc-status-closed {
   opacity: 0.7;
 }
+
+/* Settings versions (ADR 0079 slice 5) */
+.ps-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+  margin-top: 12px;
+}
+.ps-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ps-field input,
+.ps-field select {
+  width: 9rem;
+}
+.ps-reason input {
+  width: 20rem;
+}

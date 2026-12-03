@@ -584,6 +584,24 @@ export const PaperPerformance = z.object({
     }),
   ),
   eligible: z.boolean(),
+  // ADR 0079 slice 5; older responses lack them.
+  goLiveFrom: isoDate.optional(),
+  versions: z
+    .array(
+      z.object({
+        version: z.number().int(),
+        from: isoDate,
+        until: isoDate.nullable(),
+        reason: z.string(),
+        sessions: z.number().int(),
+        returnPct: z.number(),
+        niftyReturnPct: dec,
+        maxDrawdownPct: z.number(),
+        closedTrades: z.number().int(),
+        netPnl: z.number(),
+      }),
+    )
+    .default([]),
 });
 export type PaperPerformance = z.infer<typeof PaperPerformance>;
 
@@ -1694,3 +1712,50 @@ export const AuditEntry = z.object({
 });
 export type AuditEntry = z.infer<typeof AuditEntry>;
 export const AuditEntries = z.array(AuditEntry);
+
+// ---- Account settings versions (ADR 0079 slice 5) ----
+
+/** com.auratrade.paperbroker.AccountSettings: fractions, as stored. */
+export const AccountSettings = z.object({
+  screen: z.string(),
+  maxPositions: z.number().int(),
+  riskPerTrade: z.number(),
+  maxPosition: z.number(),
+  atrMultiple: z.number(),
+  maxHoldSessions: z.number().int(),
+  regimeFilter: z.boolean(),
+  slippageBps: z.number().int(),
+});
+export type AccountSettings = z.infer<typeof AccountSettings>;
+
+export const SettingsVersion = z.object({
+  accountId: z.number().int(),
+  version: z.number().int(),
+  settings: AccountSettings,
+  effectiveFrom: isoDate,
+  reason: z.string(),
+  createdBy: z.string(),
+  createdAt: z.string(),
+});
+export type SettingsVersion = z.infer<typeof SettingsVersion>;
+
+/** com.auratrade.api.PaperTradingController.SettingsView */
+export const SettingsView = z.object({
+  currentVersion: z.number().int(),
+  versions: z.array(SettingsVersion),
+  screens: z.array(z.object({ name: z.string(), description: z.string(), lookback: z.number().int() })),
+});
+export type SettingsView = z.infer<typeof SettingsView>;
+
+/** The edit request; percentages entered as percent. */
+export type SettingsEdit = {
+  screen?: string;
+  maxPositions?: number;
+  riskPct?: number;
+  maxPositionPct?: number;
+  atrMultiple?: number;
+  maxHold?: number;
+  regime?: boolean;
+  slippageBps?: number;
+  reason: string;
+};

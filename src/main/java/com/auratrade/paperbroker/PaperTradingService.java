@@ -335,7 +335,11 @@ public class PaperTradingService {
   }
 
   private SessionResult processInTx(long accountId, LocalDate d) {
-    Account a = repo.account(accountId).orElseThrow();
+    Account stored = repo.account(accountId).orElseThrow();
+    // ADR 0079 slice 5: the settings version effective on this session, not the latest edit.
+    Account a =
+        repo.settingsFor(accountId, d).map(v -> v.settings().applyTo(stored)).orElse(stored);
+    Map<Long, Integer> holdLimits = repo.positionHoldLimits(accountId);
     String source = provider.name();
     LocalDate next = calendar.nextTradingDay(d);
     BigDecimal slip = BigDecimal.valueOf(a.slippageBps()).movePointLeft(4);
@@ -456,6 +460,8 @@ public class PaperTradingService {
             new Position(
                 accountId, o.instrumentId(), o.symbol(), qty, price, d, cost, o.stopPrice(), 0);
         repo.insertPosition(p);
+        repo.setPositionHoldLimit(accountId, o.instrumentId(), a.maxHoldSessions());
+        holdLimits.put(o.instrumentId(), a.maxHoldSessions());
         held.put(p.instrumentId(), p);
         repo.markFilled(o.id(), price, cost);
         filled++;
@@ -486,6 +492,8 @@ public class PaperTradingService {
         }
         continue;
       }
+      // A position keeps the holding limit it was bought under (ADR 0079 slice 5).
+      int limit = holdLimits.getOrDefault(p.instrumentId(), a.maxHoldSessions());
       int sessions = heldBefore ? p.sessionsHeld() + 1 : p.sessionsHeld();
       if (heldBefore) {
         repo.setSessionsHeld(accountId, p.instrumentId(), sessions);
@@ -493,7 +501,7 @@ public class PaperTradingService {
       String reason = null;
       if (heldBefore && bar.low().compareTo(p.stopPrice()) <= 0) {
         reason = "STOP";
-      } else if (heldBefore && sessions >= a.maxHoldSessions()) {
+      } else if (heldBefore && sessions >= limit) {
         reason = "TIME";
       } else if (closing) {
         reason = "CLOSE";
@@ -517,7 +525,7 @@ public class PaperTradingService {
                     + p.stopPrice().toPlainString()
                 : reason.equals("CLOSE")
                     ? "Account closing: every holding is sold"
-                    : "Held " + sessions + " sessions (limit " + a.maxHoldSessions() + ")",
+                    : "Held " + sessions + " sessions (limit " + limit + ")",
             bar.close(),
             clock.instant());
         exits++;

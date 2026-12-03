@@ -846,4 +846,138 @@ public class PaperRepository {
         .query(Integer.class)
         .single();
   }
+
+  // ---- settings versions (ADR 0079 slice 5)
+
+  private static final String SETTINGS_COLUMNS =
+      "account_id, version, screen, max_positions, risk_per_trade, max_position, atr_multiple,"
+          + " max_hold_sessions, regime_filter, slippage_bps, effective_from, reason, created_by,"
+          + " created_at";
+
+  private static AccountSettings.Version settingsVersion(ResultSet rs, int n) throws SQLException {
+    return new AccountSettings.Version(
+        rs.getLong(1),
+        rs.getInt(2),
+        new AccountSettings(
+            rs.getString(3),
+            rs.getInt(4),
+            rs.getBigDecimal(5),
+            rs.getBigDecimal(6),
+            rs.getBigDecimal(7),
+            rs.getInt(8),
+            rs.getBoolean(9),
+            rs.getInt(10)),
+        rs.getObject(11, LocalDate.class),
+        rs.getString(12),
+        rs.getString(13),
+        rs.getTimestamp(14).toInstant());
+  }
+
+  /** Oldest first. */
+  public List<AccountSettings.Version> settingsVersions(long accountId) {
+    return jdbc.sql(
+            "select "
+                + SETTINGS_COLUMNS
+                + " from paper_account_settings where account_id = :id"
+                + " order by version")
+        .param("id", accountId)
+        .query(PaperRepository::settingsVersion)
+        .list();
+  }
+
+  /** The latest version effective on {@code session}. */
+  public Optional<AccountSettings.Version> settingsFor(long accountId, LocalDate session) {
+    return jdbc.sql(
+            "select "
+                + SETTINGS_COLUMNS
+                + " from paper_account_settings where account_id = :id"
+                + " and effective_from <= :d order by version desc limit 1")
+        .param("id", accountId)
+        .param("d", session)
+        .query(PaperRepository::settingsVersion)
+        .optional();
+  }
+
+  /** Stores the next version and makes it the account's current settings; returns its number. */
+  int insertSettingsVersion(
+      long accountId,
+      AccountSettings s,
+      LocalDate effectiveFrom,
+      String reason,
+      String by,
+      Instant at) {
+    int version =
+        jdbc.sql(
+                "select coalesce(max(version), 0) + 1 from paper_account_settings"
+                    + " where account_id = :id")
+            .param("id", accountId)
+            .query(Integer.class)
+            .single();
+    jdbc.sql(
+            """
+            insert into paper_account_settings (account_id, version, screen, max_positions,
+                risk_per_trade, max_position, atr_multiple, max_hold_sessions, regime_filter,
+                slippage_bps, effective_from, reason, created_by, created_at)
+            values (:id, :v, :screen, :maxPositions, :risk, :maxPosition, :atr, :hold, :regime,
+                :slip, :from, :reason, :by, :at)
+            """)
+        .param("id", accountId)
+        .param("v", version)
+        .param("screen", s.screen())
+        .param("maxPositions", s.maxPositions())
+        .param("risk", s.riskPerTrade())
+        .param("maxPosition", s.maxPosition())
+        .param("atr", s.atrMultiple())
+        .param("hold", s.maxHoldSessions())
+        .param("regime", s.regimeFilter())
+        .param("slip", s.slippageBps())
+        .param("from", effectiveFrom)
+        .param("reason", reason)
+        .param("by", by)
+        .param("at", Timestamp.from(at))
+        .update();
+    jdbc.sql(
+            """
+            update paper_account set screen = :screen, max_positions = :maxPositions,
+                risk_per_trade = :risk, max_position = :maxPosition, atr_multiple = :atr,
+                max_hold_sessions = :hold, regime_filter = :regime, slippage_bps = :slip,
+                settings_version = :v
+            where id = :id
+            """)
+        .param("id", accountId)
+        .param("v", version)
+        .param("screen", s.screen())
+        .param("maxPositions", s.maxPositions())
+        .param("risk", s.riskPerTrade())
+        .param("maxPosition", s.maxPosition())
+        .param("atr", s.atrMultiple())
+        .param("hold", s.maxHoldSessions())
+        .param("regime", s.regimeFilter())
+        .param("slip", s.slippageBps())
+        .update();
+    return version;
+  }
+
+  /** The holding limit each position was bought under, where recorded. */
+  java.util.Map<Long, Integer> positionHoldLimits(long accountId) {
+    java.util.Map<Long, Integer> out = new java.util.HashMap<>();
+    jdbc.sql(
+            "select instrument_id, max_hold_sessions from paper_position where account_id = :id"
+                + " and max_hold_sessions is not null")
+        .param("id", accountId)
+        .query(rs -> {
+          out.put(rs.getLong(1), rs.getInt(2));
+        });
+    return out;
+  }
+
+  void setPositionHoldLimit(long accountId, long instrumentId, int sessions) {
+    jdbc.sql(
+            "update paper_position set max_hold_sessions = :s where account_id = :a"
+                + " and instrument_id = :i")
+        .param("s", sessions)
+        .param("a", accountId)
+        .param("i", instrumentId)
+        .update();
+  }
 }

@@ -27,7 +27,7 @@ class StrategyHealthRepositoryIT extends PostgresIntegrationTest {
     jdbc.sql(
             "truncate strategy_lifecycle_event, strategy_lifecycle, execution_job_event,"
                 + " execution_job, paper_review, paper_equity, paper_signal_snapshot, paper_trade,"
-                + " paper_position, paper_order, paper_account_event, paper_account, price_adjustment, candle_quality,"
+                + " paper_position, paper_order, paper_account_settings, paper_account_event, paper_account, price_adjustment, candle_quality,"
                 + " candle, backfill_item, backfill_request, autonomy_switch_event, paper_account_autonomy, watchlist_item, watchlist, instrument_alias,"
                 + " instrument_provider_key, instrument restart identity cascade")
         .update();

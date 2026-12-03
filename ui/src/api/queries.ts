@@ -15,6 +15,9 @@ import { getJson, signIn } from "./client";
 import {
   AccountAutonomy,
   AccountStatus,
+  SettingsVersion,
+  SettingsView,
+  type SettingsEdit,
   AuditEntries,
   AutonomyEvents,
   Inbox,
@@ -1045,6 +1048,30 @@ export function useSetAccountStatus() {
     onSettled: async () => {
       await qc.invalidateQueries({ queryKey: ["paper"] });
       await qc.invalidateQueries({ queryKey: ownerKey });
+    },
+  });
+}
+
+// ---- Account settings versions (ADR 0079 slice 5) ----
+
+export function useAccountSettings(accountId: number | undefined) {
+  return useQuery({
+    queryKey: ["paper", "settings", accountId ?? 0] as const,
+    queryFn: ({ signal }) =>
+      getJson(`/api/v1/paper/accounts/${String(accountId)}/settings`, SettingsView, { signal }),
+    enabled: accountId !== undefined,
+  });
+}
+
+/** A new settings version, effective from the next trading session. */
+export function useEditAccountSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { accountId: number; edit: SettingsEdit }) =>
+      postJson(`/api/v1/paper/accounts/${String(v.accountId)}/settings`, SettingsVersion, v.edit),
+    retry: false,
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["paper"] });
     },
   });
 }

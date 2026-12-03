@@ -2,6 +2,8 @@ package com.auratrade.api;
 
 import com.auratrade.paperbroker.AccountAccess;
 import com.auratrade.paperbroker.AccountLifecycle;
+import com.auratrade.paperbroker.AccountSettings;
+import com.auratrade.paperbroker.AccountSettingsService;
 import com.auratrade.paperbroker.DecisionBrief;
 import com.auratrade.paperbroker.DecisionBriefService;
 import com.auratrade.paperbroker.PaperLiveValuationService;
@@ -46,6 +48,7 @@ class PaperTradingController {
   private final AutonomySwitches switches;
   private final AuditLog auditLog;
   private final AccountLifecycle lifecycle;
+  private final AccountSettingsService settingsService;
 
   PaperTradingController(
       PaperTradingService paper,
@@ -56,7 +59,9 @@ class PaperTradingController {
       AccountAccess access,
       AutonomySwitches switches,
       AuditLog auditLog,
-      AccountLifecycle lifecycle) {
+      AccountLifecycle lifecycle,
+      AccountSettingsService settingsService) {
+    this.settingsService = settingsService;
     this.auditLog = auditLog;
     this.lifecycle = lifecycle;
     this.paper = paper;
@@ -243,6 +248,32 @@ class PaperTradingController {
       @PathVariable long id, @RequestParam(defaultValue = "50") int limit) {
     access.require(id, AccountAccess.Action.VIEW);
     return auditLog.recent(limit, id, null);
+  }
+
+  /** Current settings version, every version, and the screens an account may run. */
+  record SettingsView(
+      int currentVersion,
+      List<AccountSettings.Version> versions,
+      List<com.auratrade.screener.ScreenerService.ScreenInfo> screens) {}
+
+  /** Settings versions (ADR 0079 slice 5), oldest first. */
+  @GetMapping("/accounts/{id}/settings")
+  SettingsView settings(@PathVariable long id) {
+    access.require(id, AccountAccess.Action.VIEW);
+    List<AccountSettings.Version> versions = settingsService.versions(id);
+    return new SettingsView(
+        versions.isEmpty() ? 0 : versions.getLast().version(), versions, settingsService.screens());
+  }
+
+  /**
+   * A new settings version for this account only, effective from the next trading session. A reason
+   * is required. Changing trading settings restarts the go-live clock.
+   */
+  @PostMapping("/accounts/{id}/settings")
+  AccountSettings.Version editSettings(
+      @PathVariable long id, @RequestBody AccountSettingsService.Edit body) {
+    access.require(id, AccountAccess.Action.EDIT);
+    return settingsService.edit(id, body, CurrentUser.username());
   }
 
   record SetStatus(String status, String note) {}

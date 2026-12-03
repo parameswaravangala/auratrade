@@ -81,13 +81,36 @@ public final class PaperPerformance {
       BigDecimal maxDrawdownPct,
       BigDecimal currentDrawdownPct) {}
 
+  /**
+   * @param goLiveFrom the go-live criteria count from here: the start of the current trading
+   *     settings (ADR 0079 slice 5); the summary, curve and trades cover the whole account
+   * @param versions results per settings version, oldest first; empty when not computed
+   */
   public record Performance(
       long accountId,
       Summary summary,
       List<CurvePoint> curve,
       TradeStats trades,
       List<Criterion> criteria,
-      boolean eligible) {}
+      boolean eligible,
+      LocalDate goLiveFrom,
+      List<VersionPerformance> versions) {}
+
+  /** One settings version's window [from, until), until null for the current version. */
+  public record VersionPerformance(
+      int version,
+      LocalDate from,
+      LocalDate until,
+      String reason,
+      int sessions,
+      BigDecimal returnPct,
+      BigDecimal niftyReturnPct,
+      BigDecimal maxDrawdownPct,
+      int closedTrades,
+      BigDecimal netPnl) {}
+
+  /** A settings version's start, for {@link #computeVersioned}. */
+  public record VersionStart(int version, LocalDate from, String reason) {}
 
   private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
 
@@ -164,7 +187,123 @@ public final class PaperPerformance {
     TradeStats stats = tradeStats(trades);
     List<Criterion> criteria = criteria(account, today, summary, stats, orders, thresholds);
     boolean eligible = criteria.stream().allMatch(c -> c.status() == Status.MET);
-    return new Performance(account.id(), summary, List.copyOf(curve), stats, criteria, eligible);
+    return new Performance(
+        account.id(),
+        summary,
+        List.copyOf(curve),
+        stats,
+        criteria,
+        eligible,
+        account.startedOn(),
+        List.of());
+  }
+
+  /**
+   * As {@link #compute}, plus results per settings version; the go-live criteria count only from
+   * the start of the latest version in effect, so a trading-settings change restarts their clock
+   * (ADR 0079 slice 5). Trades and orders belong to the version in effect on their entry or fill
+   * date.
+   *
+   * @param starts every version's start, oldest first; versions starting after the last session are
+   *     pending and left out
+   */
+  public static Performance computeVersioned(
+      Account account,
+      List<EquityPoint> equity,
+      List<Trade> trades,
+      List<Order> orders,
+      Map<LocalDate, BigDecimal> niftyCloses,
+      LocalDate today,
+      Thresholds thresholds,
+      List<VersionStart> starts) {
+    Performance total = compute(account, equity, trades, orders, niftyCloses, today, thresholds);
+    LocalDate asOf = total.summary().asOf();
+    List<VersionStart> effective = starts.stream().filter(s -> !s.from().isAfter(today)).toList();
+    if (effective.size() <= 1) {
+      return total;
+    }
+    List<VersionPerformance> versions = new ArrayList<>();
+    Performance current = total;
+    for (int i = 0; i < effective.size(); i++) {
+      VersionStart s = effective.get(i);
+      LocalDate from = s.from().isBefore(account.startedOn()) ? account.startedOn() : s.from();
+      LocalDate until = i + 1 < effective.size() ? effective.get(i + 1).from() : null;
+      Performance w =
+          window(account, equity, trades, orders, niftyCloses, today, thresholds, from, until);
+      versions.add(
+          new VersionPerformance(
+              s.version(),
+              from,
+              until,
+              s.reason(),
+              w.summary().sessions(),
+              w.summary().returnPct(),
+              w.summary().niftyReturnPct(),
+              w.summary().maxDrawdownPct(),
+              w.trades().closed(),
+              w.trades().netPnl()));
+      if (until == null) {
+        current = w;
+      }
+    }
+    boolean eligible = current.criteria().stream().allMatch(c -> c.status() == Status.MET);
+    LocalDate goLiveFrom = current == total ? account.startedOn() : current.summary().startedOn();
+    return new Performance(
+        total.accountId(),
+        total.summary(),
+        total.curve(),
+        total.trades(),
+        current.criteria(),
+        eligible,
+        goLiveFrom,
+        List.copyOf(versions));
+  }
+
+  /** The account seen from {@code from} until (excluding) {@code until}. */
+  private static Performance window(
+      Account account,
+      List<EquityPoint> equity,
+      List<Trade> trades,
+      List<Order> orders,
+      Map<LocalDate, BigDecimal> nifty,
+      LocalDate today,
+      Thresholds th,
+      LocalDate from,
+      LocalDate until) {
+    BigDecimal capital = account.initialCapital();
+    for (EquityPoint p : equity) {
+      if (p.date().isBefore(from)) {
+        capital = p.equity();
+      }
+    }
+    java.util.function.Predicate<LocalDate> in =
+        d -> !d.isBefore(from) && (until == null || d.isBefore(until));
+    Account sub =
+        new Account(
+            account.id(),
+            account.name(),
+            account.screen(),
+            capital,
+            account.cash(),
+            account.maxPositions(),
+            account.riskPerTrade(),
+            account.maxPosition(),
+            account.atrMultiple(),
+            account.maxHoldSessions(),
+            account.regimeFilter(),
+            account.slippageBps(),
+            account.goLiveCriteria(),
+            from,
+            account.active(),
+            account.status());
+    return compute(
+        sub,
+        equity.stream().filter(p -> in.test(p.date())).toList(),
+        trades.stream().filter(t -> in.test(t.entryDate())).toList(),
+        orders.stream().filter(o -> in.test(o.fillDate())).toList(),
+        nifty,
+        until == null ? today : until,
+        th);
   }
 
   static TradeStats tradeStats(List<Trade> trades) {

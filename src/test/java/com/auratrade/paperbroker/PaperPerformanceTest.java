@@ -200,4 +200,53 @@ class PaperPerformanceTest {
     assertThat(criterion(p, "backtest").status()).isEqualTo(Status.NOT_MEASURED);
     assertThat(p.eligible()).isFalse();
   }
+
+  @Test
+  void aTradingSettingsChangeRestartsTheGoLiveClockAndSplitsTheResults() {
+    // Version 2 starts on day 2: 1,040,000 at the day-1 close is its baseline.
+    var p =
+        PaperPerformance.computeVersioned(
+            account(),
+            List.of(day(0, "1000000"), day(1, "1040000"), day(2, "1020000")),
+            List.of(trade("STOP", "-500")),
+            List.of(),
+            nifty(),
+            START.plusDays(3),
+            Thresholds.STANDARD,
+            List.of(
+                new PaperPerformance.VersionStart(1, START, "settings at opening"),
+                new PaperPerformance.VersionStart(2, START.plusDays(2), "tighter stop"),
+                new PaperPerformance.VersionStart(3, START.plusDays(9), "pending")));
+
+    assertThat(p.summary().returnPct()).isEqualByComparingTo("2.00"); // the whole account
+    assertThat(p.goLiveFrom()).isEqualTo(START.plusDays(2));
+    assertThat(criterion(p, "duration").target())
+        .contains(START.plusDays(2).plusMonths(12).toString());
+    assertThat(criterion(p, "trades").current()).isEqualTo("0 closed");
+    assertThat(p.versions()).hasSize(2);
+    var v1 = p.versions().get(0);
+    assertThat(v1.until()).isEqualTo(START.plusDays(2));
+    assertThat(v1.returnPct()).isEqualByComparingTo("4.00");
+    assertThat(v1.closedTrades()).isEqualTo(1);
+    var v2 = p.versions().get(1);
+    assertThat(v2.until()).isNull();
+    assertThat(v2.sessions()).isEqualTo(1);
+    assertThat(v2.returnPct()).isEqualByComparingTo("-1.92");
+  }
+
+  @Test
+  void oneVersionReadsAsBefore() {
+    var p =
+        PaperPerformance.computeVersioned(
+            account(),
+            List.of(day(0, "1000000")),
+            List.of(),
+            List.of(),
+            nifty(),
+            START.plusDays(1),
+            Thresholds.STANDARD,
+            List.of(new PaperPerformance.VersionStart(1, START, "settings at opening")));
+    assertThat(p.goLiveFrom()).isEqualTo(START);
+    assertThat(p.versions()).isEmpty();
+  }
 }
