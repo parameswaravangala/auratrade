@@ -1,5 +1,6 @@
 package com.auratrade.backtest;
 
+import com.auratrade.indicators.Indicators;
 import com.auratrade.marketdata.Candle;
 import com.auratrade.marketdata.CandleSeriesReader.Series;
 import com.auratrade.strategy.EvaluationStatus;
@@ -79,6 +80,106 @@ final class StrategyReplay {
       }
     }
     return out;
+  }
+
+  /**
+   * {@link #signals} for several versions of one strategy in a single pass over the share, with
+   * exactly the same result as calling {@link #signals} once per version (the tests hold it to
+   * that). The gate replays every share once per signal setting, and most of the work is the same
+   * for each setting: on each session the candle window, the share guard and the benchmark window
+   * are built once per distinct lookback, the signal features are captured at most once, and
+   * indicator results are shared between the settings through {@link Indicators#sharingResults}.
+   *
+   * @return one signal list per version, in the order of {@code versions}
+   */
+  static List<List<PlanPortfolioSimulator.Signal>> signalsForAll(
+      Series share,
+      Series benchmark,
+      Map<LocalDate, Integer> benchIndex,
+      List<StrategyVersion> versions,
+      Strategy strategy,
+      Set<LocalDate> dates,
+      Guard guard) {
+    int[] lookbacks = versions.stream().mapToInt(v -> strategy.lookback(v.parameters())).toArray();
+    int shortest = java.util.Arrays.stream(lookbacks).min().orElse(Integer.MAX_VALUE);
+    List<Candle> candles = share.candles();
+    List<List<PlanPortfolioSimulator.Signal>> out = new ArrayList<>();
+    versions.forEach(v -> out.add(new ArrayList<>()));
+    for (int i = shortest - 1; i < candles.size(); i++) {
+      LocalDate date = candles.get(i).tradingDate();
+      if (!dates.contains(date)) {
+        continue;
+      }
+      int index = i;
+      Indicators.sharingResults(() -> {
+        Map<Integer, Optional<Window>> windows = new java.util.HashMap<>();
+        SignalFeatures features = null;
+        for (int k = 0; k < versions.size(); k++) {
+          int lookback = lookbacks[k];
+          if (index < lookback - 1) {
+            continue;
+          }
+          Optional<Window> w =
+              windows.computeIfAbsent(
+                  lookback,
+                  lb -> window(share, benchmark, benchIndex, candles, index, date, lb, guard));
+          if (w.isEmpty()) {
+            continue;
+          }
+          StrategyEvaluation e =
+              StrategyEvaluator.evaluate(
+                  strategy,
+                  versions.get(k),
+                  w.get().series(),
+                  new StrategyContext(date, w.get().bench()));
+          if (e.status() == EvaluationStatus.PASSED) {
+            if (features == null) {
+              features =
+                  SignalFeatures.capture(share, index, benchmark, benchIndex.get(date), e.score());
+            }
+            out.get(k)
+                .add(
+                    new PlanPortfolioSimulator.Signal(
+                        date,
+                        share.instrumentId(),
+                        share.symbol(),
+                        e.plan().orElseThrow(),
+                        e.score(),
+                        features.withSignalScore(e.score())));
+          }
+        }
+        return null;
+      });
+    }
+    return out;
+  }
+
+  /** A session's candle window and benchmark window, present only when the guard lets it pass. */
+  private record Window(Series series, Optional<Series> bench) {}
+
+  private static Optional<Window> window(
+      Series share,
+      Series benchmark,
+      Map<LocalDate, Integer> benchIndex,
+      List<Candle> candles,
+      int i,
+      LocalDate date,
+      int lookback,
+      Guard guard) {
+    Series window =
+        new Series(
+            share.instrumentId(),
+            share.symbol(),
+            share.name(),
+            candles.subList(i - lookback + 1, i + 1));
+    if (guard.check(window, date, lookback) != null) {
+      return Optional.empty();
+    }
+    Optional<Series> bench =
+        benchmark == null
+            ? Optional.empty()
+            : benchmarkWindow(benchmark, benchIndex, date, lookback);
+    return Optional.of(new Window(window, bench));
   }
 
   /** The same plan with a different holding limit: the only plan parameter the grid varies here. */

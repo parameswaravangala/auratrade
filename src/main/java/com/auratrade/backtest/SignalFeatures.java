@@ -31,6 +31,28 @@ public record SignalFeatures(
 
   static final String VERSION = "ohlcv-v1";
 
+  /**
+   * The same snapshot with another signal score. Every other field depends only on the share, the
+   * session and the benchmark, so one capture can serve several strategy settings.
+   */
+  SignalFeatures withSignalScore(BigDecimal score) {
+    return new SignalFeatures(
+        version,
+        asOf,
+        score,
+        return20,
+        return60,
+        rsi14,
+        volumeRatio20,
+        atrPct14,
+        distanceFrom52wHigh,
+        priceVsSma20,
+        priceVsSma50,
+        benchmarkReturn20,
+        relativeStrength20,
+        marketRegime);
+  }
+
   public static SignalFeatures capture(
       Series share,
       int shareIndex,
