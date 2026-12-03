@@ -1464,3 +1464,142 @@ export const AutonomyEvent = z.object({
 });
 export const AutonomyEvents = z.array(AutonomyEvent);
 export type AutonomyEvent = z.infer<typeof AutonomyEvent>;
+
+// ---- Jobs dashboard (ADR 0080): com.auratrade.operations.JobsDashboard, all computed in Java ----
+
+const JobsProgress = z.object({
+  measurable: z.boolean(),
+  percent: z.number().nullable(),
+  done: z.number().nullable(),
+  total: z.number().nullable(),
+  unit: z.string().nullable(),
+  perHour: z.number().nullable(),
+  estimatedFinish: instant.nullable(),
+  basis: z.string().nullable(),
+});
+export type JobsProgress = z.infer<typeof JobsProgress>;
+
+const JobRunView = z.object({
+  id: z.number(),
+  trigger: z.string(),
+  windowFrom: isoDate.nullable(),
+  windowTo: isoDate.nullable(),
+  status: z.string(),
+  itemsOk: z.number(),
+  itemsFailed: z.number(),
+  detail: z.string().nullable(),
+  startedAt: instant,
+  finishedAt: instant.nullable(),
+  seconds: z.number().nullable(),
+});
+export type JobRunView = z.infer<typeof JobRunView>;
+
+export const JobStatusName = z.enum([
+  "RUNNING",
+  "STALE",
+  "SUCCEEDED",
+  "PARTIAL",
+  "FAILED",
+  "SKIPPED",
+  "WAITING_ON_LOCK",
+  "DISABLED",
+  "NEVER_RAN",
+]);
+export type JobStatusName = z.infer<typeof JobStatusName>;
+
+const ScheduledJobView = z.object({
+  name: z.string(),
+  purpose: z.string().nullable(),
+  schedule: z.object({
+    cron: z.string().nullable(),
+    words: z.string(),
+    otherTriggers: z.string().nullable(),
+    active: z.boolean(),
+    nextRun: instant.nullable(),
+  }),
+  status: JobStatusName,
+  statusDetail: z.string().nullable(),
+  lock: z
+    .object({ holder: z.string(), thisProcess: z.boolean(), leaseUntil: instant, held: z.boolean() })
+    .nullable(),
+  owed: z.object({
+    due: z.boolean(),
+    from: isoDate.nullable(),
+    to: isoDate.nullable(),
+    note: z.string().nullable(),
+    error: z.string().nullable(),
+  }),
+  coveredThrough: isoDate.nullable(),
+  lastTrigger: z
+    .object({ trigger: z.string(), result: z.string(), at: instant, message: z.string().nullable() })
+    .nullable(),
+  running: JobRunView.nullable(),
+  lastRun: JobRunView.nullable(),
+  progress: JobsProgress,
+  typicalSeconds: z.number().nullable(),
+  typicalSample: z.number(),
+  durations: z.array(z.object({ startedAt: instant, seconds: z.number(), status: z.string() })),
+  history: z.array(JobRunView),
+});
+export type ScheduledJobView = z.infer<typeof ScheduledJobView>;
+
+const ExecutionJobView = z.object({
+  id: z.string(),
+  type: z.string(),
+  displayName: z.string(),
+  status: z.string(),
+  stageName: z.string().nullable(),
+  stageNumber: z.number().nullable(),
+  stageCount: z.number(),
+  stageProgress: JobsProgress,
+  message: z.string().nullable(),
+  error: z.string().nullable(),
+  createdAt: instant,
+  startedAt: instant.nullable(),
+  finishedAt: instant.nullable(),
+  seconds: z.number().nullable(),
+  cancellable: z.boolean(),
+});
+export type ExecutionJobView = z.infer<typeof ExecutionJobView>;
+
+const BackfillView = z.object({
+  id: z.number(),
+  source: z.string(),
+  interval: z.string(),
+  from: isoDate,
+  to: isoDate,
+  series: z.string(),
+  status: z.string(),
+  pending: z.number(),
+  done: z.number(),
+  failed: z.number(),
+  candlesStored: z.number(),
+  percent: z.number(),
+  finishedLastHour: z.number(),
+  queuePosition: z.number().nullable(),
+  estimatedFinish: instant.nullable(),
+  lastError: z.string().nullable(),
+  createdAt: instant,
+  finishedAt: instant.nullable(),
+});
+export type BackfillView = z.infer<typeof BackfillView>;
+
+export const JobsDashboard = z.object({
+  generatedAt: instant,
+  schedulesEnabled: z.boolean(),
+  jobs: z.array(ScheduledJobView),
+  executions: z.array(ExecutionJobView),
+  backfills: z.object({
+    overall: JobsProgress,
+    itemsPerHour: z.number(),
+    open: z.array(BackfillView),
+    recent: z.array(BackfillView),
+  }),
+  notes: z.array(z.string()),
+});
+export type JobsDashboard = z.infer<typeof JobsDashboard>;
+
+/** POST /api/v1/jobs/{name}/run (202) */
+export const JobStarted = z.object({ job: z.string(), result: z.string() });
+/** POST /api/v1/jobs/executions/{id}/cancel */
+export const ExecutionCancelRequested = z.object({ id: z.string(), requested: z.boolean() });

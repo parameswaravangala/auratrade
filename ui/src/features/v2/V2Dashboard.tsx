@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Activity, ArrowUpRight, BrainCircuit, Radar, RefreshCw, ShieldCheck, Wifi } from "lucide-react";
 import { useFeedMonitorStatus, useFreshness, useSelection } from "@/api/queries";
-import { BackfillPanel } from "./BackfillPanel";
+import { JobsDashboardPanel } from "./JobsDashboardPanel";
 
 function Metric({ label, value, detail }: { label: string; value: string; detail: string }) {
   return (
@@ -186,7 +186,7 @@ export function V2Dashboard() {
           </p>
         </article>
       </section>
-      <BackfillPanel />
+      <JobsDashboardPanel />
       <h2 style={{ fontSize: 16, margin: "28px 0 12px" }}>Your V2 workspaces</h2>
       <section
         style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 14 }}

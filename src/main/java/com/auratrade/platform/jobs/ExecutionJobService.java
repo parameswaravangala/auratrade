@@ -183,6 +183,18 @@ public class ExecutionJobService implements AutoCloseable {
         .orElseThrow(() -> new IllegalArgumentException("unknown job " + id));
   }
 
+  /** The most recent jobs, newest first (jobs dashboard, ADR 0080). */
+  public List<Snapshot> recent(int limit) {
+    return jdbc
+        .sql("select id from execution_job order by created_at desc, id limit :limit")
+        .param("limit", limit)
+        .query(UUID.class)
+        .list()
+        .stream()
+        .map(this::get)
+        .toList();
+  }
+
   public boolean cancel(UUID id) {
     Snapshot job = get(id);
     if (job.status() == Status.COMPLETED

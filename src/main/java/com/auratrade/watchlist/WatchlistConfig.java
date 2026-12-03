@@ -78,9 +78,7 @@ class WatchlistConfig {
       this.job = job;
     }
 
-    @Scheduled(
-        cron = "${auratrade.jobs.watchlist-auto.cron:0 20,50 20-23 * * *}",
-        zone = "Asia/Kolkata")
+    @Scheduled(cron = WatchlistAutoUpdateJob.CRON, zone = "Asia/Kolkata")
     void update() {
       runner.run(job, Trigger.SCHEDULE);
     }

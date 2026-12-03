@@ -29,6 +29,10 @@ import java.util.Optional;
 public class EodCandleJob implements ScheduledJob {
 
   public static final String NAME = "eod-candles";
+
+  /** Schedule (IST), used by the @Scheduled trigger and the jobs dashboard (ADR 0080). */
+  public static final String CRON = "${auratrade.jobs.eod-candles.cron:0 30 19 * * *}";
+
   private static final int MAX_LISTED_FAILURES = 20;
   private static final int PROBE_SHARES = 20;
 
@@ -99,6 +103,21 @@ public class EodCandleJob implements ScheduledJob {
   @Override
   public String name() {
     return NAME;
+  }
+
+  @Override
+  public String purpose() {
+    return "Loads the day's daily bars for every share, the benchmarks and the context indices after the close, catching up missed sessions (at most 30 trading days).";
+  }
+
+  @Override
+  public String cron() {
+    return CRON;
+  }
+
+  @Override
+  public String otherTriggers() {
+    return "and after startup";
   }
 
   @Override

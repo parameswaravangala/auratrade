@@ -1,0 +1,168 @@
+/* Jobs dashboard (ADR 0080) on the V2 Data Health screen. Colours follow V2Dashboard. */
+.jd {
+  margin-bottom: 24px;
+}
+.jd-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 8px 0 12px;
+}
+.jd-head h2 {
+  font-size: 18px;
+  margin: 0;
+}
+.jd-muted {
+  color: #8fa4be;
+  font-size: 12px;
+}
+.jd-text {
+  color: #9db0c8;
+  font-size: 13px;
+}
+.jd-error {
+  color: #ff9ca6;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.jd-chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.jd-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+  gap: 12px;
+}
+.jd-card {
+  padding: 16px;
+  border: 1px solid rgba(130, 160, 200, 0.2);
+  border-radius: 14px;
+  background: rgba(12, 24, 43, 0.72);
+  min-width: 0;
+}
+.jd-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+.jd-card-head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-family: ui-monospace, monospace;
+}
+.jd-purpose {
+  color: #9db0c8;
+  font-size: 12.5px;
+  margin: 6px 0 10px;
+}
+.jd-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  font-size: 12.5px;
+  margin: 0;
+}
+.jd-facts dt {
+  color: #8fa4be;
+}
+.jd-facts dd {
+  margin: 0;
+  color: #dce7f7;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.jd-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 4px 8px;
+  border-radius: 20px;
+  border: 1px solid currentColor;
+  white-space: nowrap;
+}
+.jd-ok {
+  color: #77e2bb;
+}
+.jd-run {
+  color: #65d8cb;
+}
+.jd-warn {
+  color: #ffd58a;
+}
+.jd-bad {
+  color: #ff9ca6;
+}
+.jd-off {
+  color: #93a7c2;
+}
+.jd-bar {
+  height: 8px;
+  border-radius: 8px;
+  background: rgba(130, 160, 200, 0.15);
+  margin: 6px 0;
+  overflow: hidden;
+}
+.jd-bar > div {
+  height: 100%;
+  background: #65d8cb;
+  border-radius: 8px;
+}
+.jd-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+.jd-btn {
+  padding: 5px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(101, 216, 203, 0.5);
+  background: transparent;
+  color: #65d8cb;
+  font-size: 12px;
+  cursor: pointer;
+}
+.jd-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.jd-btn-danger {
+  border-color: rgba(255, 156, 166, 0.5);
+  color: #ff9ca6;
+}
+.jd-spark {
+  display: block;
+}
+.jd-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.jd-table th,
+.jd-table td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid rgba(130, 160, 200, 0.12);
+  vertical-align: top;
+}
+.jd-table th {
+  color: #8fa4be;
+  font-weight: 600;
+}
+.jd-scroll {
+  overflow-x: auto;
+}
+.jd-section {
+  margin-top: 18px;
+}
+.jd-detail {
+  max-width: 420px;
+  overflow-wrap: anywhere;
+  color: #9db0c8;
+}

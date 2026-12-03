@@ -93,9 +93,7 @@ class PaperTradingConfig {
       this.job = job;
     }
 
-    @Scheduled(
-        cron = "${auratrade.jobs.paper-trading.cron:0 15,45 20-23 * * *}",
-        zone = "Asia/Kolkata")
+    @Scheduled(cron = PaperTradingJob.CRON, zone = "Asia/Kolkata")
     void paperTrading() {
       runner.run(job, Trigger.SCHEDULE);
     }

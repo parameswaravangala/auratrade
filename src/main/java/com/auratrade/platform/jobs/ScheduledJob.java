@@ -14,11 +14,31 @@ public interface ScheduledJob {
   String name();
 
   /**
-   * The window still owed, or empty when nothing is due (for example not a trading day yet).
+   * The window still owed, or empty when nothing is due (for example not a trading day yet). Must
+   * not change anything: the jobs dashboard calls it to show the catch-up owed (ADR 0080).
    *
    * @param lastSucceeded end of the last window that SUCCEEDED or was PARTIAL, if any
    */
   Optional<JobWindow> plan(Optional<LocalDate> lastSucceeded);
+
+  /** What the job is for, in plain language, for the jobs dashboard (ADR 0080); null if none. */
+  default String purpose() {
+    return null;
+  }
+
+  /**
+   * The job's cron as a property placeholder with its default (IST), for example {@code
+   * ${auratrade.jobs.eod-candles.cron:0 30 19 * * *}}: the same constant its {@code @Scheduled}
+   * annotation uses. Null for a job with no schedule.
+   */
+  default String cron() {
+    return null;
+  }
+
+  /** Other triggers in words, for example "and after startup"; null if none. */
+  default String otherTriggers() {
+    return null;
+  }
 
   /** Does the work for the window. Throw to fail the run; return failures for a PARTIAL run. */
   JobOutcome execute(JobWindow window);

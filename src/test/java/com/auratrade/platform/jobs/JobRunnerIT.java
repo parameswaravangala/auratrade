@@ -82,6 +82,47 @@ class JobRunnerIT extends PostgresIntegrationTest {
   }
 
   @Test
+  void theLastTriggerIsRememberedEvenWhenNothingRan() {
+    var job = new DailyJob();
+    JobRunner runner = runner();
+    runner.run(job, Trigger.SCHEDULE);
+    assertThat(runner.lastTriggers().get("test-daily").result()).isEqualTo(Result.RAN);
+
+    runner.run(job, Trigger.MANUAL);
+    JobRunner.LastTrigger last = runner.lastTriggers().get("test-daily");
+    assertThat(last.result()).isEqualTo(Result.NOTHING_DUE);
+    assertThat(last.trigger()).isEqualTo(Trigger.MANUAL);
+    assertThat(last.message()).isEqualTo("nothing due");
+  }
+
+  @Test
+  void aPlanThatThrowsIsRememberedWithItsMessage() {
+    var job =
+        new DailyJob() {
+          @Override
+          public Optional<JobWindow> plan(Optional<LocalDate> last) {
+            throw new IllegalStateException("calendar does not cover 2027");
+          }
+        };
+    JobRunner runner = runner();
+    assertThat(runner.run(job, Trigger.SCHEDULE)).isEqualTo(Result.FAILED);
+    assertThat(runner.lastTriggers().get("test-daily").message())
+        .contains("calendar does not cover 2027");
+    assertThat(runs.recent(10)).isEmpty();
+  }
+
+  @Test
+  void aLeaseHeldElsewhereIsRememberedAsLocked() {
+    var job = new DailyJob();
+    runs.tryLock("test-daily", "someone-else", clock.instant(), Duration.ofHours(1));
+    JobRunner runner = runner();
+    assertThat(runner.run(job, Trigger.SCHEDULE)).isEqualTo(Result.LOCKED);
+    assertThat(runner.lastTriggers().get("test-daily").message())
+        .isEqualTo("lease held by another process");
+    assertThat(runner.isRunningHere("test-daily")).isFalse();
+  }
+
+  @Test
   void missedDaysAreCaughtUpFromHistory() {
     var job = new DailyJob();
     job.today = LocalDate.parse("2026-11-23");
