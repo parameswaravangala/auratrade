@@ -70,3 +70,20 @@ The session is kept in `~/.auratrade/cookies.txt`. Set `AURATRADE_API` for anoth
 | POST | `/api/v1/auth/logout` | 204 |
 | GET | `/api/v1/auth/me` | id, username, display name, role, must change password |
 | POST | `/api/v1/auth/password` | `{"currentPassword", "newPassword"}`; 204 or 400 |
+
+## People and accounts (slice 2)
+
+- **Add a user:** V2 "Accounts" screen, Users, Add user. The response shows a one-time password once;
+  hand it over yourself (no email exists). The user must change it at first sign-in.
+- **Reset a password:** Users, Reset password; a new one-time password is shown once.
+- **Disable:** Users, Disable. They are signed out on their next request. The last active owner
+  cannot be disabled.
+- **Give someone an account:** Paper accounts, Holder. "Platform (owners)" means only owners see it.
+  The new holder is notified. Another user's account answers 404.
+- **Who may do what:** owners everything. Account users see and act on the accounts they hold
+  (decide orders, watchlist, the account's autonomy switch) and may read market research
+  (`GET /dev/discovery`, screener, stocks, candles, backtests). Everything else under `/dev`, the
+  owner console, strategy health and the copilot are owner-only.
+- **Platform autonomy switch off:** every account switch goes off and stays locked until it is on
+  again; orders the paper job approved as `autonomous` that have not filled go back to PROPOSED for
+  a person to decide before 09:15 IST; holders are notified. On again turns no account on.

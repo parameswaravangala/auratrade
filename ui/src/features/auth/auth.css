@@ -137,3 +137,70 @@
 .user-menu-pop button:hover {
   background: var(--s2);
 }
+.notif {
+  position: relative;
+}
+.notif-count {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--a);
+  color: #fff;
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+}
+.notif-pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 45;
+  width: min(360px, 90vw);
+  max-height: 420px;
+  overflow: auto;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--s1);
+  color: var(--tx);
+  backdrop-filter: blur(16px);
+}
+.notif-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.notif-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.notif-list p {
+  margin: 2px 0;
+  font-size: 13px;
+}
+.notif-read {
+  opacity: 0.6;
+}
+.notif-actions {
+  display: flex;
+  gap: 10px;
+  font-size: 12px;
+}
+.notif-actions a,
+.notif-link {
+  color: var(--a);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  padding: 0;
+  font-size: 12px;
+}

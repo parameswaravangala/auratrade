@@ -70,3 +70,52 @@
   gap: 4px;
   font-size: 13px;
 }
+.oc-user-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+.oc-user-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.oc-user-form input,
+.oc-user-form select,
+.oc-holder {
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--dd-border);
+  background: transparent;
+  color: var(--text);
+}
+.oc-issued {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--dd-amber);
+  font-size: 13px;
+}
+.oc-issued code {
+  font-size: 14px;
+  user-select: all;
+}
+.oc-link {
+  background: transparent;
+  border: 0;
+  color: var(--dd-amber);
+  cursor: pointer;
+  padding: 0 6px;
+}
+.oc-link:disabled {
+  opacity: 0.5;
+}
+.oc-actions {
+  white-space: nowrap;
+}
+.pt-autonomy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}

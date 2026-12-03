@@ -1,16 +1,19 @@
 package com.auratrade.api;
 
+import com.auratrade.paperbroker.AccountAccess;
 import com.auratrade.paperbroker.PaperRepository;
 import com.auratrade.paperbroker.PaperRepository.Account;
 import com.auratrade.platform.autonomy.AutonomySwitches;
+import com.auratrade.platform.security.AppUser;
 import com.auratrade.platform.security.CurrentUser;
+import com.auratrade.platform.security.UserAccounts;
 import com.auratrade.watchlist.WatchlistRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
-import org.springframework.context.annotation.Profile;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -22,23 +25,30 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * The owner's console (ADR 0076): every paper account at a glance and the autonomy switches. Dev
- * profile only until authentication exists, because it can let accounts trade on their own.
+ * The owner's console (ADR 0076): every paper account at a glance and the autonomy switches. Owners
+ * only (ADR 0079, security config), because it can let accounts trade on their own.
  */
 @RestController
-@Profile("dev")
 @RequestMapping("/api/v1/owner")
 class OwnerConsoleController {
 
   private final PaperRepository paper;
   private final AutonomySwitches switches;
   private final WatchlistRepository watchlists;
+  private final AccountAccess access;
+  private final UserAccounts users;
 
   OwnerConsoleController(
-      PaperRepository paper, AutonomySwitches switches, WatchlistRepository watchlists) {
+      PaperRepository paper,
+      AutonomySwitches switches,
+      WatchlistRepository watchlists,
+      AccountAccess access,
+      UserAccounts users) {
     this.paper = paper;
     this.switches = switches;
     this.watchlists = watchlists;
+    this.access = access;
+    this.users = users;
   }
 
   /** One account on the console. Equity is the last end-of-day valuation, not live. */
@@ -59,7 +69,9 @@ class OwnerConsoleController {
       int approvedWaiting,
       int watchlist,
       boolean autonomySwitch,
-      boolean autonomous) {}
+      boolean autonomous,
+      Long holderUserId,
+      String holderUsername) {}
 
   record Console(AutonomySwitches.Switch master, List<AccountRow> accounts) {}
 
@@ -69,7 +81,13 @@ class OwnerConsoleController {
   Console accounts() {
     AutonomySwitches.Switch master = switches.master();
     Map<Long, AutonomySwitches.Switch> own = switches.accounts();
-    List<AccountRow> rows = paper.accounts().stream().map(a -> row(a, master, own)).toList();
+    Map<Long, Long> holders = access.holders();
+    Map<Long, String> names =
+        users.all().stream().collect(Collectors.toMap(AppUser::id, AppUser::username));
+    List<AccountRow> rows =
+        paper.accounts().stream()
+            .map(a -> row(a, master, own, holders.get(a.id()), names.get(holders.get(a.id()))))
+            .toList();
     return new Console(master, rows);
   }
 
@@ -89,7 +107,11 @@ class OwnerConsoleController {
   }
 
   private AccountRow row(
-      Account a, AutonomySwitches.Switch master, Map<Long, AutonomySwitches.Switch> own) {
+      Account a,
+      AutonomySwitches.Switch master,
+      Map<Long, AutonomySwitches.Switch> own,
+      Long holderId,
+      String holderName) {
     List<PaperRepository.EquityPoint> curve = paper.equity(a.id());
     PaperRepository.EquityPoint last = curve.isEmpty() ? null : curve.get(curve.size() - 1);
     BigDecimal equity = last == null ? a.cash() : last.equity();
@@ -116,7 +138,9 @@ class OwnerConsoleController {
         paper.orders(a.id(), "APPROVED", 500).size(),
         watchlists.countForAccount(a.id()),
         accountOn,
-        accountOn && master.enabled());
+        accountOn && master.enabled(),
+        holderId,
+        holderName);
   }
 
   private static boolean required(SetSwitch body) {
@@ -124,6 +148,12 @@ class OwnerConsoleController {
       throw new IllegalArgumentException("say whether the switch is on: {\"enabled\": true}");
     }
     return body.enabled();
+  }
+
+  /** Account switches are locked off while the platform switch is off. */
+  @ExceptionHandler(IllegalStateException.class)
+  ProblemDetail conflict(IllegalStateException e) {
+    return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
   }
 
   @ExceptionHandler(IllegalArgumentException.class)

@@ -25,6 +25,8 @@ const row = (over: Partial<OwnerAccountRow>): OwnerAccountRow => ({
   watchlist: 3,
   autonomySwitch: false,
   autonomous: false,
+  holderUserId: null,
+  holderUsername: null,
   ...over,
 });
 

@@ -1,5 +1,6 @@
 package com.auratrade.api;
 
+import com.auratrade.paperbroker.AccountAccess;
 import com.auratrade.paperbroker.DecisionBrief;
 import com.auratrade.paperbroker.DecisionBriefService;
 import com.auratrade.paperbroker.PaperLiveValuationService;
@@ -8,11 +9,11 @@ import com.auratrade.paperbroker.PaperPerformanceService;
 import com.auratrade.paperbroker.PaperRepository;
 import com.auratrade.paperbroker.PaperRepository.Account;
 import com.auratrade.paperbroker.PaperTradingService;
+import com.auratrade.platform.autonomy.AutonomySwitches;
 import com.auratrade.platform.security.CurrentUser;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
-import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -26,11 +27,11 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Paper trading API (ADR 0024). Only in the dev profile until authentication exists, because it
- * lets a caller approve orders. The UI is meant to use these endpoints.
+ * Paper trading API (ADR 0024). Every profile since sign-in exists (ADR 0079): each account-scoped
+ * call goes through {@link AccountAccess} (owner: every account; account user: only accounts they
+ * hold; anything else 404). The UI is meant to use these endpoints.
  */
 @RestController
-@Profile("dev")
 @RequestMapping("/api/v1/paper")
 class PaperTradingController {
 
@@ -39,18 +40,24 @@ class PaperTradingController {
   private final PaperLiveValuationService liveValuation;
   private final DecisionBriefService briefs;
   private final PaperPerformanceService performance;
+  private final AccountAccess access;
+  private final AutonomySwitches switches;
 
   PaperTradingController(
       PaperTradingService paper,
       PaperRepository repo,
       PaperLiveValuationService liveValuation,
       DecisionBriefService briefs,
-      PaperPerformanceService performance) {
+      PaperPerformanceService performance,
+      AccountAccess access,
+      AutonomySwitches switches) {
     this.paper = paper;
     this.repo = repo;
     this.liveValuation = liveValuation;
     this.briefs = briefs;
     this.performance = performance;
+    this.access = access;
+    this.switches = switches;
   }
 
   /** Percentages are entered as percent: riskPct 1 means 1% of equity per trade. */
@@ -94,7 +101,7 @@ class PaperTradingController {
 
   @GetMapping("/accounts")
   List<Account> accounts() {
-    return repo.accounts();
+    return access.visible(repo.accounts());
   }
 
   record AccountView(
@@ -105,6 +112,7 @@ class PaperTradingController {
 
   @GetMapping("/accounts/{id}")
   AccountView account(@PathVariable long id) {
+    access.require(id, AccountAccess.Action.VIEW);
     return new AccountView(
         repo.account(id).orElseThrow(() -> new IllegalArgumentException("no account " + id)),
         repo.positions(id),
@@ -115,6 +123,7 @@ class PaperTradingController {
   /** Read-only tick-marked holdings; incomplete or stale quotes never produce aggregate P&L. */
   @GetMapping("/accounts/{id}/live-valuation")
   PaperLiveValuationService.PortfolioValuation liveValuation(@PathVariable long id) {
+    access.require(id, AccountAccess.Action.VIEW);
     repo.account(id).orElseThrow(() -> new IllegalArgumentException("no account " + id));
     return liveValuation.value(id);
   }
@@ -126,12 +135,14 @@ class PaperTradingController {
    */
   @GetMapping("/accounts/{id}/decision-brief")
   DecisionBrief.Brief decisionBrief(@PathVariable long id) {
+    access.require(id, AccountAccess.Action.VIEW);
     return briefs.brief(id);
   }
 
   /** Equity against Nifty 50, drawdowns, trade statistics and go-live progress (B-046). */
   @GetMapping("/accounts/{id}/performance")
   PaperPerformance.Performance performance(@PathVariable long id) {
+    access.require(id, AccountAccess.Action.VIEW);
     return performance.performance(id);
   }
 
@@ -140,17 +151,20 @@ class PaperTradingController {
       @PathVariable long id,
       @RequestParam(required = false) String status,
       @RequestParam(defaultValue = "100") int limit) {
+    access.require(id, AccountAccess.Action.VIEW);
     return repo.orders(id, status, Math.min(limit, 500));
   }
 
   @GetMapping("/accounts/{id}/trades")
   List<PaperRepository.Trade> trades(@PathVariable long id) {
+    access.require(id, AccountAccess.Action.VIEW);
     return repo.trades(id);
   }
 
   /** Point-in-time entry evidence for BUY proposals, linked to closed trades when available. */
   @GetMapping("/accounts/{id}/signal-snapshots")
   List<PaperRepository.SignalSnapshot> signalSnapshots(@PathVariable long id) {
+    access.require(id, AccountAccess.Action.VIEW);
     return repo.signalSnapshots(id);
   }
 
@@ -162,11 +176,13 @@ class PaperTradingController {
 
   @PostMapping("/orders/{id}/approve")
   PaperRepository.Order approve(@PathVariable long id, @RequestBody Decision d) {
+    access.requireOrder(id, AccountAccess.Action.DECIDE);
     return paper.decide(id, true, CurrentUser.username(), d.note(), d.quantity(), d.limitPrice());
   }
 
   @PostMapping("/orders/{id}/reject")
   PaperRepository.Order reject(@PathVariable long id, @RequestBody Decision d) {
+    access.requireOrder(id, AccountAccess.Action.DECIDE);
     return paper.decide(id, false, CurrentUser.username(), d.note(), d.quantity(), d.limitPrice());
   }
 
@@ -175,6 +191,9 @@ class PaperTradingController {
   /** Same decision for several orders, each on its own; always 200 with one outcome per order. */
   @PostMapping("/orders/decide")
   List<PaperTradingService.Outcome> decideAll(@RequestBody BulkDecision d) {
+    if (d.orderIds() != null) {
+      d.orderIds().forEach(o -> access.requireOrder(o, AccountAccess.Action.DECIDE));
+    }
     return paper.decideAll(d.orderIds(), d.approve(), CurrentUser.username(), d.note());
   }
 
@@ -182,6 +201,7 @@ class PaperTradingController {
   @GetMapping("/accounts/{id}/reviews")
   List<PaperRepository.Review> reviews(
       @PathVariable long id, @RequestParam(required = false) String status) {
+    access.require(id, AccountAccess.Action.VIEW);
     return repo.reviews(id, status);
   }
 
@@ -193,6 +213,7 @@ class PaperTradingController {
 
   @PostMapping("/reviews/{id}/resolve")
   PaperRepository.Review resolve(@PathVariable long id, @RequestBody Resolve r) {
+    access.requireReview(id, AccountAccess.Action.DECIDE);
     return paper.resolveReview(id, r.resolution(), r.factor(), CurrentUser.username(), r.note());
   }
 
@@ -200,7 +221,41 @@ class PaperTradingController {
   @PostMapping("/accounts/{id}/process")
   PaperTradingService.SessionResult process(
       @PathVariable long id, @RequestParam LocalDate session) {
+    access.require(id, AccountAccess.Action.EDIT);
     return paper.process(id, session);
+  }
+
+  /**
+   * This account's autonomy (ADR 0076, 0079): its own switch, the platform switch, and the result.
+   */
+  record AccountAutonomy(boolean platformEnabled, boolean accountEnabled, boolean autonomous) {}
+
+  record SetAutonomy(Boolean enabled, String note) {}
+
+  @GetMapping("/accounts/{id}/autonomy")
+  AccountAutonomy autonomy(@PathVariable long id) {
+    access.require(id, AccountAccess.Action.VIEW);
+    return autonomyOf(id);
+  }
+
+  /**
+   * The holder (or the owner) turns this account's autonomy on or off. Refused (409) while the
+   * platform switch is off: account switches are locked off then.
+   */
+  @PostMapping("/accounts/{id}/autonomy")
+  AccountAutonomy setAutonomy(@PathVariable long id, @RequestBody SetAutonomy body) {
+    access.require(id, AccountAccess.Action.AUTONOMY);
+    if (body == null || body.enabled() == null) {
+      throw new IllegalArgumentException("say enabled true or false");
+    }
+    switches.setAccount(id, body.enabled(), CurrentUser.username(), body.note());
+    return autonomyOf(id);
+  }
+
+  private AccountAutonomy autonomyOf(long id) {
+    AutonomySwitches.Switch own = switches.accounts().get(id);
+    return new AccountAutonomy(
+        switches.master().enabled(), own != null && own.enabled(), switches.isAutonomous(id));
   }
 
   @ExceptionHandler(IllegalArgumentException.class)

@@ -1,8 +1,15 @@
 import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useState } from "react";
-import { useAutonomyEvents, useOwnerConsole, useSetAutonomy } from "@/api/queries";
-import type { AutonomyEvent, OwnerAccountRow, OwnerConsole } from "@/api/schemas";
+import {
+  useAutonomyEvents,
+  useOwnerConsole,
+  useOwnerUsers,
+  useSetAutonomy,
+  useSetHolder,
+} from "@/api/queries";
+import type { AutonomyEvent, OwnerAccountRow, OwnerConsole, OwnerUser } from "@/api/schemas";
+import { OwnerUsersPanel } from "./OwnerUsersPanel";
 import { formatInt, formatPrice, formatSigned } from "@/lib/format";
 import { istDayMonth, istHm } from "@/lib/time";
 import "./decision-desk-v2.css";
@@ -16,6 +23,8 @@ export function OwnerConsoleV2() {
   const console_ = useOwnerConsole();
   const events = useAutonomyEvents();
   const setAutonomy = useSetAutonomy();
+  const users = useOwnerUsers();
+  const setHolder = useSetHolder();
   const [note, setNote] = useState("");
 
   if (console_.isPending) return <p className="dd-root dd-note">Loading accounts…</p>;
@@ -72,6 +81,11 @@ export function OwnerConsoleV2() {
         />
       </label>
 
+      {setHolder.isError && (
+        <p className="dd-card dd-error" role="alert">
+          The holder was not changed: {setHolder.error.message}
+        </p>
+      )}
       {setAutonomy.isError && (
         <p className="dd-card dd-error" role="alert">
           The switch was not changed: {setAutonomy.error.message}
@@ -95,6 +109,7 @@ export function OwnerConsoleV2() {
                   <th>Proposed</th>
                   <th>Approved</th>
                   <th>Watchlist</th>
+                  <th>Holder</th>
                   <th>Mode</th>
                   <th>
                     <span className="sr-only">Switch</span>
@@ -108,8 +123,13 @@ export function OwnerConsoleV2() {
                     a={a}
                     masterOn={c.master.enabled}
                     busy={setAutonomy.isPending}
+                    users={users.data ?? []}
+                    holderBusy={setHolder.isPending}
                     onFlip={(on) => {
                       flip(a.id, on);
+                    }}
+                    onHolder={(userId) => {
+                      setHolder.mutate({ accountId: a.id, userId });
                     }}
                   />
                 ))}
@@ -135,6 +155,8 @@ export function OwnerConsoleV2() {
           </ol>
         )}
       </section>
+
+      <OwnerUsersPanel />
     </div>
   );
 }
@@ -177,9 +199,14 @@ function AccountRow(props: {
   a: OwnerAccountRow;
   masterOn: boolean;
   busy: boolean;
+  users: OwnerUser[];
+  holderBusy: boolean;
   onFlip: (on: boolean) => void;
+  onHolder: (userId: number | null) => void;
 }) {
   const a = props.a;
+  // ADR 0079: account switches are locked off while the platform switch is off.
+  const locked = !props.masterOn && !a.autonomySwitch;
   const mode = a.autonomous
     ? { text: "Autonomous", tone: "oc-mode-auto" }
     : a.autonomySwitch
@@ -208,6 +235,26 @@ function AccountRow(props: {
       <td>{a.approvedWaiting}</td>
       <td>{a.watchlist}</td>
       <td>
+        <select
+          className="oc-holder"
+          aria-label={`Holder of ${a.name}`}
+          value={a.holderUserId === null ? "" : String(a.holderUserId)}
+          disabled={props.holderBusy}
+          onChange={(e) => {
+            props.onHolder(e.target.value === "" ? null : Number(e.target.value));
+          }}
+        >
+          <option value="">Platform (owners)</option>
+          {props.users
+            .filter((u) => u.active || u.id === a.holderUserId)
+            .map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.displayName} ({u.username})
+              </option>
+            ))}
+        </select>
+      </td>
+      <td>
         <span className={clsx("oc-mode", mode.tone)}>{mode.text}</span>
       </td>
       <td>
@@ -217,7 +264,8 @@ function AccountRow(props: {
           role="switch"
           aria-checked={a.autonomySwitch}
           aria-label={`Autonomy for ${a.name}`}
-          disabled={props.busy || !a.active}
+          disabled={props.busy || !a.active || locked}
+          title={locked ? "Locked while the platform switch is off" : undefined}
           onClick={() => {
             props.onFlip(!a.autonomySwitch);
           }}

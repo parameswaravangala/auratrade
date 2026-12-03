@@ -7,6 +7,7 @@ import com.auratrade.marketdata.StartupCatchUpCompleted;
 import com.auratrade.marketdata.TradingCalendar;
 import com.auratrade.platform.jobs.JobRunRepository.Trigger;
 import com.auratrade.platform.jobs.JobRunner;
+import com.auratrade.platform.notifications.Notifications;
 import com.auratrade.screener.ScreenerService;
 import java.time.Clock;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -24,6 +25,17 @@ class PaperTradingConfig {
   @Bean
   PaperRepository paperRepository(JdbcClient jdbc) {
     return new PaperRepository(jdbc);
+  }
+
+  /** Who may act on which account (ADR 0079). */
+  @Bean
+  AccountAccess accountAccess(JdbcClient jdbc) {
+    return new AccountAccess(jdbc);
+  }
+
+  @Bean
+  AutonomyReactions autonomyReactions(JdbcClient jdbc, Notifications notifications) {
+    return new AutonomyReactions(jdbc, notifications);
   }
 
   /** Costs: Zerodha's published equity-delivery charges (see CostModel). */

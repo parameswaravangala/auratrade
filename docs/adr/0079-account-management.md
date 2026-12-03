@@ -200,3 +200,16 @@ Gaps:
   next request, `/api/v1/owner/**` for owners only, actor from the signed-in user (order decisions,
   reviews, autonomy switches, strategy approvals and deployments, intraday transitions). UI sign-in
   gate, password page, user menu. Runbook `docs/runbooks/sign-in.md`.
+- Slice 2 (2026-12-03): V29 `paper_account.holder_user_id` (NULL means the platform, so existing
+  accounts stay with the owner) and `user_notification`. `paperbroker.AccountAccess` guards every
+  account-scoped endpoint (404 for another user's account, order or review; `AccountAccessIT`
+  walks every `/api/v1/paper/**` mapping with an id as a second user). Owner user management
+  (`/api/v1/owner/users`: create with a server-generated one-time password shown once, reset,
+  disable or enable; the last active owner cannot be disabled) and holder assignment
+  (`POST /api/v1/owner/accounts/{id}/holder`). The platform switch off turns every account switch
+  off, locks them (409 while off), returns unfilled `autonomous` approvals to PROPOSED and notifies
+  holders; on again turns nothing on and notifies holders. Holders switch their own account at
+  `/api/v1/paper/accounts/{id}/autonomy`. In-app notifications `/api/v1/notifications`. The paper,
+  watchlist and owner APIs leave the dev profile. Access rules: `/api/v1/owner/**`, opening
+  accounts, replaying a session, strategy health and the copilot (they list every account) and all
+  `/dev/**` except GET market research reads are owner-only.
