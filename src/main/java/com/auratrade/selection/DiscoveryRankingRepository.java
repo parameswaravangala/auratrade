@@ -169,6 +169,22 @@ public class DiscoveryRankingRepository {
         .single();
   }
 
+  /** The latest stored session up to {@code onOrBefore} in which this share qualified. */
+  public Optional<LocalDate> lastQualified(
+      long instrumentId, String source, BigDecimal minScore, LocalDate onOrBefore) {
+    return jdbc.sql(
+            "select max(r.as_of) from discovery_ranking r"
+                + " where r.instrument_id = :id and r.candle_source = :source"
+                + " and r.as_of <= :before and "
+                + QUALIFIES)
+        .param("id", instrumentId)
+        .param("source", source)
+        .param("before", onOrBefore)
+        .param("min", minScore)
+        .query(LocalDate.class)
+        .optional();
+  }
+
   /** Rows for a symbol in one session; more than one when the symbol is not unique. */
   public List<Entry> bySymbol(LocalDate asOf, String source, String symbol) {
     return entries("r.symbol = :key", asOf, source, symbol);

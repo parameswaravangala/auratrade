@@ -12,7 +12,7 @@ Last updated: 2026-12-02 (from `main` at 49ccf71, plus the M0 branch).
 - Focus since 2026-12-01: UI V2 and intraday intelligence. The R1 core stories (R1-04 sign-in, R1-05 audit) have no commits yet; see Risks.
 
 ## Running today
-- Market data: instrument master (07:00 IST), EOD candles (19:30 IST), resumable backfill, NSE calendar 2018 to 2026. Opt-in Upstox live feed over the NIFTY 500 with live candles and intraday signals.
+- Market data: instrument master (07:00 IST), EOD candles (19:30 IST), resumable backfill, NSE calendar 2018 to 2026. Upstox live feed over the NIFTY 500 (on in dev, off by default elsewhere) with live candles and intraday signals.
 - Research: screens, screen backtest, portfolio simulation, sweep, strategy gate, daily selection with scoring profiles and the NIFTY 50 regime, OHLCV opportunity discovery.
 - Paper account 1 `relative-strength-1` since 2026-11-26, paper job at 20:15 IST. Strategies can be bound to explicit paper accounts (V20).
 - UI V2 at `/` (Intelligence Center, Opportunity Radar, Data Health); V1 screens stay reachable (V1 home at `/legacy`).
@@ -25,7 +25,7 @@ Approach: V2 becomes the only UI. Screens move one at a time; a V1 screen and it
 |---|---|---|
 | M0 Clean up | 2026-12-05 | Opportunity Radar V2 on real data (done on branch `chore/m0-v2-cleanup`); duplicate ADR 0059 renumbered to 0065; ADR 0066 on `double` in the live path; this file and CLAUDE.md current; branch protection on `main` so every change, including ChatGPT edits, goes through a PR with green CI |
 | M1 V2 foundation | 2026-12-11 demo | ADR for the V2 shell and migration (what we adapt from `docs/ui/Designer*.png`, what we do not build); one shared theme; carry over the Ctrl K palette, backend health, PAPER · DEV badge and IST clock; copilot prompt built on the server behind `LlmGateway`; route-level code splitting (bundle is 971 kB); V2 test baseline with MSW |
-| M2 Decisions in V2 | R2, 12-14 to 12-25 | Paper Trading (portfolio + approval queue; approve or reject proposals, no Buy/Sell buttons; the approval part shipped early as the Decision Desk, `/v2/decision-desk`, MVP slice 4 on 2026-12-03, and the portfolio as `/v2/paper` the same day); Stock Analysis (the dossier); morning brief R2-00 on the Intelligence Center; V2 sign-in for the single local user (ADR 0035) |
+| M2 Decisions in V2 | R2, 12-14 to 12-25 | Paper Trading (portfolio + approval queue; approve or reject proposals, no Buy/Sell buttons; the approval part shipped early as the Decision Desk, `/v2/decision-desk`, MVP slice 4 on 2026-12-03, and the portfolio as `/v2/paper` the same day; per-account watchlists, ADR 0075, and the autonomy switches with the owner console, ADR 0076, also 2026-12-03); Stock Analysis (the dossier); morning brief R2-00 on the Intelligence Center; V2 sign-in for the single local user (ADR 0035) |
 | M3 Research in V2 | R3, 12-28 to 01-08 | Strategy Studio (Strategy Lab + Creation + Backtest Studio + gate); Scoring Profiles; Stock Matrix (scanner); remove each `/legacy` screen once matched |
 | M4 Intelligence | R4 to R5 | Market Pulse (`docs/ui/market-pulse.md`), Market Intelligence (evidence ledger), Event Intelligence, Alerts Center, Trade Journal, Risk Cockpit, Aura AI (agent observatory) |
 

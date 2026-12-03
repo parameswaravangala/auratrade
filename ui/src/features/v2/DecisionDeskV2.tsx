@@ -215,6 +215,7 @@ export function DecisionDeskV2() {
                           toggle([o.id], !ticked.has(o.id));
                         }}
                         extra={<OrderFacts line={lines.get(o.id)} />}
+                        stockPage="v2"
                       />
                     ))}
                   </ol>
@@ -294,32 +295,47 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
-/** What the batch does if every proposal is approved. Estimates from the signal-day close. */
+/**
+ * What the next fills do: orders already approved plus every proposal, as if all were approved.
+ * Estimates from the signal-day close.
+ */
 function BatchTotals({ brief }: { brief: DecisionBrief }) {
   const t = brief.totals;
+  const waiting = brief.orders.filter((o) => o.status === "APPROVED");
   return (
-    <section className="dd-totals" aria-label="If you approve every proposal">
-      <Total label="Buys" value={rupees(t.buyValue)} sub={`${String(t.buys)} order(s)`} />
-      <Total label="Sells" value={rupees(t.sellValue)} sub={`${String(t.sells)} order(s)`} />
-      <Total
-        label="Risk added"
-        value={rupees(t.riskAdded)}
-        sub={`${pct(t.riskAddedPctOfEquity, 2)} of equity`}
-      />
-      <Total
-        label="Cash after fills"
-        value={rupees(t.cashAfter)}
-        sub={`costs about ${rupees(t.estimatedCosts)}`}
-        tone={t.cashAfter < 0 ? "down" : undefined}
-      />
-      <Total label="Invested after" value={pct(t.investedPctAfter)} sub="of equity" />
-      <Total
-        label="Positions"
-        value={`${String(t.positionsNow)} → ${String(t.positionsAfter)}`}
-        sub={`of ${String(t.maxPositions)} slots`}
-        tone={t.positionsAfter > t.maxPositions ? "down" : undefined}
-      />
-    </section>
+    <>
+      <section className="dd-totals" aria-label="After the next fills">
+        <Total label="Buys" value={rupees(t.buyValue)} sub={`${String(t.buys)} order(s)`} />
+        <Total label="Sells" value={rupees(t.sellValue)} sub={`${String(t.sells)} order(s)`} />
+        <Total
+          label="Risk added"
+          value={rupees(t.riskAdded)}
+          sub={`${pct(t.riskAddedPctOfEquity, 2)} of equity`}
+        />
+        <Total
+          label="Cash after fills"
+          value={rupees(t.cashAfter)}
+          sub={`costs about ${rupees(t.estimatedCosts)}`}
+          tone={t.cashAfter < 0 ? "down" : undefined}
+        />
+        <Total label="Invested after" value={pct(t.investedPctAfter)} sub="of equity" />
+        <Total
+          label="Positions"
+          value={`${String(t.positionsNow)} → ${String(t.positionsAfter)}`}
+          sub={`of ${String(t.maxPositions)} slots`}
+          tone={t.positionsAfter > t.maxPositions ? "down" : undefined}
+        />
+      </section>
+      <p className="dd-note" aria-label="What the totals include">
+        Totals after the next fills:{" "}
+        {t.approved > 0
+          ? `${String(t.approved)} approved order(s) waiting to fill`
+          : "no approved orders waiting"}
+        {t.buys + t.sells - t.approved > 0 ? `, plus every proposal as if approved` : ""}.
+        {waiting.length > 0 &&
+          ` Waiting to fill: ${waiting.map((o) => `${o.side} ${formatInt(o.quantity)} ${o.symbol}`).join(", ")}.`}
+      </p>
+    </>
   );
 }
 

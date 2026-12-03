@@ -114,6 +114,72 @@ class DecisionBriefTest {
     assertThat(brief.warnings()).isEmpty();
   }
 
+  private static Order approved(long id, long instrument, long qty, String ref, String stop) {
+    Order o = order(id, instrument, "BUY", qty, ref, stop);
+    return new Order(
+        o.id(),
+        o.accountId(),
+        o.instrumentId(),
+        o.symbol(),
+        o.side(),
+        o.quantity(),
+        o.reason(),
+        o.signalDate(),
+        o.fillDate(),
+        o.stopPrice(),
+        o.score(),
+        o.detail(),
+        "APPROVED",
+        Instant.parse("2026-12-02T16:00:00Z"),
+        "tester",
+        null,
+        null,
+        null,
+        o.referencePrice(),
+        qty - 10,
+        null,
+        Instant.parse("2026-12-03T03:00:00Z"));
+  }
+
+  @Test
+  void approvedOrdersWaitingToFillStillCountInTheTotals() {
+    var brief =
+        DecisionBrief.compute(
+            account("500000", 5),
+            List.of(),
+            // 200 approved as 190 shares, plus one still proposed.
+            List.of(approved(1, 12, 200, "500", "450"), order(2, 13, "BUY", 100, "100", "90")),
+            Map.of(12L, market("500", "100000000"), 13L, market("100", "100000000")),
+            CostModel.free(),
+            SIGNAL);
+    var t = brief.totals();
+    assertThat(t.approved()).isEqualTo(1);
+    assertThat(t.buys()).isEqualTo(2);
+    assertThat(t.buyValue()).isEqualByComparingTo("105000"); // 190 x 500 + 100 x 100
+    assertThat(t.cashAfter()).isEqualByComparingTo("395000");
+    assertThat(t.positionsAfter()).isEqualTo(2);
+    assertThat(brief.orders())
+        .extracting(DecisionBrief.OrderLine::status)
+        .containsExactly("APPROVED", "PROPOSED");
+    // The deadline comes from the order still waiting for a decision, not the approved one.
+    assertThat(brief.decideBy()).isEqualTo(DEADLINE);
+  }
+
+  @Test
+  void onlyApprovedOrdersLeftShowNoDeadlineButKeepTheirTotals() {
+    var brief =
+        DecisionBrief.compute(
+            account("500000", 5),
+            List.of(),
+            List.of(approved(1, 12, 200, "500", "450")),
+            Map.of(12L, market("500", "100000000")),
+            CostModel.free(),
+            SIGNAL);
+    assertThat(brief.decideBy()).isNull();
+    assertThat(brief.totals().positionsAfter()).isEqualTo(1);
+    assertThat(brief.totals().cashAfter()).isEqualByComparingTo("405000");
+  }
+
   @Test
   void costsComeOutOfCashAfter() {
     var brief =

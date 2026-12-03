@@ -15,3 +15,9 @@ auratrade:
     eod-candles:
       # All shares: paper trading needs the full universe (0 = no limit).
       max-instruments: 0
+  marketdata:
+    upstox:
+      stream:
+        # Live feed over the NIFTY 500 is on in dev (still off by default elsewhere). Needs
+        # UPSTOX_ACCESS_TOKEN in .env; without it the feed logs a warning and stays stopped.
+        enabled: true

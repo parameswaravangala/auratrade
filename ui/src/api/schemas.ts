@@ -458,6 +458,8 @@ export const DecisionBriefOrder = z.object({
   pctOfTradedValue: dec,
   large: z.boolean(),
   decideBy: instant.nullable(),
+  /** PROPOSED waits for a decision; APPROVED is decided and waits to fill. Both count in the totals. */
+  status: z.enum(["PROPOSED", "APPROVED"]),
 });
 export type DecisionBriefOrder = z.infer<typeof DecisionBriefOrder>;
 
@@ -488,6 +490,8 @@ export const DecisionBrief = z.object({
   equity: z.number(),
   orders: z.array(DecisionBriefOrder),
   totals: z.object({
+    /** Orders already approved and waiting to fill; included in every total. */
+    approved: z.number().int(),
     buys: z.number().int(),
     sells: z.number().int(),
     buyValue: z.number(),
@@ -1339,3 +1343,106 @@ export const MoveWatch = z.object({
   movers: z.array(Mover),
 });
 export type MoveWatch = z.infer<typeof MoveWatch>;
+
+// ---- Watchlists (ADR 0075): one per paper account. ----
+
+/** com.auratrade.watchlist.WatchlistView.Row */
+export const WatchlistRow = z.object({
+  instrumentId: z.number().int(),
+  symbol: z.string(),
+  name: z.string().nullable(),
+  addedAt: z.string(),
+  addedBy: z.enum(["OWNER", "AUTO"]),
+  addedFrom: z.enum(["RADAR", "STOCK_PAGE", "OTHER"]),
+  note: z.string().nullable(),
+  addedSession: z.string().nullable(),
+  addedClose: z.number().nullable(),
+  scoreAtAdd: z.number().nullable(),
+  tagsAtAdd: z.array(z.string()),
+  lastSession: z.string().nullable(),
+  lastClose: z.number().nullable(),
+  dayChangePct: z.number().nullable(),
+  sinceAddedPct: z.number().nullable(),
+  radar: z.object({
+    session: z.string().nullable(),
+    score: z.number().nullable(),
+    tags: z.array(z.string()),
+    rank: z.number().int().nullable(),
+    onRadar: z.boolean(),
+  }),
+  live: z.object({
+    price: z.number().nullable(),
+    freshness: z.enum(["LIVE", "STALE", "UNAVAILABLE"]),
+    at: z.string().nullable(),
+  }),
+  liveChangePct: z.number().nullable(),
+});
+export type WatchlistRow = z.infer<typeof WatchlistRow>;
+
+/** com.auratrade.watchlist.WatchlistService.View */
+export const Watchlist = z.object({
+  accountId: z.number().int(),
+  accountName: z.string(),
+  source: z.string(),
+  session: z.string().nullable(),
+  count: z.number().int(),
+  maxItems: z.number().int(),
+  asOf: z.string(),
+  items: z.array(WatchlistRow),
+});
+export type Watchlist = z.infer<typeof Watchlist>;
+
+/** A 204 response: no body. */
+export const NoContent = z.null();
+
+// ---- Owner console and autonomy switches (ADR 0076). ----
+
+/** com.auratrade.platform.autonomy.AutonomySwitches.Switch */
+export const AutonomySwitch = z.object({
+  enabled: z.boolean(),
+  changedAt: z.string(),
+  changedBy: z.string(),
+  note: z.string().nullable(),
+});
+export type AutonomySwitch = z.infer<typeof AutonomySwitch>;
+
+/** com.auratrade.api.OwnerConsoleController.AccountRow. Equity is the last end-of-day valuation. */
+export const OwnerAccountRow = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  screen: z.string(),
+  active: z.boolean(),
+  startedOn: z.string(),
+  initialCapital: z.number(),
+  cash: z.number(),
+  equity: z.number(),
+  equitySession: z.string().nullable(),
+  returnPct: z.number(),
+  positions: z.number().int(),
+  maxPositions: z.number().int(),
+  proposed: z.number().int(),
+  approvedWaiting: z.number().int(),
+  watchlist: z.number().int(),
+  autonomySwitch: z.boolean(),
+  autonomous: z.boolean(),
+});
+export type OwnerAccountRow = z.infer<typeof OwnerAccountRow>;
+
+/** com.auratrade.api.OwnerConsoleController.Console */
+export const OwnerConsole = z.object({
+  master: AutonomySwitch,
+  accounts: z.array(OwnerAccountRow),
+});
+export type OwnerConsole = z.infer<typeof OwnerConsole>;
+
+/** com.auratrade.platform.autonomy.AutonomySwitches.Event; accountId null is the master switch. */
+export const AutonomyEvent = z.object({
+  id: z.number().int(),
+  accountId: z.number().int().nullable(),
+  enabled: z.boolean(),
+  changedAt: z.string(),
+  changedBy: z.string(),
+  note: z.string().nullable(),
+});
+export const AutonomyEvents = z.array(AutonomyEvent);
+export type AutonomyEvent = z.infer<typeof AutonomyEvent>;
