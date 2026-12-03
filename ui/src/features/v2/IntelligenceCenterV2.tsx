@@ -18,11 +18,11 @@ import {
 } from "lucide-react";
 import {
   useAsk,
-  useDiscovery,
   useFeedMonitorStatus,
   useFreshness,
   useIntradayOpportunities,
   useMarketOverview,
+  useOpportunityBoard,
   useSelection,
 } from "@/api/queries";
 import { formatIndex, signedPct } from "./market-format";
@@ -62,6 +62,36 @@ function Sparkline({ values, label }: { values: number[]; label: string }) {
   );
 }
 
+/** Card filters by discovery tag (ADR 0067); the board carries the best cards of every tag. */
+const filterTags = {
+  ALL: [],
+  BREAKOUT: ["momentum-breakout"],
+  PULLBACK: ["pullback-continuation"],
+  MOMENTUM: ["52w-high-momentum"],
+  RELATIVE: ["relative-strength-leadership"],
+} as const satisfies Record<string, readonly string[]>;
+type FilterKey = keyof typeof filterTags;
+const filterLabels: [FilterKey, string][] = [
+  ["ALL", "All"],
+  ["BREAKOUT", "Breakouts"],
+  ["PULLBACK", "Pullbacks"],
+  ["MOMENTUM", "52w high"],
+  ["RELATIVE", "Relative strength"],
+];
+
+const price = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** "▲ 3 ranks", "New today", or nothing when the previous session is unknown. */
+function rankMove(card: { rankChange: number | null; newToday: boolean }) {
+  if (card.newToday) return { text: "New today", tone: "new" };
+  if (card.rankChange == null) return null;
+  if (card.rankChange === 0) return { text: "Same rank", tone: "flat" };
+  const n = Math.abs(card.rankChange);
+  return card.rankChange > 0
+    ? { text: `▲ ${n} rank${n === 1 ? "" : "s"}`, tone: "up" }
+    : { text: `▼ ${n} rank${n === 1 ? "" : "s"}`, tone: "down" };
+}
+
 const prompts = [
   "Summarise the latest market regime evidence",
   "Explain the highest-ranked opportunity",
@@ -80,30 +110,30 @@ const shortTime = (value: string | null | undefined) =>
 
 export function IntelligenceCenter() {
   const selection = useSelection(500);
-  const discovery = useDiscovery(30);
+  const board = useOpportunityBoard();
   const intraday = useIntradayOpportunities();
   const freshness = useFreshness();
   const feed = useFeedMonitorStatus();
   const overview = useMarketOverview();
   const ov = overview.data;
   const ask = useAsk();
-  const [filter, setFilter] = useState("ALL");
+  const [filter, setFilter] = useState<FilterKey>("ALL");
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
 
-  const candidates = useMemo(() => discovery.data?.candidates ?? [], [discovery.data?.candidates]);
+  const candidates = useMemo(() => board.data?.cards ?? [], [board.data?.cards]);
   const visible = useMemo(() => {
-    if (filter === "ALL") return candidates;
-    return candidates.filter((candidate) =>
-      candidate.strategyPatterns.some((pattern) => pattern.toUpperCase().includes(filter)),
-    );
+    const tags: readonly string[] = filterTags[filter];
+    return tags.length === 0
+      ? candidates
+      : candidates.filter((card) => card.tags.some((tag) => tags.includes(tag)));
   }, [candidates, filter]);
   const selected =
     candidates.find((candidate) => candidate.symbol === selectedSymbol) ?? visible[0] ?? candidates[0];
   const regime = selection.data?.regime;
   const regimeName = ov?.regime.label ?? regime?.regime ?? "UNAVAILABLE";
-  const sourceAsOf = ov?.session ?? discovery.data?.asOf ?? selection.data?.asOf ?? null;
+  const sourceAsOf = ov?.session ?? board.data?.session ?? selection.data?.asOf ?? null;
   const ringPct = ov && ov.regime.known > 0 ? (ov.regime.met / ov.regime.known) * 100 : 0;
   const feedState = feed.data?.feed.state ?? "UNAVAILABLE";
 
@@ -115,13 +145,13 @@ export function IntelligenceCenter() {
     const context = [
       "You are AuraTrade's read-only Indian equity research assistant. Never invent market facts, prices, news or recommendations.",
       `Selection as of: ${selection.data?.asOf ?? "unavailable"}; regime: ${regimeName}; evidence: ${regime?.evidence ?? "unavailable"}.`,
-      `Discovery as of: ${discovery.data?.asOf ?? "unavailable"}; evaluated: ${discovery.data?.evaluated ?? "unavailable"}; discovered: ${discovery.data?.discovered ?? "unavailable"}.`,
+      `Discovery as of: ${board.data?.session ?? "unavailable"}; scanned: ${board.data?.engine.scanned ?? "unavailable"}; qualified: ${board.data?.engine.qualified ?? "unavailable"}; new today: ${board.data?.engine.newToday ?? "unavailable"}.`,
       `Top candidates: ${
         candidates
           .slice(0, 8)
           .map(
             (c) =>
-              `${c.symbol} score ${c.discoveryScore}; factors ${c.availableFactors.map((x) => x.id).join(",")}; unavailable ${c.unavailableFactors.join(",")}`,
+              `#${c.rank} ${c.symbol} score ${c.score}; tags ${c.tags.join(",")}; close ${c.price?.close ?? "unavailable"}; best tag hit rate ${c.bestTag ? `${c.bestTag.hitRatePct}% vs all shares ${board.data?.evidence.control.hitRatePct ?? "?"}%` : "not measured"}; unavailable ${c.unavailableFactors.join(",")}`,
           )
           .join("; ") || "unavailable"
       }.`,
@@ -159,11 +189,11 @@ export function IntelligenceCenter() {
         : "No selection response",
     },
     {
-      label: "Opportunity discovery",
-      state: discovery.isError ? "ERROR" : discovery.isPending ? "LOADING" : "AVAILABLE",
-      detail: discovery.data
-        ? `${discovery.data.discovered} candidates · ${discovery.data.source}`
-        : "No discovery response",
+      label: "Opportunity board",
+      state: board.isError ? "ERROR" : board.isPending ? "LOADING" : "AVAILABLE",
+      detail: board.data
+        ? `${board.data.engine.qualified} qualified · EOD ${board.data.session} · ${board.data.source}`
+        : "No opportunity board response",
     },
     {
       label: "Market feed",
@@ -316,12 +346,52 @@ export function IntelligenceCenter() {
             </b>
             <span className="ic-data-pill">BACKEND</span>
           </div>
-          {[
-            { value: discovery.data?.evaluated, label: "Stocks evaluated", tone: "mint" },
-            { value: discovery.data?.discovered, label: "Qualified candidates", tone: "orange" },
-            { value: selection.data?.passing, label: "Selection passing", tone: "purple" },
-            { value: intraday.data?.length, label: "Intraday signals", tone: "blue" },
-          ].map((metric) => (
+          {(() => {
+            const e = board.data?.engine;
+            const share = (part: number | null | undefined, whole: number | null | undefined) =>
+              part == null || !whole ? null : (part / whole) * 100;
+            return [
+              {
+                value: e?.scanned,
+                label: "Stocks scanned",
+                note: e ? `${e.scored} scored` : null,
+                pct: e ? 100 : null,
+                tone: "mint",
+              },
+              {
+                value: e?.qualified,
+                label: "Qualified",
+                note: e ? `score ≥ ${e.minScore} and a tag` : null,
+                pct: share(e?.qualified, e?.scanned),
+                tone: "orange",
+              },
+              {
+                value: e?.newToday,
+                label: "New today",
+                note: e
+                  ? e.newToday == null
+                    ? "previous session unknown"
+                    : "not qualified yesterday"
+                  : null,
+                pct: share(e?.newToday, e?.qualified),
+                tone: "purple",
+              },
+              {
+                value: e?.tagCounts["momentum-breakout"],
+                label: "Breakouts",
+                note: e ? "momentum-breakout tag" : null,
+                pct: share(e?.tagCounts["momentum-breakout"], e?.qualified),
+                tone: "blue",
+              },
+              {
+                value: intraday.data?.length,
+                label: "Intraday signals",
+                note: intraday.data ? "live candidates" : null,
+                pct: intraday.data ? (intraday.data.length > 0 ? 100 : 0) : null,
+                tone: "mint",
+              },
+            ];
+          })().map((metric) => (
             <div className="ic-engine-row" key={metric.label}>
               <span className={`ic-icon ${metric.tone}`}>
                 <Database size={17} />
@@ -331,15 +401,16 @@ export function IntelligenceCenter() {
                 <small>{metric.label}</small>
               </div>
               <div className="ic-progress">
-                <small>{metric.value == null ? "N/A" : "Reported"}</small>
+                <small>{metric.note ?? "N/A"}</small>
                 <i>
-                  <span style={{ width: metric.value == null ? "0%" : "100%" }} />
+                  <span style={{ width: `${Math.min(100, metric.pct ?? 0).toFixed(1)}%` }} />
                 </i>
               </div>
             </div>
           ))}
           <small className="ic-reference-source">
-            Discovery: {discovery.data?.source ?? "not available"} · {shortTime(discovery.data?.asOf)}
+            Discovery: {board.data?.source ?? "not available"} · EOD {board.data?.session ?? "—"} · computed{" "}
+            {shortTime(board.data?.computedAt)}
           </small>
         </article>
 
@@ -380,14 +451,7 @@ export function IntelligenceCenter() {
               Top Opportunities <ArrowRight size={15} />
             </h2>
             <div className="ic-filters">
-              {(
-                [
-                  ["ALL", "All"],
-                  ["BREAKOUT", "Breakouts"],
-                  ["MOMENTUM", "Momentum"],
-                  ["RELATIVE", "Relative strength"],
-                ] as const
-              ).map(([value, label]) => (
+              {filterLabels.map(([value, label]) => (
                 <button
                   key={value}
                   className={filter === value ? "selected" : ""}
@@ -396,84 +460,112 @@ export function IntelligenceCenter() {
                   }}
                 >
                   {label}
+                  {value !== "ALL" && board.data && (
+                    <small>
+                      {" "}
+                      {filterTags[value].reduce((n, t) => n + (board.data.engine.tagCounts[t] ?? 0), 0)}
+                    </small>
+                  )}
                 </button>
               ))}
             </div>
             <button
               className="ic-link"
               onClick={() => {
-                void discovery.refetch();
+                void board.refetch();
                 void selection.refetch();
               }}
             >
               <RefreshCw size={13} /> Refresh
             </button>
           </div>
-          {discovery.isPending ? (
+          {board.isPending ? (
             <div className="ic-dynamic-empty">Loading discovery candidates…</div>
-          ) : discovery.isError ? (
-            <div className="ic-dynamic-empty is-error">
-              Discovery endpoint unavailable in this runtime/profile.
-            </div>
+          ) : board.isError ? (
+            <div className="ic-dynamic-empty is-error">Opportunity board unavailable.</div>
           ) : visible.length === 0 ? (
-            <div className="ic-dynamic-empty">No candidates returned for this filter.</div>
+            <div className="ic-dynamic-empty">No qualifying shares carry this tag today.</div>
           ) : (
             <div className="ic-stock-grid ic-reference-stock-grid">
-              {visible.slice(0, 5).map((candidate, index) => (
-                <button
-                  key={candidate.symbol}
-                  className={`ic-stock-card ${index % 2 ? "blue" : "mint"} ${selected?.symbol === candidate.symbol ? "chosen" : ""}`}
-                  onClick={() => {
-                    setSelectedSymbol(candidate.symbol);
-                  }}
-                >
-                  <div className="ic-stock-title">
-                    <span className="ic-stock-logo">{candidate.symbol.slice(0, 1)}</span>
-                    <span>
-                      <b>{candidate.symbol}</b>
-                      <small>{candidate.name}</small>
-                    </span>
-                    <strong>#{index + 1}</strong>
-                  </div>
-                  <div className="ic-reference-score">
-                    <small>Discovery score</small>
-                    <b>{number(candidate.discoveryScore, 1)}</b>
-                  </div>
-                  <div className="ic-reference-factor-bars">
-                    {candidate.availableFactors.slice(0, 4).map((factor) => (
-                      <span key={factor.id}>
-                        <i />
-                        <small>{factor.id}</small>
-                        <b>{number(factor.score, 0)}</b>
+              {visible.slice(0, 5).map((card, index) => {
+                const move = rankMove(card);
+                const control = board.data.evidence.control;
+                return (
+                  <button
+                    key={card.symbol}
+                    className={`ic-stock-card ${index % 2 ? "blue" : "mint"} ${selected?.symbol === card.symbol ? "chosen" : ""}`}
+                    onClick={() => {
+                      setSelectedSymbol(card.symbol);
+                    }}
+                  >
+                    <div className="ic-stock-title">
+                      <span className="ic-stock-logo">{card.symbol.slice(0, 1)}</span>
+                      <span>
+                        <b>{card.symbol}</b>
+                        <small>{card.name}</small>
                       </span>
-                    ))}
-                  </div>
-                  <div className="ic-stock-tags">
-                    {candidate.strategyPatterns.slice(0, 3).map((tag) => (
-                      <span key={tag}>{tag}</span>
-                    ))}
-                  </div>
-                  <div className="ic-stock-foot">
-                    <b>{candidate.availableFactors.length} evidence factors</b>
-                    <span>
-                      Inspect <ArrowUpRight size={12} />
-                    </span>
-                  </div>
-                </button>
-              ))}
+                      <strong>#{card.rank}</strong>
+                    </div>
+                    <div className="ic-card-price">
+                      {card.price ? (
+                        <>
+                          <b>₹{price.format(card.price.close)}</b>
+                          {card.price.changePct != null && (
+                            <em className={card.price.changePct >= 0 ? "" : "down"}>
+                              {signedPct(card.price.changePct)}
+                            </em>
+                          )}
+                        </>
+                      ) : (
+                        <em className="ic-index-unavailable">No stored close</em>
+                      )}
+                    </div>
+                    {card.price && <Sparkline values={card.price.spark} label={card.symbol} />}
+                    <div className="ic-card-metrics">
+                      <span>
+                        <small>Discovery score</small>
+                        <b>{number(card.score, 1)}</b>
+                      </span>
+                      <span title={board.data.evidence.study.measure}>
+                        <small>Tag hit rate</small>
+                        <b>{card.bestTag ? `${number(card.bestTag.hitRatePct, 1)}%` : "—"}</b>
+                      </span>
+                    </div>
+                    <small className="ic-card-evidence">
+                      {card.bestTag
+                        ? `${card.bestTag.tag} beat NIFTY in ${number(card.bestTag.hitRatePct, 1)}% of past signals (all shares ${number(control.hitRatePct, 1)}%)`
+                        : "No measured history for these tags"}
+                    </small>
+                    <div className="ic-stock-tags">
+                      {card.tags.slice(0, 3).map((tag) => (
+                        <span key={tag}>{tag}</span>
+                      ))}
+                    </div>
+                    <div className="ic-stock-foot">
+                      {move ? <b className={`ic-rank-move ${move.tone}`}>{move.text}</b> : <b>—</b>}
+                      <span>
+                        Inspect <ArrowUpRight size={12} />
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           )}
           <small className="ic-dynamic-footnote">
-            Ranked from OHLCV discovery output · No live prices or intraday sparklines are inferred ·{" "}
-            {discovery.data ? `As of ${discovery.data.asOf}` : "Awaiting snapshot"}
+            {board.data
+              ? `Ranked by discovery score on EOD ${board.data.session}${board.data.previousSession ? `, rank change vs ${board.data.previousSession}` : ""} · Hit rate: ${board.data.evidence.study.measure}, ${board.data.evidence.study.period} (${board.data.evidence.study.reference}). Past hit rates are not a forecast.`
+              : "Awaiting discovery"}
           </small>
+          {board.data && board.data.caveats.length > 0 && (
+            <small className="ic-dynamic-footnote">{board.data.caveats.join(" · ")}</small>
+          )}
           {selected && (
             <div className="ic-reference-selected">
               <b>{selected.symbol} · Evidence detail</b>
               <span>
-                {selected.availableFactors
-                  .map((factor) => `${factor.id}: ${factor.evidence}`)
-                  .join("  ·  ") || "No factor evidence returned"}
+                {selected.factors.map((factor) => `${factor.id}: ${factor.evidence}`).join("  ·  ") ||
+                  "No factor evidence returned"}
               </span>
               <small>Unavailable: {selected.unavailableFactors.join(", ") || "None reported"}</small>
             </div>

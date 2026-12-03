@@ -40,6 +40,7 @@ import {
   OpportunityContextBundle,
   FeedMonitorStatus,
   MarketOverview,
+  OpportunityBoard,
 } from "./schemas";
 
 export const JOBS = ["instrument-master", "eod-candles"] as const;
@@ -609,6 +610,16 @@ export function useStockOverview(symbol: string) {
     queryFn: ({ signal }) =>
       getJson(`/dev/stocks/${encodeURIComponent(symbol)}/overview`, StockOverview, { signal }),
     enabled: symbol.length > 0,
+    retry: false,
+  });
+}
+
+/** Discovery candidates as cards with rank change, EOD price and tag evidence (ADR 0071). */
+export function useOpportunityBoard() {
+  return useQuery({
+    queryKey: ["market", "opportunities"] as const,
+    queryFn: ({ signal }) => getJson("/api/v1/market/opportunities", OpportunityBoard, { signal }),
+    refetchInterval: 300_000,
     retry: false,
   });
 }

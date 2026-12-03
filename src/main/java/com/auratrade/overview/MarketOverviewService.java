@@ -13,15 +13,9 @@ import java.time.ZonedDateTime;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /** The market overview from stored end-of-day candles (ADR 0070). Read-only. */
 public class MarketOverviewService {
-
-  private static final Logger log = LoggerFactory.getLogger(MarketOverviewService.class);
 
   /** Calendar days of index history read: enough for EMA200 and a one-year VIX median. */
   static final int HISTORY_DAYS = 420;
@@ -46,6 +40,13 @@ public class MarketOverviewService {
     this.settings = settings;
     this.source = source;
     this.series = series;
+    this.cache =
+        new RefreshingCache<>(
+            "market-overview",
+            clock,
+            REUSE_FOR,
+            () -> compute(clock.instant()),
+            MarketOverview::computedAt);
   }
 
   /**
@@ -56,46 +57,15 @@ public class MarketOverviewService {
    */
   static final Duration REUSE_FOR = Duration.ofMinutes(10);
 
-  private final AtomicReference<MarketOverview> last = new AtomicReference<>();
-  private final AtomicBoolean refreshing = new AtomicBoolean();
+  private final RefreshingCache<MarketOverview> cache;
 
   public MarketOverview overview() {
-    Instant now = clock.instant();
-    MarketOverview cached = last.get();
-    if (cached == null) {
-      return refresh();
-    }
-    if (!now.isBefore(cached.computedAt().plus(REUSE_FOR))) {
-      refreshInBackground();
-    }
-    return withStatus(cached, status(now));
+    return withStatus(cache.get(), status(clock.instant()));
   }
 
   /** Computes the overview once in the background, for example at startup. */
   public void warmUp() {
-    refreshInBackground();
-  }
-
-  private void refreshInBackground() {
-    if (refreshing.compareAndSet(false, true)) {
-      Thread.ofVirtual()
-          .name("market-overview-refresh")
-          .start(() -> {
-            try {
-              refresh();
-            } catch (RuntimeException e) {
-              log.warn("Market overview refresh failed: {}", e.getMessage());
-            } finally {
-              refreshing.set(false);
-            }
-          });
-    }
-  }
-
-  private MarketOverview refresh() {
-    MarketOverview fresh = compute(clock.instant());
-    last.set(fresh);
-    return fresh;
+    cache.warmUp();
   }
 
   private static MarketOverview withStatus(MarketOverview o, MarketStatus status) {

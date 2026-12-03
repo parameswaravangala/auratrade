@@ -1046,3 +1046,71 @@ export const MarketOverview = z.object({
   caveats: z.array(z.string()),
 });
 export type MarketOverview = z.infer<typeof MarketOverview>;
+
+/** com.auratrade.overview.TagEvidence.Stat: a tag's measured history from a recorded backtest. */
+const TagStat = z.object({
+  tag: z.string(),
+  hitRatePct: z.number(),
+  meanExcessPct: z.number(),
+  medianExcessPct: z.number(),
+  samples: z.number().int(),
+});
+export type TagStat = z.infer<typeof TagStat>;
+
+/** com.auratrade.overview.OpportunityBoard (GET /api/v1/market/opportunities, ADR 0071) */
+export const OpportunityBoard = z.object({
+  session: isoDate,
+  previousSession: isoDate.nullable(),
+  computedAt: z.string(),
+  source: z.string(),
+  engine: z.object({
+    scanned: z.number().int(),
+    scored: z.number().int(),
+    qualified: z.number().int(),
+    minScore: z.number(),
+    newToday: z.number().int().nullable(),
+    tagCounts: z.record(z.string(), z.number().int()),
+  }),
+  cards: z.array(
+    z.object({
+      rank: z.number().int(),
+      previousRank: z.number().int().nullable(),
+      rankChange: z.number().int().nullable(),
+      newToday: z.boolean(),
+      symbol: z.string(),
+      name: z.string(),
+      score: z.number(),
+      tags: z.array(z.string()),
+      price: z
+        .object({
+          session: isoDate,
+          close: z.number(),
+          change: z.number().nullable(),
+          changePct: z.number().nullable(),
+          spark: z.array(z.number()),
+        })
+        .nullable(),
+      bestTag: TagStat.nullable(),
+      factors: z.array(z.object({ id: z.string(), score: z.number(), evidence: z.string() })),
+      unavailableFactors: z.array(z.string()),
+      return20d: z.number().nullable(),
+      relativeStrength60d: z.number().nullable(),
+      volumeRatio20d: z.number().nullable(),
+      rsi14: z.number().nullable(),
+      distanceFrom52wHigh: z.number().nullable(),
+    }),
+  ),
+  evidence: z.object({
+    study: z.object({
+      name: z.string(),
+      period: z.string(),
+      horizonSessions: z.number().int(),
+      measure: z.string(),
+      reference: z.string(),
+    }),
+    control: TagStat,
+    tags: z.record(z.string(), TagStat),
+  }),
+  caveats: z.array(z.string()),
+});
+export type OpportunityBoard = z.infer<typeof OpportunityBoard>;
