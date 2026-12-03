@@ -5,9 +5,8 @@ import com.auratrade.marketdata.CandleSeriesReader.Series;
 import com.auratrade.strategy.StrategyContext;
 import java.math.BigDecimal;
 import java.math.MathContext;
-import java.util.HashMap;
+import java.time.LocalDate;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -33,12 +32,9 @@ final class RelativeReturn {
     }
     Candle start = c.get(n - 1 - sessions);
     Candle end = c.get(n - 1);
-    Map<java.time.LocalDate, BigDecimal> bench = new HashMap<>();
-    for (Candle k : context.benchmark().get().candles()) {
-      bench.put(k.tradingDate(), k.close());
-    }
-    BigDecimal benchStart = bench.get(start.tradingDate());
-    BigDecimal benchEnd = bench.get(context.asOf());
+    List<Candle> bench = context.benchmark().get().candles();
+    BigDecimal benchStart = closeOn(bench, start.tradingDate());
+    BigDecimal benchEnd = closeOn(bench, context.asOf());
     if (benchStart == null
         || benchEnd == null
         || benchStart.signum() <= 0
@@ -48,5 +44,19 @@ final class RelativeReturn {
     BigDecimal shareReturn = end.close().divide(start.close(), MC).subtract(BigDecimal.ONE);
     BigDecimal benchReturn = benchEnd.divide(benchStart, MC).subtract(BigDecimal.ONE);
     return Optional.of(shareReturn.subtract(benchReturn));
+  }
+
+  /**
+   * The close of the last bar dated {@code date}, or null. Searches from the newest bar, where the
+   * dates asked for are, and returns the same bar a date-to-close map filled oldest first would.
+   */
+  private static BigDecimal closeOn(List<Candle> bars, LocalDate date) {
+    for (int i = bars.size() - 1; i >= 0; i--) {
+      Candle k = bars.get(i);
+      if (k.tradingDate().equals(date)) {
+        return k.close();
+      }
+    }
+    return null;
   }
 }

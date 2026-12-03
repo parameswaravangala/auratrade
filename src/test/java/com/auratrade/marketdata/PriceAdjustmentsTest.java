@@ -63,6 +63,25 @@ class PriceAdjustmentsTest {
   }
 
   @Test
+  void adjustedPricesKeepTheStoredFourDecimalPlaces() {
+    BigDecimal open = new BigDecimal("101.2345");
+    Candle before =
+        Candle.daily(D, open, new BigDecimal("103.9999"), new BigDecimal("99.0001"), open, 1_000);
+    var adjusted =
+        PriceAdjustments.apply(
+            List.of(before, bar(D.plusDays(1), "33.75", 3_000)),
+            List.of(new PriceAdjustments.Factor(D.plusDays(1), new BigDecimal("0.33333333"))));
+
+    Candle c = adjusted.get(0);
+    assertThat(List.of(c.open(), c.high(), c.low(), c.close()))
+        .allSatisfy(p -> assertThat(p.scale()).isEqualTo(PriceAdjustments.PRICE_SCALE));
+    // 101.2345 x 0.33333333 = 33.744832...; HALF_UP at 4 places
+    assertThat(c.open()).isEqualByComparingTo("33.7448");
+    assertThat(c.high()).isGreaterThanOrEqualTo(c.close());
+    assertThat(c.low()).isLessThanOrEqualTo(c.open());
+  }
+
+  @Test
   void noFactorsReturnsTheSameList() {
     List<Candle> raw = List.of(bar(D, "10", 1));
     assertThat(PriceAdjustments.apply(raw, List.of())).isSameAs(raw);
