@@ -71,7 +71,7 @@ function Progress({ p, perHour }: { p: BackfillProgress; perHour: number | null 
   );
 }
 
-/** Progress of open history backfills (ADR 0018, 0076), from GET /dev/marketdata/backfills. */
+/** Progress of open history backfills (ADR 0018, 0078), from GET /dev/marketdata/backfills. */
 export function BackfillPanel() {
   const backfills = useBackfills(),
     runs = useJobRuns();

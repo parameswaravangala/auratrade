@@ -4,7 +4,7 @@
 # is missing, writes /backups/auratrade-YYYY-MM-DD.dump (custom format), then keeps the newest
 # BACKUP_KEEP dumps. A dump is written to a .tmp file first, so a failed run never leaves a
 # truncated file under the final name.
-# The 1-minute candle partitions (candle_m1_*, ADR 0076) and live candle quality flags are dumped as
+# The 1-minute candle partitions (candle_m1_*, ADR 0078) and live candle quality flags are dumped as
 # schema only: hundreds of GB that the intraday backfill can download again. Restoring a dump
 # therefore leaves 1-minute history empty; see docs/runbooks/always-on.md.
 set -u

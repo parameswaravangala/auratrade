@@ -106,7 +106,7 @@ class MarketDataJobsConfig {
 
   /**
    * Default batch: 800 items, about 15 minutes at the Upstox limit we use, so the 15-minute
-   * schedule uses the whole 30-minute allowance (ADR 0076).
+   * schedule uses the whole 30-minute allowance (ADR 0078).
    */
   @Bean
   BackfillJob backfillJob(

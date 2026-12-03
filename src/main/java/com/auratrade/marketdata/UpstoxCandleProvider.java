@@ -73,7 +73,7 @@ final class UpstoxCandleProvider implements MarketDataProvider, SessionBarProvid
    * Request spans stay inside the documented maxima ("1 decade", "1 month", "1 quarter"). Days and
    * hours keep a margin for leap years and month lengths. Minutes use a whole calendar month: a
    * live call on 2026-12-03 returned full 31-day months (and a 32-day span) in one call, so a
-   * month-aligned backfill item costs one call (ADR 0076).
+   * month-aligned backfill item costs one call (ADR 0078).
    */
   private static final Map<Interval, Unit> UNITS =
       Map.of(

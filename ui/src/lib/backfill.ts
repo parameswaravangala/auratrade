@@ -1,6 +1,6 @@
 import type { BackfillStatus, JobRun } from "@/api/schemas";
 
-/** Progress of one interval's backfill (ADR 0018, 0076), summed over its requests. Display only. */
+/** Progress of one interval's backfill (ADR 0018, 0078), summed over its requests. Display only. */
 export interface BackfillProgress {
   interval: string;
   requests: number;

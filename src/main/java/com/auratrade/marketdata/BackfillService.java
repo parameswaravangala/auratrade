@@ -75,7 +75,7 @@ public class BackfillService {
   }
 
   /**
-   * Creates an intraday backfill (ADR 0076) as one request per calendar month, newest month first,
+   * Creates an intraday backfill (ADR 0078) as one request per calendar month, newest month first,
    * each with one item per share. A month is one provider call per share and one database
    * partition, and a bad bar fails only that share's month. Requests run oldest id first, so the
    * newest months land first; DAY requests (the EOD correction) always run before intraday ones.

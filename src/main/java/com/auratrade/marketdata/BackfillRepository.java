@@ -93,7 +93,7 @@ class BackfillRepository {
 
   /**
    * The request to work on next: open DAY requests first (the EOD correction must not wait behind
-   * days of intraday history, ADR 0076), then the oldest.
+   * days of intraday history, ADR 0078), then the oldest.
    */
   Optional<Request> nextOpenRequest(String source) {
     return jdbc

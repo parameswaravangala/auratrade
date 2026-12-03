@@ -43,7 +43,7 @@ class BackfillDevController {
   }
 
   /**
-   * One request per calendar month, newest first (ADR 0076). For example
+   * One request per calendar month, newest first (ADR 0078). For example
    * ?interval=MINUTE_1&from=2022-01-01&to=2026-12-02&series=EQ.
    */
   @PostMapping("/intraday")

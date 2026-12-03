@@ -1,7 +1,9 @@
-# ADR 0076: Intraday history from Upstox and a partitioned candle table
+# ADR 0078: Intraday history from Upstox and a partitioned candle table
 
 - Status: Accepted (owner decision 2026-12-03: all shares, 1-minute, native partitioning)
 - Date: 2026-12-03
+- Numbering: drafted as 0076, renumbered because 0076 went to the autonomy ADR. The header comment
+  of V25 still says "ADR 0076": V25 is applied, and changing it would break its Flyway checksum.
 - Related: ADR 0013 (market data storage), 0016 (candles per source), 0018 (backfill), 0056 to
   0058 (live intraday candles), always-on runbook (backups)
 
