@@ -1868,3 +1868,28 @@ export type SettingsEdit = {
   slippageBps?: number;
   reason: string;
 };
+/** com.auratrade.paperbroker.PaperTradingService.ManualBuyPreview (ADR 0081). Money is display only. */
+export const ManualBuyPreview = z.object({
+  accountId: z.number(),
+  accountName: z.string(),
+  symbol: z.string(),
+  signalDate: isoDate,
+  fillDate: isoDate,
+  decideBy: instant,
+  referencePrice: z.number().nullable(),
+  atr: z.number().nullable(),
+  atrMultiple: z.number(),
+  stopPrice: z.number().nullable(),
+  suggestedQuantity: z.number(),
+  byRisk: z.number(),
+  byPositionCap: z.number(),
+  byCash: z.number(),
+  equity: z.number(),
+  cashAvailable: z.number(),
+  freeSlots: z.number(),
+  estimatedValue: z.number().nullable(),
+  riskAmount: z.number().nullable(),
+  blockers: z.array(z.string()),
+  warnings: z.array(z.string()),
+});
+export type ManualBuyPreview = z.infer<typeof ManualBuyPreview>;

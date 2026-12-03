@@ -51,6 +51,7 @@ import {
   PaperAccountView,
   PaperLiveValuation,
   PaperOrder,
+  ManualBuyPreview,
   PaperOrders,
   PaperTrades,
   PaperSignalSnapshots,
@@ -1134,5 +1135,41 @@ export function useCloneAccount() {
       await qc.invalidateQueries({ queryKey: ["paper"] });
       await qc.invalidateQueries({ queryKey: ownerKey });
     },
+  });
+}
+
+// ---- Manual paper buys (ADR 0081): paper only, never a broker order ----
+
+/** What a manual paper BUY would be in one account: size, stop, fill date, blockers, warnings. */
+export function useManualBuyPreview(accountId: number | null, symbol: string) {
+  return useQuery({
+    queryKey: ["paper", "manual-buy", accountId, symbol] as const,
+    queryFn: ({ signal }) =>
+      getJson(
+        `${PAPER}/accounts/${String(accountId)}/manual-buy?symbol=${encodeURIComponent(symbol)}`,
+        ManualBuyPreview,
+        { signal },
+      ),
+    enabled: accountId !== null && symbol.length > 0,
+    staleTime: 0,
+    retry: false,
+  });
+}
+
+export function usePlaceManualBuy() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { accountId: number; symbol: string; quantity: number; limitPrice: number | null }) =>
+      getJson(`${PAPER}/accounts/${String(v.accountId)}/manual-buy`, PaperOrder, {
+        method: "POST",
+        contentType: "application/json",
+        body: JSON.stringify({
+          symbol: v.symbol,
+          quantity: v.quantity,
+          limitPrice: v.limitPrice,
+          note: null,
+        }),
+      }),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.paper }),
   });
 }
