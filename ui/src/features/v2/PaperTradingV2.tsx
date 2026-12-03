@@ -1,0 +1,502 @@
+import { getRouteApi, Link } from "@tanstack/react-router";
+import clsx from "clsx";
+import { useMemo, useState, type ReactNode } from "react";
+import {
+  useDecisionBrief,
+  usePaperAccount,
+  usePaperAccounts,
+  usePaperLiveValuation,
+  usePaperOrders,
+  usePaperPerformance,
+  usePaperTrades,
+} from "@/api/queries";
+import type { PaperAccount, PaperPerformance } from "@/api/schemas";
+import { formatInt, formatPrice } from "@/lib/format";
+import { ORDER_REASON, STATUS_TONE } from "@/lib/paper";
+import { label, screenTitle } from "@/lib/playbook";
+import { istDayMonth, istHm } from "@/lib/time";
+import { pickAccount } from "@/features/paper/account";
+import { AccountPicker } from "@/features/paper/AccountPicker";
+import { EquityVsNiftyChart } from "./EquityVsNiftyChart";
+import "./decision-desk-v2.css";
+import "./paper-trading-v2.css";
+
+const route = getRouteApi("/v2-layout/v2/paper");
+
+/** Whole rupees with the sign in front: "-₹611", "₹1,54,812". */
+const rupees = (n: number | null | undefined) =>
+  n === null || n === undefined ? "—" : `${n < 0 ? "-" : ""}₹${formatInt(Math.abs(Math.round(n)))}`;
+const pct = (n: number | null | undefined, digits = 2) =>
+  n === null || n === undefined ? "—" : `${n > 0 ? "+" : ""}${n.toFixed(digits)}%`;
+const tone = (n: number | null | undefined) =>
+  n === null || n === undefined || n === 0 ? undefined : n > 0 ? "dd-up" : "dd-down";
+
+const STATUS_LABEL: Record<PaperPerformance["criteria"][number]["status"], string> = {
+  MET: "met",
+  IN_PROGRESS: "in progress",
+  BEHIND: "behind",
+  NOT_MET: "not met",
+  NOT_MEASURED: "not measured",
+};
+
+const TABS = ["Holdings", "Closed trades", "Orders", "Rules"] as const;
+type Tab = (typeof TABS)[number];
+
+/**
+ * V2 Paper Trading (M2): how the paper account is doing against Nifty 50 and how far it is from its
+ * go-live criteria (ADR 0005, B-046). Every number comes from Java (`/performance`, `/decision-brief`);
+ * this screen only shows them. Decisions on proposals happen on the Decision Desk.
+ */
+export function PaperTradingV2() {
+  const search = route.useSearch();
+  const navigate = route.useNavigate();
+  const accounts = usePaperAccounts();
+  const account = pickAccount(accounts.data, search.account);
+  const view = usePaperAccount(account?.id);
+  const perf = usePaperPerformance(account?.id);
+  const [tab, setTab] = useState<Tab>("Holdings");
+
+  if (accounts.isPending) return <p className="dd-root dd-note">Loading paper accounts…</p>;
+  if (accounts.isError)
+    return (
+      <div className="dd-root">
+        <p className="dd-card dd-error" role="alert">
+          Paper accounts could not be loaded: {accounts.error.message}. The paper API runs only in the dev
+          profile.
+        </p>
+      </div>
+    );
+  if (!account)
+    return (
+      <div className="dd-root">
+        <h1 className="dd-title">Paper Trading</h1>
+        <p className="dd-card dd-note">
+          No paper account yet. An account needs its go-live criteria written first (ADR 0005); open one with
+          POST /api/v1/paper/accounts (dev profile).
+        </p>
+      </div>
+    );
+
+  const pending = view.data?.proposed.length ?? 0;
+  const p = perf.data;
+
+  return (
+    <div className="dd-root">
+      <header className="dd-header">
+        <div>
+          <h1 className="dd-title">Paper Trading</h1>
+          <p className="dd-note">
+            Paper only · no broker is connected · started {account.startedOn} with{" "}
+            {rupees(account.initialCapital)}
+          </p>
+        </div>
+        <div className="pt-header-actions">
+          <Link
+            to="/v2/decision-desk"
+            search={{ account: account.id }}
+            className={clsx("pt-desk-link", pending > 0 && "pt-desk-link-pending")}
+          >
+            {pending > 0 ? `${String(pending)} order(s) to decide` : "Decision Desk"}
+          </Link>
+          <AccountPicker
+            accounts={accounts.data}
+            current={account}
+            onSelect={(id) => void navigate({ search: { account: id } })}
+          />
+        </div>
+      </header>
+
+      {perf.isError && (
+        <p className="dd-card dd-error" role="alert">
+          Performance could not be loaded: {perf.error.message}
+        </p>
+      )}
+      {!p ? (
+        perf.isPending && <p className="dd-note">Loading performance…</p>
+      ) : (
+        <>
+          <Summary perf={p} account={account} positions={view.data?.positions.length} />
+          <div className="pt-grid">
+            <section className="dd-card" aria-label="Equity against Nifty 50">
+              <h2 className="dd-h2">
+                Equity vs Nifty 50{" "}
+                <span className="dd-muted">both start at 100 on {p.summary.startedOn}</span>
+              </h2>
+              <EquityVsNiftyChart
+                points={p.curve.map((c) => ({ date: c.date, account: c.accountIndex, nifty: c.niftyIndex }))}
+              />
+              <p className="pt-legend">
+                <span className="pt-key pt-key-account" /> account <span className="pt-key pt-key-nifty" />{" "}
+                Nifty 50 (closes, no dividends) · {formatInt(p.summary.sessions)} session(s) to{" "}
+                {p.summary.asOf}
+              </p>
+            </section>
+            <GoLive perf={p} />
+          </div>
+        </>
+      )}
+
+      <section className="dd-card" aria-label="Account details">
+        <div className="pt-tabs" role="tablist" aria-label="Account details">
+          {TABS.map((t) => (
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              aria-selected={tab === t}
+              className={clsx("pt-tab", tab === t && "pt-tab-active")}
+              onClick={() => {
+                setTab(t);
+              }}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
+        <div role="tabpanel" aria-label={tab}>
+          {tab === "Holdings" && <Holdings account={account} />}
+          {tab === "Closed trades" && <ClosedTrades accountId={account.id} perf={p} />}
+          {tab === "Orders" && <Orders accountId={account.id} />}
+          {tab === "Rules" && <Rules account={account} />}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function Summary({
+  perf,
+  account,
+  positions,
+}: {
+  perf: PaperPerformance;
+  account: PaperAccount;
+  positions: number | undefined;
+}) {
+  const s = perf.summary;
+  const invested = s.equity - account.cash;
+  return (
+    <section className="pt-kpis" aria-label="Account summary">
+      <Kpi label="Equity" value={rupees(s.equity)} sub={`at the ${s.asOf} close`} />
+      <Kpi
+        label="P&L since start"
+        value={rupees(s.pnl)}
+        sub={pct(s.returnPct)}
+        valueClass={tone(s.pnl)}
+        subClass={tone(s.returnPct)}
+      />
+      <Kpi
+        label="vs Nifty 50"
+        value={s.excessPct === null ? "—" : `${pct(s.excessPct)} pts`}
+        sub={`Nifty ${pct(s.niftyReturnPct)} same period`}
+        valueClass={tone(s.excessPct)}
+      />
+      <Kpi
+        label="Cash"
+        value={rupees(account.cash)}
+        sub={s.equity > 0 ? `${((invested / s.equity) * 100).toFixed(1)}% invested` : "—"}
+      />
+      <Kpi
+        label="Positions"
+        value={positions === undefined ? "—" : `${String(positions)} / ${String(account.maxPositions)}`}
+        sub="open / slots"
+      />
+      <Kpi
+        label="Drawdown"
+        value={pct(s.currentDrawdownPct)}
+        sub={`worst ${pct(s.maxDrawdownPct)}`}
+        valueClass={s.currentDrawdownPct < 0 ? "dd-down" : undefined}
+      />
+    </section>
+  );
+}
+
+function Kpi(props: { label: string; value: string; sub: string; valueClass?: string; subClass?: string }) {
+  return (
+    <div className="dd-card dd-total">
+      <span className="dd-label">{props.label}</span>
+      <b className={props.valueClass}>{props.value}</b>
+      <span className={clsx("dd-muted", props.subClass)}>{props.sub}</span>
+    </div>
+  );
+}
+
+function GoLive({ perf }: { perf: PaperPerformance }) {
+  return (
+    <section className="dd-card" aria-label="Go-live criteria">
+      <h2 className="dd-h2">
+        Go-live criteria{" "}
+        <span className={perf.eligible ? "dd-up" : "dd-muted"}>
+          {perf.eligible ? "all met: eligible for a go-live decision" : "not eligible yet"}
+        </span>
+      </h2>
+      <ol className="pt-criteria">
+        {perf.criteria.map((c) => (
+          <li key={c.id} aria-label={c.title}>
+            <div className="pt-criterion-head">
+              <span className="pt-criterion-title">{c.title}</span>
+              <span className={clsx("pt-status", `pt-status-${c.status.toLowerCase().replace("_", "-")}`)}>
+                {STATUS_LABEL[c.status]}
+              </span>
+            </div>
+            {c.progressPct !== null && (
+              <div
+                className={clsx("pt-bar", c.id === "drawdown" && "pt-bar-limit")}
+                role="progressbar"
+                aria-label={`${c.title} progress`}
+                aria-valuenow={c.progressPct}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              >
+                <span style={{ width: `${String(c.progressPct)}%` }} />
+              </div>
+            )}
+            <p className="dd-note">
+              {c.current} · target {c.target}
+            </p>
+          </li>
+        ))}
+      </ol>
+      <p className="dd-note">
+        Meeting every criterion makes the strategy eligible for a separate go-live decision (ADR 0005); it
+        never starts live trading. The drawdown bar shows how much of the allowed drawdown has been used.
+      </p>
+    </section>
+  );
+}
+
+function Holdings({ account }: { account: PaperAccount }) {
+  const brief = useDecisionBrief(account.id);
+  const live = usePaperLiveValuation(account.id);
+  const liveBySymbol = useMemo(
+    () =>
+      new Map(
+        (live.data?.holdings ?? []).filter((h) => h.freshness === "LIVE").map((h) => [h.symbol, h] as const),
+      ),
+    [live.data],
+  );
+  if (brief.isPending) return <p className="dd-note">Loading holdings…</p>;
+  if (brief.isError) return <p className="dd-error">Holdings could not be loaded: {brief.error.message}</p>;
+  const positions = brief.data.positions;
+  if (positions.length === 0) return <p className="dd-note">No open positions.</p>;
+  return (
+    <>
+      <table className="dd-table">
+        <thead>
+          <tr>
+            <th scope="col">Share</th>
+            <th scope="col">Qty</th>
+            <th scope="col">Entry</th>
+            <th scope="col">Price</th>
+            <th scope="col">Value</th>
+            <th scope="col">P&amp;L</th>
+            <th scope="col">Stop</th>
+            <th scope="col">To stop</th>
+            <th scope="col">Held</th>
+          </tr>
+        </thead>
+        <tbody>
+          {positions.map((p) => {
+            const tick = liveBySymbol.get(p.symbol);
+            const price = tick?.lastPrice ?? p.lastClose;
+            return (
+              <tr key={p.symbol}>
+                <th scope="row">
+                  <Link to="/v2/stocks/$symbol" params={{ symbol: p.symbol }} className="pt-symbol">
+                    {p.symbol}
+                  </Link>
+                  {p.exitProposed && <span className="dd-pill">exit proposed</span>}
+                </th>
+                <td>{formatInt(p.quantity)}</td>
+                <td>{formatPrice(p.entryPrice)}</td>
+                <td>
+                  {price === null ? "—" : formatPrice(price)}
+                  {tick && <span className="pt-live">live</span>}
+                </td>
+                <td>{rupees(tick?.marketValue ?? p.marketValue)}</td>
+                <td className={tone(tick?.unrealisedPnl ?? p.unrealisedPnl)}>
+                  {rupees(tick?.unrealisedPnl ?? p.unrealisedPnl)}
+                </td>
+                <td>{formatPrice(p.stopPrice)}</td>
+                <td
+                  className={clsx(
+                    p.distanceToStopPct !== null && p.distanceToStopPct < 3 && "dd-warn",
+                    p.distanceToStopPct !== null && p.distanceToStopPct <= 0 && "dd-down",
+                  )}
+                >
+                  {p.distanceToStopPct === null ? "—" : `${p.distanceToStopPct.toFixed(1)}%`}
+                </td>
+                <td>
+                  {formatInt(p.sessionsHeld)} / {formatInt(account.maxHoldSessions)}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="dd-note">
+        Prices are the last stored close ({brief.data.dataAsOf ?? "none"}) unless marked live (the optional
+        live feed). To stop uses the last close. P&amp;L is after entry costs.
+      </p>
+    </>
+  );
+}
+
+function ClosedTrades({ accountId, perf }: { accountId: number; perf: PaperPerformance | undefined }) {
+  const trades = usePaperTrades(accountId);
+  const t = perf?.trades;
+  return (
+    <div className="pt-stack">
+      {t && (
+        <div className="pt-stats" aria-label="Trade statistics">
+          <Stat label="Closed" value={formatInt(t.closed)} />
+          <Stat label="Win rate" value={t.winRatePct === null ? "—" : `${t.winRatePct.toFixed(1)}%`} />
+          <Stat label="Average win" value={rupees(t.averageWin)} />
+          <Stat label="Average loss" value={rupees(t.averageLoss)} />
+          <Stat label="Expectancy" value={rupees(t.expectancy)} />
+          <Stat label="Profit factor" value={t.profitFactor === null ? "—" : t.profitFactor.toFixed(2)} />
+          <Stat label="Net P&L" value={rupees(t.netPnl)} />
+          <Stat label="Costs paid" value={rupees(t.costs)} />
+        </div>
+      )}
+      {t && t.byExitReason.length > 0 && (
+        <p className="dd-note">
+          By exit:{" "}
+          {t.byExitReason
+            .map((r) => `${label(ORDER_REASON, r.reason)} ${String(r.trades)} (${rupees(r.netPnl)})`)
+            .join(" · ")}
+        </p>
+      )}
+      {trades.isPending ? (
+        <p className="dd-note">Loading trades…</p>
+      ) : trades.isError ? (
+        <p className="dd-error">Trades could not be loaded: {trades.error.message}</p>
+      ) : trades.data.length === 0 ? (
+        <p className="dd-note">
+          No closed trades yet. A trade closes when a stop or holding-limit exit fills.
+        </p>
+      ) : (
+        <table className="dd-table">
+          <thead>
+            <tr>
+              <th scope="col">Share</th>
+              <th scope="col">Qty</th>
+              <th scope="col">Entry</th>
+              <th scope="col">Exit</th>
+              <th scope="col">Reason</th>
+              <th scope="col">Held</th>
+              <th scope="col">Costs</th>
+              <th scope="col">Net P&amp;L</th>
+            </tr>
+          </thead>
+          <tbody>
+            {trades.data.map((tr) => (
+              <tr key={tr.id}>
+                <th scope="row">{tr.symbol}</th>
+                <td>{formatInt(tr.quantity)}</td>
+                <td>
+                  {formatPrice(tr.entryPrice)} <span className="dd-muted">{tr.entryDate}</span>
+                </td>
+                <td>
+                  {formatPrice(tr.exitPrice)} <span className="dd-muted">{tr.exitDate}</span>
+                </td>
+                <td>{label(ORDER_REASON, tr.exitReason)}</td>
+                <td>{formatInt(tr.sessionsHeld)}</td>
+                <td>{rupees(tr.costs)}</td>
+                <td className={tone(tr.netPnl)}>{rupees(tr.netPnl)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+function Stat({ label: name, value }: { label: string; value: string }) {
+  return (
+    <div className="pt-stat">
+      <span className="dd-label">{name}</span>
+      <b>{value}</b>
+    </div>
+  );
+}
+
+function Orders({ accountId }: { accountId: number }) {
+  const orders = usePaperOrders(accountId, 100);
+  if (orders.isPending) return <p className="dd-note">Loading orders…</p>;
+  if (orders.isError) return <p className="dd-error">Orders could not be loaded: {orders.error.message}</p>;
+  if (orders.data.length === 0) return <p className="dd-note">No orders yet.</p>;
+  return (
+    <table className="dd-table">
+      <thead>
+        <tr>
+          <th scope="col">Share</th>
+          <th scope="col">Side</th>
+          <th scope="col">Qty</th>
+          <th scope="col">Reason</th>
+          <th scope="col">Fill date</th>
+          <th scope="col">Status</th>
+          <th scope="col">Decided</th>
+          <th scope="col">Fill</th>
+        </tr>
+      </thead>
+      <tbody>
+        {orders.data.map((o) => (
+          <tr key={o.id}>
+            <th scope="row">{o.symbol}</th>
+            <td className={o.side === "BUY" ? "dd-up" : "dd-down"}>{o.side}</td>
+            <td>{formatInt(o.approvedQuantity ?? o.quantity)}</td>
+            <td>{label(ORDER_REASON, o.reason)}</td>
+            <td>{o.fillDate}</td>
+            <td>
+              <span className={clsx("pt-order-status", `pt-tone-${STATUS_TONE[o.status] || "n"}`)}>
+                {o.status.toLowerCase()}
+              </span>
+            </td>
+            <td>
+              {o.decidedAt
+                ? `${o.decidedBy ?? ""} ${istDayMonth(new Date(o.decidedAt))} ${istHm(new Date(o.decidedAt))}`
+                : "—"}
+            </td>
+            <td>{o.fillPrice === null ? "—" : formatPrice(o.fillPrice)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function Rules({ account: a }: { account: PaperAccount }) {
+  const rows: [string, ReactNode][] = [
+    ["Screen", screenTitle(a.screen)],
+    ["Capital", rupees(a.initialCapital)],
+    ["Positions", `up to ${String(a.maxPositions)}`],
+    ["Risk per trade", `${(a.riskPerTrade * 100).toFixed(2)}% of equity`],
+    ["Max position", `${(a.maxPosition * 100).toFixed(0)}% of equity`],
+    ["Stop", `${String(a.atrMultiple)} × ATR(14)`],
+    ["Holding limit", `${String(a.maxHoldSessions)} sessions`],
+    [
+      "Regime filter",
+      a.regimeFilter ? "on: buys only while Nifty 50 is above its 200-session average" : "off",
+    ],
+    ["Slippage", `${String(a.slippageBps)} bps`],
+    ["Started", a.startedOn],
+  ];
+  return (
+    <div className="pt-rules">
+      <dl aria-label="Account rules">
+        {rows.map(([k, v]) => (
+          <div key={k}>
+            <dt>{k}</dt>
+            <dd>{v}</dd>
+          </div>
+        ))}
+      </dl>
+      <section aria-label="Written go-live criteria">
+        <span className="dd-label">Go-live criteria as written</span>
+        <p className="dd-note pt-criteria-text">{a.goLiveCriteria ?? "None recorded."}</p>
+      </section>
+    </div>
+  );
+}

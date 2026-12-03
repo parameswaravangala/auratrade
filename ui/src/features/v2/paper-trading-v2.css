@@ -1,0 +1,226 @@
+/* V2 Paper Trading. Builds on the Decision Desk classes (dd-*) and the .v2-app tokens. */
+.pt-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.pt-desk-link {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--dd-border);
+  color: var(--text);
+  text-decoration: none;
+  font-size: 12px;
+}
+.pt-desk-link-pending {
+  border-color: var(--dd-amber);
+  color: var(--dd-amber);
+}
+.pt-kpis {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
+.pt-kpis b {
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.pt-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+.pt-grid > .dd-card {
+  grid-template-columns: minmax(0, 1fr);
+}
+.pt-chart {
+  height: 260px;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+.pt-legend {
+  color: var(--muted);
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.pt-key {
+  display: inline-block;
+  width: 14px;
+  height: 0;
+  border-top: 2px solid #19d27c;
+}
+.pt-key-nifty {
+  border-top: 2px dashed #8095c8;
+}
+.pt-criteria {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.pt-criterion-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.pt-criterion-title {
+  font-weight: 500;
+}
+.pt-status {
+  font-size: 10px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--dd-border);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.pt-status-met {
+  color: var(--dd-up);
+  border-color: color-mix(in srgb, var(--dd-up) 50%, transparent);
+}
+.pt-status-in-progress {
+  color: #59b7ff;
+  border-color: color-mix(in srgb, #59b7ff 50%, transparent);
+}
+.pt-status-behind {
+  color: var(--dd-amber);
+  border-color: color-mix(in srgb, var(--dd-amber) 50%, transparent);
+}
+.pt-status-not-met {
+  color: var(--dd-down);
+  border-color: color-mix(in srgb, var(--dd-down) 50%, transparent);
+}
+.pt-bar {
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(120, 160, 210, 0.15);
+  overflow: hidden;
+  margin-bottom: 4px;
+}
+.pt-bar span {
+  display: block;
+  height: 100%;
+  background: #59b7ff;
+}
+.pt-bar-limit span {
+  background: var(--dd-amber);
+}
+.pt-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+}
+.pt-tab {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  padding: 6px 12px;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+}
+.pt-tab-active {
+  color: var(--text);
+  border-bottom-color: #19d27c;
+}
+.pt-symbol {
+  color: var(--text);
+  text-decoration: none;
+}
+.pt-symbol:hover {
+  color: #59b7ff;
+}
+.pt-live {
+  margin-left: 4px;
+  font-size: 9px;
+  color: var(--dd-up);
+  text-transform: uppercase;
+}
+.pt-stack {
+  display: grid;
+  gap: 10px;
+}
+.pt-stats {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 8px;
+}
+.pt-stat {
+  display: grid;
+  gap: 2px;
+}
+.pt-stat b {
+  font-variant-numeric: tabular-nums;
+}
+.pt-order-status {
+  font-size: 11px;
+}
+.pt-tone-g {
+  color: var(--dd-up);
+}
+.pt-tone-r {
+  color: var(--dd-down);
+}
+.pt-tone-w {
+  color: var(--dd-amber);
+}
+.pt-tone-a,
+.pt-tone-b {
+  color: #59b7ff;
+}
+.pt-rules {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 16px;
+}
+.pt-rules dl {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+}
+.pt-rules dl > div {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: 8px;
+}
+.pt-rules dt {
+  color: var(--dim);
+}
+.pt-rules dd {
+  margin: 0;
+}
+.pt-criteria-text {
+  white-space: pre-line;
+  margin-top: 4px;
+}
+@media (max-width: 1200px) {
+  .pt-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .pt-grid,
+  .pt-rules {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pt-stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  .pt-kpis,
+  .pt-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dd-table {
+    display: block;
+    overflow-x: auto;
+  }
+}

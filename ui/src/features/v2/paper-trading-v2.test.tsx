@@ -1,0 +1,173 @@
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { describe, expect, it, vi } from "vitest";
+import type { DecisionBrief, PaperPerformance } from "@/api/schemas";
+import { renderApp } from "@/test/render";
+import { server } from "@/test/server";
+
+// Lightweight Charts draws on canvas, which jsdom lacks.
+vi.mock("./EquityVsNiftyChart", () => ({
+  EquityVsNiftyChart: ({ points }: { points: unknown[] }) => (
+    <div data-testid="equity-vs-nifty">{points.length} points</div>
+  ),
+}));
+
+// Synthetic symbols and values only (CLAUDE.md: fixtures are synthetic).
+const PERFORMANCE: PaperPerformance = {
+  accountId: 1,
+  summary: {
+    startedOn: "2026-11-20",
+    asOf: "2026-11-26",
+    sessions: 3,
+    initialCapital: 1000000,
+    equity: 1012345.5,
+    pnl: 12345.5,
+    returnPct: 1.23,
+    niftyReturnPct: -0.5,
+    excessPct: 1.73,
+    maxDrawdownPct: -1.2,
+    currentDrawdownPct: 0,
+  },
+  curve: [
+    { date: "2026-11-24", equity: 1001000, accountIndex: 100.1, niftyIndex: 100, positions: 1 },
+    { date: "2026-11-25", equity: 1004200, accountIndex: 100.42, niftyIndex: 99.8, positions: 2 },
+    { date: "2026-11-26", equity: 1012345.5, accountIndex: 101.23, niftyIndex: 99.5, positions: 2 },
+  ],
+  trades: {
+    closed: 2,
+    wins: 1,
+    losses: 1,
+    winRatePct: 50,
+    averageWin: 3000,
+    averageLoss: -1000,
+    expectancy: 1000,
+    profitFactor: 3,
+    netPnl: 2000,
+    costs: 120.5,
+    averageSessionsHeld: 6.5,
+    byExitReason: [
+      { reason: "STOP", trades: 1, netPnl: -1000 },
+      { reason: "TIME", trades: 1, netPnl: 3000 },
+    ],
+  },
+  criteria: [
+    {
+      id: "duration",
+      title: "Paper period",
+      target: "at least 12 months (until 2027-11-20)",
+      current: "6 days of 365",
+      progressPct: 1.64,
+      status: "IN_PROGRESS",
+    },
+    {
+      id: "beat-nifty",
+      title: "Beat Nifty 50 after costs",
+      target: "return above Nifty 50 over the same period",
+      current: "+1.23% vs Nifty -0.5% so far (+1.73 points)",
+      progressPct: null,
+      status: "IN_PROGRESS",
+    },
+    {
+      id: "backtest",
+      title: "Close to the backtest",
+      target: "paper results within reach of the backtest for the same period",
+      current: "not measured yet",
+      progressPct: null,
+      status: "NOT_MEASURED",
+    },
+  ],
+  eligible: false,
+};
+
+const BRIEF: DecisionBrief = {
+  accountId: 1,
+  accountName: "rs-paper",
+  dataAsOf: "2026-11-26",
+  fillDate: null,
+  decideBy: null,
+  cash: 812345.5,
+  equity: 1012345.5,
+  orders: [],
+  totals: {
+    buys: 0,
+    sells: 0,
+    buyValue: 0,
+    sellValue: 0,
+    estimatedCosts: 0,
+    riskAdded: 0,
+    riskAddedPctOfEquity: 0,
+    cashAfter: 812345.5,
+    investedPctAfter: 19.75,
+    positionsNow: 1,
+    positionsAfter: 1,
+    maxPositions: 10,
+  },
+  positions: [
+    {
+      symbol: "NOVA",
+      quantity: 40,
+      entryPrice: 120,
+      entryDate: "2026-11-21",
+      lastClose: 125,
+      lastSession: "2026-11-26",
+      marketValue: 5000,
+      unrealisedPnl: 187.6,
+      stopPrice: 99,
+      distanceToStopPct: 20.8,
+      sessionsHeld: 4,
+      exitProposed: false,
+    },
+  ],
+  warnings: [],
+};
+
+function withData() {
+  server.use(
+    http.get("*/api/v1/paper/accounts/:id/performance", () => HttpResponse.json(PERFORMANCE)),
+    http.get("*/api/v1/paper/accounts/:id/decision-brief", () => HttpResponse.json(BRIEF)),
+    http.get("*/api/v1/paper/accounts/:id/live-valuation", () => HttpResponse.json({}, { status: 503 })),
+  );
+}
+
+describe("Paper Trading (V2)", () => {
+  it("shows the account against Nifty and the go-live progress", async () => {
+    withData();
+    renderApp("/v2/paper");
+
+    const summary = await screen.findByRole("region", { name: "Account summary" });
+    expect(within(summary).getByText("₹12,346")).toBeInTheDocument();
+    expect(within(summary).getByText("+1.73% pts")).toBeInTheDocument();
+    expect(screen.getByTestId("equity-vs-nifty")).toHaveTextContent("3 points");
+
+    const goLive = screen.getByRole("region", { name: "Go-live criteria" });
+    expect(within(goLive).getByText("not eligible yet")).toBeInTheDocument();
+    const backtest = within(goLive).getByRole("listitem", { name: "Close to the backtest" });
+    expect(within(backtest).getByText("not measured")).toBeInTheDocument();
+    expect(within(goLive).getByRole("progressbar", { name: "Paper period progress" })).toHaveAttribute(
+      "aria-valuenow",
+      "1.64",
+    );
+
+    // Pending proposals link to the Decision Desk.
+    expect(await screen.findByRole("link", { name: /order\(s\) to decide/ })).toHaveAttribute(
+      "href",
+      "/v2/decision-desk?account=1",
+    );
+    expect(screen.getByRole("link", { name: /Paper Trading/ })).toHaveAttribute("href", "/v2/paper");
+  });
+
+  it("lists holdings with their distance to stop and switches to closed-trade statistics", async () => {
+    withData();
+    renderApp("/v2/paper");
+    const row = await screen.findByRole("row", { name: /NOVA/ });
+    expect(within(row).getByText("20.8%")).toBeInTheDocument();
+    expect(within(row).getByText("4 / 120")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("tab", { name: "Closed trades" }));
+    const stats = await screen.findByLabelText("Trade statistics");
+    expect(within(stats).getByText("50.0%")).toBeInTheDocument();
+    expect(within(stats).getByText("3.00")).toBeInTheDocument();
+    expect(screen.getByText(/Stop reached 1/)).toBeInTheDocument();
+  });
+});
