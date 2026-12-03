@@ -204,6 +204,20 @@ public class InstrumentRepository {
     return Map.copyOf(out);
   }
 
+  /** Index codes (for example NIFTY500) whose current snapshot lists this instrument, by ISIN. */
+  public List<String> indexMemberships(long instrumentId) {
+    return jdbc.sql(
+            """
+            select c.index_code from index_constituent c
+            join instrument i on i.isin = c.isin
+            where i.id = :id
+            order by c.index_code
+            """)
+        .param("id", instrumentId)
+        .query(String.class)
+        .list();
+  }
+
   public int nifty500ConstituentCount() {
     return jdbc.sql("select count(*) from index_constituent where index_code = 'NIFTY500'")
         .query(Integer.class)

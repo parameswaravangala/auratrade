@@ -40,7 +40,9 @@ public class OpportunityDiscoveryService {
   /** Share of scored shares, by 60-session relative strength, that earns the leadership tag. */
   static final double LEADER_FRACTION = 0.10;
 
-  private static final int LOOKBACK = 253;
+  /** Sessions of history read per share; the stock overview reads the same. */
+  static final int LOOKBACK = 253;
+
   private final CandleSeriesReader reader;
   private final MarketDataProvider provider;
   private final ScreenerService screener;

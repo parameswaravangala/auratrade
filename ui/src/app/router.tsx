@@ -14,6 +14,7 @@ import { DataCalendar } from "@/features/calendar/DataCalendar";
 import { StockScanner } from "@/features/scanner/StockScanner";
 import { OpportunityRadar } from "@/features/opportunities/OpportunityRadar";
 import { OpportunityRadar as OpportunityRadarV2 } from "@/features/v2/OpportunityRadarV2";
+import { StockDetailV2 } from "@/features/v2/StockDetailV2";
 import { StrategyGate } from "@/features/gates/StrategyGate";
 import { CommandCenter } from "@/features/command-center/CommandCenter";
 import { ComingSoon } from "@/features/coming/ComingSoon";
@@ -120,6 +121,12 @@ const v2OpportunitiesRoute = createRoute({
   component: OpportunityRadarV2,
 });
 
+const v2StockRoute = createRoute({
+  getParentRoute: () => v2LayoutRoute,
+  path: "/v2/stocks/$symbol",
+  component: StockDetailV2,
+});
+
 const scannerRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/scanner",
@@ -156,7 +163,7 @@ const aboutRoute = createRoute({ getParentRoute: () => rootRoute, path: "/about"
 const routeTree = rootRoute.addChildren([
   indexRoute,
   v2IndexRoute,
-  v2LayoutRoute.addChildren([v2DashboardRoute, intelligenceCenterRoute, v2OpportunitiesRoute]),
+  v2LayoutRoute.addChildren([v2DashboardRoute, intelligenceCenterRoute, v2OpportunitiesRoute, v2StockRoute]),
   legacyHomeRoute,
   opportunitiesRoute,
   dossierRoute,
