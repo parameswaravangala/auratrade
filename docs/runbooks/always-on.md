@@ -92,7 +92,11 @@ The Data Health screen in the UI shows the same job history.
 
 ## Backups and restore
 
-Dumps are `.\backups\auratrade-YYYY-MM-DD.dump` (custom format). Check the newest:
+Dumps are `.\backups\auratrade-YYYY-MM-DD.dump` (custom format). They leave out the data of the
+1-minute candle partitions (`candle_m1_*`) and of `candle_quality` (ADR 0076). After a restore,
+1-minute history is empty: load it again with
+`POST /dev/marketdata/backfills/intraday?interval=MINUTE_1&from=2022-01-01&to=<yesterday>` (about
+two days unattended). Live-feed bars of the restored days are lost. Check the newest:
 
 ```powershell
 docker compose logs --tail 5 backup

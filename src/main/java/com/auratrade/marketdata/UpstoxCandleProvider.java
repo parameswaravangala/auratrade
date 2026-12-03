@@ -70,15 +70,17 @@ final class UpstoxCandleProvider implements MarketDataProvider, SessionBarProvid
   private record Unit(String unit, int interval, Period maxSpan, LocalDate historyStart) {}
 
   /**
-   * Request spans stay a little inside the documented maxima ("1 decade", "1 month", "1 quarter")
-   * so that month lengths and leap years never push a request over.
+   * Request spans stay inside the documented maxima ("1 decade", "1 month", "1 quarter"). Days and
+   * hours keep a margin for leap years and month lengths. Minutes use a whole calendar month: a
+   * live call on 2026-12-03 returned full 31-day months (and a 32-day span) in one call, so a
+   * month-aligned backfill item costs one call (ADR 0076).
    */
   private static final Map<Interval, Unit> UNITS =
       Map.of(
           Interval.DAY, new Unit("days", 1, Period.ofYears(9), DAILY_HISTORY_START),
-          Interval.MINUTE_1, new Unit("minutes", 1, Period.ofDays(27), INTRADAY_HISTORY_START),
-          Interval.MINUTE_5, new Unit("minutes", 5, Period.ofDays(27), INTRADAY_HISTORY_START),
-          Interval.MINUTE_15, new Unit("minutes", 15, Period.ofDays(27), INTRADAY_HISTORY_START),
+          Interval.MINUTE_1, new Unit("minutes", 1, Period.ofMonths(1), INTRADAY_HISTORY_START),
+          Interval.MINUTE_5, new Unit("minutes", 5, Period.ofMonths(1), INTRADAY_HISTORY_START),
+          Interval.MINUTE_15, new Unit("minutes", 15, Period.ofMonths(1), INTRADAY_HISTORY_START),
           Interval.HOUR_1, new Unit("hours", 1, Period.ofDays(88), INTRADAY_HISTORY_START));
 
   private final RestClient http;

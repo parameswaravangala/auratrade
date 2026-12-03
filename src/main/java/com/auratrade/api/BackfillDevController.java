@@ -2,6 +2,7 @@ package com.auratrade.api;
 
 import com.auratrade.marketdata.BackfillService;
 import com.auratrade.marketdata.CalendarNotCoveredException;
+import com.auratrade.marketdata.Interval;
 import java.time.LocalDate;
 import java.util.List;
 import org.springframework.context.annotation.Profile;
@@ -39,6 +40,20 @@ class BackfillDevController {
       @RequestParam LocalDate to,
       @RequestParam(defaultValue = "EQ") List<String> series) {
     return backfills.create(from, to, series);
+  }
+
+  /**
+   * One request per calendar month, newest first (ADR 0076). For example
+   * ?interval=MINUTE_1&from=2022-01-01&to=2026-12-02&series=EQ.
+   */
+  @PostMapping("/intraday")
+  @ResponseStatus(HttpStatus.CREATED)
+  List<BackfillService.Status> createIntraday(
+      @RequestParam Interval interval,
+      @RequestParam LocalDate from,
+      @RequestParam LocalDate to,
+      @RequestParam(defaultValue = "EQ") List<String> series) {
+    return backfills.createIntraday(interval, from, to, series);
   }
 
   @GetMapping

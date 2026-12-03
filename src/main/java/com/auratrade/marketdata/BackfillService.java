@@ -66,6 +66,53 @@ public class BackfillService {
    * @throws IllegalArgumentException for a bad range, an open request, or an empty universe
    */
   public Status create(LocalDate from, LocalDate to, List<String> series) {
+    checkRange(from, to);
+    String source = ingestion.providerName();
+    refuseOpen(source, Interval.DAY);
+    List<CandleRepository.Target> universe = universe(series);
+    long id = createOne(source, Interval.DAY, from, to, series, universe);
+    return status(id).orElseThrow();
+  }
+
+  /**
+   * Creates an intraday backfill (ADR 0076) as one request per calendar month, newest month first,
+   * each with one item per share. A month is one provider call per share and one database
+   * partition, and a bad bar fails only that share's month. Requests run oldest id first, so the
+   * newest months land first; DAY requests (the EOD correction) always run before intraday ones.
+   *
+   * @return the created requests, newest month first
+   * @throws CalendarNotCoveredException if any year in the range is not covered
+   * @throws IllegalArgumentException for DAY, an interval the provider lacks, a bad range, an open
+   *     request for this interval, or an empty universe
+   */
+  public List<Status> createIntraday(
+      Interval interval, LocalDate from, LocalDate to, List<String> series) {
+    if (!interval.isIntraday()) {
+      throw new IllegalArgumentException("use create() for DAY backfills");
+    }
+    if (!ingestion.supports(interval)) {
+      throw new IllegalArgumentException(
+          ingestion.providerName() + " does not provide " + interval + " history");
+    }
+    checkRange(from, to);
+    String source = ingestion.providerName();
+    refuseOpen(source, interval);
+    List<CandleRepository.Target> universe = universe(series);
+    List<Status> created = new java.util.ArrayList<>();
+    for (LocalDate month = to.withDayOfMonth(1); !month.isBefore(from.withDayOfMonth(1)); ) {
+      LocalDate start = month.isBefore(from) ? from : month;
+      LocalDate end = month.plusMonths(1).minusDays(1);
+      if (end.isAfter(to)) {
+        end = to;
+      }
+      long id = createOne(source, interval, start, end, series, universe);
+      created.add(status(id).orElseThrow());
+      month = month.minusMonths(1);
+    }
+    return created;
+  }
+
+  private void checkRange(LocalDate from, LocalDate to) {
     if (to.isBefore(from)) {
       throw new IllegalArgumentException("to " + to + " is before from " + from);
     }
@@ -79,22 +126,38 @@ public class BackfillService {
         throw new CalendarNotCoveredException(y);
       }
     }
-    String source = ingestion.providerName();
+  }
+
+  private void refuseOpen(String source, Interval interval) {
     repository
-        .openRequest(source, Interval.DAY)
+        .openRequest(source, interval)
         .ifPresent(r -> {
           throw new IllegalArgumentException(
               "backfill #" + r.id() + " is still running; cancel it or wait");
         });
+  }
+
+  private List<CandleRepository.Target> universe(List<String> series) {
     List<CandleRepository.Target> universe = ingestion.universe(series, 0);
     if (universe.isEmpty()) {
       throw new IllegalArgumentException("no active shares in " + series + "; load instruments");
     }
+    return universe;
+  }
+
+  private long createOne(
+      String source,
+      Interval interval,
+      LocalDate from,
+      LocalDate to,
+      List<String> series,
+      List<CandleRepository.Target> universe) {
     long id =
         repository.createRequest(
-            source, Interval.DAY, from, to, String.join(",", series), universe, clock.instant());
-    log.info("Backfill #{} created: {} shares, {} to {}", id, universe.size(), from, to);
-    return status(id).orElseThrow();
+            source, interval, from, to, String.join(",", series), universe, clock.instant());
+    log.info(
+        "Backfill #{} created: {} {} shares, {} to {}", id, interval, universe.size(), from, to);
+    return id;
   }
 
   /** Works through up to {@code maxItems} pending items of the oldest open request. */

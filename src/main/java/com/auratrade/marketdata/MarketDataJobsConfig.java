@@ -104,10 +104,13 @@ class MarketDataJobsConfig {
     return new BackfillService(repository, ingestion, calendar, clock, maxAttempts);
   }
 
-  /** Default batch: 400 shares, about 7 minutes at the Upstox limit we use. */
+  /**
+   * Default batch: 800 items, about 15 minutes at the Upstox limit we use, so the 15-minute
+   * schedule uses the whole 30-minute allowance (ADR 0076).
+   */
   @Bean
   BackfillJob backfillJob(
-      BackfillService backfills, @Value("${auratrade.jobs.backfill.batch-size:400}") int batch) {
+      BackfillService backfills, @Value("${auratrade.jobs.backfill.batch-size:800}") int batch) {
     return new BackfillJob(backfills, batch);
   }
 
