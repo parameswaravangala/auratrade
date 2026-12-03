@@ -21,6 +21,13 @@ public interface Strategy {
   /** Stable id, lower-case words joined by hyphens, for example {@code momentum-breakout}. */
   String id();
 
+  /**
+   * Code version, for example {@code 1.1.0}. It labels every stored version, gate run and
+   * evaluation of this strategy, so a rule change that can alter results gets a new version or a
+   * new id.
+   */
+  String version();
+
   /** Human-readable name, for example "Momentum breakout". */
   String name();
 

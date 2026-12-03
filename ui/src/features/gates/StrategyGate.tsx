@@ -9,6 +9,7 @@ const GATE_STRATEGIES: { id: string; name: string }[] = [
   { id: "pullback-20ema", name: "20 EMA pullback" },
   { id: "relative-strength", name: "Relative strength" },
   { id: "high-52w-momentum", name: "52-week high momentum" },
+  { id: "relative-strength-v2", name: "Relative strength v2" },
 ];
 
 /** The pre-registered gate (ADR 0042). Each run replays the history, so it runs only on request. */

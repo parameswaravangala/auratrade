@@ -11,6 +11,7 @@ import com.auratrade.strategy.builtin.High52wMomentum;
 import com.auratrade.strategy.builtin.MomentumBreakout;
 import com.auratrade.strategy.builtin.Pullback20Ema;
 import com.auratrade.strategy.builtin.RelativeStrength;
+import com.auratrade.strategy.builtin.RelativeStrengthV2;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.DayOfWeek;
@@ -107,7 +108,11 @@ class StrategyReplayTest {
   }
 
   static Stream<Strategy> strategiesWithSignals() {
-    return Stream.of(new MomentumBreakout(), new RelativeStrength(), new High52wMomentum());
+    return Stream.of(
+        new MomentumBreakout(),
+        new RelativeStrength(),
+        new High52wMomentum(),
+        new RelativeStrengthV2());
   }
 
   /** Every signal setting of the strategy's gate grid, built as the gate builds them. */
@@ -118,7 +123,7 @@ class StrategyReplayTest {
     for (SignalKey key : keys) {
       Map<String, BigDecimal> values = new TreeMap<>();
       key.params().forEach((name, text) -> values.put(name, new BigDecimal(text)));
-      out.add(StrategyVersion.of(strategy, "1.1.0", values));
+      out.add(StrategyVersion.of(strategy, strategy.version(), values));
     }
     return out;
   }

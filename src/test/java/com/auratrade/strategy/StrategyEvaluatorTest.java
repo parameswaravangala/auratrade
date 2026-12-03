@@ -40,6 +40,11 @@ class StrategyEvaluatorTest {
     boolean returnPlan = true;
 
     @Override
+    public String version() {
+      return "1.0.0";
+    }
+
+    @Override
     public String id() {
       return "toy-strategy";
     }

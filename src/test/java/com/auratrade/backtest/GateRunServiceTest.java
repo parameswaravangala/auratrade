@@ -30,6 +30,24 @@ class GateRunServiceTest {
   }
 
   @Test
+  void relativeStrengthV2GridIsThePreRegisteredEightSettings() {
+    List<Setting> grid = GateGrids.forStrategy("relative-strength-v2");
+    assertThat(grid)
+        .extracting(Setting::id)
+        .containsExactlyInAnyOrder(
+            "stopAtrMultiple=2,regimeFilter=0,hold=60",
+            "stopAtrMultiple=2,regimeFilter=0,hold=120",
+            "stopAtrMultiple=2,regimeFilter=1,hold=60",
+            "stopAtrMultiple=2,regimeFilter=1,hold=120",
+            "stopAtrMultiple=3,regimeFilter=0,hold=60",
+            "stopAtrMultiple=3,regimeFilter=0,hold=120",
+            "stopAtrMultiple=3,regimeFilter=1,hold=60",
+            "stopAtrMultiple=3,regimeFilter=1,hold=120")
+        .contains(GateGrids.defaultSettingId("relative-strength-v2"));
+    assertThat(grid.stream().map(GateGrids::signalKey).distinct()).hasSize(4);
+  }
+
+  @Test
   void anUndeclaredStrategyHasNoGrid() {
     assertThatThrownBy(() -> GateGrids.forStrategy("no-such-strategy"))
         .isInstanceOf(IllegalArgumentException.class)

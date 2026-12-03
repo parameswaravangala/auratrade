@@ -92,6 +92,11 @@ public final class MomentumBreakout implements Strategy {
   }
 
   @Override
+  public String version() {
+    return "1.1.0";
+  }
+
+  @Override
   public String name() {
     return "Momentum breakout";
   }
