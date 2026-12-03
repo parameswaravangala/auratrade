@@ -40,7 +40,7 @@ class ScreenerDevController {
   }
 
   /**
-   * The move watch (ADR 0075): shares likely to move a lot next session, in either direction. Not a
+   * The move watch (ADR 0077): shares likely to move a lot next session, in either direction. Not a
    * screen and never a buy list. For example /dev/screener/movers?limit=20.
    */
   @GetMapping("/screener/movers")

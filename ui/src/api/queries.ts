@@ -673,7 +673,7 @@ export function useCopilotAsk() {
   });
 }
 
-/** The move watch (ADR 0075): end-of-day list of shares likely to move next session, either way. */
+/** The move watch (ADR 0077): end-of-day list of shares likely to move next session, either way. */
 export function useMoveWatch(limit = 20) {
   return useQuery({
     queryKey: ["screener", "movers", limit] as const,

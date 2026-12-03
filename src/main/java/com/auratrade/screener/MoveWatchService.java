@@ -23,7 +23,7 @@ import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 
 /**
- * The move watch (ADR 0075): the shares most likely to make a big move on the next session, in
+ * The move watch (ADR 0077): the shares most likely to make a big move on the next session, in
  * either direction. It ranks by 20-day volatility of daily returns, the most stable feature in the
  * 2026-12-03 study ({@code docs/research/2026-12-03-next-day-top-gainers.md}): the most volatile
  * tenth of shares was 2.8 times as likely as a random share to be a next-day top-10 gainer and 3.7

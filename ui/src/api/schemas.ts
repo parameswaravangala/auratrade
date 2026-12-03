@@ -1309,7 +1309,7 @@ export const CopilotAnswer = z.object({
 });
 export type CopilotAnswer = z.infer<typeof CopilotAnswer>;
 
-// ---- Move watch (ADR 0075): likely to move next session, in either direction. Not a buy list. ----
+// ---- Move watch (ADR 0077): likely to move next session, in either direction. Not a buy list. ----
 
 export const MoveNote = z.enum(["CLOSED_AT_HIGH_AFTER_RISE", "CLOSED_NEAR_LOW", "VOLUME_SPIKE"]);
 export type MoveNote = z.infer<typeof MoveNote>;

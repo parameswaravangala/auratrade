@@ -1,4 +1,4 @@
-# ADR 0075: Move watch (likely to move, no direction)
+# ADR 0077: Move watch (likely to move, no direction)
 
 - Status: Accepted (owner decision 2026-12-03)
 - Date: 2026-12-03

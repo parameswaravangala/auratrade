@@ -20,7 +20,7 @@ const NOTES: Record<MoveNote, { label: string; meaning: string }> = {
   },
 };
 
-/** The move watch (ADR 0075): likely to move a lot next session, in either direction. */
+/** The move watch (ADR 0077): likely to move a lot next session, in either direction. */
 export function MoveWatchPanel() {
   const { data, error, isPending, refetch } = useMoveWatch(20);
   return (
