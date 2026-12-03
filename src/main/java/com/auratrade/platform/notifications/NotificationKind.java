@@ -1,0 +1,17 @@
+package com.auratrade.platform.notifications;
+
+/** What a notification is about (ADR 0079). */
+public enum NotificationKind {
+  /** The owner turned the platform autonomy switch off; account switches were turned off. */
+  PLATFORM_AUTONOMY_OFF,
+  /** The owner turned the platform autonomy switch on; holders may turn their accounts on. */
+  PLATFORM_AUTONOMY_ON,
+  /** An account was assigned to this user. */
+  ACCOUNT_ASSIGNED,
+  /** The owner paused an account. */
+  ACCOUNT_PAUSED,
+  /** The owner closed or started closing an account. */
+  ACCOUNT_CLOSED,
+  /** A new strategy version is available for an account. */
+  STRATEGY_VERSION_AVAILABLE
+}

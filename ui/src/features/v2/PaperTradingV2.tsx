@@ -1,3 +1,5 @@
+import { AccountAutonomyToggle } from "./AccountAutonomyToggle";
+import "./owner-console-v2.css";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useMemo, useState, type ReactNode } from "react";
@@ -94,6 +96,7 @@ export function PaperTradingV2() {
           </p>
         </div>
         <div className="pt-header-actions">
+          <AccountAutonomyToggle accountId={account.id} />
           <Link
             to="/v2/decision-desk"
             search={{ account: account.id }}

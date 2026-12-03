@@ -29,6 +29,11 @@ export const handlers = [
       mustChangePassword: false,
     }),
   ),
+  http.get("*/api/v1/notifications", () => HttpResponse.json({ unread: 0, items: [] })),
+  http.get("*/api/v1/paper/accounts/:id/autonomy", () =>
+    HttpResponse.json({ platformEnabled: false, accountEnabled: false, autonomous: false }),
+  ),
+  http.get("*/api/v1/owner/users", () => HttpResponse.json([])),
   http.get("*/api/v1/auth/csrf", () =>
     HttpResponse.json(
       { headerName: "X-XSRF-TOKEN", cookieName: "XSRF-TOKEN" },

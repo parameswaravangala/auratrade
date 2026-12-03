@@ -1443,6 +1443,9 @@ export const OwnerAccountRow = z.object({
   watchlist: z.number().int(),
   autonomySwitch: z.boolean(),
   autonomous: z.boolean(),
+  // ADR 0079: who holds the account; null means the platform (owners).
+  holderUserId: z.number().int().nullable(),
+  holderUsername: z.string().nullable(),
 });
 export type OwnerAccountRow = z.infer<typeof OwnerAccountRow>;
 
@@ -1618,3 +1621,54 @@ export const Me = z.object({
   mustChangePassword: z.boolean(),
 });
 export type Me = z.infer<typeof Me>;
+
+// ---- Users, holders and notifications (ADR 0079 slice 2) ----
+
+/** com.auratrade.api.OwnerUsersController.UserRow */
+export const OwnerUser = z.object({
+  id: z.number().int(),
+  username: z.string(),
+  displayName: z.string(),
+  role: Role,
+  active: z.boolean(),
+  mustChangePassword: z.boolean(),
+  lockedUntil: z.string().nullable(),
+  lastSignInAt: z.string().nullable(),
+  createdAt: z.string(),
+  createdBy: z.string(),
+  accounts: z.array(z.number().int()),
+});
+export type OwnerUser = z.infer<typeof OwnerUser>;
+export const OwnerUsers = z.array(OwnerUser);
+
+/** A user with a one-time password, shown once. */
+export const UserWithPassword = z.object({ user: OwnerUser, oneTimePassword: z.string() });
+export type UserWithPassword = z.infer<typeof UserWithPassword>;
+
+export const NotificationKind = z.enum([
+  "PLATFORM_AUTONOMY_OFF",
+  "PLATFORM_AUTONOMY_ON",
+  "ACCOUNT_ASSIGNED",
+  "ACCOUNT_PAUSED",
+  "ACCOUNT_CLOSED",
+  "STRATEGY_VERSION_AVAILABLE",
+]);
+export const UserNotification = z.object({
+  id: z.number().int(),
+  kind: z.string(),
+  message: z.string(),
+  link: z.string().nullable(),
+  createdAt: z.string(),
+  readAt: z.string().nullable(),
+});
+export type UserNotification = z.infer<typeof UserNotification>;
+export const Inbox = z.object({ unread: z.number().int(), items: z.array(UserNotification) });
+export type Inbox = z.infer<typeof Inbox>;
+
+/** One account's autonomy as its holder sees it. */
+export const AccountAutonomy = z.object({
+  platformEnabled: z.boolean(),
+  accountEnabled: z.boolean(),
+  autonomous: z.boolean(),
+});
+export type AccountAutonomy = z.infer<typeof AccountAutonomy>;

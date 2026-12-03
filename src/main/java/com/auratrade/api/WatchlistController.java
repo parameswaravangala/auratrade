@@ -1,8 +1,8 @@
 package com.auratrade.api;
 
+import com.auratrade.paperbroker.AccountAccess;
 import com.auratrade.watchlist.WatchlistService;
 import com.auratrade.watchlist.WatchlistView;
-import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -16,36 +16,40 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Each paper account's watchlist (ADR 0075). Dev profile only until authentication exists, like the
- * rest of the paper API.
+ * Each paper account's watchlist (ADR 0075), behind {@link AccountAccess} like the rest of the
+ * paper API (ADR 0079).
  */
 @RestController
-@Profile("dev")
 @RequestMapping("/api/v1/paper/accounts/{accountId}/watchlist")
 class WatchlistController {
 
   private final WatchlistService watchlists;
+  private final AccountAccess access;
 
-  WatchlistController(WatchlistService watchlists) {
+  WatchlistController(WatchlistService watchlists, AccountAccess access) {
     this.watchlists = watchlists;
+    this.access = access;
   }
 
   record AddItem(String symbol, WatchlistService.Source from, String note) {}
 
   @GetMapping
   WatchlistService.View view(@PathVariable long accountId) {
+    access.require(accountId, AccountAccess.Action.VIEW);
     return watchlists.view(accountId);
   }
 
   @PostMapping("/items")
   @ResponseStatus(HttpStatus.CREATED)
   WatchlistView.Row add(@PathVariable long accountId, @RequestBody AddItem body) {
+    access.require(accountId, AccountAccess.Action.EDIT);
     return watchlists.add(accountId, body.symbol(), body.from(), body.note());
   }
 
   @DeleteMapping("/items/{instrumentId}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   void remove(@PathVariable long accountId, @PathVariable long instrumentId) {
+    access.require(accountId, AccountAccess.Action.EDIT);
     if (!watchlists.remove(accountId, instrumentId)) {
       throw new NotListed();
     }

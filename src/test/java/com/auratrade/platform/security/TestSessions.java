@@ -53,6 +53,13 @@ public final class TestSessions {
       return post(path, "application/json", json, true);
     }
 
+    public HttpResponse<String> delete(String path) throws Exception {
+      get("/api/v1/auth/csrf");
+      return http.send(
+          HttpRequest.newBuilder(uri(path)).DELETE().header("X-XSRF-TOKEN", xsrf()).build(),
+          HttpResponse.BodyHandlers.ofString());
+    }
+
     /** POST with JSON but no CSRF token, to prove it is required. */
     public HttpResponse<String> postJsonWithoutCsrf(String path, String json) throws Exception {
       return post(path, "application/json", json, false);

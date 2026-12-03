@@ -27,6 +27,23 @@ import org.springframework.security.web.authentication.logout.HttpStatusReturnin
 @Configuration(proxyBeanMethods = false)
 class SecurityConfig {
 
+  private static final String OWNER = Role.OWNER.name();
+
+  /** Read-only market research under /dev that every signed-in user may call (GET only). */
+  static final String[] RESEARCH_READS = {
+    "/dev/discovery",
+    "/dev/discovery/**",
+    "/dev/screener/**",
+    "/dev/stocks/**",
+    "/dev/selection",
+    "/dev/selection/**",
+    "/dev/strategies/**",
+    "/dev/backtest/**",
+    "/dev/marketdata/candles",
+    "/dev/marketdata/resolve",
+    "/dev/marketdata/instruments/**"
+  };
+
   static final String SIGN_IN_FAILED =
       "Sign-in failed. Check the username and password. After 5 failed attempts in a row a"
           + " username is locked for 15 minutes.";
@@ -81,7 +98,23 @@ class SecurityConfig {
                   .requestMatchers("/error")
                   .permitAll()
                   .requestMatchers("/api/v1/owner/**")
-                  .hasRole(Role.OWNER.name())
+                  .hasRole(OWNER)
+                  // Only the owner opens accounts or replays a session by hand (ADR 0079).
+                  .requestMatchers(HttpMethod.POST, "/api/v1/paper/accounts")
+                  .hasRole(OWNER)
+                  .requestMatchers("/api/v1/paper/accounts/*/process")
+                  .hasRole(OWNER)
+                  // Cross-account results (strategy health and the copilot's fact sheet list every
+                  // paper account) stay with the owner until they are filtered per user.
+                  .requestMatchers("/api/v1/strategies/health", "/api/v1/copilot/**")
+                  .hasRole(OWNER)
+                  // Market research reads are for every signed-in user ...
+                  .requestMatchers(HttpMethod.GET, RESEARCH_READS)
+                  .authenticated()
+                  // ... every other dev tool (jobs, backfills, LLM, diagnostics, writes) is the
+                  // owner's.
+                  .requestMatchers("/dev/**")
+                  .hasRole(OWNER)
                   .anyRequest()
                   .authenticated())
           .formLogin(f ->

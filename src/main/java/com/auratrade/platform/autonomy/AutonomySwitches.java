@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -23,12 +24,19 @@ public class AutonomySwitches {
 
   private final JdbcClient jdbc;
   private final TransactionTemplate tx;
-  private final Clock clock;
 
-  public AutonomySwitches(JdbcClient jdbc, TransactionTemplate tx, Clock clock) {
+  /** Recorded as the note on account switches the platform switch turned off. */
+  public static final String PLATFORM_OFF = "platform switch off";
+
+  private final Clock clock;
+  private final ApplicationEventPublisher events;
+
+  public AutonomySwitches(
+      JdbcClient jdbc, TransactionTemplate tx, Clock clock, ApplicationEventPublisher events) {
     this.jdbc = jdbc;
     this.tx = tx;
     this.clock = clock;
+    this.events = events;
   }
 
   public Switch master() {
@@ -64,6 +72,12 @@ public class AutonomySwitches {
         .single();
   }
 
+  /**
+   * Turns the platform switch on or off (ADR 0079). Off turns every account switch off too (each
+   * change recorded, reason "platform switch off") and locks them until it is on again. On turns no
+   * account on: each holder decides. Listeners of {@link PlatformAutonomyChanged} run in the same
+   * transaction.
+   */
   public Switch setMaster(boolean enabled, String by, String note) {
     String who = who(by);
     Instant now = clock.instant();
@@ -77,6 +91,25 @@ public class AutonomySwitches {
           .param("note", clean(note))
           .update();
       event(null, enabled, now, who, note);
+      List<Long> turnedOff = List.of();
+      if (!enabled) {
+        turnedOff =
+            jdbc.sql(
+                    """
+                    update paper_account_autonomy set enabled = false, changed_at = :t,
+                           changed_by = :by, note = :note
+                     where enabled returning account_id
+                    """)
+                .param("t", Timestamp.from(now))
+                .param("by", who)
+                .param("note", PLATFORM_OFF)
+                .query(Long.class)
+                .list();
+        for (Long id : turnedOff) {
+          event(id, false, now, who, PLATFORM_OFF);
+        }
+      }
+      events.publishEvent(new PlatformAutonomyChanged(enabled, who, turnedOff));
     });
     return master();
   }
@@ -94,6 +127,11 @@ public class AutonomySwitches {
             .single();
     if (exists == 0) {
       throw new IllegalArgumentException("no paper account has the id " + accountId);
+    }
+    if (enabled && !master().enabled()) {
+      throw new IllegalStateException(
+          "The platform autonomy switch is off, so account switches are locked off. Ask the owner"
+              + " to turn it on first.");
     }
     tx.executeWithoutResult(s -> {
       jdbc.sql(

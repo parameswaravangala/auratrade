@@ -13,7 +13,12 @@ import {
 import { z } from "zod";
 import { getJson, signIn } from "./client";
 import {
+  AccountAutonomy,
   AutonomyEvents,
+  Inbox,
+  OwnerUser,
+  OwnerUsers,
+  UserWithPassword,
   Me,
   AutonomySwitch,
   Candles,
@@ -898,5 +903,106 @@ export function useChangePassword() {
         body: JSON.stringify(v),
       }),
     onSuccess: () => qc.invalidateQueries({ queryKey: authKeys.me }),
+  });
+}
+
+// ---- Users, holders and notifications (ADR 0079 slice 2) ----
+
+export function useOwnerUsers() {
+  return useQuery({
+    queryKey: [...ownerKey, "users"],
+    queryFn: ({ signal }) => getJson(`${OWNER}/users`, OwnerUsers, { signal }),
+  });
+}
+
+const postJson = <S extends z.ZodType>(path: string, schema: S, body: unknown) =>
+  getJson(path, schema, { method: "POST", body: JSON.stringify(body), contentType: "application/json" });
+
+/** Creates a user; the response carries the one-time password, shown once. */
+export function useCreateUser() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { username: string; displayName: string; role: "OWNER" | "ACCOUNT_USER" }) =>
+      postJson(`${OWNER}/users`, UserWithPassword, v),
+    retry: false,
+    onSettled: () => qc.invalidateQueries({ queryKey: ownerKey }),
+  });
+}
+
+export function useResetPassword() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (userId: number) =>
+      postJson(`${OWNER}/users/${String(userId)}/password-reset`, UserWithPassword, {}),
+    retry: false,
+    onSettled: () => qc.invalidateQueries({ queryKey: ownerKey }),
+  });
+}
+
+export function useSetUserActive() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { userId: number; active: boolean }) =>
+      postJson(`${OWNER}/users/${String(v.userId)}/status`, OwnerUser, { active: v.active }),
+    retry: false,
+    onSettled: () => qc.invalidateQueries({ queryKey: ownerKey }),
+  });
+}
+
+/** Assigns an account to a user, or back to the platform with userId null. */
+export function useSetHolder() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { accountId: number; userId: number | null }) =>
+      postJson(`${OWNER}/accounts/${String(v.accountId)}/holder`, z.unknown(), { userId: v.userId }),
+    retry: false,
+    onSettled: () => qc.invalidateQueries({ queryKey: ownerKey }),
+  });
+}
+
+export const notificationsKey = ["notifications"] as const;
+
+export function useNotifications() {
+  return useQuery({
+    queryKey: notificationsKey,
+    queryFn: ({ signal }) => getJson("/api/v1/notifications", Inbox, { signal }),
+    refetchInterval: 60_000,
+  });
+}
+
+export function useMarkNotificationsRead() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id?: number) =>
+      postJson(
+        id === undefined ? "/api/v1/notifications/read-all" : `/api/v1/notifications/${String(id)}/read`,
+        z.unknown(),
+        {},
+      ),
+    onSettled: () => qc.invalidateQueries({ queryKey: notificationsKey }),
+  });
+}
+
+export function useAccountAutonomy(accountId: number | undefined) {
+  return useQuery({
+    queryKey: ["paper", "autonomy", accountId],
+    queryFn: ({ signal }) =>
+      getJson(`/api/v1/paper/accounts/${String(accountId)}/autonomy`, AccountAutonomy, { signal }),
+    enabled: accountId !== undefined,
+  });
+}
+
+export function useSetAccountAutonomy() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { accountId: number; enabled: boolean }) =>
+      postJson(`/api/v1/paper/accounts/${String(v.accountId)}/autonomy`, AccountAutonomy, {
+        enabled: v.enabled,
+      }),
+    retry: false,
+    onSettled: async () => {
+      await qc.invalidateQueries({ queryKey: ["paper", "autonomy"] });
+      await qc.invalidateQueries({ queryKey: ownerKey });
+    },
   });
 }
