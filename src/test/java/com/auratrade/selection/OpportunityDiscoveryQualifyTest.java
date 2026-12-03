@@ -57,9 +57,45 @@ class OpportunityDiscoveryQualifyTest {
         .containsExactly("Z", "A", "B");
   }
 
+  @Test
+  void rankingKeepsEveryScoredShareBestFirstWithCrossSectionalTags() {
+    var weak = result("WEAK", "20", null, List.of());
+    var leader = result("LEADER", "50", "0.30", List.of());
+    var top = result("TOP", "90", "0.01", List.of("volume-expansion"));
+
+    var ranked = OpportunityDiscoveryService.rankAll(List.of(weak, leader, top));
+
+    assertThat(ranked)
+        .extracting(DiscoveryScorer.Result::symbol)
+        .containsExactly("TOP", "LEADER", "WEAK");
+    assertThat(ranked.get(1).strategyPatterns()).containsExactly("relative-strength-leadership");
+  }
+
+  @Test
+  void aStoredRankingQualifiesLikeALivePass() {
+    var ranking =
+        new OpportunityDiscoveryService.Ranking(
+            java.time.LocalDate.parse("2026-12-02"),
+            "test",
+            3,
+            java.util.Map.of("STALE", 1),
+            OpportunityDiscoveryService.rankAll(
+                List.of(
+                    result("A", "70", null, List.of("volume-expansion")),
+                    result("B", "65", null, List.of("volume-expansion")),
+                    result("C", "40", null, List.of("volume-expansion")))));
+
+    var run = ranking.qualify(MIN, 1);
+
+    assertThat(run.scored()).isEqualTo(3);
+    assertThat(run.discovered()).isEqualTo(2);
+    assertThat(run.candidates()).extracting(DiscoveryScorer.Result::symbol).containsExactly("A");
+  }
+
   private static DiscoveryScorer.Result result(
       String symbol, String score, String relativeStrength, List<String> patterns) {
     return new DiscoveryScorer.Result(
+        symbol.hashCode(),
         symbol,
         symbol,
         new BigDecimal(score),

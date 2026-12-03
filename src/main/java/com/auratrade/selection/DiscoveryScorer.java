@@ -66,6 +66,7 @@ public final class DiscoveryScorer {
   public record Factor(String id, BigDecimal score, BigDecimal weight, String evidence) {}
 
   public record Result(
+      long instrumentId,
       String symbol,
       String name,
       BigDecimal discoveryScore,
@@ -90,6 +91,7 @@ public final class DiscoveryScorer {
     List<String> patterns = new ArrayList<>(r.strategyPatterns());
     patterns.add(pattern);
     return new Result(
+        r.instrumentId(),
         r.symbol(),
         r.name(),
         r.discoveryScore(),
@@ -214,6 +216,7 @@ public final class DiscoveryScorer {
             "sector-relative-strength");
     return Optional.of(
         new Result(
+            share.instrumentId(),
             share.symbol(),
             share.name(),
             total,
