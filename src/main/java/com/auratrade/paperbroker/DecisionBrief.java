@@ -19,10 +19,11 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * The morning decision brief for one paper account (B-045, B-052): what the proposed batch does to
- * the account if every order is approved, which orders are large against the share's recent traded
- * value, and how far each holding is from its stop. Estimates use the signal-day close; the fill is
- * at the next open, so real values differ. Pure and I/O-free: code computes, a person decides.
+ * The morning decision brief for one paper account (B-045, B-052): what the next fills do to the
+ * account, counting orders already approved and assuming every proposal is approved too, which
+ * orders are large against the share's recent traded value, and how far each holding is from its
+ * stop. Estimates use the signal-day close; the fill is at the next open, so real values differ.
+ * Pure and I/O-free: code computes, a person decides.
  */
 public final class DecisionBrief {
 
@@ -60,7 +61,9 @@ public final class DecisionBrief {
       BigDecimal avgTradedValue,
       BigDecimal pctOfTradedValue,
       boolean large,
-      Instant decideBy) {}
+      Instant decideBy,
+      /** PROPOSED (waiting for a decision) or APPROVED (decided, waiting to fill). */
+      String status) {}
 
   public record PositionLine(
       String symbol,
@@ -77,6 +80,8 @@ public final class DecisionBrief {
       boolean exitProposed) {}
 
   public record Totals(
+      /** Orders already approved and waiting to fill; they are part of every total below. */
+      int approved,
       int buys,
       int sells,
       BigDecimal buyValue,
@@ -127,14 +132,14 @@ public final class DecisionBrief {
   /**
    * Builds the brief.
    *
-   * @param proposed the account's PROPOSED orders
+   * @param orders the account's PROPOSED and APPROVED orders (approved ones have not filled yet)
    * @param market per instrument id; a missing entry means no stored bars
    * @param dataAsOf the latest stored daily session, or null
    */
   public static Brief compute(
       Account account,
       List<Position> positions,
-      List<Order> proposed,
+      List<Order> orders,
       Map<Long, Market> market,
       CostModel costs,
       LocalDate dataAsOf) {
@@ -143,7 +148,7 @@ public final class DecisionBrief {
     // Equity at the last close; a holding without a close is valued at its entry and reported.
     BigDecimal holdings = BigDecimal.ZERO;
     Set<Long> exiting = new HashSet<>();
-    for (Order o : proposed) {
+    for (Order o : orders) {
       if (o.side().equals("SELL")) {
         exiting.add(o.instrumentId());
       }
@@ -204,7 +209,7 @@ public final class DecisionBrief {
     Set<Long> bought = new HashSet<>();
     LocalDate fillDate = null;
     Instant decideBy = null;
-    for (Order o : proposed) {
+    for (Order o : orders) {
       Market m = market.getOrDefault(o.instrumentId(), Market.NONE);
       long qty = o.quantityToTrade();
       BigDecimal price = o.referencePrice() != null ? o.referencePrice() : m.lastClose();
@@ -264,7 +269,10 @@ public final class DecisionBrief {
       if (fillDate == null || o.fillDate().isBefore(fillDate)) {
         fillDate = o.fillDate();
       }
-      if (o.decideBy() != null && (decideBy == null || o.decideBy().isBefore(decideBy))) {
+      // The deadline is for orders still waiting for a decision.
+      if (o.status().equals("PROPOSED")
+          && o.decideBy() != null
+          && (decideBy == null || o.decideBy().isBefore(decideBy))) {
         decideBy = o.decideBy();
       }
       orderLines.add(
@@ -283,7 +291,8 @@ public final class DecisionBrief {
               m.avgTradedValue(),
               share == null ? null : share.multiply(HUNDRED).setScale(2, RoundingMode.HALF_UP),
               large,
-              o.decideBy()));
+              o.decideBy(),
+              o.status()));
     }
 
     BigDecimal cashAfter = account.cash().subtract(buyValue).add(sellValue).subtract(costTotal);
@@ -318,8 +327,9 @@ public final class DecisionBrief {
 
     Totals totals =
         new Totals(
+            (int) orders.stream().filter(o -> o.status().equals("APPROVED")).count(),
             buys,
-            proposed.size() - buys,
+            orders.size() - buys,
             money(buyValue),
             money(sellValue),
             money(costTotal),

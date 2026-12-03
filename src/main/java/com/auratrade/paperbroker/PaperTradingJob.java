@@ -2,6 +2,7 @@ package com.auratrade.paperbroker;
 
 import com.auratrade.marketdata.EodCandleJob;
 import com.auratrade.marketdata.TradingCalendar;
+import com.auratrade.platform.autonomy.AutonomySwitches;
 import com.auratrade.platform.jobs.JobRunRepository;
 import com.auratrade.platform.jobs.ScheduledJob;
 import java.time.LocalDate;
@@ -22,11 +23,17 @@ public class PaperTradingJob implements ScheduledJob {
   private final PaperTradingService paper;
   private final TradingCalendar calendar;
   private final JobRunRepository runs;
+  private final AutonomySwitches autonomy;
 
-  PaperTradingJob(PaperTradingService paper, TradingCalendar calendar, JobRunRepository runs) {
+  PaperTradingJob(
+      PaperTradingService paper,
+      TradingCalendar calendar,
+      JobRunRepository runs,
+      AutonomySwitches autonomy) {
     this.paper = paper;
     this.calendar = calendar;
     this.runs = runs;
+    this.autonomy = autonomy;
   }
 
   @Override
@@ -56,11 +63,14 @@ public class PaperTradingJob implements ScheduledJob {
     for (LocalDate d : days) {
       for (var account : paper.due(d)) {
         var r = paper.process(account.id(), d);
+        // ADR 0076: an autonomous account approves its own proposals, inside the usual window.
+        int autoApproved =
+            autonomy.isAutonomous(account.id()) ? paper.autoApprove(account.id()) : -1;
         ok++;
         detail.append(
             String.format(
                 "%s #%d: %d filled, %d unfilled, %d expired, %d exits and %d entries proposed,"
-                    + " %d possible corporate actions to review%s. ",
+                    + " %d possible corporate actions to review%s%s. ",
                 d,
                 r.accountId(),
                 r.filled(),
@@ -69,6 +79,7 @@ public class PaperTradingJob implements ScheduledJob {
                 r.exitsProposed(),
                 r.entriesProposed(),
                 r.reviewsOpened(),
+                autoApproved < 0 ? "" : ", " + autoApproved + " approved automatically",
                 r.note() == null ? "" : " (" + r.note() + ")"));
       }
     }

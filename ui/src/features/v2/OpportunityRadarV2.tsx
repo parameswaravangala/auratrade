@@ -4,6 +4,7 @@ import { Activity, ChevronRight, Filter, Radar, RefreshCw, Target, Zap } from "l
 import { useDiscovery, useIntradayOpportunities, useSelection } from "@/api/queries";
 import type { DiscoveryView, IntradayOpportunity } from "@/api/schemas";
 import { istHm } from "@/lib/time";
+import { WatchlistToggle } from "./WatchlistToggle";
 import "./opportunity-radar-v2.css";
 import { PATTERNS, num, patternLabel, pct } from "./patterns";
 import { placeLabels, spreadBubbles, type LabelSide } from "./radar-labels";
@@ -694,6 +695,9 @@ function CandidateDetail({
         {c.unavailableFactors.length > 0 && (
           <small className="or-panel-note">Not available: {c.unavailableFactors.join(", ")}</small>
         )}
+      </div>
+      <div className="wl-panel-actions">
+        <WatchlistToggle symbol={c.symbol} from="RADAR" />
       </div>
       <Link className="or-analysis" to="/v2/stocks/$symbol" params={{ symbol: c.symbol }}>
         Open stock detail <span>→</span>

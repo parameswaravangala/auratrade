@@ -1,0 +1,250 @@
+import { Link } from "@tanstack/react-router";
+import clsx from "clsx";
+import { useState } from "react";
+import { useAutonomyEvents, useOwnerConsole, useSetAutonomy } from "@/api/queries";
+import type { AutonomyEvent, OwnerAccountRow, OwnerConsole } from "@/api/schemas";
+import { formatInt, formatPrice, formatSigned } from "@/lib/format";
+import { istDayMonth, istHm } from "@/lib/time";
+import "./decision-desk-v2.css";
+import "./owner-console-v2.css";
+
+/**
+ * The owner's console (ADR 0076): every paper account at a glance, the master autonomy switch and
+ * one switch per account. An account trades on its own only while both are on.
+ */
+export function OwnerConsoleV2() {
+  const console_ = useOwnerConsole();
+  const events = useAutonomyEvents();
+  const setAutonomy = useSetAutonomy();
+  const [note, setNote] = useState("");
+
+  if (console_.isPending) return <p className="dd-root dd-note">Loading accounts…</p>;
+  if (console_.isError) {
+    return (
+      <div className="dd-root">
+        <p className="dd-card dd-error" role="alert">
+          The owner console could not be loaded: {console_.error.message}
+        </p>
+      </div>
+    );
+  }
+  const c = console_.data;
+  const flip = (accountId: number | undefined, enabled: boolean) => {
+    setAutonomy.mutate(
+      { accountId, enabled, note: note.trim() || undefined },
+      {
+        onSuccess: () => {
+          setNote("");
+        },
+      },
+    );
+  };
+
+  return (
+    <div className="dd-root">
+      <header className="dd-header">
+        <div>
+          <h1 className="dd-title">Accounts</h1>
+          <p className="dd-note">
+            Every paper account and its autonomy. An autonomous account approves its own orders before 09:15
+            IST and keeps its watchlist from the radar. Equity is the last end-of-day valuation.
+          </p>
+        </div>
+      </header>
+
+      <MasterSwitch
+        console={c}
+        busy={setAutonomy.isPending}
+        onFlip={(on) => {
+          flip(undefined, on);
+        }}
+      />
+
+      <label className="oc-note">
+        <span className="dd-label">Note for the next change (optional)</span>
+        <input
+          value={note}
+          maxLength={500}
+          onChange={(e) => {
+            setNote(e.target.value);
+          }}
+          placeholder="why, for the change log"
+        />
+      </label>
+
+      {setAutonomy.isError && (
+        <p className="dd-card dd-error" role="alert">
+          The switch was not changed: {setAutonomy.error.message}
+        </p>
+      )}
+
+      <section className="dd-card" aria-label="Paper accounts">
+        <h2 className="dd-h2">Paper accounts</h2>
+        {c.accounts.length === 0 ? (
+          <p className="dd-note">No paper accounts yet.</p>
+        ) : (
+          <div className="oc-scroll">
+            <table className="dd-table" aria-label="Paper accounts">
+              <thead>
+                <tr>
+                  <th>Account</th>
+                  <th>Screen</th>
+                  <th>Equity</th>
+                  <th>Return</th>
+                  <th>Positions</th>
+                  <th>Proposed</th>
+                  <th>Approved</th>
+                  <th>Watchlist</th>
+                  <th>Mode</th>
+                  <th>
+                    <span className="sr-only">Switch</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {c.accounts.map((a) => (
+                  <AccountRow
+                    key={a.id}
+                    a={a}
+                    masterOn={c.master.enabled}
+                    busy={setAutonomy.isPending}
+                    onFlip={(on) => {
+                      flip(a.id, on);
+                    }}
+                  />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="dd-note">
+          Shadow accounts (research only) are not listed here; they always trade without approval.
+        </p>
+      </section>
+
+      <section className="dd-card" aria-label="Switch changes">
+        <h2 className="dd-h2">Switch changes</h2>
+        {events.isPending && <p className="dd-note">Loading…</p>}
+        {events.isError && <p className="dd-error">The change log could not be loaded.</p>}
+        {events.data?.length === 0 && <p className="dd-note">No changes yet. Everything starts off.</p>}
+        {events.data && events.data.length > 0 && (
+          <ol className="oc-events">
+            {events.data.map((e) => (
+              <EventLine key={e.id} e={e} accounts={c.accounts} />
+            ))}
+          </ol>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function MasterSwitch(props: { console: OwnerConsole; busy: boolean; onFlip: (on: boolean) => void }) {
+  const m = props.console.master;
+  const autonomous = props.console.accounts.filter((a) => a.autonomous).length;
+  return (
+    <section className={clsx("dd-card oc-master", m.enabled && "oc-master-on")} aria-label="Master switch">
+      <div>
+        <h2 className="dd-h2">Autonomous paper trading: {m.enabled ? "ON" : "OFF"}</h2>
+        <p className="dd-note">
+          {m.enabled
+            ? autonomous === 1
+              ? "1 account is trading on its own."
+              : `${formatInt(autonomous)} accounts are trading on their own.`
+            : "No account trades on its own while this is off, whatever its own switch says."}{" "}
+          Last changed {when(m.changedAt)} by {m.changedBy}
+          {m.note ? ` (${m.note})` : ""}.
+        </p>
+      </div>
+      <button
+        type="button"
+        className={clsx("oc-switch", m.enabled && "oc-switch-on")}
+        role="switch"
+        aria-checked={m.enabled}
+        aria-label="Master autonomy switch"
+        disabled={props.busy}
+        onClick={() => {
+          props.onFlip(!m.enabled);
+        }}
+      >
+        {m.enabled ? "Turn off" : "Turn on"}
+      </button>
+    </section>
+  );
+}
+
+function AccountRow(props: {
+  a: OwnerAccountRow;
+  masterOn: boolean;
+  busy: boolean;
+  onFlip: (on: boolean) => void;
+}) {
+  const a = props.a;
+  const mode = a.autonomous
+    ? { text: "Autonomous", tone: "oc-mode-auto" }
+    : a.autonomySwitch
+      ? { text: "On, master off", tone: "oc-mode-wait" }
+      : { text: "Approval", tone: "oc-mode-manual" };
+  return (
+    <tr>
+      <th scope="row">
+        <Link className="pt-symbol" to="/v2/paper" search={{ account: a.id }}>
+          {a.name}
+        </Link>
+        {!a.active && <span className="dd-pill">closed</span>}
+        <div className="dd-muted">since {a.startedOn}</div>
+      </th>
+      <td>{a.screen}</td>
+      <td title={a.equitySession ? `valued at the ${a.equitySession} close` : "no valuation yet"}>
+        {formatPrice(a.equity)}
+      </td>
+      <td className={a.returnPct > 0 ? "dd-up" : a.returnPct < 0 ? "dd-down" : undefined}>
+        {formatSigned(a.returnPct)}
+      </td>
+      <td>
+        {a.positions} / {a.maxPositions}
+      </td>
+      <td className={a.proposed > 0 ? "dd-warn" : undefined}>{a.proposed}</td>
+      <td>{a.approvedWaiting}</td>
+      <td>{a.watchlist}</td>
+      <td>
+        <span className={clsx("oc-mode", mode.tone)}>{mode.text}</span>
+      </td>
+      <td>
+        <button
+          type="button"
+          className={clsx("oc-switch oc-switch-small", a.autonomySwitch && "oc-switch-on")}
+          role="switch"
+          aria-checked={a.autonomySwitch}
+          aria-label={`Autonomy for ${a.name}`}
+          disabled={props.busy || !a.active}
+          onClick={() => {
+            props.onFlip(!a.autonomySwitch);
+          }}
+        >
+          {a.autonomySwitch ? "On" : "Off"}
+        </button>
+      </td>
+    </tr>
+  );
+}
+
+function EventLine(props: { e: AutonomyEvent; accounts: OwnerAccountRow[] }) {
+  const e = props.e;
+  const target =
+    e.accountId === null
+      ? "Master switch"
+      : (props.accounts.find((a) => a.id === e.accountId)?.name ?? `Account ${String(e.accountId)}`);
+  return (
+    <li>
+      <span className="dd-muted">{when(e.changedAt)}</span> {target} turned <b>{e.enabled ? "on" : "off"}</b>{" "}
+      by {e.changedBy}
+      {e.note ? <span className="dd-muted"> — {e.note}</span> : null}
+    </li>
+  );
+}
+
+function when(iso: string): string {
+  const d = new Date(iso);
+  return `${istDayMonth(d)} ${istHm(d)} IST`;
+}

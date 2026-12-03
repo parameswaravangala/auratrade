@@ -40,7 +40,7 @@ class DiscoveryRankingIT extends PostgresIntegrationTest {
   void setUp() {
     jdbc.sql(
             "truncate discovery_ranking, discovery_run, price_adjustment, candle_quality, candle,"
-                + " instrument_alias, instrument_provider_key, instrument restart identity cascade")
+                + " autonomy_switch_event, paper_account_autonomy, watchlist_item, watchlist, instrument_alias, instrument_provider_key, instrument restart identity cascade")
         .update();
     List<LocalDate> days =
         calendar.tradingDaysBetween(LocalDate.parse("2024-01-01"), LocalDate.parse("2025-03-31"));

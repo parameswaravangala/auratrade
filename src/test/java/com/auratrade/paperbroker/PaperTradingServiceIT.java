@@ -90,7 +90,7 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
             "truncate discovery_ranking, discovery_run, price_adjustment, strategy_lifecycle_event, strategy_lifecycle, market_intelligence_event, market_intelligence_source_document, intraday_opportunity_transition, intraday_opportunity, paper_review, "
                 + "paper_equity, paper_signal_snapshot, paper_trade, paper_position, paper_order, "
                 + "paper_account, candle_quality, candle, backfill_item, backfill_request, "
-                + "instrument_alias, instrument_provider_key, instrument restart identity")
+                + "autonomy_switch_event, paper_account_autonomy, watchlist_item, watchlist, instrument_alias, instrument_provider_key, instrument restart identity")
         .update();
     long id =
         jdbc.sql(
@@ -138,6 +138,23 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
             "Paper CAGR above Nifty for 12 months with drawdown under 20%",
             d,
             true));
+  }
+
+  @Test
+  void anAutonomousAccountApprovesItsOwnProposalsOnlyInsideTheWindow() {
+    var acc = account(at(ist(d, 20, 0)));
+    at(ist(d, 20, 15)).process(acc.id(), d);
+    var buy = repo.orders(acc.id(), "PROPOSED", 10).get(0);
+
+    // After 09:15 IST on the fill date nobody, autonomous or not, can approve it.
+    assertThat(at(ist(n1, 9, 15)).autoApprove(acc.id())).isZero();
+    assertThat(repo.order(buy.id()).orElseThrow().status()).isEqualTo("PROPOSED");
+
+    assertThat(at(ist(d, 20, 16)).autoApprove(acc.id())).isEqualTo(1);
+    var approved = repo.order(buy.id()).orElseThrow();
+    assertThat(approved.status()).isEqualTo("APPROVED");
+    assertThat(approved.decidedBy()).isEqualTo(PaperTradingService.AUTONOMOUS);
+    assertThat(at(ist(d, 20, 17)).autoApprove(acc.id())).isZero();
   }
 
   @Test

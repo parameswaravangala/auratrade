@@ -1,0 +1,68 @@
+package com.auratrade.watchlist;
+
+import com.auratrade.marketdata.TradingCalendar;
+import com.auratrade.platform.jobs.JobRunRepository;
+import com.auratrade.platform.jobs.ScheduledJob;
+import com.auratrade.selection.DiscoveryRankingJob;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Updates autonomous accounts' watchlists from the radar (ADR 0076), for every session the
+ * discovery-ranking job has stored since the last run. Does nothing for accounts that are not
+ * autonomous, so with the switches off it only records that nothing was due.
+ */
+public class WatchlistAutoUpdateJob implements ScheduledJob {
+
+  static final String NAME = "watchlist-auto";
+
+  private final WatchlistAutoUpdate updates;
+  private final TradingCalendar calendar;
+  private final JobRunRepository runs;
+
+  WatchlistAutoUpdateJob(
+      WatchlistAutoUpdate updates, TradingCalendar calendar, JobRunRepository runs) {
+    this.updates = updates;
+    this.calendar = calendar;
+    this.runs = runs;
+  }
+
+  @Override
+  public String name() {
+    return NAME;
+  }
+
+  @Override
+  public Optional<JobWindow> plan(Optional<LocalDate> lastCompleted) {
+    Optional<LocalDate> ranked = runs.lastCompletedWindowEnd(DiscoveryRankingJob.NAME);
+    if (ranked.isEmpty()) {
+      return Optional.empty();
+    }
+    LocalDate latest = ranked.get();
+    LocalDate from = lastCompleted.map(calendar::nextTradingDay).orElse(latest);
+    return from.isAfter(latest) ? Optional.empty() : Optional.of(new JobWindow(from, latest));
+  }
+
+  @Override
+  public JobOutcome execute(JobWindow window) {
+    StringBuilder detail = new StringBuilder();
+    int accounts = 0;
+    for (LocalDate d : calendar.tradingDaysBetween(window.from(), window.to())) {
+      List<WatchlistAutoUpdate.Result> results = updates.updateAll(d);
+      for (WatchlistAutoUpdate.Result r : results) {
+        accounts++;
+        detail.append(
+            String.format(
+                "%s #%d: %d added, %d dropped%s. ",
+                d,
+                r.accountId(),
+                r.added(),
+                r.dropped(),
+                r.note() == null ? "" : " (" + r.note() + ")"));
+      }
+    }
+    return new JobOutcome(
+        accounts, 0, detail.isEmpty() ? "no autonomous accounts" : detail.toString().trim());
+  }
+}

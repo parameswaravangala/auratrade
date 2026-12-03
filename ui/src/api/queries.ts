@@ -5,7 +5,10 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { getJson } from "./client";
 import {
+  AutonomyEvents,
+  AutonomySwitch,
   Candles,
+  OwnerConsole,
   DecideOutcomes,
   CalendarCoverage,
   Freshness,
@@ -46,6 +49,9 @@ import {
   OpportunityBoard,
   StrategyHealth,
   CopilotAnswer,
+  NoContent,
+  Watchlist,
+  WatchlistRow,
 } from "./schemas";
 
 export const JOBS = ["instrument-master", "eod-candles"] as const;
@@ -681,5 +687,88 @@ export function useCopilotAsk() {
         body: JSON.stringify({ question }),
         contentType: "application/json",
       }),
+  });
+}
+
+// ---- Watchlists (ADR 0075): one per paper account. ----
+
+const watchlistKey = (accountId: number) => ["paper", "watchlist", accountId] as const;
+
+/** An account's watchlist with since-added moves, the radar's view and live prices when streaming. */
+export function useWatchlist(accountId: number | undefined) {
+  return useQuery({
+    queryKey: watchlistKey(accountId ?? 0),
+    queryFn: ({ signal }) =>
+      getJson(`${PAPER}/accounts/${String(accountId)}/watchlist`, Watchlist, { signal }),
+    enabled: accountId !== undefined,
+    refetchInterval: 30_000,
+  });
+}
+
+export type WatchlistSource = "RADAR" | "STOCK_PAGE" | "OTHER";
+
+export function useAddToWatchlist() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (p: { accountId: number; symbol: string; from: WatchlistSource; note?: string }) =>
+      getJson(`${PAPER}/accounts/${String(p.accountId)}/watchlist/items`, WatchlistRow, {
+        method: "POST",
+        body: JSON.stringify({ symbol: p.symbol, from: p.from, note: p.note ?? null }),
+        contentType: "application/json",
+      }),
+    onSuccess: (_data, p) => qc.invalidateQueries({ queryKey: watchlistKey(p.accountId) }),
+  });
+}
+
+export function useRemoveFromWatchlist() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (p: { accountId: number; instrumentId: number }) =>
+      getJson(
+        `${PAPER}/accounts/${String(p.accountId)}/watchlist/items/${String(p.instrumentId)}`,
+        NoContent,
+        { method: "DELETE" },
+      ),
+    onSuccess: (_data, p) => qc.invalidateQueries({ queryKey: watchlistKey(p.accountId) }),
+  });
+}
+
+// ---- Owner console (ADR 0076) ----
+
+const OWNER = "/api/v1/owner";
+const ownerKey = ["owner"] as const;
+
+/** Every paper account with its autonomy switch, and the master switch. */
+export function useOwnerConsole() {
+  return useQuery({
+    queryKey: [...ownerKey, "accounts"],
+    queryFn: ({ signal }) => getJson(`${OWNER}/accounts`, OwnerConsole, { signal }),
+    refetchInterval: 60_000,
+  });
+}
+
+export function useAutonomyEvents() {
+  return useQuery({
+    queryKey: [...ownerKey, "events"],
+    queryFn: ({ signal }) => getJson(`${OWNER}/autonomy/events`, AutonomyEvents, { signal }),
+  });
+}
+
+/** Turns the master switch (accountId undefined) or one account's switch on or off. */
+export function useSetAutonomy() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (p: { accountId?: number; enabled: boolean; note?: string }) =>
+      getJson(
+        p.accountId === undefined ? `${OWNER}/autonomy` : `${OWNER}/accounts/${String(p.accountId)}/autonomy`,
+        AutonomySwitch,
+        {
+          method: "POST",
+          body: JSON.stringify({ enabled: p.enabled, note: p.note ?? null }),
+          contentType: "application/json",
+        },
+      ),
+    retry: false,
+    onSettled: () => qc.invalidateQueries({ queryKey: ownerKey }),
   });
 }

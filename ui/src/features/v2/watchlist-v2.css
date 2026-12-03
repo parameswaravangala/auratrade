@@ -1,0 +1,81 @@
+/* Watchlist toggle and tab (ADR 0075). */
+.wl-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border: 1px solid #2a5584;
+  border-radius: 7px;
+  background: #081c36;
+  color: inherit;
+  font: inherit;
+  font-size: 11.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wl-toggle:disabled {
+  cursor: not-allowed;
+  opacity: 0.75;
+}
+.wl-toggle.wl-on {
+  border-color: #19d27c;
+  color: #19d27c;
+}
+.wl-single {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.wl-menu-wrap {
+  position: relative;
+  display: inline-block;
+}
+.wl-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 200px;
+  padding: 6px;
+  border: 1px solid #2a5584;
+  border-radius: 8px;
+  background: #061428;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 40%);
+}
+.wl-menu-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.wl-menu-row:hover {
+  background: #0c2445;
+}
+.wl-error {
+  color: var(--dd-down, #ff6b6b);
+  font-size: 11px;
+}
+.wl-panel-actions {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0 4px;
+}
+.wl-by {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.wl-remove {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 11.5px;
+}
+.wl-remove:hover {
+  color: var(--dd-down, #ff6b6b);
+}
