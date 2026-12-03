@@ -483,7 +483,7 @@ export function IntelligenceCenter() {
                       <span className="ic-stock-logo">{card.symbol.slice(0, 1)}</span>
                       <span>
                         <b>{card.symbol}</b>
-                        <small>{card.name}</small>
+                        <small title={card.name}>{card.name}</small>
                       </span>
                       <strong>#{card.rank}</strong>
                     </div>
