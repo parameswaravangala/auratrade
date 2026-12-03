@@ -1,0 +1,139 @@
+package com.auratrade.api;
+
+import com.auratrade.paperbroker.PaperRepository;
+import com.auratrade.paperbroker.PaperRepository.Account;
+import com.auratrade.platform.autonomy.AutonomySwitches;
+import com.auratrade.watchlist.WatchlistRepository;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import org.springframework.context.annotation.Profile;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * The owner's console (ADR 0076): every paper account at a glance and the autonomy switches. Dev
+ * profile only until authentication exists, because it can let accounts trade on their own.
+ */
+@RestController
+@Profile("dev")
+@RequestMapping("/api/v1/owner")
+class OwnerConsoleController {
+
+  /** Recorded as who changed a switch, until there are user accounts. */
+  static final String OWNER = "owner";
+
+  private final PaperRepository paper;
+  private final AutonomySwitches switches;
+  private final WatchlistRepository watchlists;
+
+  OwnerConsoleController(
+      PaperRepository paper, AutonomySwitches switches, WatchlistRepository watchlists) {
+    this.paper = paper;
+    this.switches = switches;
+    this.watchlists = watchlists;
+  }
+
+  /** One account on the console. Equity is the last end-of-day valuation, not live. */
+  record AccountRow(
+      long id,
+      String name,
+      String screen,
+      boolean active,
+      LocalDate startedOn,
+      BigDecimal initialCapital,
+      BigDecimal cash,
+      BigDecimal equity,
+      LocalDate equitySession,
+      BigDecimal returnPct,
+      int positions,
+      int maxPositions,
+      int proposed,
+      int approvedWaiting,
+      int watchlist,
+      boolean autonomySwitch,
+      boolean autonomous) {}
+
+  record Console(AutonomySwitches.Switch master, List<AccountRow> accounts) {}
+
+  record SetSwitch(Boolean enabled, String note) {}
+
+  @GetMapping("/accounts")
+  Console accounts() {
+    AutonomySwitches.Switch master = switches.master();
+    Map<Long, AutonomySwitches.Switch> own = switches.accounts();
+    List<AccountRow> rows = paper.accounts().stream().map(a -> row(a, master, own)).toList();
+    return new Console(master, rows);
+  }
+
+  @GetMapping("/autonomy/events")
+  List<AutonomySwitches.Event> events() {
+    return switches.events(100);
+  }
+
+  @PostMapping("/autonomy")
+  AutonomySwitches.Switch setMaster(@RequestBody SetSwitch body) {
+    return switches.setMaster(required(body), OWNER, body.note());
+  }
+
+  @PostMapping("/accounts/{id}/autonomy")
+  AutonomySwitches.Switch setAccount(@PathVariable long id, @RequestBody SetSwitch body) {
+    return switches.setAccount(id, required(body), OWNER, body.note());
+  }
+
+  private AccountRow row(
+      Account a, AutonomySwitches.Switch master, Map<Long, AutonomySwitches.Switch> own) {
+    List<PaperRepository.EquityPoint> curve = paper.equity(a.id());
+    PaperRepository.EquityPoint last = curve.isEmpty() ? null : curve.get(curve.size() - 1);
+    BigDecimal equity = last == null ? a.cash() : last.equity();
+    BigDecimal returnPct =
+        equity
+            .subtract(a.initialCapital())
+            .multiply(BigDecimal.valueOf(100))
+            .divide(a.initialCapital(), 2, RoundingMode.HALF_UP);
+    boolean accountOn = own.containsKey(a.id()) && own.get(a.id()).enabled();
+    return new AccountRow(
+        a.id(),
+        a.name(),
+        a.screen(),
+        a.active(),
+        a.startedOn(),
+        a.initialCapital(),
+        a.cash(),
+        equity,
+        last == null ? null : last.date(),
+        returnPct,
+        paper.positions(a.id()).size(),
+        a.maxPositions(),
+        paper.orders(a.id(), "PROPOSED", 500).size(),
+        paper.orders(a.id(), "APPROVED", 500).size(),
+        watchlists.countForAccount(a.id()),
+        accountOn,
+        accountOn && master.enabled());
+  }
+
+  private static boolean required(SetSwitch body) {
+    if (body == null || body.enabled() == null) {
+      throw new IllegalArgumentException("say whether the switch is on: {\"enabled\": true}");
+    }
+    return body.enabled();
+  }
+
+  @ExceptionHandler(IllegalArgumentException.class)
+  ProblemDetail badRequest(IllegalArgumentException e) {
+    HttpStatus status =
+        e.getMessage() != null && e.getMessage().startsWith("no paper account")
+            ? HttpStatus.NOT_FOUND
+            : HttpStatus.BAD_REQUEST;
+    return ProblemDetail.forStatusAndDetail(status, e.getMessage());
+  }
+}
