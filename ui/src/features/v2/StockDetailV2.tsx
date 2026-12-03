@@ -16,7 +16,6 @@ import {
   Info,
   LineChart,
   Mountain,
-  Plus,
   Radar,
   Send,
   ShieldAlert,
@@ -45,6 +44,7 @@ import {
   todaysChanges,
   type FactorRow,
 } from "./stock-detail";
+import { WatchlistToggle } from "./WatchlistToggle";
 import "./stock-detail-v2.css";
 
 const route = getRouteApi("/v2-layout/v2/stocks/$symbol");
@@ -167,9 +167,7 @@ function Header({ o }: { o: StockOverview }) {
         )}
       </div>
       <div className="sd-actions">
-        <button type="button" disabled title="Watchlists are not built yet">
-          <Plus size={14} /> Add to Watchlist
-        </button>
+        <WatchlistToggle symbol={o.symbol} from="STOCK_PAGE" />
         <button type="button" className="primary" disabled title="Tracking is not built yet">
           <Radar size={14} /> Track
         </button>

@@ -12,7 +12,7 @@ export class ApiError extends Error {
   }
 }
 
-type Init = { method?: "GET" | "POST"; body?: string; contentType?: string; signal?: AbortSignal };
+type Init = { method?: "GET" | "POST" | "DELETE"; body?: string; contentType?: string; signal?: AbortSignal };
 
 /**
  * Fetches JSON from the backend (same origin; Vite proxies in development) and validates it with the

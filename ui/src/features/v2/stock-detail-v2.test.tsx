@@ -212,7 +212,7 @@ describe("V2 stock detail", () => {
     const similarPanel = screen.getByRole("region", { name: "Similar Opportunities" });
     expect(within(similarPanel).getByText("ZETA")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Fundamentals" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Add to Watchlist" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Add to watchlist/ })).toBeInTheDocument();
     expect(screen.getByText("No stored candles in this range.")).toBeInTheDocument();
   });
 

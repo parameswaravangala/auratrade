@@ -1312,3 +1312,54 @@ export const CopilotAnswer = z.object({
   tier: z.string().nullable(),
 });
 export type CopilotAnswer = z.infer<typeof CopilotAnswer>;
+
+// ---- Watchlists (ADR 0075): one per paper account. ----
+
+/** com.auratrade.watchlist.WatchlistView.Row */
+export const WatchlistRow = z.object({
+  instrumentId: z.number().int(),
+  symbol: z.string(),
+  name: z.string().nullable(),
+  addedAt: z.string(),
+  addedBy: z.enum(["OWNER", "AUTO"]),
+  addedFrom: z.enum(["RADAR", "STOCK_PAGE", "OTHER"]),
+  note: z.string().nullable(),
+  addedSession: z.string().nullable(),
+  addedClose: z.number().nullable(),
+  scoreAtAdd: z.number().nullable(),
+  tagsAtAdd: z.array(z.string()),
+  lastSession: z.string().nullable(),
+  lastClose: z.number().nullable(),
+  dayChangePct: z.number().nullable(),
+  sinceAddedPct: z.number().nullable(),
+  radar: z.object({
+    session: z.string().nullable(),
+    score: z.number().nullable(),
+    tags: z.array(z.string()),
+    rank: z.number().int().nullable(),
+    onRadar: z.boolean(),
+  }),
+  live: z.object({
+    price: z.number().nullable(),
+    freshness: z.enum(["LIVE", "STALE", "UNAVAILABLE"]),
+    at: z.string().nullable(),
+  }),
+  liveChangePct: z.number().nullable(),
+});
+export type WatchlistRow = z.infer<typeof WatchlistRow>;
+
+/** com.auratrade.watchlist.WatchlistService.View */
+export const Watchlist = z.object({
+  accountId: z.number().int(),
+  accountName: z.string(),
+  source: z.string(),
+  session: z.string().nullable(),
+  count: z.number().int(),
+  maxItems: z.number().int(),
+  asOf: z.string(),
+  items: z.array(WatchlistRow),
+});
+export type Watchlist = z.infer<typeof Watchlist>;
+
+/** A 204 response: no body. */
+export const NoContent = z.null();
