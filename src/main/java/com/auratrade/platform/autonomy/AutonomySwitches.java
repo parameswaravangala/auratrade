@@ -1,5 +1,6 @@
 package com.auratrade.platform.autonomy;
 
+import com.auratrade.platform.audit.AuditLog;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
@@ -30,9 +31,15 @@ public class AutonomySwitches {
 
   private final Clock clock;
   private final ApplicationEventPublisher events;
+  private final AuditLog audit;
 
   public AutonomySwitches(
-      JdbcClient jdbc, TransactionTemplate tx, Clock clock, ApplicationEventPublisher events) {
+      JdbcClient jdbc,
+      TransactionTemplate tx,
+      Clock clock,
+      ApplicationEventPublisher events,
+      AuditLog audit) {
+    this.audit = audit;
     this.jdbc = jdbc;
     this.tx = tx;
     this.clock = clock;
@@ -91,6 +98,13 @@ public class AutonomySwitches {
           .param("note", clean(note))
           .update();
       event(null, enabled, now, who, note);
+      audit.record(
+          who,
+          enabled ? "AUTONOMY_PLATFORM_ON" : "AUTONOMY_PLATFORM_OFF",
+          "PLATFORM",
+          null,
+          null,
+          AuditLog.details("note", clean(note)));
       List<Long> turnedOff = List.of();
       if (!enabled) {
         turnedOff =
@@ -107,6 +121,13 @@ public class AutonomySwitches {
                 .list();
         for (Long id : turnedOff) {
           event(id, false, now, who, PLATFORM_OFF);
+          audit.record(
+              who,
+              "AUTONOMY_ACCOUNT_OFF",
+              "PAPER_ACCOUNT",
+              id,
+              id,
+              AuditLog.details("note", PLATFORM_OFF));
         }
       }
       events.publishEvent(new PlatformAutonomyChanged(enabled, who, turnedOff));
@@ -150,6 +171,13 @@ public class AutonomySwitches {
           .param("note", clean(note))
           .update();
       event(accountId, enabled, now, who, note);
+      audit.record(
+          who,
+          enabled ? "AUTONOMY_ACCOUNT_ON" : "AUTONOMY_ACCOUNT_OFF",
+          "PAPER_ACCOUNT",
+          accountId,
+          accountId,
+          AuditLog.details("note", clean(note)));
     });
     return accounts().get(accountId);
   }

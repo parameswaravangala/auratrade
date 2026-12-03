@@ -14,6 +14,7 @@ import { z } from "zod";
 import { getJson, signIn } from "./client";
 import {
   AccountAutonomy,
+  AuditEntries,
   AutonomyEvents,
   Inbox,
   OwnerUser,
@@ -1004,5 +1005,25 @@ export function useSetAccountAutonomy() {
       await qc.invalidateQueries({ queryKey: ["paper", "autonomy"] });
       await qc.invalidateQueries({ queryKey: ownerKey });
     },
+  });
+}
+
+// ---- Audit log (ADR 0079 slice 3) ----
+
+/** The owner's view of the audit log, newest first. */
+export function useOwnerAudit(limit = 100) {
+  return useQuery({
+    queryKey: [...ownerKey, "audit", limit],
+    queryFn: ({ signal }) => getJson(`${OWNER}/audit?limit=${String(limit)}`, AuditEntries, { signal }),
+  });
+}
+
+/** Everything recorded about one account, for its holder and the owner. */
+export function useAccountHistory(accountId: number | undefined) {
+  return useQuery({
+    queryKey: ["paper", "history", accountId],
+    queryFn: ({ signal }) =>
+      getJson(`/api/v1/paper/accounts/${String(accountId)}/history?limit=30`, AuditEntries, { signal }),
+    enabled: accountId !== undefined,
   });
 }

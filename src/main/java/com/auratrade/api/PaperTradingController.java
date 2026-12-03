@@ -9,6 +9,7 @@ import com.auratrade.paperbroker.PaperPerformanceService;
 import com.auratrade.paperbroker.PaperRepository;
 import com.auratrade.paperbroker.PaperRepository.Account;
 import com.auratrade.paperbroker.PaperTradingService;
+import com.auratrade.platform.audit.AuditLog;
 import com.auratrade.platform.autonomy.AutonomySwitches;
 import com.auratrade.platform.security.CurrentUser;
 import java.math.BigDecimal;
@@ -42,6 +43,7 @@ class PaperTradingController {
   private final PaperPerformanceService performance;
   private final AccountAccess access;
   private final AutonomySwitches switches;
+  private final AuditLog auditLog;
 
   PaperTradingController(
       PaperTradingService paper,
@@ -50,7 +52,9 @@ class PaperTradingController {
       DecisionBriefService briefs,
       PaperPerformanceService performance,
       AccountAccess access,
-      AutonomySwitches switches) {
+      AutonomySwitches switches,
+      AuditLog auditLog) {
+    this.auditLog = auditLog;
     this.paper = paper;
     this.repo = repo;
     this.liveValuation = liveValuation;
@@ -223,6 +227,17 @@ class PaperTradingController {
       @PathVariable long id, @RequestParam LocalDate session) {
     access.require(id, AccountAccess.Action.EDIT);
     return paper.process(id, session);
+  }
+
+  /**
+   * Everything recorded about this account in the audit log (ADR 0079), newest first, including
+   * what the owner did on it, so its holder sees it.
+   */
+  @GetMapping("/accounts/{id}/history")
+  List<AuditLog.Entry> history(
+      @PathVariable long id, @RequestParam(defaultValue = "50") int limit) {
+    access.require(id, AccountAccess.Action.VIEW);
+    return auditLog.recent(limit, id, null);
   }
 
   /**

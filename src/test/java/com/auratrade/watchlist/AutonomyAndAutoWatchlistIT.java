@@ -66,7 +66,12 @@ class AutonomyAndAutoWatchlistIT extends PostgresIntegrationTest {
         .update();
     Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
     switches =
-        new AutonomySwitches(jdbc, new TransactionTemplate(transactions), clock, event -> {});
+        new AutonomySwitches(
+            jdbc,
+            new TransactionTemplate(transactions),
+            clock,
+            event -> {},
+            new com.auratrade.platform.audit.AuditLog(jdbc, clock));
     watchlists =
         new WatchlistService(
             repo,

@@ -87,3 +87,14 @@ The session is kept in `~/.auratrade/cookies.txt`. Set `AURATRADE_API` for anoth
 - **Platform autonomy switch off:** every account switch goes off and stays locked until it is on
   again; orders the paper job approved as `autonomous` that have not filled go back to PROPOSED for
   a person to decide before 09:15 IST; holders are notified. On again turns no account on.
+
+## Audit log (slice 3)
+
+- Every sign-in (and failed sign-in), sign-out, user change, holder change, autonomy switch,
+  account opening, order decision and review resolution is a row in `audit_event`. The table is
+  append-only: the database refuses UPDATE, DELETE and TRUNCATE on it, so a mistaken row stays and
+  a later row corrects it.
+- Owners: Accounts screen, Audit log, or `GET /api/v1/owner/audit?limit=100&accountId=&actor=`.
+- Account holders: Paper Trading, Account history, or `GET /api/v1/paper/accounts/{id}/history`.
+- The paper job's own approvals appear as actor `autonomous`; returns to PROPOSED after the platform
+  switch goes off appear as `ORDER_RETURNED_TO_PROPOSED`.

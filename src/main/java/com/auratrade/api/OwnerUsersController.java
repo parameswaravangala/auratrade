@@ -2,6 +2,7 @@ package com.auratrade.api;
 
 import com.auratrade.paperbroker.AccountAccess;
 import com.auratrade.paperbroker.PaperRepository;
+import com.auratrade.platform.audit.AuditLog;
 import com.auratrade.platform.notifications.NotificationKind;
 import com.auratrade.platform.notifications.Notifications;
 import com.auratrade.platform.security.AppUser;
@@ -39,12 +40,15 @@ class OwnerUsersController {
   private final AccountAccess access;
   private final PaperRepository paper;
   private final Notifications notifications;
+  private final AuditLog audit;
 
   OwnerUsersController(
       UserAccounts users,
       AccountAccess access,
       PaperRepository paper,
-      Notifications notifications) {
+      Notifications notifications,
+      AuditLog audit) {
+    this.audit = audit;
     this.users = users;
     this.access = access;
     this.paper = paper;
@@ -91,7 +95,7 @@ class OwnerUsersController {
   @PostMapping("/users/{id}/password-reset")
   WithPassword resetPassword(@PathVariable long id) {
     String password = OneTimePassword.generate();
-    AppUser u = users.resetPassword(id, password);
+    AppUser u = users.resetPassword(id, password, CurrentUser.username());
     return new WithPassword(row(u, heldAccounts()), password);
   }
 
@@ -100,7 +104,7 @@ class OwnerUsersController {
     if (body == null || body.active() == null) {
       throw new UserRuleException("Say active true or false.");
     }
-    return row(users.setActive(id, body.active()), heldAccounts());
+    return row(users.setActive(id, body.active(), CurrentUser.username()), heldAccounts());
   }
 
   /**
@@ -120,7 +124,15 @@ class OwnerUsersController {
         throw new UserRuleException("A disabled user cannot hold an account.");
       }
     }
+    Long previous = access.holder(id).orElse(null);
     access.setHolder(id, userId);
+    audit.record(
+        CurrentUser.username(),
+        "ACCOUNT_HOLDER_SET",
+        "PAPER_ACCOUNT",
+        id,
+        id,
+        AuditLog.details("from", previous, "to", userId));
     if (userId != null) {
       notifications.notify(
           userId,

@@ -12,6 +12,8 @@ import com.auratrade.marketdata.TradingCalendar;
 import com.auratrade.paperbroker.PaperRepository.Account;
 import com.auratrade.paperbroker.PaperRepository.Order;
 import com.auratrade.paperbroker.PaperRepository.Position;
+import com.auratrade.platform.audit.AuditLog;
+import com.auratrade.platform.security.CurrentUser;
 import com.auratrade.screener.Screen;
 import com.auratrade.screener.ScreenerService;
 import java.math.BigDecimal;
@@ -76,6 +78,8 @@ public class PaperTradingService {
   private final Clock clock;
   private final CostModel costs;
 
+  private final AuditLog audit;
+
   PaperTradingService(
       PaperRepository repo,
       CandleSeriesReader reader,
@@ -85,7 +89,9 @@ public class PaperTradingService {
       TransactionTemplate tx,
       JdbcClient jdbc,
       Clock clock,
-      CostModel costs) {
+      CostModel costs,
+      AuditLog audit) {
+    this.audit = audit;
     this.repo = repo;
     this.reader = reader;
     this.provider = provider;
@@ -111,6 +117,13 @@ public class PaperTradingService {
       throw new IllegalArgumentException("unknown screen '" + a.screen() + "'");
     }
     long id = repo.insertAccount(a, clock.instant());
+    audit.record(
+        CurrentUser.get().map(u -> u.getUsername()).orElse("system"),
+        "ACCOUNT_OPENED",
+        "PAPER_ACCOUNT",
+        id,
+        id,
+        AuditLog.details("name", a.name(), "screen", a.screen(), "capital", a.initialCapital()));
     return repo.account(id).orElseThrow();
   }
 
@@ -162,18 +175,35 @@ public class PaperTradingService {
     if (limitPrice != null && limitPrice.signum() <= 0) {
       throw new IllegalArgumentException("limit price must be positive");
     }
-    if (!repo.decide(
-        orderId,
-        "PROPOSED",
-        approve ? "APPROVED" : "REJECTED",
-        now,
-        by,
-        note,
-        quantity,
-        limitPrice)) {
-      throw new IllegalStateException("order " + orderId + " is " + o.status() + ", not PROPOSED");
-    }
-    return repo.order(orderId).orElseThrow();
+    return tx.execute(status -> {
+      if (!repo.decide(
+          orderId,
+          "PROPOSED",
+          approve ? "APPROVED" : "REJECTED",
+          now,
+          by,
+          note,
+          quantity,
+          limitPrice)) {
+        throw new IllegalStateException(
+            "order " + orderId + " is " + o.status() + ", not PROPOSED");
+      }
+      audit.record(
+          by,
+          approve ? "ORDER_APPROVED" : "ORDER_REJECTED",
+          "PAPER_ORDER",
+          orderId,
+          o.accountId(),
+          AuditLog.details(
+              "symbol", o.symbol(),
+              "side", o.side(),
+              "proposedQuantity", o.quantity(),
+              "approvedQuantity", quantity,
+              "limitPrice", limitPrice,
+              "fillDate", o.fillDate().toString(),
+              "note", note));
+      return repo.order(orderId).orElseThrow();
+    });
   }
 
   /** The outcome of one order in a bulk decision: the updated order, or why it was refused. */
@@ -276,6 +306,14 @@ public class PaperTradingService {
                 "resolution must be NO_CORPORATE_ACTION or ADJUSTED");
       }
       repo.resolveReview(reviewId, resolution, factor, clock.instant(), by, note);
+      audit.record(
+          by,
+          "REVIEW_RESOLVED",
+          "PAPER_REVIEW",
+          reviewId,
+          r.accountId(),
+          AuditLog.details(
+              "symbol", r.symbol(), "resolution", resolution, "factor", factor, "note", note));
       return repo.review(reviewId).orElseThrow();
     });
   }

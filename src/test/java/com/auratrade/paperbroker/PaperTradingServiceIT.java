@@ -58,7 +58,8 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
         new TransactionTemplate(transactions),
         jdbc,
         Clock.fixed(now, ZoneOffset.UTC),
-        CostModel.zerodhaDelivery());
+        CostModel.zerodhaDelivery(),
+        new com.auratrade.platform.audit.AuditLog(jdbc, Clock.fixed(now, ZoneOffset.UTC)));
   }
 
   private static Instant ist(LocalDate date, int hour, int minute) {

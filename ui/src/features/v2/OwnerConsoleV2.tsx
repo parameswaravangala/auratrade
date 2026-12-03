@@ -3,12 +3,14 @@ import clsx from "clsx";
 import { useState } from "react";
 import {
   useAutonomyEvents,
+  useOwnerAudit,
   useOwnerConsole,
   useOwnerUsers,
   useSetAutonomy,
   useSetHolder,
 } from "@/api/queries";
 import type { AutonomyEvent, OwnerAccountRow, OwnerConsole, OwnerUser } from "@/api/schemas";
+import { AuditTable } from "./AuditTable";
 import { OwnerUsersPanel } from "./OwnerUsersPanel";
 import { formatInt, formatPrice, formatSigned } from "@/lib/format";
 import { istDayMonth, istHm } from "@/lib/time";
@@ -157,6 +159,8 @@ export function OwnerConsoleV2() {
       </section>
 
       <OwnerUsersPanel />
+
+      <AuditSection />
     </div>
   );
 }
@@ -295,4 +299,20 @@ function EventLine(props: { e: AutonomyEvent; accounts: OwnerAccountRow[] }) {
 function when(iso: string): string {
   const d = new Date(iso);
   return `${istDayMonth(d)} ${istHm(d)} IST`;
+}
+
+/** The append-only audit log (ADR 0079), newest first. */
+function AuditSection() {
+  const audit = useOwnerAudit(100);
+  return (
+    <section className="dd-card" aria-label="Audit log">
+      <h2 className="dd-h2">Audit log</h2>
+      <p className="dd-note">
+        Sign-ins, user changes, decisions, switches and holders. Rows are never edited.
+      </p>
+      {audit.isPending && <p className="dd-note">Loading…</p>}
+      {audit.isError && <p className="dd-error">The audit log could not be loaded.</p>}
+      {audit.data && <AuditTable entries={audit.data} label="Audit entries" />}
+    </section>
+  );
 }

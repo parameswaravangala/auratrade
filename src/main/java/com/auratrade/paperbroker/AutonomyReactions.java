@@ -1,5 +1,6 @@
 package com.auratrade.paperbroker;
 
+import com.auratrade.platform.audit.AuditLog;
 import com.auratrade.platform.autonomy.PlatformAutonomyChanged;
 import com.auratrade.platform.notifications.NotificationKind;
 import com.auratrade.platform.notifications.Notifications;
@@ -25,10 +26,12 @@ class AutonomyReactions {
 
   private final JdbcClient jdbc;
   private final Notifications notifications;
+  private final AuditLog audit;
 
-  AutonomyReactions(JdbcClient jdbc, Notifications notifications) {
+  AutonomyReactions(JdbcClient jdbc, Notifications notifications, AuditLog audit) {
     this.jdbc = jdbc;
     this.notifications = notifications;
+    this.audit = audit;
   }
 
   @EventListener
@@ -45,19 +48,29 @@ class AutonomyReactions {
       }
       return;
     }
-    List<Long> reverted =
+    List<long[]> rows =
         jdbc.sql(
                 """
                 update paper_order
                    set status = 'PROPOSED', decided_at = null, decided_by = null,
                        approved_quantity = null, limit_price = null, status_note = :note
                  where status = 'APPROVED' and decided_by = :auto
-                returning account_id
+                returning id, account_id
                 """)
             .param("note", WITHDRAWN)
             .param("auto", PaperTradingService.AUTONOMOUS)
-            .query(Long.class)
+            .query((rs, n) -> new long[] {rs.getLong(1), rs.getLong(2)})
             .list();
+    List<Long> reverted = rows.stream().map(r -> r[1]).toList();
+    for (long[] r : rows) {
+      audit.record(
+          change.by(),
+          "ORDER_RETURNED_TO_PROPOSED",
+          "PAPER_ORDER",
+          r[0],
+          r[1],
+          AuditLog.details("reason", WITHDRAWN));
+    }
     Map<Long, Integer> perAccount = new LinkedHashMap<>();
     reverted.forEach(a -> perAccount.merge(a, 1, Integer::sum));
     if (!reverted.isEmpty()) {

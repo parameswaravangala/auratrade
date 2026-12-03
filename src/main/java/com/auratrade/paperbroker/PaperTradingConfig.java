@@ -5,6 +5,7 @@ import com.auratrade.marketdata.CandleSeriesReader;
 import com.auratrade.marketdata.MarketDataProvider;
 import com.auratrade.marketdata.StartupCatchUpCompleted;
 import com.auratrade.marketdata.TradingCalendar;
+import com.auratrade.platform.audit.AuditLog;
 import com.auratrade.platform.jobs.JobRunRepository.Trigger;
 import com.auratrade.platform.jobs.JobRunner;
 import com.auratrade.platform.notifications.Notifications;
@@ -34,8 +35,9 @@ class PaperTradingConfig {
   }
 
   @Bean
-  AutonomyReactions autonomyReactions(JdbcClient jdbc, Notifications notifications) {
-    return new AutonomyReactions(jdbc, notifications);
+  AutonomyReactions autonomyReactions(
+      JdbcClient jdbc, Notifications notifications, AuditLog audit) {
+    return new AutonomyReactions(jdbc, notifications, audit);
   }
 
   /** Costs: Zerodha's published equity-delivery charges (see CostModel). */
@@ -48,7 +50,8 @@ class PaperTradingConfig {
       TradingCalendar calendar,
       PlatformTransactionManager transactions,
       JdbcClient jdbc,
-      Clock clock) {
+      Clock clock,
+      AuditLog audit) {
     return new PaperTradingService(
         repo,
         reader,
@@ -58,7 +61,8 @@ class PaperTradingConfig {
         new TransactionTemplate(transactions),
         jdbc,
         clock,
-        CostModel.zerodhaDelivery());
+        CostModel.zerodhaDelivery(),
+        audit);
   }
 
   /** Performance against Nifty 50 and go-live progress (B-046). */
