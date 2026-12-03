@@ -35,7 +35,7 @@ const navigation = [
   { icon: Layers3, label: "Strategy Studio", to: undefined },
   { icon: Lightbulb, label: "Research Lab", to: undefined },
   { icon: SlidersHorizontal, label: "Scoring Profiles", to: undefined },
-  { icon: Wallet, label: "Paper Trading", to: undefined },
+  { icon: Wallet, label: "Paper Trading", to: "/v2/paper" as const },
   { icon: TrendingUp, label: "Portfolio Intelligence", to: undefined },
   { icon: ShieldCheck, label: "Risk Cockpit", to: undefined },
   { icon: CalendarDays, label: "Event Intelligence", to: undefined },

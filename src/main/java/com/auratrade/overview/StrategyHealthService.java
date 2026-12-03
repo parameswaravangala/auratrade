@@ -140,7 +140,10 @@ public class StrategyHealthService {
       BigDecimal nifty = null;
       if (a.equity() != null && a.initialCapital() != null && a.initialCapital().signum() > 0) {
         ret = change(a.equity(), a.initialCapital());
-        Optional<BigDecimal> start = indexCloseBefore.apply(a.startedOn());
+        // The account holds nothing during its start session (it proposes that evening and fills at
+        // the next open), so Nifty is measured from the start date's close, as PaperPerformance
+        // does.
+        Optional<BigDecimal> start = indexCloseBefore.apply(a.startedOn().plusDays(1));
         Optional<BigDecimal> end = indexCloseBefore.apply(a.session().plusDays(1));
         if (start.isPresent() && end.isPresent() && start.get().signum() > 0) {
           nifty = change(end.get(), start.get());

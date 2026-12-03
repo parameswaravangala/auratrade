@@ -22,6 +22,7 @@ import {
   LlmResult,
   PaperAccounts,
   DecisionBrief,
+  PaperPerformance,
   PaperAccountView,
   PaperLiveValuation,
   PaperOrder,
@@ -297,6 +298,17 @@ export function useDecisionBrief(id: number | undefined) {
       getJson(`${PAPER}/accounts/${String(id)}/decision-brief`, DecisionBrief, { signal }),
     enabled: id !== undefined,
     refetchInterval: 60_000,
+  });
+}
+
+/** Equity against Nifty 50, trade statistics and go-live progress (B-046). Changes once a day. */
+export function usePaperPerformance(id: number | undefined) {
+  return useQuery({
+    queryKey: ["paper", "performance", id ?? 0] as const,
+    queryFn: ({ signal }) =>
+      getJson(`${PAPER}/accounts/${String(id)}/performance`, PaperPerformance, { signal }),
+    enabled: id !== undefined,
+    refetchInterval: 300_000,
   });
 }
 

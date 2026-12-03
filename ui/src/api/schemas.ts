@@ -506,6 +506,60 @@ export const DecisionBrief = z.object({
 });
 export type DecisionBrief = z.infer<typeof DecisionBrief>;
 
+/** com.auratrade.paperbroker.PaperPerformance.Performance (GET /api/v1/paper/accounts/{id}/performance). */
+export const CRITERION_STATUSES = ["MET", "IN_PROGRESS", "BEHIND", "NOT_MET", "NOT_MEASURED"] as const;
+export const PaperPerformance = z.object({
+  accountId: z.number(),
+  summary: z.object({
+    startedOn: isoDate,
+    asOf: isoDate,
+    sessions: z.number().int(),
+    initialCapital: z.number(),
+    equity: z.number(),
+    pnl: z.number(),
+    returnPct: z.number(),
+    niftyReturnPct: dec,
+    excessPct: dec,
+    maxDrawdownPct: z.number(),
+    currentDrawdownPct: z.number(),
+  }),
+  curve: z.array(
+    z.object({
+      date: isoDate,
+      equity: z.number(),
+      accountIndex: z.number(),
+      niftyIndex: dec,
+      positions: z.number().int(),
+    }),
+  ),
+  trades: z.object({
+    closed: z.number().int(),
+    wins: z.number().int(),
+    losses: z.number().int(),
+    winRatePct: dec,
+    averageWin: dec,
+    averageLoss: dec,
+    expectancy: dec,
+    profitFactor: dec,
+    netPnl: z.number(),
+    costs: z.number(),
+    averageSessionsHeld: dec,
+    byExitReason: z.array(z.object({ reason: z.string(), trades: z.number().int(), netPnl: z.number() })),
+  }),
+  criteria: z.array(
+    z.object({
+      id: z.string(),
+      title: z.string(),
+      target: z.string(),
+      current: z.string(),
+      progressPct: dec,
+      status: z.enum(CRITERION_STATUSES),
+    }),
+  ),
+  eligible: z.boolean(),
+});
+export type PaperPerformance = z.infer<typeof PaperPerformance>;
+
 /** com.auratrade.marketdata.DataFreshnessService.Lag: latestSession and sessionsBehind are null when unknown. */
 export const FreshnessLag = z.object({
   symbol: z.string(),

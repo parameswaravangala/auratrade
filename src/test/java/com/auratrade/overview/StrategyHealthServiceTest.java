@@ -99,7 +99,7 @@ class StrategyHealthServiceTest {
             day -> {
               asked.add(day);
               return Optional.of(
-                  day.equals(LocalDate.parse("2026-01-05"))
+                  day.equals(LocalDate.parse("2026-01-06"))
                       ? new BigDecimal("1000")
                       : new BigDecimal("1010"));
             },
@@ -107,8 +107,8 @@ class StrategyHealthServiceTest {
 
     assertThat(rows.get(0).returnPct()).isEqualByComparingTo("2.50");
     assertThat(rows.get(0).niftyReturnPct()).isEqualByComparingTo("1.00");
-    // Before the first session, and up to and including the last equity session.
-    assertThat(asked).containsExactly(LocalDate.parse("2026-01-05"), LocalDate.parse("2026-01-10"));
+    // From the start date's close (the account is flat that session) to the last equity session.
+    assertThat(asked).containsExactly(LocalDate.parse("2026-01-06"), LocalDate.parse("2026-01-10"));
     assertThat(caveats).isEmpty();
   }
 

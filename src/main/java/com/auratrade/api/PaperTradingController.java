@@ -3,6 +3,8 @@ package com.auratrade.api;
 import com.auratrade.paperbroker.DecisionBrief;
 import com.auratrade.paperbroker.DecisionBriefService;
 import com.auratrade.paperbroker.PaperLiveValuationService;
+import com.auratrade.paperbroker.PaperPerformance;
+import com.auratrade.paperbroker.PaperPerformanceService;
 import com.auratrade.paperbroker.PaperRepository;
 import com.auratrade.paperbroker.PaperRepository.Account;
 import com.auratrade.paperbroker.PaperTradingService;
@@ -35,16 +37,19 @@ class PaperTradingController {
   private final PaperRepository repo;
   private final PaperLiveValuationService liveValuation;
   private final DecisionBriefService briefs;
+  private final PaperPerformanceService performance;
 
   PaperTradingController(
       PaperTradingService paper,
       PaperRepository repo,
       PaperLiveValuationService liveValuation,
-      DecisionBriefService briefs) {
+      DecisionBriefService briefs,
+      PaperPerformanceService performance) {
     this.paper = paper;
     this.repo = repo;
     this.liveValuation = liveValuation;
     this.briefs = briefs;
+    this.performance = performance;
   }
 
   /** Percentages are entered as percent: riskPct 1 means 1% of equity per trade. */
@@ -121,6 +126,12 @@ class PaperTradingController {
   @GetMapping("/accounts/{id}/decision-brief")
   DecisionBrief.Brief decisionBrief(@PathVariable long id) {
     return briefs.brief(id);
+  }
+
+  /** Equity against Nifty 50, drawdowns, trade statistics and go-live progress (B-046). */
+  @GetMapping("/accounts/{id}/performance")
+  PaperPerformance.Performance performance(@PathVariable long id) {
+    return performance.performance(id);
   }
 
   @GetMapping("/accounts/{id}/orders")

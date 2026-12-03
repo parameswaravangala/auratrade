@@ -49,6 +49,17 @@ class PaperTradingConfig {
         CostModel.zerodhaDelivery());
   }
 
+  /** Performance against Nifty 50 and go-live progress (B-046). */
+  @Bean
+  PaperPerformanceService paperPerformanceService(
+      PaperRepository repo,
+      CandleSeriesReader reader,
+      MarketDataProvider candleProvider,
+      ScreenerService screener,
+      Clock clock) {
+    return new PaperPerformanceService(repo, reader, candleProvider, screener, clock);
+  }
+
   /** The morning decision brief (B-045, B-052), with the same costs as the fills. */
   @Bean
   DecisionBriefService decisionBriefService(
