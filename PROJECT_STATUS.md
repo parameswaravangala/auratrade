@@ -12,7 +12,7 @@ Last updated: 2026-12-02 (from `main` at 49ccf71, plus the M0 branch).
 - Focus since 2026-12-01: UI V2 and intraday intelligence. The R1 core stories (R1-04 sign-in, R1-05 audit) have no commits yet; see Risks.
 
 ## Running today
-- Market data: instrument master (07:00 IST), EOD candles (19:30 IST), resumable backfill, NSE calendar 2018 to 2026. Opt-in Upstox live feed over the NIFTY 500 with live candles and intraday signals.
+- Market data: instrument master (07:00 IST), EOD candles (19:30 IST), resumable backfill, NSE calendar 2018 to 2026. Upstox live feed over the NIFTY 500 (on in dev, off by default elsewhere) with live candles and intraday signals.
 - Research: screens, screen backtest, portfolio simulation, sweep, strategy gate, daily selection with scoring profiles and the NIFTY 50 regime, OHLCV opportunity discovery.
 - Paper account 1 `relative-strength-1` since 2026-11-26, paper job at 20:15 IST. Strategies can be bound to explicit paper accounts (V20).
 - UI V2 at `/` (Intelligence Center, Opportunity Radar, Data Health); V1 screens stay reachable (V1 home at `/legacy`).
