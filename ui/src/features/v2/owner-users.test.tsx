@@ -137,3 +137,30 @@ describe("Owner console: users and holders (ADR 0079)", () => {
     );
   });
 });
+
+describe("Audit log (ADR 0079 slice 3)", () => {
+  it("lists audit rows with who did what", async () => {
+    backend();
+    server.use(
+      http.get("*/api/v1/owner/audit", () =>
+        HttpResponse.json([
+          {
+            id: 1,
+            at: "2026-12-03T10:00:00Z",
+            actor: "owner",
+            action: "ACCOUNT_HOLDER_SET",
+            targetType: "PAPER_ACCOUNT",
+            targetId: "2",
+            accountId: 2,
+            details: { from: null, to: 7 },
+          },
+        ]),
+      ),
+    );
+    renderApp("/v2/accounts");
+
+    const table = await screen.findByRole("table", { name: "Audit entries" });
+    expect(table).toHaveTextContent("Account holder set");
+    expect(table).toHaveTextContent("to: 7");
+  });
+});

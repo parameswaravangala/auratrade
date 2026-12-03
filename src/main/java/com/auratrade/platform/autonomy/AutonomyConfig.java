@@ -1,5 +1,6 @@
 package com.auratrade.platform.autonomy;
 
+import com.auratrade.platform.audit.AuditLog;
 import java.time.Clock;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
@@ -16,7 +17,8 @@ class AutonomyConfig {
       JdbcClient jdbc,
       PlatformTransactionManager transactions,
       Clock clock,
-      ApplicationEventPublisher events) {
-    return new AutonomySwitches(jdbc, new TransactionTemplate(transactions), clock, events);
+      ApplicationEventPublisher events,
+      AuditLog audit) {
+    return new AutonomySwitches(jdbc, new TransactionTemplate(transactions), clock, events, audit);
   }
 }

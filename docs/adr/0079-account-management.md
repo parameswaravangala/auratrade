@@ -213,3 +213,11 @@ Gaps:
   watchlist and owner APIs leave the dev profile. Access rules: `/api/v1/owner/**`, opening
   accounts, replaying a session, strategy health and the copilot (they list every account) and all
   `/dev/**` except GET market research reads are owner-only.
+- Slice 3 (2026-12-04): V30 `audit_event`, append-only (a trigger refuses UPDATE, DELETE and
+  TRUNCATE). `platform.audit.AuditLog` records sign-in, failed sign-in and sign-out; user created,
+  password changed and reset, user enabled and disabled; holder set; autonomy switches (platform
+  and account); account opened; order approved or rejected (with quantity, limit and note);
+  review resolved; autonomous approvals returned to PROPOSED. Each row has the actor, action,
+  target, account and JSON details. Owners read `GET /api/v1/owner/audit?limit=&accountId=&actor=`
+  (Audit log on the Accounts screen); an account's holder reads
+  `GET /api/v1/paper/accounts/{id}/history` (Account history on Paper Trading).

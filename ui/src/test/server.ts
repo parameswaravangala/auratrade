@@ -34,6 +34,8 @@ export const handlers = [
     HttpResponse.json({ platformEnabled: false, accountEnabled: false, autonomous: false }),
   ),
   http.get("*/api/v1/owner/users", () => HttpResponse.json([])),
+  http.get("*/api/v1/owner/audit", () => HttpResponse.json([])),
+  http.get("*/api/v1/paper/accounts/:id/history", () => HttpResponse.json([])),
   http.get("*/api/v1/auth/csrf", () =>
     HttpResponse.json(
       { headerName: "X-XSRF-TOKEN", cookieName: "XSRF-TOKEN" },

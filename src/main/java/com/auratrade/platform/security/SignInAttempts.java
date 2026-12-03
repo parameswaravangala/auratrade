@@ -1,5 +1,6 @@
 package com.auratrade.platform.security;
 
+import com.auratrade.platform.audit.AuditLog;
 import java.time.Clock;
 import java.time.Duration;
 import org.slf4j.Logger;
@@ -19,23 +20,35 @@ class SignInAttempts {
 
   private final AppUserRepository users;
   private final Clock clock;
+  private final AuditLog audit;
 
-  SignInAttempts(AppUserRepository users, Clock clock) {
+  SignInAttempts(AppUserRepository users, Clock clock, AuditLog audit) {
     this.users = users;
     this.clock = clock;
+    this.audit = audit;
   }
 
   @EventListener
   void onFailure(AuthenticationFailureBadCredentialsEvent event) {
     String username = String.valueOf(event.getAuthentication().getName());
-    if (users.recordFailure(username, clock.instant().plus(LOCKOUT))) {
+    boolean locked = users.recordFailure(username, clock.instant().plus(LOCKOUT));
+    audit.record(
+        safe(username),
+        "SIGN_IN_FAILED",
+        "USER",
+        null,
+        null,
+        AuditLog.details("lockedNow", locked));
+    if (locked) {
       log.warn("Username {} locked for {} after repeated failed sign-ins", safe(username), LOCKOUT);
     }
   }
 
   @EventListener
   void onSuccess(AuthenticationSuccessEvent event) {
-    users.recordSuccess(event.getAuthentication().getName(), clock.instant());
+    String username = event.getAuthentication().getName();
+    users.recordSuccess(username, clock.instant());
+    audit.record(username, "SIGN_IN", "USER", null, null, null);
   }
 
   private static String safe(String s) {

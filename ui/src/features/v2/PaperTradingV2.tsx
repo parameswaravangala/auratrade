@@ -1,9 +1,11 @@
+import { AuditTable } from "./AuditTable";
 import { AccountAutonomyToggle } from "./AccountAutonomyToggle";
 import "./owner-console-v2.css";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useMemo, useState, type ReactNode } from "react";
 import {
+  useAccountHistory,
   useDecisionBrief,
   usePaperAccount,
   usePaperAccounts,
@@ -167,6 +169,7 @@ export function PaperTradingV2() {
           {tab === "Rules" && <Rules account={account} />}
         </div>
       </section>
+      <AccountHistory accountId={account.id} />
     </div>
   );
 }
@@ -604,5 +607,17 @@ function Rules({ account: a }: { account: PaperAccount }) {
         <p className="dd-note pt-criteria-text">{a.goLiveCriteria ?? "None recorded."}</p>
       </section>
     </div>
+  );
+}
+
+/** What was recorded about this account (ADR 0079): decisions, switches, holder changes. */
+function AccountHistory({ accountId }: { accountId: number }) {
+  const history = useAccountHistory(accountId);
+  return (
+    <section className="dd-card" aria-label="Account history">
+      <h2 className="dd-h2">History</h2>
+      {history.isError && <p className="dd-error">The history could not be loaded.</p>}
+      {history.data && <AuditTable entries={history.data} label="Account history entries" />}
+    </section>
   );
 }

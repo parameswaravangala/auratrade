@@ -1,0 +1,108 @@
+package com.auratrade.platform.audit;
+
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Writes and reads {@code audit_event} (ADR 0079). Rows are only ever inserted; the database
+ * rejects updates and deletes. Callers write inside their own transaction where they have one, so a
+ * change and its audit row commit together. Time comes from the injected clock.
+ */
+public class AuditLog {
+
+  /** One audit row. {@code details} is a small JSON object written by code. */
+  public record Entry(
+      long id,
+      Instant at,
+      String actor,
+      String action,
+      String targetType,
+      String targetId,
+      Long accountId,
+      Map<String, Object> details) {}
+
+  private static final JsonMapper JSON = JsonMapper.builder().build();
+  private static final TypeReference<Map<String, Object>> MAP = new TypeReference<>() {};
+
+  private final JdbcClient jdbc;
+  private final Clock clock;
+
+  public AuditLog(JdbcClient jdbc, Clock clock) {
+    this.jdbc = jdbc;
+    this.clock = clock;
+  }
+
+  /**
+   * Records one action.
+   *
+   * @param details may be null; null values inside are kept as JSON null
+   */
+  public void record(
+      String actor,
+      String action,
+      String targetType,
+      Object targetId,
+      Long accountId,
+      Map<String, ?> details) {
+    String who = actor == null || actor.isBlank() ? "system" : actor.strip();
+    if (who.length() > 100) {
+      who = who.substring(0, 100);
+    }
+    jdbc.sql(
+            """
+            insert into audit_event (at, actor, action, target_type, target_id, account_id, details)
+            values (:at, :actor, :action, :tt, :tid, :acc, cast(:d as jsonb))
+            """)
+        .param("at", Timestamp.from(clock.instant()))
+        .param("actor", who)
+        .param("action", action)
+        .param("tt", targetType)
+        .param("tid", targetId == null ? null : targetId.toString())
+        .param("acc", accountId)
+        .param("d", JSON.writeValueAsString(details == null ? Map.of() : details))
+        .update();
+  }
+
+  /** Builds a details map that keeps insertion order and allows null values. */
+  public static Map<String, Object> details(Object... keyValues) {
+    Map<String, Object> m = new LinkedHashMap<>();
+    for (int i = 0; i + 1 < keyValues.length; i += 2) {
+      m.put(String.valueOf(keyValues[i]), keyValues[i + 1]);
+    }
+    return m;
+  }
+
+  /** Newest first, optionally only one account's rows or one actor's. */
+  public List<Entry> recent(int limit, Long accountId, String actor) {
+    return jdbc.sql(
+            """
+            select id, at, actor, action, target_type, target_id, account_id, details::text
+              from audit_event
+             where (cast(:acc as bigint) is null or account_id = :acc)
+               and (cast(:actor as text) is null or actor = :actor)
+             order by at desc, id desc
+             limit :limit
+            """)
+        .param("acc", accountId)
+        .param("actor", actor)
+        .param("limit", Math.max(1, Math.min(limit, 500)))
+        .query((rs, n) ->
+            new Entry(
+                rs.getLong(1),
+                rs.getTimestamp(2).toInstant(),
+                rs.getString(3),
+                rs.getString(4),
+                rs.getString(5),
+                rs.getString(6),
+                rs.getObject(7, Long.class),
+                JSON.readValue(rs.getString(8), MAP)))
+        .list();
+  }
+}

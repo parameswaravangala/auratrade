@@ -1672,3 +1672,19 @@ export const AccountAutonomy = z.object({
   autonomous: z.boolean(),
 });
 export type AccountAutonomy = z.infer<typeof AccountAutonomy>;
+
+// ---- Audit log (ADR 0079 slice 3) ----
+
+/** com.auratrade.platform.audit.AuditLog.Entry */
+export const AuditEntry = z.object({
+  id: z.number().int(),
+  at: z.string(),
+  actor: z.string(),
+  action: z.string(),
+  targetType: z.string(),
+  targetId: z.string().nullable(),
+  accountId: z.number().int().nullable(),
+  details: z.record(z.string(), z.unknown()),
+});
+export type AuditEntry = z.infer<typeof AuditEntry>;
+export const AuditEntries = z.array(AuditEntry);

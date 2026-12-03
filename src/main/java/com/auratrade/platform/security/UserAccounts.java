@@ -1,5 +1,6 @@
 package com.auratrade.platform.security;
 
+import com.auratrade.platform.audit.AuditLog;
 import java.time.Clock;
 import java.util.Optional;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -18,11 +19,14 @@ public class UserAccounts {
   private final AppUserRepository users;
   private final PasswordEncoder encoder;
   private final Clock clock;
+  private final AuditLog audit;
 
-  public UserAccounts(AppUserRepository users, PasswordEncoder encoder, Clock clock) {
+  public UserAccounts(
+      AppUserRepository users, PasswordEncoder encoder, Clock clock, AuditLog audit) {
     this.users = users;
     this.encoder = encoder;
     this.clock = clock;
+    this.audit = audit;
   }
 
   /** Creates a user with a one-time password they must change at first sign-in. */
@@ -41,6 +45,8 @@ public class UserAccounts {
     }
     long id =
         users.insert(u, name, encoder.encode(oneTimePassword), role, true, clock.instant(), by);
+    audit.record(
+        by, "USER_CREATED", "USER", id, null, AuditLog.details("username", u, "role", role));
     return users.find(id).orElseThrow();
   }
 
@@ -57,25 +63,35 @@ public class UserAccounts {
       fail("The new password must differ from the current one.");
     }
     users.setPassword(userId, encoder.encode(next), false, clock.instant());
+    audit.record(u.username(), "PASSWORD_CHANGED", "USER", userId, null, null);
   }
 
   /** The owner sets a one-time password; the user must change it at the next sign-in. */
   @Transactional
-  public AppUser resetPassword(long userId, String oneTimePassword) {
+  public AppUser resetPassword(long userId, String oneTimePassword, String by) {
     AppUser u = users.find(userId).orElseThrow(() -> new UserRuleException("Unknown user."));
     PasswordPolicy.problem(u.username(), oneTimePassword).ifPresent(p -> fail(p));
     users.setPassword(userId, encoder.encode(oneTimePassword), true, clock.instant());
+    audit.record(
+        by, "PASSWORD_RESET", "USER", userId, null, AuditLog.details("username", u.username()));
     return users.find(userId).orElseThrow();
   }
 
   /** Disables or re-enables a user. The last active owner cannot be disabled. */
   @Transactional
-  public AppUser setActive(long userId, boolean active) {
+  public AppUser setActive(long userId, boolean active, String by) {
     AppUser u = users.find(userId).orElseThrow(() -> new UserRuleException("Unknown user."));
     if (!active && u.role() == Role.OWNER && u.active() && activeOwners() <= 1) {
       fail("The last active owner cannot be disabled.");
     }
     users.setStatus(userId, active);
+    audit.record(
+        by,
+        active ? "USER_ENABLED" : "USER_DISABLED",
+        "USER",
+        userId,
+        null,
+        AuditLog.details("username", u.username()));
     return users.find(userId).orElseThrow();
   }
 

@@ -3,6 +3,7 @@ package com.auratrade.api;
 import com.auratrade.paperbroker.AccountAccess;
 import com.auratrade.paperbroker.PaperRepository;
 import com.auratrade.paperbroker.PaperRepository.Account;
+import com.auratrade.platform.audit.AuditLog;
 import com.auratrade.platform.autonomy.AutonomySwitches;
 import com.auratrade.platform.security.AppUser;
 import com.auratrade.platform.security.CurrentUser;
@@ -22,6 +23,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -37,13 +39,16 @@ class OwnerConsoleController {
   private final WatchlistRepository watchlists;
   private final AccountAccess access;
   private final UserAccounts users;
+  private final AuditLog auditLog;
 
   OwnerConsoleController(
       PaperRepository paper,
       AutonomySwitches switches,
       WatchlistRepository watchlists,
       AccountAccess access,
-      UserAccounts users) {
+      UserAccounts users,
+      AuditLog auditLog) {
+    this.auditLog = auditLog;
     this.paper = paper;
     this.switches = switches;
     this.watchlists = watchlists;
@@ -89,6 +94,15 @@ class OwnerConsoleController {
             .map(a -> row(a, master, own, holders.get(a.id()), names.get(holders.get(a.id()))))
             .toList();
     return new Console(master, rows);
+  }
+
+  /** The audit log (ADR 0079), newest first; optionally one account or one actor. */
+  @GetMapping("/audit")
+  List<AuditLog.Entry> audit(
+      @RequestParam(defaultValue = "100") int limit,
+      @RequestParam(required = false) Long accountId,
+      @RequestParam(required = false) String actor) {
+    return auditLog.recent(limit, accountId, actor == null || actor.isBlank() ? null : actor);
   }
 
   @GetMapping("/autonomy/events")

@@ -1,5 +1,6 @@
 package com.auratrade.platform.security;
 
+import com.auratrade.platform.audit.AuditLog;
 import java.time.Clock;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -64,13 +65,14 @@ class SecurityConfig {
   }
 
   @Bean
-  SignInAttempts signInAttempts(AppUserRepository users, Clock clock) {
-    return new SignInAttempts(users, clock);
+  SignInAttempts signInAttempts(AppUserRepository users, Clock clock, AuditLog audit) {
+    return new SignInAttempts(users, clock, audit);
   }
 
   @Bean
-  UserAccounts userAccounts(AppUserRepository users, PasswordEncoder encoder, Clock clock) {
-    return new UserAccounts(users, encoder, clock);
+  UserAccounts userAccounts(
+      AppUserRepository users, PasswordEncoder encoder, Clock clock, AuditLog audit) {
+    return new UserAccounts(users, encoder, clock, audit);
   }
 
   @Bean
@@ -88,8 +90,8 @@ class SecurityConfig {
   static class Web {
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, AppUserRepository users)
-        throws Exception {
+    SecurityFilterChain securityFilterChain(
+        HttpSecurity http, AppUserRepository users, AuditLog audit) throws Exception {
       http.authorizeHttpRequests(a ->
               a.requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info")
                   .permitAll()
@@ -127,6 +129,11 @@ class SecurityConfig {
                   .permitAll())
           .logout(l ->
               l.logoutUrl("/api/v1/auth/logout")
+                  .addLogoutHandler((req, res, auth) -> {
+                    if (auth != null) {
+                      audit.record(auth.getName(), "SIGN_OUT", "USER", null, null, null);
+                    }
+                  })
                   .logoutSuccessHandler(
                       new HttpStatusReturningLogoutSuccessHandler(HttpStatus.NO_CONTENT))
                   .deleteCookies("JSESSIONID"))
