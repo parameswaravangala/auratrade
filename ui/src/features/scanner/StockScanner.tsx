@@ -3,6 +3,7 @@ import type { SelectionCandidate, SelectionEvaluation, SelectionView } from "@/a
 import { useSelection } from "@/api/queries";
 import { Panel } from "@/components/Panel";
 import { Empty, ErrorState, Loading } from "@/components/States";
+import { MoveWatchPanel } from "./MoveWatchPanel";
 
 /** The stock shortlist (plan P1, ADR 0044). Only strategies whose gate has passed count. */
 export function StockScanner() {
@@ -52,6 +53,7 @@ export function StockScanner() {
           <Detail data={data} picked={picked} />
         </div>
       )}
+      <MoveWatchPanel />
     </div>
   );
 }

@@ -25,4 +25,10 @@ class ScreenerConfig {
     return new ScreenerService(
         reader, candleProvider, Screens.all(), series, minTradedValue, benchmark);
   }
+
+  @Bean
+  MoveWatchService moveWatchService(
+      CandleSeriesReader reader, MarketDataProvider candleProvider, ScreenerService screener) {
+    return new MoveWatchService(reader, candleProvider, screener);
+  }
 }
