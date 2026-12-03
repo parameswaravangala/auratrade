@@ -1,0 +1,16 @@
+# Measured history of each discovery tag (ADR 0067, ADR 0071). Our own research result, not exchange data.
+# Copied from docs/research/2026-12-02-discovery-tag-backtest.md, table "All matches", 20 sessions.
+# Update this file only by re-running the backtest and recording the new run in docs/research.
+# study: Discovery tag backtest 2026-12-02
+# period: 2019-01-01 to 2026-08-31
+# horizon-sessions: 20
+# measure: share of signals whose return beat NIFTY over the next 20 sessions (entry next open), gross of costs
+# reference: docs/research/2026-12-02-discovery-tag-backtest.md
+tag,hitRatePct,meanExcessPct,medianExcessPct,samples
+all-eligible,46.1,0.43,-0.88,377436
+momentum-breakout,47.0,0.72,-0.95,5093
+pullback-continuation,50.4,1.53,0.10,51583
+relative-strength-leadership,46.3,0.77,-1.12,37916
+volume-expansion,44.6,0.30,-1.40,26938
+52w-high-momentum,48.0,1.00,-0.50,11536
+potential-trend-reversal,49.8,1.46,-0.15,834

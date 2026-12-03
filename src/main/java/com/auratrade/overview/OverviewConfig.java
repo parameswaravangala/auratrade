@@ -1,11 +1,17 @@
 package com.auratrade.overview;
 
+import com.auratrade.marketdata.Candle;
+import com.auratrade.marketdata.CandleSeriesReader;
+import com.auratrade.marketdata.Interval;
 import com.auratrade.marketdata.MarketDataProvider;
 import com.auratrade.marketdata.TradingCalendar;
 import com.auratrade.overview.MarketOverviewCalculator.SectorDef;
 import com.auratrade.overview.MarketOverviewCalculator.Settings;
+import com.auratrade.selection.OpportunityDiscoveryService;
 import java.time.Clock;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -42,14 +48,49 @@ class OverviewConfig {
         series);
   }
 
+  @Bean
+  OpportunityBoardService opportunityBoardService(
+      OpportunityDiscoveryService discovery,
+      CandleSeriesReader reader,
+      JdbcClient jdbc,
+      TradingCalendar calendar,
+      Clock clock,
+      MarketDataProvider provider,
+      @Value("${auratrade.jobs.eod-candles.series:EQ}") List<String> series) {
+    var repository = new MarketOverviewRepository(jdbc);
+    String source = provider.name();
+    return new OpportunityBoardService(
+        session -> discovery.run(session, Integer.MAX_VALUE),
+        (symbols, asOf, lookback) -> {
+          Map<Long, String> bySymbol = new HashMap<>();
+          repository.shareIds(symbols, series).forEach((s, id) -> bySymbol.put(id, s));
+          Map<String, List<Candle>> out = new HashMap<>();
+          reader.forEachInstrument(
+              source,
+              Interval.DAY,
+              asOf,
+              lookback,
+              List.copyOf(bySymbol.keySet()),
+              s -> out.put(bySymbol.get(s.instrumentId()), s.candles()));
+          return out;
+        },
+        calendar,
+        clock,
+        TagEvidence.load("overview/discovery-tag-evidence.csv"));
+  }
+
   /**
-   * Computes the overview once after startup so the first visitor does not wait. Tied to the jobs
-   * switch: on in the dev and prod profiles, off in tests.
+   * Computes the overview and the opportunity board once after startup so the first visitor does
+   * not wait. Tied to the jobs switch: on in the dev and prod profiles, off in tests.
    */
   @Bean
   @ConditionalOnProperty(name = "auratrade.jobs.enabled", havingValue = "true")
-  ApplicationListener<ApplicationReadyEvent> marketOverviewWarmUp(MarketOverviewService overview) {
-    return event -> overview.warmUp();
+  ApplicationListener<ApplicationReadyEvent> marketOverviewWarmUp(
+      MarketOverviewService overview, OpportunityBoardService board) {
+    return event -> {
+      overview.warmUp();
+      board.warmUp();
+    };
   }
 
   static List<String> clean(List<String> values) {

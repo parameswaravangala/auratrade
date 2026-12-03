@@ -96,6 +96,18 @@ class MarketOverviewRepositoryIT extends PostgresIntegrationTest {
   }
 
   @Test
+  void findsListedSharesBySymbolOnly() {
+    long share = instrument("ALPHA", "EQ", "EQ", "INE000000011");
+    instrument("BOND", "EQ", "GB", "INE000000029"); // other series
+    instrument("FUND", "EQ", "EQ", "INF000000017"); // fund unit
+    instrument("NIFTY", "INDEX", "INDEX", null); // no ISIN
+
+    var ids = repository.shareIds(List.of("ALPHA", "BOND", "FUND", "NIFTY"), List.of("EQ"));
+
+    assertThat(ids).containsExactly(org.assertj.core.api.Assertions.entry("ALPHA", share));
+  }
+
+  @Test
   void readsIndexBarsBySymbolOldestFirst() {
     candles(instrument("NIFTY", "INDEX", "INDEX", null), 5, i -> String.valueOf(1000 + i));
     candles(instrument("NIFTY IT", "INDEX", "INDEX", null), 3, i -> "500");

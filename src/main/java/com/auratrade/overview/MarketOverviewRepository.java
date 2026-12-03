@@ -103,6 +103,29 @@ class MarketOverviewRepository {
     return count(session, rows);
   }
 
+  /**
+   * Instrument ids of the current listed shares (same universe as discovery) with these trading
+   * symbols. A symbol listed twice keeps the lowest id.
+   */
+  Map<String, Long> shareIds(List<String> symbols, List<String> series) {
+    Map<String, Long> out = new LinkedHashMap<>();
+    if (symbols.isEmpty()) return out;
+    jdbc.sql(
+            """
+            select i.trading_symbol, i.id from instrument i
+            where i.exchange = 'NSE' and i.isin is not null and i.isin not like 'INF%'
+              and i.series in (:series) and i.trading_symbol in (:symbols)
+              and i.last_seen_on = (select max(last_seen_on) from instrument where exchange = 'NSE')
+            order by i.id
+            """)
+        .param("series", series)
+        .param("symbols", symbols)
+        .query(rs -> {
+          out.putIfAbsent(rs.getString(1), rs.getLong(2));
+        });
+    return out;
+  }
+
   record Row(BigDecimal close, BigDecimal previous, BigDecimal sma50, int sessions) {}
 
   /** Pure counting, separate from SQL so it can be unit tested. */
