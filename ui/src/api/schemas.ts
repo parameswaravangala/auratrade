@@ -440,6 +440,72 @@ export const PaperSignalSnapshot = z.object({
 export type PaperSignalSnapshot = z.infer<typeof PaperSignalSnapshot>;
 export const PaperSignalSnapshots = z.array(PaperSignalSnapshot);
 
+/** com.auratrade.paperbroker.DecisionBrief.Brief (GET /api/v1/paper/accounts/{id}/decision-brief). */
+export const DecisionBriefOrder = z.object({
+  orderId: z.number(),
+  symbol: z.string(),
+  side: z.enum(["BUY", "SELL"]),
+  reason: z.string(),
+  quantity: z.number(),
+  referencePrice: dec,
+  value: dec,
+  estimatedCosts: dec,
+  stopPrice: dec,
+  riskToStop: dec,
+  riskPctOfEquity: dec,
+  avgTradedValue: dec,
+  /** Order value as a percent of the 20-session average traded value. */
+  pctOfTradedValue: dec,
+  large: z.boolean(),
+  decideBy: instant.nullable(),
+});
+export type DecisionBriefOrder = z.infer<typeof DecisionBriefOrder>;
+
+export const DecisionBriefPosition = z.object({
+  symbol: z.string(),
+  quantity: z.number(),
+  entryPrice: z.number(),
+  entryDate: isoDate,
+  lastClose: dec,
+  lastSession: isoDate.nullable(),
+  marketValue: z.number(),
+  unrealisedPnl: dec,
+  stopPrice: z.number(),
+  /** How far the last close is above the stop, in percent of the close. */
+  distanceToStopPct: dec,
+  sessionsHeld: z.number(),
+  exitProposed: z.boolean(),
+});
+export type DecisionBriefPosition = z.infer<typeof DecisionBriefPosition>;
+
+export const DecisionBrief = z.object({
+  accountId: z.number(),
+  accountName: z.string(),
+  dataAsOf: isoDate.nullable(),
+  fillDate: isoDate.nullable(),
+  decideBy: instant.nullable(),
+  cash: z.number(),
+  equity: z.number(),
+  orders: z.array(DecisionBriefOrder),
+  totals: z.object({
+    buys: z.number().int(),
+    sells: z.number().int(),
+    buyValue: z.number(),
+    sellValue: z.number(),
+    estimatedCosts: z.number(),
+    riskAdded: z.number(),
+    riskAddedPctOfEquity: dec,
+    cashAfter: z.number(),
+    investedPctAfter: dec,
+    positionsNow: z.number().int(),
+    positionsAfter: z.number().int(),
+    maxPositions: z.number().int(),
+  }),
+  positions: z.array(DecisionBriefPosition),
+  warnings: z.array(z.object({ code: z.string(), message: z.string() })),
+});
+export type DecisionBrief = z.infer<typeof DecisionBrief>;
+
 /** com.auratrade.marketdata.DataFreshnessService.Lag: latestSession and sessionsBehind are null when unknown. */
 export const FreshnessLag = z.object({
   symbol: z.string(),

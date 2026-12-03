@@ -21,6 +21,7 @@ import {
   JobTriggered,
   LlmResult,
   PaperAccounts,
+  DecisionBrief,
   PaperAccountView,
   PaperLiveValuation,
   PaperOrder,
@@ -283,6 +284,17 @@ export function usePaperAccount(id: number | undefined) {
   return useQuery({
     queryKey: keys.paperAccount(id ?? 0),
     queryFn: ({ signal }) => getJson(`${PAPER}/accounts/${String(id)}`, PaperAccountView, { signal }),
+    enabled: id !== undefined,
+    refetchInterval: 60_000,
+  });
+}
+
+/** The morning brief: batch totals, order size against traded value, distance to stop (B-045). */
+export function useDecisionBrief(id: number | undefined) {
+  return useQuery({
+    queryKey: ["paper", "decision-brief", id ?? 0] as const,
+    queryFn: ({ signal }) =>
+      getJson(`${PAPER}/accounts/${String(id)}/decision-brief`, DecisionBrief, { signal }),
     enabled: id !== undefined,
     refetchInterval: 60_000,
   });

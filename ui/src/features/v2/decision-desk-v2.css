@@ -1,0 +1,194 @@
+/* Decision Desk (V2). Uses the .v2-app tokens; the order cards are the shared paper components. */
+.dd-root {
+  --dd-up: #19d27c;
+  --dd-down: #ff5b6e;
+  --dd-amber: #ffb020;
+  --dd-card: linear-gradient(160deg, #071a31 0%, #05132a 55%, #041022 100%);
+  --dd-border: #143659;
+  height: 100%;
+  overflow: auto;
+  padding: 10px 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 12px;
+}
+.dd-root h1,
+.dd-root h2,
+.dd-root h3,
+.dd-root p {
+  margin: 0;
+}
+.dd-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.dd-title {
+  font-size: 20px;
+  font-weight: 600;
+}
+.dd-h2 {
+  font-size: 13px;
+  font-weight: 600;
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.dd-h3 {
+  font-size: 12px;
+  font-weight: 500;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.dd-card {
+  min-width: 0;
+  border: 1px solid var(--dd-border);
+  border-radius: 10px;
+  background: var(--dd-card);
+  padding: 12px 14px;
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+.dd-note,
+.dd-muted {
+  color: var(--muted);
+}
+.dd-note {
+  font-size: 11px;
+  line-height: 1.5;
+}
+.dd-up {
+  color: var(--dd-up);
+}
+.dd-down {
+  color: var(--dd-down);
+}
+.dd-warn {
+  color: var(--dd-amber);
+}
+.dd-error {
+  color: var(--dd-down);
+}
+.dd-label {
+  color: var(--dim);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.dd-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.dd-fact {
+  border: 1px solid var(--dd-border);
+  border-radius: 10px;
+  background: var(--dd-card);
+  padding: 10px 14px;
+  display: grid;
+  gap: 3px;
+}
+.dd-fact b,
+.dd-total b {
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.dd-totals {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
+.dd-total {
+  gap: 3px;
+}
+.dd-warnings {
+  list-style: none;
+  margin: 0;
+  border-color: color-mix(in srgb, var(--dd-amber) 45%, var(--dd-border));
+  gap: 4px;
+}
+.dd-code {
+  color: var(--dd-amber);
+  font-weight: 600;
+  margin-right: 6px;
+}
+.dd-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+.dd-group {
+  display: grid;
+  gap: 8px;
+}
+.dd-orders {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.dd-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.dd-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.dd-table th,
+.dd-table td {
+  padding: 5px 6px;
+  text-align: right;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.dd-table thead th {
+  color: var(--dim);
+  font-weight: 500;
+  font-size: 10px;
+  text-transform: uppercase;
+}
+.dd-table th[scope="row"],
+.dd-table thead th:first-child {
+  text-align: left;
+}
+.dd-pill {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  color: var(--dd-amber);
+  border: 1px solid color-mix(in srgb, var(--dd-amber) 50%, transparent);
+}
+@media (max-width: 1200px) {
+  .dd-totals {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .dd-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .dd-strip,
+  .dd-totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dd-fact b,
+  .dd-total b {
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+}

@@ -7,6 +7,7 @@ import {
   BrainCircuit,
   CalendarDays,
   CandlestickChart,
+  ClipboardCheck,
   Command,
   Compass,
   Gauge,
@@ -27,6 +28,7 @@ import "./intelligence-center-v2.css";
 const navigation = [
   { icon: BrainCircuit, label: "Intelligence Center", to: "/v2/intelligence-center" as const },
   { icon: Compass, label: "Opportunity Radar", to: "/v2/opportunities" as const },
+  { icon: ClipboardCheck, label: "Decision Desk", to: "/v2/decision-desk" as const },
   { icon: Gauge, label: "Data Health", to: "/v2/dashboard" as const },
   { icon: Activity, label: "Market Intelligence", to: undefined },
   { icon: CandlestickChart, label: "Stock Matrix", to: undefined },
