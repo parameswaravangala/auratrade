@@ -703,7 +703,13 @@ export function IntelligenceCenter() {
               ))}
               <small className="ic-dynamic-footnote">
                 Latest stored gate run per strategy (out-of-sample, after costs). Only approved strategies
-                produce signals: {selection.data ? selection.data.approvedStrategies.length : "—"} approved.
+                produce signals:{" "}
+                {
+                  health.data.strategies.filter(
+                    (s) => s.lifecycle === "APPROVED" || s.lifecycle === "PAPER_TRADING",
+                  ).length
+                }{" "}
+                of {health.data.strategies.length} approved.
                 {health.data.caveats.length > 0 ? ` ${health.data.caveats.join(" · ")}` : ""}
               </small>
             </>

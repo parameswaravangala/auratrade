@@ -19,8 +19,8 @@ import java.util.regex.Pattern;
  * The Intelligence Center copilot, grounded in AuraTrade data (ADR 0073, B-041). Java builds a fact
  * sheet from the cached market overview, opportunity board and strategy health; the model is told
  * to answer from it only; every number in the reply is checked against the fact sheet, and numbers
- * not in it are returned as unverified, even when the question supplied them. The reply is text for a person
- * to read: nothing in it triggers an action.
+ * not in it are returned as unverified, even when the question supplied them. The reply is text for
+ * a person to read: nothing in it triggers an action.
  */
 public class GroundedCopilot {
 
