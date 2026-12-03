@@ -1660,7 +1660,9 @@
   grid-row: 2;
   min-width: 0;
   min-height: 0;
-  overflow: hidden;
+  /* Screens without their own scroller (Data Health) scroll here; the others fit and are unaffected. */
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 .v2-app .ic-sidebar {
   grid-row: 1/3;
