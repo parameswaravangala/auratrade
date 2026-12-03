@@ -25,3 +25,6 @@ Thumbs.db
 
 # Real exchange and label data: never commit (fixtures are synthetic)
 /data/
+
+# Database dumps from the always-on stack (docs/runbooks/always-on.md)
+/backups/

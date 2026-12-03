@@ -9,4 +9,4 @@ Write one per operational scenario as the system grows. Planned:
 - [NSE trading calendar](trading-calendar.md): yearly update and urgent holidays (written)
 - Unexpected paper fill
 - Using the kill switch
-- Restoring Postgres from backup
+- [Always-on paper environment](always-on.md): the Docker stack, daily timeline, backups and restoring Postgres (written)

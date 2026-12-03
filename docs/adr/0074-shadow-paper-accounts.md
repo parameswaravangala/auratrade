@@ -3,8 +3,8 @@
 - Status: Accepted (owner decision 2026-12-03)
 - Date: 2026-12-03
 - Related: ADR 0005 (paper first, human approves every trade), 0024 (paper trading), 0042 and 0045
-  (the gate), 0041 (plan portfolio simulation); draft ADR 0069 (strategy-driven paper trading,
-  not yet in the repo)
+  (the gate), 0041 (plan portfolio simulation), 0069 (strategy-driven paper trading, bracket
+  exits)
 
 ## Context
 
@@ -78,8 +78,8 @@ without per-trade approval. The main paper account keeps per-trade approval.
 - Each account costs one universe scan per night (about 30 seconds today; it grows slowly with the
   period). Many accounts should share one scan later if it gets slow.
 - Open positions are reported only as a count; their details are not stored.
-- The main paper account and ADR 0024 are unchanged. Draft ADR 0069 (strategy-driven main paper
-  account, bracket exits) is still open and separate.
+- The main paper account and ADR 0024 are unchanged. ADR 0069 (strategy-driven main paper
+  account, bracket exits) is accepted and separate.
 - Survivorship bias is smaller here than in the gate, because the forward period starts now.
   Dividends are still not adjusted.
 
