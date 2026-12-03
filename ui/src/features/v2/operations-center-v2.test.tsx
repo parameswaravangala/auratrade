@@ -1,0 +1,168 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { describe, expect, it } from "vitest";
+import type { OperationsOverview } from "@/api/schemas";
+import { renderApp } from "@/test/render";
+import { server } from "@/test/server";
+
+// Synthetic values only (CLAUDE.md: fixtures are synthetic).
+const step = (job: string, over: Partial<OperationsOverview["pipeline"][number]> = {}) => ({
+  job,
+  purpose: `${job} purpose`,
+  level: "OK" as const,
+  status: "SUCCEEDED",
+  schedule: "daily at 20:00",
+  nextRun: "2026-12-04T14:30:00Z",
+  lastStartedAt: "2026-12-03T14:30:00Z",
+  lastSeconds: 8,
+  lastItemsOk: 120,
+  lastItemsFailed: 0,
+  lastDetail: null,
+  coveredThrough: "2026-12-03",
+  ranToday: true,
+  ...over,
+});
+
+const OVERVIEW: OperationsOverview = {
+  generatedAt: "2026-12-03T17:30:00Z",
+  day: "2026-12-03",
+  status: "FAILING",
+  headline: "1 failing, 1 to look at",
+  checksOk: 4,
+  checksTotal: 6,
+  checks: [
+    { name: "eod-candles", level: "FAIL", detail: "last run FAILED" },
+    { name: "Trading calendar", level: "WARN", detail: "does not cover 2027 yet" },
+    { name: "Database", level: "OK", detail: "reachable · 2 ms" },
+  ],
+  counts: { runningNow: 1, runsToday: 7, completedToday: 6, failedToday: 1, executionsToday: 2 },
+  pipeline: [
+    step("instrument-master"),
+    step("eod-candles", { level: "FAIL", status: "FAILED", lastDetail: "benchmark SAMPLE has no candle" }),
+    step("paper-trading", { ranToday: false }),
+  ],
+  active: [
+    {
+      kind: "SCHEDULED",
+      name: "backfill",
+      detail: "Works through open backfill requests.",
+      level: "OK",
+      status: "RUNNING",
+      progress: {
+        measurable: true,
+        percent: 40,
+        done: 400,
+        total: 1000,
+        unit: "items",
+        perHour: 300,
+        estimatedFinish: "2026-12-03T19:30:00Z",
+        basis: null,
+      },
+      startedAt: "2026-12-03T17:15:00Z",
+      seconds: 900,
+    },
+  ],
+  alerts: [
+    {
+      level: "FAIL",
+      title: "eod-candles failed",
+      detail: "benchmark SAMPLE has no candle",
+      source: "eod-candles",
+      at: "2026-12-03T14:00:05Z",
+    },
+    {
+      level: "WARN",
+      title: "Trading calendar",
+      detail: "does not cover 2027 yet",
+      source: "calendar",
+      at: null,
+    },
+  ],
+  timeline: [
+    { at: "2026-12-03T14:00:05Z", level: "FAIL", source: "eod-candles", text: "eod-candles failed in 5 s" },
+  ],
+  services: [{ name: "PostgreSQL", level: "OK", state: "reachable · 2 ms", detail: null }],
+  resources: [
+    {
+      name: "JVM heap used",
+      unit: "MB",
+      value: 512,
+      max: 4096,
+      series: [400, 450, 512],
+      sampleSeconds: 30,
+      source: "Micrometer",
+    },
+  ],
+  notes: ["The status counts named checks; it is not a score."],
+};
+
+function backend(data: OperationsOverview = OVERVIEW) {
+  const posts: string[] = [];
+  server.use(
+    http.get("*/api/v1/operations/overview", () => HttpResponse.json(data)),
+    http.post("*/api/v1/jobs/:name/run", ({ params }) => {
+      posts.push(String(params.name));
+      return HttpResponse.json({ job: params.name, result: "STARTED" }, { status: 202 });
+    }),
+  );
+  return posts;
+}
+
+describe("Operations Center", () => {
+  it("shows the status as a count of checks, the counts, the chain and the failing step's facts", async () => {
+    backend();
+    renderApp("/v2/operations");
+
+    const status = await screen.findByRole("region", { name: "Platform status" });
+    expect(within(status).getByRole("img", { name: "4 of 6 checks fine" })).toBeInTheDocument();
+    expect(within(status).getByText("1 failing, 1 to look at")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Today's counts" })).getByText("7")).toBeInTheDocument();
+
+    const pipeline = screen.getByRole("region", { name: "Nightly pipeline" });
+    const steps = within(pipeline)
+      .getAllByRole("button", { pressed: false })
+      .concat(within(pipeline).getAllByRole("button", { pressed: true }));
+    expect(steps).toHaveLength(3);
+    // The failing step is inspected first.
+    const inspector = within(pipeline).getByRole("region", { name: "Inspector eod-candles" });
+    expect(within(inspector).getByText("benchmark SAMPLE has no candle")).toBeInTheDocument();
+    expect(within(pipeline).getByText("NOT TODAY")).toBeInTheDocument();
+
+    expect(
+      within(screen.getByRole("region", { name: "Active jobs" })).getByRole("progressbar", {
+        name: "Progress of backfill",
+      }),
+    ).toHaveAttribute("aria-valuenow", "40");
+    expect(screen.getByText("512 MB of 4,096 MB")).toBeInTheDocument();
+    expect(screen.getByText("eod-candles failed in 5 s")).toBeInTheDocument();
+  });
+
+  it("filters alerts and runs the inspected job", async () => {
+    const posts = backend();
+    renderApp("/v2/operations");
+    const user = userEvent.setup();
+
+    const alerts = await screen.findByRole("region", { name: "Alerts" });
+    await user.click(within(alerts).getByRole("button", { name: "WARN 1" }));
+    const list = within(alerts).getByRole("list", { name: "Alerts list" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(list).getByText("Trading calendar")).toBeInTheDocument();
+
+    const pipeline = screen.getByRole("region", { name: "Nightly pipeline" });
+    await user.click(within(pipeline).getByRole("button", { name: "paper-trading: succeeded" }));
+    await user.click(within(pipeline).getByRole("button", { name: "Run paper-trading now" }));
+    await waitFor(() => {
+      expect(posts).toEqual(["paper-trading"]);
+    });
+  });
+
+  it("is in the V2 navigation", async () => {
+    backend();
+    renderApp("/v2/operations");
+    expect(await screen.findByRole("link", { name: /Operations Center/ })).toHaveAttribute(
+      "href",
+      "/v2/operations",
+    );
+  });
+});

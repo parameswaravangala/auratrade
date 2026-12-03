@@ -1603,3 +1603,81 @@ export type JobsDashboard = z.infer<typeof JobsDashboard>;
 export const JobStarted = z.object({ job: z.string(), result: z.string() });
 /** POST /api/v1/jobs/executions/{id}/cancel */
 export const ExecutionCancelRequested = z.object({ id: z.string(), requested: z.boolean() });
+
+// Operations Center (ADR 0082): GET /api/v1/operations/overview. Every value is counted in Java.
+const OpsLevel = z.enum(["OK", "INFO", "WARN", "FAIL", "OFF"]);
+export type OpsLevel = z.infer<typeof OpsLevel>;
+
+export const OperationsOverview = z.object({
+  generatedAt: instant,
+  day: isoDate,
+  status: z.enum(["HEALTHY", "ATTENTION", "FAILING"]),
+  headline: z.string(),
+  checksOk: z.number(),
+  checksTotal: z.number(),
+  checks: z.array(z.object({ name: z.string(), level: OpsLevel, detail: z.string().nullable() })),
+  counts: z.object({
+    runningNow: z.number(),
+    runsToday: z.number(),
+    completedToday: z.number(),
+    failedToday: z.number(),
+    executionsToday: z.number(),
+  }),
+  pipeline: z.array(
+    z.object({
+      job: z.string(),
+      purpose: z.string().nullable(),
+      level: OpsLevel,
+      status: z.string(),
+      schedule: z.string().nullable(),
+      nextRun: instant.nullable(),
+      lastStartedAt: instant.nullable(),
+      lastSeconds: z.number().nullable(),
+      lastItemsOk: z.number().nullable(),
+      lastItemsFailed: z.number().nullable(),
+      lastDetail: z.string().nullable(),
+      coveredThrough: isoDate.nullable(),
+      ranToday: z.boolean(),
+    }),
+  ),
+  active: z.array(
+    z.object({
+      kind: z.string(),
+      name: z.string(),
+      detail: z.string().nullable(),
+      level: OpsLevel,
+      status: z.string(),
+      progress: JobsProgress.nullable(),
+      startedAt: instant.nullable(),
+      seconds: z.number().nullable(),
+    }),
+  ),
+  alerts: z.array(
+    z.object({
+      level: OpsLevel,
+      title: z.string(),
+      detail: z.string().nullable(),
+      source: z.string(),
+      at: instant.nullable(),
+    }),
+  ),
+  timeline: z.array(
+    z.object({ at: instant.nullable(), level: OpsLevel, source: z.string(), text: z.string() }),
+  ),
+  services: z.array(
+    z.object({ name: z.string(), level: OpsLevel, state: z.string(), detail: z.string().nullable() }),
+  ),
+  resources: z.array(
+    z.object({
+      name: z.string(),
+      unit: z.string(),
+      value: z.number().nullable(),
+      max: z.number().nullable(),
+      series: z.array(z.number()),
+      sampleSeconds: z.number(),
+      source: z.string(),
+    }),
+  ),
+  notes: z.array(z.string()),
+});
+export type OperationsOverview = z.infer<typeof OperationsOverview>;
