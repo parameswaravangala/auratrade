@@ -39,6 +39,7 @@ final class GateGrids {
   static final String PULLBACK = "pullback-20ema";
   static final String RELATIVE_STRENGTH = "relative-strength";
   static final String HIGH_52W = "high-52w-momentum";
+  static final String RELATIVE_STRENGTH_V2 = "relative-strength-v2";
 
   private GateGrids() {}
 
@@ -65,6 +66,9 @@ final class GateGrids {
               List.of("nearHighTolerance"),
               List.of(List.of("0.03"), List.of("0.05")),
               List.of(10, 20));
+      // Pre-registered in docs/research/2026-12-03-relative-strength-v2-preregistration.md.
+      case RELATIVE_STRENGTH_V2 ->
+          grid(List.of("stopAtrMultiple"), List.of(List.of("2"), List.of("3")), List.of(60, 120));
       default ->
           throw new IllegalArgumentException("no gate grid declared for '" + strategyId + "'");
     };
@@ -77,6 +81,7 @@ final class GateGrids {
       case PULLBACK -> "pullbackTolerance=0.02,regimeFilter=0,hold=12";
       case RELATIVE_STRENGTH -> "trailAtrMultiple=2,regimeFilter=0,hold=20";
       case HIGH_52W -> "nearHighTolerance=0.05,regimeFilter=0,hold=20";
+      case RELATIVE_STRENGTH_V2 -> "stopAtrMultiple=3,regimeFilter=0,hold=120";
       default ->
           throw new IllegalArgumentException("no gate grid declared for '" + strategyId + "'");
     };

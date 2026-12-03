@@ -10,6 +10,7 @@ const STRATEGY_NAMES: Record<string, string> = {
   "pullback-20ema": "EMA Pullback",
   "relative-strength": "Relative Strength",
   "high-52w-momentum": "52 Week High",
+  "relative-strength-v2": "Relative Strength v2",
 };
 export const strategyName = (ref: string) => STRATEGY_NAMES[strategyId(ref)] ?? strategyId(ref);
 

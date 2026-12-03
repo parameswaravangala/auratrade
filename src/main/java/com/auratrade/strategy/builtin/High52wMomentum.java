@@ -84,6 +84,11 @@ public final class High52wMomentum implements Strategy {
   }
 
   @Override
+  public String version() {
+    return "1.1.0";
+  }
+
+  @Override
   public String name() {
     return "52-week high momentum";
   }

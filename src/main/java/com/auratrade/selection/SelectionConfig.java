@@ -5,6 +5,7 @@ import com.auratrade.strategy.builtin.High52wMomentum;
 import com.auratrade.strategy.builtin.MomentumBreakout;
 import com.auratrade.strategy.builtin.Pullback20Ema;
 import com.auratrade.strategy.builtin.RelativeStrength;
+import com.auratrade.strategy.builtin.RelativeStrengthV2;
 import java.util.List;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -23,6 +24,7 @@ class SelectionConfig {
             new MomentumBreakout(),
             new Pullback20Ema(),
             new RelativeStrength(),
-            new High52wMomentum()));
+            new High52wMomentum(),
+            new RelativeStrengthV2()));
   }
 }

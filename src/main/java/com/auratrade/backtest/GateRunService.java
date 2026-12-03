@@ -185,7 +185,7 @@ public class GateRunService {
     for (SignalKey key : signalKeys) {
       Map<String, BigDecimal> values = new java.util.TreeMap<>();
       key.params().forEach((name, text) -> values.put(name, new BigDecimal(text)));
-      versions.put(key, StrategyVersion.of(strategy, "1.1.0", values));
+      versions.put(key, StrategyVersion.of(strategy, strategy.version(), values));
       signalsByKey.put(key, new SignalAccumulator());
     }
     List<StrategyVersion> orderedVersions = signalKeys.stream().map(versions::get).toList();
@@ -330,7 +330,7 @@ public class GateRunService {
     if (progress != null) progress.stage("gate-evaluation", "Evaluate validation checks", 5, 1);
     var input =
         new GateEvaluator.Input(
-            strategy.id() + "@1.1.0",
+            strategy.id() + "@" + strategy.version(),
             r.oosStart(),
             to,
             CAPITAL,
