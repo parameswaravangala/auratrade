@@ -90,7 +90,7 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     jdbc.sql(
             "truncate discovery_ranking, discovery_run, price_adjustment, strategy_lifecycle_event, strategy_lifecycle, market_intelligence_event, market_intelligence_source_document, intraday_opportunity_transition, intraday_opportunity, paper_review, "
                 + "paper_equity, paper_signal_snapshot, paper_trade, paper_position, paper_order, "
-                + "paper_account_event, paper_account, candle_quality, candle, backfill_item, backfill_request, "
+                + "paper_account_settings, paper_account_event, paper_account, candle_quality, candle, backfill_item, backfill_request, "
                 + "autonomy_switch_event, paper_account_autonomy, watchlist_item, watchlist, instrument_alias, instrument_provider_key, instrument restart identity")
         .update();
     long id =
@@ -614,5 +614,78 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
         .isInstanceOf(IllegalStateException.class);
     assertThatThrownBy(() -> lifecycle(ist(d, 19, 1)).change(acc.id(), "GONE", "o", null, null))
         .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  // ---- settings versions (ADR 0079 slice 5)
+
+  private AccountSettingsService settings(Instant now) {
+    Clock clock = Clock.fixed(now, ZoneOffset.UTC);
+    return new AccountSettingsService(
+        repo,
+        screener,
+        calendar,
+        new com.auratrade.platform.audit.AuditLog(jdbc, clock),
+        new TransactionTemplate(transactions),
+        clock);
+  }
+
+  private static AccountSettingsService.Edit maxHold(int sessions, String reason) {
+    return new AccountSettingsService.Edit(
+        null, null, null, null, null, sessions, null, null, reason);
+  }
+
+  @Test
+  void aSettingsEditAppliesFromTheNextSessionAndAPositionKeepsItsHoldingLimit() {
+    var acc = account(at(ist(d, 19, 0)));
+    assertThat(repo.settingsVersions(acc.id()))
+        .singleElement()
+        .satisfies(v -> assertThat(v.effectiveFrom()).isEqualTo(d));
+
+    // Edited on D before the close: version 2 applies from N1, so D is processed with version 1.
+    var v2 = settings(ist(d, 19, 30)).edit(acc.id(), maxHold(1, "short test hold"), "param");
+    assertThat(v2.version()).isEqualTo(2);
+    assertThat(v2.effectiveFrom()).isEqualTo(n1);
+    assertThat(repo.account(acc.id()).orElseThrow().maxHoldSessions()).isEqualTo(1);
+    assertThat(repo.settingsFor(acc.id(), d).orElseThrow().version()).isEqualTo(1);
+
+    at(ist(d, 20, 15)).process(acc.id(), d);
+    var buy = repo.orders(acc.id(), "PROPOSED", 10).get(0);
+    at(ist(n1, 8, 0)).decide(buy.id(), true, "param", null);
+    at(ist(n1, 20, 15)).process(acc.id(), n1); // fills under version 2: holding limit 1
+
+    // Version 3 lifts the limit from N2, but the position keeps the limit it was bought under.
+    settings(ist(n1, 20, 30)).edit(acc.id(), maxHold(120, "back to normal"), "param");
+    replace(n2, "106", "107", "105", "106"); // no stop
+    var r = at(ist(n2, 20, 15)).process(acc.id(), n2);
+
+    assertThat(r.exitsProposed()).isEqualTo(1);
+    var sell = repo.orders(acc.id(), "PROPOSED", 10).get(0);
+    assertThat(sell.reason()).isEqualTo("TIME");
+    assertThat(sell.detail()).contains("limit 1");
+    assertThat(
+            jdbc.sql("select count(*) from audit_event where action = 'SETTINGS_CHANGED'")
+                .query(Integer.class)
+                .single())
+        .isGreaterThanOrEqualTo(2);
+  }
+
+  @Test
+  void aSettingsEditNeedsAReasonAndAChange() {
+    var acc = account(at(ist(d, 19, 0)));
+    var s = settings(ist(d, 19, 30));
+    assertThatThrownBy(() -> s.edit(acc.id(), maxHold(60, " "), "param"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("write why");
+    assertThatThrownBy(() -> s.edit(acc.id(), maxHold(120, "same"), "param"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("nothing changed");
+    assertThatThrownBy(() ->
+            s.edit(
+                acc.id(),
+                new AccountSettingsService.Edit(
+                    "no-such-screen", null, null, null, null, null, null, null, "try"),
+                "param"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("unknown screen");
   }
 }

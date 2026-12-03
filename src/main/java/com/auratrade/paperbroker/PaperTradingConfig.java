@@ -35,6 +35,19 @@ class PaperTradingConfig {
     return new AccountAccess(jdbc);
   }
 
+  /** Versioned trading settings (ADR 0079 slice 5). */
+  @Bean
+  AccountSettingsService accountSettingsService(
+      PaperRepository repo,
+      ScreenerService screener,
+      TradingCalendar calendar,
+      AuditLog audit,
+      PlatformTransactionManager transactions,
+      Clock clock) {
+    return new AccountSettingsService(
+        repo, screener, calendar, audit, new TransactionTemplate(transactions), clock);
+  }
+
   /** Pause, resume and close (ADR 0079 slice 4). */
   @Bean
   AccountLifecycle accountLifecycle(

@@ -112,3 +112,14 @@ The session is kept in `~/.auratrade/cookies.txt`. Set `AURATRADE_API` for anoth
   from slice 6, clone it) instead.
 - Every change is in `paper_account_event` and the audit log; the holder is notified when the owner
   does it.
+
+## Changing an account's settings (slice 5)
+
+- Paper Trading, Rules, Settings versions: change the screen, sizing, stop, holding limit, regime
+  filter or slippage, write why, and save. The change is a new version for this account only and
+  applies from the next trading session (the paper job processes tonight's session with the old
+  version if you edit before it runs).
+- Open positions keep their stop and the holding limit they were bought under.
+- A trading-settings change restarts the go-live clock (12 months and 50 trades count from the new
+  version's first session). Results per version appear under Go-live once there are two versions.
+- A closed account's settings are read-only. Every change is in the audit log.

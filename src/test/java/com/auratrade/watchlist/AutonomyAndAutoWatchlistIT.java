@@ -59,7 +59,7 @@ class AutonomyAndAutoWatchlistIT extends PostgresIntegrationTest {
             "truncate autonomy_switch_event, paper_account_autonomy, watchlist_item, watchlist,"
                 + " discovery_ranking, discovery_run, price_adjustment, paper_review,"
                 + " paper_equity, paper_signal_snapshot, paper_trade, paper_position,"
-                + " paper_order, paper_account_event, paper_account, candle_quality, candle, instrument_alias,"
+                + " paper_order, paper_account_settings, paper_account_event, paper_account, candle_quality, candle, instrument_alias,"
                 + " instrument_provider_key, instrument restart identity cascade")
         .update();
     jdbc.sql("update autonomy_master set enabled = false, changed_by = 'test', changed_at = now()")
