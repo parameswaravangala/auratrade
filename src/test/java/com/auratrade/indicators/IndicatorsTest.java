@@ -121,6 +121,38 @@ class IndicatorsTest {
   }
 
   @Test
+  void sharedResultsEqualFreshOnesAndOnlyLiveInsideTheScope() {
+    List<BigDecimal> closes = of("10", "11", "12.5", "12", "13", "12.75", "14", "15", "14.5");
+    List<BigDecimal> sameValuesOtherScale =
+        of("10.0", "11", "12.5", "12", "13", "12.75", "14", "15", "14.5");
+    var fresh = Indicators.ema(closes, 3);
+    var freshSwings = Indicators.swingHighs(closes, 1);
+
+    Indicators.sharingResults(() -> {
+      var first = Indicators.ema(closes, 3);
+      assertThat(first).isEqualTo(fresh);
+      // An equal list built separately hits the cache and gets the very same result.
+      assertThat(Indicators.ema(List.copyOf(new java.util.ArrayList<>(closes)), 3)).isSameAs(first);
+      // Keys compare BigDecimal scale too, so 10.0 and 10 are separate entries.
+      assertThat(Indicators.ema(sameValuesOtherScale, 3))
+          .isNotSameAs(first)
+          .isEqualTo(Indicators.ema(sameValuesOtherScale, 3));
+      assertThat(Indicators.ema(closes, 4)).isNotSameAs(first);
+      assertThat(Indicators.swingHighs(closes, 1)).isEqualTo(freshSwings);
+      assertThat(Indicators.swingLows(closes, 1)).isNotEqualTo(Indicators.swingHighs(closes, 1));
+      // Nested scopes join the outer one.
+      Indicators.sharingResults(() -> {
+        assertThat(Indicators.ema(closes, 3)).isSameAs(first);
+        return null;
+      });
+      return null;
+    });
+
+    // Outside the scope nothing is cached.
+    assertThat(Indicators.ema(closes, 3)).isNotSameAs(Indicators.ema(closes, 3));
+  }
+
+  @Test
   void higherHighsAndLowsComparesTheLastTwoSwingsOfEach() {
     // strength 1. highs swing at i=1 (5) and i=3 (6): higher high.
     // lows swing at i=2 (2) and i=4 (3): higher low.

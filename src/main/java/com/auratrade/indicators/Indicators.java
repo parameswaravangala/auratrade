@@ -3,8 +3,11 @@ package com.auratrade.indicators;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.math.RoundingMode;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /**
  * Technical indicators over a price series, oldest value first. Pure functions with BigDecimal
@@ -16,7 +19,51 @@ public final class Indicators {
   public static final MathContext MC = MathContext.DECIMAL64;
   private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
 
+  /**
+   * Results shared inside {@link #sharingResults}, per thread. Only a cache: every memoised method
+   * is a pure function of its arguments, the key compares the input values with {@code equals}
+   * (value and scale), and the cached results are immutable, so a hit returns exactly what a fresh
+   * computation would.
+   */
+  private static final ThreadLocal<Map<MemoKey, Object>> SHARED = new ThreadLocal<>();
+
+  private record MemoKey(String method, int n, List<BigDecimal> values) {}
+
   private Indicators() {}
+
+  /**
+   * Runs {@code body} with the results of {@link #ema} and the swing methods shared between calls
+   * on the same thread that receive equal values, then forgets them. For callers that evaluate the
+   * same candle window several times, for example one strategy at several parameter settings.
+   * Results are identical with or without it; only the time differs. Nested calls join the
+   * outermost scope.
+   */
+  public static <T> T sharingResults(Supplier<T> body) {
+    if (SHARED.get() != null) {
+      return body.get();
+    }
+    SHARED.set(new HashMap<>());
+    try {
+      return body.get();
+    } finally {
+      SHARED.remove();
+    }
+  }
+
+  @SuppressWarnings("unchecked")
+  private static <T> T shared(String method, int n, List<BigDecimal> values, Supplier<T> compute) {
+    Map<MemoKey, Object> memo = SHARED.get();
+    if (memo == null) {
+      return compute.get();
+    }
+    MemoKey key = new MemoKey(method, n, List.copyOf(values));
+    Object hit = memo.get(key);
+    if (hit == null) {
+      hit = compute.get();
+      memo.put(key, hit);
+    }
+    return (T) hit;
+  }
 
   /** Simple moving average of the last {@code n} values. */
   public static Optional<BigDecimal> sma(List<BigDecimal> values, int n) {
@@ -38,6 +85,10 @@ public final class Indicators {
     if (n <= 0 || values.size() < n) {
       return Optional.empty();
     }
+    return shared("ema", n, values, () -> computeEma(values, n));
+  }
+
+  private static Optional<BigDecimal> computeEma(List<BigDecimal> values, int n) {
     BigDecimal k = BigDecimal.valueOf(2).divide(BigDecimal.valueOf(n + 1L), MC);
     BigDecimal ema = sma(values.subList(0, n), n).orElseThrow();
     for (BigDecimal v : values.subList(n, values.size())) {
@@ -215,6 +266,14 @@ public final class Indicators {
     if (strength <= 0) {
       return List.of();
     }
+    return shared(
+        sign > 0 ? "swingHighs" : "swingLows",
+        strength,
+        values,
+        () -> computeSwings(values, strength, sign));
+  }
+
+  private static List<Swing> computeSwings(List<BigDecimal> values, int strength, int sign) {
     List<Swing> out = new java.util.ArrayList<>();
     for (int i = strength; i < values.size() - strength; i++) {
       BigDecimal v = values.get(i);
@@ -229,7 +288,7 @@ public final class Indicators {
         out.add(new Swing(i, v));
       }
     }
-    return out;
+    return List.copyOf(out);
   }
 
   /** Percentage rounded for display, for example 0.12345 becomes 12.35. */

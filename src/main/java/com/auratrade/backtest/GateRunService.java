@@ -188,6 +188,7 @@ public class GateRunService {
       versions.put(key, StrategyVersion.of(strategy, "1.1.0", values));
       signalsByKey.put(key, new SignalAccumulator());
     }
+    List<StrategyVersion> orderedVersions = signalKeys.stream().map(versions::get).toList();
     long replayStarted = System.nanoTime();
     ReplayStats replayStats =
         parallelOverShares(
@@ -195,21 +196,14 @@ public class GateRunService {
             latest,
             progress,
             share -> {
-              // Each share is already in memory; evaluate every declared configuration before
-              // moving
-              // to the next share. This preserves each configuration's exact lookback and guard.
-              for (SignalKey key : signalKeys) {
-                signalsByKey
-                    .get(key)
-                    .addAll(
-                        StrategyReplay.signals(
-                            share,
-                            bench,
-                            benchIndex,
-                            versions.get(key),
-                            strategy,
-                            dates,
-                            screener::guard));
+              // Each share is already in memory; evaluate every declared configuration in one pass
+              // before moving to the next share. Each configuration keeps its exact lookback and
+              // guard, and gets the same signals as replaying it on its own.
+              List<List<PlanPortfolioSimulator.Signal>> perKey =
+                  StrategyReplay.signalsForAll(
+                      share, bench, benchIndex, orderedVersions, strategy, dates, screener::guard);
+              for (int k = 0; k < signalKeys.size(); k++) {
+                signalsByKey.get(signalKeys.get(k)).addAll(perKey.get(k));
               }
             });
     long replayNanos = System.nanoTime() - replayStarted;
