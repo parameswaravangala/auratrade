@@ -1308,3 +1308,34 @@ export const CopilotAnswer = z.object({
   tier: z.string().nullable(),
 });
 export type CopilotAnswer = z.infer<typeof CopilotAnswer>;
+
+// ---- Move watch (ADR 0075): likely to move next session, in either direction. Not a buy list. ----
+
+export const MoveNote = z.enum(["CLOSED_AT_HIGH_AFTER_RISE", "CLOSED_NEAR_LOW", "VOLUME_SPIKE"]);
+export type MoveNote = z.infer<typeof MoveNote>;
+
+/** com.auratrade.screener.MoveWatchService.Mover */
+export const Mover = z.object({
+  symbol: z.string(),
+  name: z.string().nullable(),
+  close: z.number(),
+  volatilityPct: z.number(),
+  changePct: z.number(),
+  volumeRatio: dec,
+  closeLocation: dec,
+  volatilityRank: z.number(),
+  notes: z.array(MoveNote),
+});
+export type Mover = z.infer<typeof Mover>;
+
+/** com.auratrade.screener.MoveWatchService.Result */
+export const MoveWatch = z.object({
+  asOf: isoDate,
+  source: z.string(),
+  evaluated: z.number(),
+  skipped: z.record(z.string(), z.number()),
+  medianVolatilityPct: dec,
+  basis: z.string(),
+  movers: z.array(Mover),
+});
+export type MoveWatch = z.infer<typeof MoveWatch>;

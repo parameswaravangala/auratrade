@@ -1,6 +1,7 @@
 package com.auratrade.api;
 
 import com.auratrade.marketdata.CandleIngestionService;
+import com.auratrade.screener.MoveWatchService;
 import com.auratrade.screener.ScreenerService;
 import java.time.LocalDate;
 import java.util.List;
@@ -24,15 +25,28 @@ class ScreenerDevController {
 
   private final ScreenerService screener;
   private final CandleIngestionService candles;
+  private final MoveWatchService moveWatch;
 
-  ScreenerDevController(ScreenerService screener, CandleIngestionService candles) {
+  ScreenerDevController(
+      ScreenerService screener, CandleIngestionService candles, MoveWatchService moveWatch) {
     this.screener = screener;
     this.candles = candles;
+    this.moveWatch = moveWatch;
   }
 
   @GetMapping("/screener/screens")
   List<ScreenerService.ScreenInfo> screens() {
     return screener.screens();
+  }
+
+  /**
+   * The move watch (ADR 0075): shares likely to move a lot next session, in either direction. Not a
+   * screen and never a buy list. For example /dev/screener/movers?limit=20.
+   */
+  @GetMapping("/screener/movers")
+  MoveWatchService.Result movers(
+      @RequestParam Optional<LocalDate> asOf, @RequestParam(defaultValue = "20") int limit) {
+    return moveWatch.run(asOf, limit);
   }
 
   /** For example /dev/screener/52w-high-breakout?limit=10 (asOf defaults to the newest data). */
