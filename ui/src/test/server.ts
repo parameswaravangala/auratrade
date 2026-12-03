@@ -19,6 +19,22 @@ import {
 /** A fake backend for component tests (like WireMock). Tests override handlers with server.use(). */
 export const handlers = [
   http.get("*/actuator/health", () => HttpResponse.json({ status: "UP" })),
+  // Signed in as the owner by default (ADR 0079); auth tests override these.
+  http.get("*/api/v1/auth/me", () =>
+    HttpResponse.json({
+      id: 1,
+      username: "owner",
+      displayName: "Owner",
+      role: "OWNER",
+      mustChangePassword: false,
+    }),
+  ),
+  http.get("*/api/v1/auth/csrf", () =>
+    HttpResponse.json(
+      { headerName: "X-XSRF-TOKEN", cookieName: "XSRF-TOKEN" },
+      { headers: { "Set-Cookie": "XSRF-TOKEN=test-token; Path=/" } },
+    ),
+  ),
   http.get("*/dev/jobs/runs", () => HttpResponse.json(RUNS)),
   http.get("*/dev/llm/spend", () => HttpResponse.json(SPEND)),
   http.get("*/dev/marketdata/instruments/series", () => HttpResponse.json(SERIES)),

@@ -1,6 +1,6 @@
-# ADR 0078: Account management (sign-in, lifecycle, audit)
+# ADR 0079: Account management (sign-in, lifecycle, audit)
 
-- Status: Proposed (owner decisions recorded 2026-12-03)
+- Status: Accepted (owner decisions recorded 2026-12-03; delivered in slices, see "Delivery status")
 - Date: 2026-12-03
 - Related: ADR 0005 (paper first, human approves every trade), 0024 (paper trading), 0074 (shadow
   accounts), 0075 (watchlists per account), 0076 (autonomy switches and owner console); backlog
@@ -192,3 +192,11 @@ Gaps:
    platform strategy version is published, and each account opts in by choice.
 4. No read-only viewer role.
 5. Other people will hold accounts; the platform owner has full access to manage every account.
+
+## Delivery status
+
+- Slice 1 (2026-12-03): `app_user` (V28), owner bootstrap from `.env`, form login with session
+  cookie and CSRF, lockout, forced change of one-time passwords, disabled users signed out on their
+  next request, `/api/v1/owner/**` for owners only, actor from the signed-in user (order decisions,
+  reviews, autonomy switches, strategy approvals and deployments, intraday transitions). UI sign-in
+  gate, password page, user menu. Runbook `docs/runbooks/sign-in.md`.

@@ -25,14 +25,16 @@ docker compose up -d db
 curl localhost:8080/actuator/health
 ```
 
+Everything else needs sign-in (ADR 0079). Set up the first owner as in `docs/runbooks/sign-in.md`; call the API from a shell with `scripts/dev/aura-curl.sh`.
+
 Optional local LLM for later sprints: `docker compose --profile local-llm up -d`.
 
 ### Local-only request guard (on in every profile, including prod)
-The app has no authentication yet (backlog B-031), so `platform.web.LocalRequestGuard` serves only this machine:
+Sign-in (ADR 0079) protects every endpoint, and `platform.web.LocalRequestGuard` stays as a second layer, so the app serves only this machine until a hosting decision (its own ADR) says otherwise:
 - **Host:** a request whose `Host` header is not `localhost`, `127.0.0.1` or `[::1]` (any port) gets 403 problem+json.
 - **Origin:** so does a browser request whose `Origin` is not in `auratrade.security.local-guard.allowed-origins`. The default list is `localhost` and `127.0.0.1` on ports 5173 and 5174 (the Vite UI) and 8080.
 - **Dev profile:** the server also listens on 127.0.0.1 only.
-- **Prod:** this means a `prod` profile reached through any real hostname answers 403 to everything. That is deliberate and fails closed. Do **not** set `auratrade.security.local-guard.enabled=false` to "fix" prod. Turn the guard off, or allow-list the real host, only once B-031 authentication is in place.
+- **Prod:** this means a `prod` profile reached through any real hostname answers 403 to everything. That is deliberate and fails closed. Do **not** set `auratrade.security.local-guard.enabled=false` to "fix" prod. Turn the guard off, or allow-list the real host, only after that hosting ADR (TLS, sign-in limits on an open network).
 - **Other ports:** to run the UI on another port, add its origin to the property, for example in `.env`.
 
 ## Everyday commands

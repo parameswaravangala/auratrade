@@ -3,6 +3,7 @@ package com.auratrade.api;
 import com.auratrade.paperbroker.PaperRepository;
 import com.auratrade.paperbroker.PaperRepository.Account;
 import com.auratrade.platform.autonomy.AutonomySwitches;
+import com.auratrade.platform.security.CurrentUser;
 import com.auratrade.watchlist.WatchlistRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -28,9 +29,6 @@ import org.springframework.web.bind.annotation.RestController;
 @Profile("dev")
 @RequestMapping("/api/v1/owner")
 class OwnerConsoleController {
-
-  /** Recorded as who changed a switch, until there are user accounts. */
-  static final String OWNER = "owner";
 
   private final PaperRepository paper;
   private final AutonomySwitches switches;
@@ -82,12 +80,12 @@ class OwnerConsoleController {
 
   @PostMapping("/autonomy")
   AutonomySwitches.Switch setMaster(@RequestBody SetSwitch body) {
-    return switches.setMaster(required(body), OWNER, body.note());
+    return switches.setMaster(required(body), CurrentUser.username(), body.note());
   }
 
   @PostMapping("/accounts/{id}/autonomy")
   AutonomySwitches.Switch setAccount(@PathVariable long id, @RequestBody SetSwitch body) {
-    return switches.setAccount(id, required(body), OWNER, body.note());
+    return switches.setAccount(id, required(body), CurrentUser.username(), body.note());
   }
 
   private AccountRow row(

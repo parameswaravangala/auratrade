@@ -11,9 +11,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.auratrade.platform.lifecycle.StrategyLifecycleService;
 import com.auratrade.platform.lifecycle.StrategyLifecycleService.Lifecycle;
+import com.auratrade.platform.security.Role;
+import com.auratrade.platform.security.SignedInAs;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -28,6 +31,13 @@ class StrategyLifecycleDevControllerMvcTest {
   void setUp() {
     service = mock(StrategyLifecycleService.class);
     mvc = MockMvcBuilders.standaloneSetup(new StrategyLifecycleDevController(service)).build();
+    // The actor is the signed-in user; a name in the request body is ignored (ADR 0079).
+    SignedInAs.user("reviewer", Role.OWNER);
+  }
+
+  @AfterEach
+  void signOut() {
+    SignedInAs.clear();
   }
 
   @Test
@@ -86,7 +96,7 @@ class StrategyLifecycleDevControllerMvcTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                    {"validationJobId":"%s","approvedBy":"reviewer","note":"evidence reviewed"}
+                    {"validationJobId":"%s","approvedBy":"someone-else","note":"evidence reviewed"}
                     """
                         .formatted(job)))
         .andExpect(status().isCreated())
@@ -121,7 +131,7 @@ class StrategyLifecycleDevControllerMvcTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                    {"paperAccountId":7,"deployedBy":"reviewer","note":"paper monitoring approved"}
+                    {"paperAccountId":7,"deployedBy":"someone-else","note":"paper monitoring approved"}
                     """))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status").value("PAPER_TRADING"));
