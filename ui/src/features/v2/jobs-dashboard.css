@@ -142,7 +142,7 @@
 .jd-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: 12.5px;
 }
 .jd-table th,
 .jd-table td {
@@ -165,4 +165,143 @@
   max-width: 420px;
   overflow-wrap: anywhere;
   color: #9db0c8;
+}
+/* Summary tiles, tabs and the compact job table. */
+.jd-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.jd-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid rgba(130, 160, 200, 0.2);
+  border-radius: 14px;
+  background: rgba(12, 24, 43, 0.72);
+  min-width: 0;
+}
+.jd-tile-label {
+  color: #8fa4be;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.jd-tile-value {
+  font-size: 24px;
+  font-weight: 700;
+  color: #e7f0ff;
+}
+.jd-tile .jd-muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jd-tabs {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-bottom: -1px;
+}
+.jd-tab {
+  padding: 9px 16px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 10px 10px 0 0;
+  background: transparent;
+  color: #9db0c8;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+.jd-tab-on {
+  border-color: rgba(130, 160, 200, 0.2);
+  background: rgba(12, 24, 43, 0.72);
+  color: #e7f0ff;
+  font-weight: 600;
+}
+.jd-tabs + .jd-card {
+  border-top-left-radius: 0;
+}
+.jd-jobs {
+  font-size: 13px;
+}
+.jd-jobs td {
+  vertical-align: middle;
+}
+.jd-row:hover,
+.jd-row-open {
+  background: rgba(101, 216, 203, 0.05);
+}
+.jd-name {
+  font-family: ui-monospace, monospace;
+  font-weight: 600;
+  color: #e7f0ff;
+}
+.jd-oneline {
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jd-small {
+  font-size: 11px;
+  margin-top: 4px;
+}
+.jd-expand {
+  background: transparent;
+  border: 0;
+  color: #93a7c2;
+  cursor: pointer;
+  padding: 2px;
+}
+.jd-mini .jd-bar {
+  margin: 0 0 3px;
+  height: 6px;
+}
+.jd-details-row > td {
+  background: rgba(7, 15, 28, 0.6);
+  padding: 14px 18px 18px;
+}
+.jd-details-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 16px 32px;
+  margin-bottom: 14px;
+}
+.jd-subhead {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+.jd-filters {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.jd-chip {
+  padding: 4px 12px;
+  border-radius: 20px;
+  border: 1px solid rgba(130, 160, 200, 0.3);
+  background: transparent;
+  color: #9db0c8;
+  font-size: 12px;
+  cursor: pointer;
+}
+.jd-chip-on {
+  border-color: #65d8cb;
+  color: #65d8cb;
+}
+.jd-more {
+  margin-top: 10px;
+}
+.jd-overall {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 12px;
+  align-items: start;
+  font-size: 13px;
 }

@@ -200,77 +200,91 @@ function backend(data: JobsDashboard = DASHBOARD) {
 }
 
 describe("Jobs dashboard on Data Health", () => {
-  it("shows each job's schedule, status, progress and last run as the backend computed them", async () => {
+  it("sums up, lists one row per job and shows details on demand", async () => {
     backend();
     renderApp("/v2/dashboard");
+    const user = userEvent.setup();
 
-    const eod = await screen.findByRole("article", { name: "Job eod-candles" });
-    expect(within(eod).getByText("Succeeded")).toBeInTheDocument();
-    expect(within(eod).getByText(/daily at 19:30 IST, and after startup/)).toBeInTheDocument();
-    expect(
-      within(eod).getByText(/Not measurable\. This job does not count its progress\./),
-    ).toBeInTheDocument();
-    expect(
-      within(eod).getByText(/Usually takes 4 min \(median of the last 5 completed runs\)/),
-    ).toBeInTheDocument();
-    expect(within(eod).getByText(/2,100 ok/)).toBeInTheDocument();
-    expect(
-      within(eod).getByRole("img", { name: "Durations of the last 2 runs of eod-candles" }),
-    ).toBeInTheDocument();
+    const summary = await screen.findByRole("group", { name: "Jobs summary" });
+    expect(within(summary).getByText("backfill, 1 long run")).toBeInTheDocument();
+    expect(within(summary).getByText("paper-trading")).toBeInTheDocument();
 
-    const backfill = screen.getByRole("article", { name: "Job backfill" });
-    expect(within(backfill).getByText("Running")).toBeInTheDocument();
+    const rows = within(screen.getByRole("table", { name: "Scheduled jobs" })).getAllByRole("row");
+    expect(rows.map((r) => r.getAttribute("aria-label")).filter(Boolean)).toEqual([
+      "Job backfill",
+      "Job paper-trading",
+      "Job eod-candles",
+    ]); // running first, then problems
+
+    const eod = screen.getByRole("row", { name: "Job eod-candles" });
+    expect(within(eod).getByText("daily at 19:30")).toBeInTheDocument();
+    const backfill = screen.getByRole("row", { name: "Job backfill" });
     expect(within(backfill).getByRole("progressbar", { name: "Progress of backfill" })).toHaveAttribute(
       "aria-valuenow",
       "40",
     );
-    expect(within(backfill).getByText(/held by this process/)).toBeInTheDocument();
-    expect(within(backfill).getByText("2026-11-01 to 2026-11-30")).toBeInTheDocument();
     expect(within(backfill).getByRole("button", { name: "Run now" })).toBeDisabled();
 
-    const paper = screen.getByRole("article", { name: "Job paper-trading" });
-    expect(within(paper).getByText("cannot plan: calendar does not cover 2027")).toBeInTheDocument();
-    expect(within(paper).getByText(/IllegalStateException: no EOD bars/)).toBeInTheDocument();
+    await user.click(within(eod).getByRole("button", { name: "Show details of eod-candles" }));
+    const details = screen.getByRole("region", { name: "Details of eod-candles" });
+    expect(within(details).getByText(/daily at 19:30 IST, and after startup/)).toBeInTheDocument();
+    expect(
+      within(details).getByText(/Not measurable\. This job does not count its progress\./),
+    ).toBeInTheDocument();
+    expect(within(details).getByText(/Usually takes 4 min \(median of the last 5/)).toBeInTheDocument();
+    expect(within(details).getByText(/2,100 ok/)).toBeInTheDocument();
+    expect(
+      within(details).getByRole("img", { name: "Durations of the last 2 runs of eod-candles" }),
+    ).toBeInTheDocument();
 
-    const executions = screen.getByRole("table", { name: "Execution jobs" });
-    expect(within(executions).getByText("2 of 5: Replay signals")).toBeInTheDocument();
+    const paper = screen.getByRole("row", { name: "Job paper-trading" });
+    await user.click(within(paper).getByRole("button", { name: "Show details of paper-trading" }));
+    const pd = screen.getByRole("region", { name: "Details of paper-trading" });
+    expect(within(pd).getByText("cannot plan: calendar does not cover 2027")).toBeInTheDocument();
+    expect(within(pd).getByRole("table", { name: "Run history of paper-trading" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Details of eod-candles" })).not.toBeInTheDocument();
 
+    await user.click(screen.getByRole("tab", { name: /History backfill/ }));
     const open = screen.getByRole("table", { name: "Open backfills" });
     expect(within(open).getByText(/390 done, 10 failed, 600 pending/)).toBeInTheDocument();
     expect(within(open).getByText("SHARE9: validation: OHLC_INCONSISTENT")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: /Long runs/ }));
+    const executions = screen.getByRole("table", { name: "Execution jobs" });
+    expect(within(executions).getByText("2 of 5: Replay signals")).toBeInTheDocument();
     expect(screen.getByText("SCHEDULES ON")).toBeInTheDocument();
   });
 
-  it("runs a job now, cancels a backfill and an execution job, and opens the history", async () => {
+  it("runs a job now and cancels a backfill and an execution job", async () => {
     const posts = backend();
     renderApp("/v2/dashboard");
     const user = userEvent.setup();
     vi.spyOn(window, "confirm").mockReturnValue(true);
 
-    const eod = await screen.findByRole("article", { name: "Job eod-candles" });
+    const eod = await screen.findByRole("row", { name: "Job eod-candles" });
     await user.click(within(eod).getByRole("button", { name: "Run now" }));
     await waitFor(() => {
       expect(posts).toContain("run eod-candles");
     });
 
-    const paper = screen.getByRole("article", { name: "Job paper-trading" });
-    await user.click(within(paper).getByRole("button", { name: "History (1)" }));
-    expect(within(paper).getByRole("table", { name: "Run history of paper-trading" })).toBeInTheDocument();
-
-    const open = screen.getByRole("table", { name: "Open backfills" });
-    await user.click(within(open).getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("tab", { name: /History backfill/ }));
+    await user.click(
+      within(screen.getByRole("table", { name: "Open backfills" })).getByRole("button", { name: "Cancel" }),
+    );
     await waitFor(() => {
       expect(posts).toContain("cancel backfill 12");
     });
 
-    const executions = screen.getByRole("table", { name: "Execution jobs" });
-    await user.click(within(executions).getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("tab", { name: /Long runs/ }));
+    await user.click(
+      within(screen.getByRole("table", { name: "Execution jobs" })).getByRole("button", { name: "Cancel" }),
+    );
     await waitFor(() => {
       expect(posts).toContain("cancel execution 6f1c6f1e-0000-4000-8000-000000000001");
     });
   });
 
-  it("says when schedules are off and when there is no open backfill", async () => {
+  it("says when schedules are off and when there is nothing open", async () => {
     backend({
       ...DASHBOARD,
       schedulesEnabled: false,
@@ -287,10 +301,14 @@ describe("Jobs dashboard on Data Health", () => {
       },
     });
     renderApp("/v2/dashboard");
+    const user = userEvent.setup();
 
     expect(await screen.findByText("SCHEDULES OFF")).toBeInTheDocument();
-    expect(screen.getByText("schedules off in this process")).toBeInTheDocument();
+    expect(screen.getByText("schedules are off in this process")).toBeInTheDocument();
+    expect(screen.getByText("no open request")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /History backfill/ }));
     expect(screen.getByText(/Not measurable\. No open backfill request\./)).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /Long runs/ }));
     expect(screen.getByText(/No execution job yet/)).toBeInTheDocument();
   });
 
