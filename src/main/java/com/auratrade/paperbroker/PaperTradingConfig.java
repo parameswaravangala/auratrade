@@ -3,6 +3,7 @@ package com.auratrade.paperbroker;
 import com.auratrade.backtest.CostModel;
 import com.auratrade.marketdata.CandleSeriesReader;
 import com.auratrade.marketdata.MarketDataProvider;
+import com.auratrade.marketdata.StartupCatchUpCompleted;
 import com.auratrade.marketdata.TradingCalendar;
 import com.auratrade.platform.jobs.JobRunRepository.Trigger;
 import com.auratrade.platform.jobs.JobRunner;
@@ -11,6 +12,7 @@ import java.time.Clock;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -55,7 +57,12 @@ class PaperTradingConfig {
     return new PaperTradingJob(paper, calendar, runs);
   }
 
-  /** 20:15 IST, after the 19:30 EOD job. Exists only when jobs are enabled. */
+  /**
+   * Triggers, only when jobs are enabled. First at 20:15 IST (after EOD candles at 19:30 and price
+   * adjustments at 20:00), then every 30 minutes until 23:45, so an EOD run that finished late is
+   * still processed the same evening; once a session is done these runs find nothing due. After
+   * startup it runs once the market-data catch-up has finished, so a restart heals missed sessions.
+   */
   @Configuration(proxyBeanMethods = false)
   @ConditionalOnProperty(name = "auratrade.jobs.enabled", havingValue = "true")
   static class Trigger_ {
@@ -67,9 +74,16 @@ class PaperTradingConfig {
       this.job = job;
     }
 
-    @Scheduled(cron = "${auratrade.jobs.paper-trading.cron:0 15 20 * * *}", zone = "Asia/Kolkata")
+    @Scheduled(
+        cron = "${auratrade.jobs.paper-trading.cron:0 15,45 20-23 * * *}",
+        zone = "Asia/Kolkata")
     void paperTrading() {
       runner.run(job, Trigger.SCHEDULE);
+    }
+
+    @EventListener
+    void afterStartupCatchUp(StartupCatchUpCompleted ignored) {
+      runner.run(job, Trigger.STARTUP);
     }
   }
 }
