@@ -416,6 +416,172 @@ public class GateRunService {
         CAVEATS);
   }
 
+  /**
+   * One frozen setting replayed forward from {@code from} (ADR 0074, shadow paper accounts).
+   *
+   * @param params strategy parameter values, validated against the strategy's schema
+   * @param maxHold holding limit applied to every plan, as a gate setting applies it
+   */
+  public record ForwardRequest(
+      String strategyId,
+      Map<String, BigDecimal> params,
+      int maxHold,
+      LocalDate from,
+      LocalDate to) {
+    public ForwardRequest {
+      if (strategyId == null || params == null || from == null || to == null) {
+        throw new IllegalArgumentException("strategyId, params, from and to are required");
+      }
+      if (maxHold < 1) {
+        throw new IllegalArgumentException("maxHold must be at least 1");
+      }
+      params = Map.copyOf(params);
+    }
+  }
+
+  /** A position closed during a forward run, net of costs. */
+  public record ForwardTrade(
+      String symbol,
+      LocalDate signalDate,
+      LocalDate entryDate,
+      BigDecimal entryPrice,
+      long quantity,
+      LocalDate exitDate,
+      String exitReason,
+      int sessionsHeld,
+      BigDecimal netPnl) {}
+
+  /** Portfolio equity at one session's close. */
+  public record ForwardDay(LocalDate date, BigDecimal equity, int positions) {}
+
+  /**
+   * @param to last session simulated: the request's end or the latest stored session, if earlier
+   */
+  public record ForwardRun(
+      String strategyRef,
+      LocalDate from,
+      LocalDate to,
+      int shareFailures,
+      List<ForwardTrade> trades,
+      List<ForwardDay> days,
+      int openAtEnd,
+      BigDecimal finalEquity) {}
+
+  /**
+   * The gate's own pipeline (signal replay, top signals per session, {@link PlanPortfolioSimulator}
+   * with the gate's portfolio) for one setting over {@code from} to {@code to}. Being the same code
+   * as the gate, a forward run cannot drift from it. Deterministic for the same stored data.
+   *
+   * @throws IllegalArgumentException for an unknown strategy or parameters outside its schema
+   */
+  public ForwardRun forward(ForwardRequest r) {
+    Strategy strategy = registry.get(r.strategyId());
+    StrategyVersion version = StrategyVersion.of(strategy, strategy.version(), r.params());
+    String ref = strategy.id() + "@" + strategy.version();
+    String source = provider.name();
+    LocalDate latest =
+        reader
+            .latestDate(source, Interval.DAY)
+            .orElseThrow(() -> new IllegalStateException("no candles from " + source));
+    LocalDate to = r.to().isAfter(latest) ? latest : r.to();
+    if (to.isBefore(r.from())) {
+      return new ForwardRun(ref, r.from(), to, 0, List.of(), List.of(), 0, CAPITAL);
+    }
+    Series bench =
+        reader
+            .index(source, Interval.DAY, screener.benchmark(), latest, HISTORY)
+            .orElseThrow(
+                () -> new IllegalStateException("load " + screener.benchmark() + " first"));
+    Map<LocalDate, Integer> benchIndex = StrategyReplay.indexOf(bench);
+    List<LocalDate> sessions = calendar.tradingDaysBetween(r.from(), to);
+    Set<LocalDate> dates = new HashSet<>(sessions);
+
+    SignalAccumulator accumulator = new SignalAccumulator();
+    ReplayStats stats =
+        parallelOverShares(
+            source,
+            latest,
+            null,
+            share ->
+                accumulator.addAll(
+                    StrategyReplay.signalsForAll(
+                            share,
+                            bench,
+                            benchIndex,
+                            List.of(version),
+                            strategy,
+                            dates,
+                            screener::guard)
+                        .get(0)));
+    List<PlanPortfolioSimulator.Signal> signals =
+        accumulator.snapshot().values().stream()
+            .flatMap(List::stream)
+            .map(sig -> withHold(sig, r.maxHold()))
+            .sorted(Comparator.comparing(PlanPortfolioSimulator.Signal::date))
+            .toList();
+
+    Set<Long> candidates = new HashSet<>();
+    signals.forEach(s -> candidates.add(s.instrumentId()));
+    Map<Long, List<Bar>> bars = new HashMap<>();
+    reader.forEachInstrument(
+        source,
+        Interval.DAY,
+        latest,
+        HISTORY,
+        new ArrayList<>(candidates),
+        s -> bars.put(s.instrumentId(), bars(s)));
+    PlanPortfolioSimulator.Outcome outcome =
+        PlanPortfolioSimulator.run(
+            sessions,
+            bars,
+            signals,
+            new PlanPortfolioSimulator.Settings(
+                CAPITAL,
+                MAX_POSITIONS,
+                RISK_PER_TRADE,
+                MAX_POSITION,
+                SLIPPAGE_BPS,
+                CostModel.zerodhaDelivery()),
+            PlanPortfolioSimulator.index(bars),
+            "forward-" + UUID.randomUUID(),
+            ref);
+    return new ForwardRun(
+        ref,
+        r.from(),
+        to,
+        stats.failures(),
+        outcome.trades().stream()
+            .map(t ->
+                new ForwardTrade(
+                    t.symbol(),
+                    t.signalDate(),
+                    t.entryDate(),
+                    t.entryPrice(),
+                    t.quantity(),
+                    t.exitDate(),
+                    t.finalExitReason(),
+                    t.sessionsHeld(),
+                    t.netPnl()))
+            .toList(),
+        outcome.days().stream()
+            .map(d -> new ForwardDay(d.date(), d.equity(), d.positions()))
+            .toList(),
+        outcome.openAtEnd(),
+        outcome.finalEquity());
+  }
+
+  /** The gate's portfolio, which every forward run uses so results compare with the gate. */
+  public record Portfolio(
+      BigDecimal capital,
+      int maxPositions,
+      BigDecimal riskPerTrade,
+      BigDecimal maxPosition,
+      int slippageBps) {}
+
+  public static Portfolio portfolio() {
+    return new Portfolio(CAPITAL, MAX_POSITIONS, RISK_PER_TRADE, MAX_POSITION, SLIPPAGE_BPS);
+  }
+
   private static PlanPortfolioSimulator.Signal withHold(PlanPortfolioSimulator.Signal s, int hold) {
     TradePlan plan = StrategyReplay.withMaxHold(s.plan(), hold);
     return new PlanPortfolioSimulator.Signal(
