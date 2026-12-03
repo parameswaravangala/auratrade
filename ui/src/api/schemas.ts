@@ -1603,3 +1603,18 @@ export type JobsDashboard = z.infer<typeof JobsDashboard>;
 export const JobStarted = z.object({ job: z.string(), result: z.string() });
 /** POST /api/v1/jobs/executions/{id}/cancel */
 export const ExecutionCancelRequested = z.object({ id: z.string(), requested: z.boolean() });
+
+// ---- Sign-in (ADR 0079) ----
+
+export const Role = z.enum(["OWNER", "ACCOUNT_USER"]);
+export type Role = z.infer<typeof Role>;
+
+/** The signed-in user. */
+export const Me = z.object({
+  id: z.number(),
+  username: z.string(),
+  displayName: z.string(),
+  role: Role,
+  mustChangePassword: z.boolean(),
+});
+export type Me = z.infer<typeof Me>;

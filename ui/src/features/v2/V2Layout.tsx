@@ -1,3 +1,4 @@
+import { UserMenu } from "@/features/auth/UserMenu";
 import { useState } from "react";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import {
@@ -181,14 +182,7 @@ export function V2Layout() {
         >
           <Sun size={19} />
         </button>
-        <div className="ic-user">
-          <span>A</span>
-          <b>
-            AuraTrade
-            <br />
-            Workspace
-          </b>
-        </div>
+        <UserMenu className="ic-user" />
         {alerts && (
           <div className="ic-alert-pop">
             <b>Alerts Center</b>

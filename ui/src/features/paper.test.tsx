@@ -44,20 +44,15 @@ describe("approval queue", () => {
     expect(decided).toHaveTextContent("not decided before the open");
   });
 
-  it("asks who decides in the confirmation, and remembers it for the next order", async () => {
+  it("shows the signed-in user as the decider; nobody types a name (ADR 0079)", async () => {
     const user = userEvent.setup();
     renderApp("/approvals");
     const card = await screen.findByRole("listitem", { name: "Proposed BUY 120 ACME" });
     await user.click(within(card).getByRole("button", { name: "Approve…" }));
     const confirm = within(card).getByRole("form", { name: "Confirm approve" });
-    expect(within(confirm).getByRole("button", { name: "Approve BUY 120 ACME" })).toBeDisabled();
-    expect(confirm).toHaveTextContent("Enter your name to confirm.");
-    await user.type(within(confirm).getByLabelText(/Your name/), "Tester");
+    expect(within(confirm).getByLabelText(/Decided as/)).toHaveValue("owner");
+    expect(within(confirm).getByLabelText(/Decided as/)).toHaveAttribute("readonly");
     expect(within(confirm).getByRole("button", { name: "Approve BUY 120 ACME" })).toBeEnabled();
-
-    const other = screen.getByRole("listitem", { name: "Proposed SELL 40 NOVA" });
-    await user.click(within(other).getByRole("button", { name: "Reject…" }));
-    expect(within(other).getByLabelText(/Your name/)).toHaveValue("Tester");
   });
 
   it("approves one order after a confirmation that names it, recording who and why", async () => {
@@ -79,7 +74,6 @@ describe("approval queue", () => {
     await user.click(within(card).getByRole("button", { name: "Approve…" }));
 
     const confirm = within(card).getByRole("form", { name: "Confirm approve" });
-    await user.type(within(confirm).getByLabelText(/Your name/), "Tester");
     expect(confirm).toHaveTextContent("Approve BUY 120 ACME on paper, to fill at the 2026-11-27 open?");
     expect(sent).toHaveLength(0);
     await user.type(within(confirm).getByLabelText(/Why/), "fits the plan");
@@ -88,15 +82,11 @@ describe("approval queue", () => {
     await waitFor(() => {
       expect(screen.queryByRole("listitem", { name: "Proposed BUY 120 ACME" })).not.toBeInTheDocument();
     });
-    expect(sent).toEqual([
-      { path: "/api/v1/paper/orders/11/approve", body: { by: "Tester", note: "fits the plan" } },
-    ]);
-    expect(localStorage.getItem("auratrade.decidedBy")).toBe("Tester");
+    expect(sent).toEqual([{ path: "/api/v1/paper/orders/11/approve", body: { note: "fits the plan" } }]);
   });
 
   it("approves fewer shares with a limit price, and refuses more than proposed", async () => {
     const user = userEvent.setup();
-    localStorage.setItem("auratrade.decidedBy", "Tester");
     const bodies: unknown[] = [];
     server.use(
       http.post("*/api/v1/paper/orders/:id/approve", async ({ request }) => {
@@ -126,7 +116,7 @@ describe("approval queue", () => {
     );
     await user.click(within(form).getByRole("button", { name: "Approve BUY 100 ACME" }));
     await waitFor(() => {
-      expect(bodies).toEqual([{ by: "Tester", note: "", quantity: 100, limitPrice: 455.5 }]);
+      expect(bodies).toEqual([{ note: "", quantity: 100, limitPrice: 455.5 }]);
     });
   });
 
@@ -143,7 +133,6 @@ describe("approval queue", () => {
 
   it("shows the backend's refusal and lets you cancel", async () => {
     const user = userEvent.setup();
-    localStorage.setItem("auratrade.decidedBy", "Tester");
     server.use(
       http.post("*/api/v1/paper/orders/:id/reject", () =>
         HttpResponse.json(
@@ -163,7 +152,6 @@ describe("approval queue", () => {
 
   it("approves ticked orders together after one confirmation that lists them, reporting refusals", async () => {
     const user = userEvent.setup();
-    localStorage.setItem("auratrade.decidedBy", "Tester");
     const sent: unknown[] = [];
     server.use(
       http.post("*/api/v1/paper/orders/decide", async ({ request }) => {
@@ -194,13 +182,12 @@ describe("approval queue", () => {
 
     expect(await within(bulk).findByRole("alert")).toHaveTextContent("1 approved, 1 refused");
     expect(within(bulk).getByRole("alert")).toHaveTextContent("NOVA: order 12 is EXPIRED, not PROPOSED");
-    expect(sent).toEqual([{ orderIds: [11, 12], approve: true, by: "Tester", note: "" }]);
+    expect(sent).toEqual([{ orderIds: [11, 12], approve: true, note: "" }]);
     expect(screen.getByRole("checkbox", { name: "Select BUY 120 ACME" })).not.toBeChecked();
   });
 
   it("closes the decision at 09:15 IST on the fill date", async () => {
     vi.setSystemTime(new Date("2026-11-27T03:45:00Z"));
-    localStorage.setItem("auratrade.decidedBy", "Tester");
     renderApp("/approvals");
     const group = await screen.findByRole("region", { name: "Orders for 2026-11-27" });
     expect(group).toHaveTextContent("window closed at 09:15 IST · these will expire");

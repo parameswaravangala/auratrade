@@ -10,9 +10,11 @@ import {
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
-import { getJson } from "./client";
+import { z } from "zod";
+import { getJson, signIn } from "./client";
 import {
   AutonomyEvents,
+  Me,
   AutonomySwitch,
   Candles,
   OwnerConsole,
@@ -385,7 +387,6 @@ export function usePaperSignalSnapshots(id: number | undefined) {
 export type Decision = {
   orderId: number;
   approve: boolean;
-  by: string;
   note: string;
   /** BUY only: fewer shares than proposed (1 to the proposed quantity). */
   quantity?: number;
@@ -404,7 +405,6 @@ export function useDecide() {
       getJson(`${PAPER}/orders/${String(d.orderId)}/${d.approve ? "approve" : "reject"}`, PaperOrder, {
         method: "POST",
         body: JSON.stringify({
-          by: d.by,
           note: d.note,
           ...(d.quantity !== undefined && { quantity: d.quantity }),
           ...(d.limitPrice !== undefined && { limitPrice: d.limitPrice }),
@@ -416,7 +416,7 @@ export function useDecide() {
   });
 }
 
-export type ManyDecisions = { orderIds: number[]; approve: boolean; by: string; note: string };
+export type ManyDecisions = { orderIds: number[]; approve: boolean; note: string };
 export type DecisionOutcome = { orderId: number; ok: boolean; message: string | null };
 
 /**
@@ -854,5 +854,49 @@ export function useCancelExecution() {
         method: "POST",
       }),
     onSettled: () => qc.invalidateQueries({ queryKey: jobsDashboardKey }),
+  });
+}
+
+// ---- Sign-in (ADR 0079) ----
+
+export const authKeys = { me: ["auth", "me"] as const };
+
+/** The signed-in user; a 401 means nobody is signed in (the sign-in gate shows the sign-in page). */
+export function useMe() {
+  return useQuery({
+    queryKey: authKeys.me,
+    queryFn: ({ signal }) => getJson("/api/v1/auth/me", Me, { signal }),
+    retry: false,
+    staleTime: 60_000,
+  });
+}
+
+export function useSignIn() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { username: string; password: string }) => signIn(v.username, v.password),
+    // Everything cached belongs to the previous session: reset it, which also refetches "me".
+    onSuccess: () => qc.resetQueries(),
+  });
+}
+
+export function useSignOut() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => getJson("/api/v1/auth/logout", z.unknown(), { method: "POST" }),
+    onSettled: () => qc.resetQueries(),
+  });
+}
+
+export function useChangePassword() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { currentPassword: string; newPassword: string }) =>
+      getJson("/api/v1/auth/password", z.unknown(), {
+        method: "POST",
+        contentType: "application/json",
+        body: JSON.stringify(v),
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: authKeys.me }),
   });
 }

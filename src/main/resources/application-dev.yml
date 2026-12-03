@@ -5,7 +5,7 @@ spring:
   config:
     import: optional:file:.env[.properties]
 
-# Loopback only: the dev and paper endpoints have no authentication, so never listen on the LAN.
+# Loopback only: sign-in is not yet reviewed for an open network (ADR 0079), so never listen on the LAN.
 server:
   address: 127.0.0.1
 

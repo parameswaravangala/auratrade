@@ -73,25 +73,6 @@ export function summarise(view: PaperAccountView): AccountSummary {
   };
 }
 
-const DECIDER_KEY = "auratrade.decidedBy";
-
-/** The name decisions are recorded under, remembered in this browser only. */
-export function rememberedDecider(): string {
-  try {
-    return localStorage.getItem(DECIDER_KEY) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-export function rememberDecider(name: string): void {
-  try {
-    localStorage.setItem(DECIDER_KEY, name);
-  } catch {
-    // Private windows may refuse storage; the name is then asked again next time.
-  }
-}
-
 export type OrderEstimate = { price: number; quantity: number; value: number; riskToStop: number | null };
 
 /** Shares the order trades: the approved quantity when the person lowered it, else the proposal. */

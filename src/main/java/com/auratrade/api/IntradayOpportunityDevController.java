@@ -2,6 +2,7 @@ package com.auratrade.api;
 
 import com.auratrade.marketdata.IntradayOpportunityRepository;
 import com.auratrade.marketdata.IntradayOpportunityService;
+import com.auratrade.platform.security.CurrentUser;
 import java.util.List;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
@@ -36,7 +37,7 @@ class IntradayOpportunityDevController {
     return service.list(state, limit);
   }
 
-  record Transition(String expectedState, String targetState, String by, String note) {}
+  record Transition(String expectedState, String targetState, String note) {}
 
   @GetMapping("/{id}/context")
   com.auratrade.marketdata.IntradayOpportunityContextService.ContextBundle context(
@@ -53,7 +54,7 @@ class IntradayOpportunityDevController {
   IntradayOpportunityRepository.Opportunity transition(
       @PathVariable long id, @RequestBody Transition request) {
     return service.transition(
-        id, request.expectedState(), request.targetState(), request.by(), request.note());
+        id, request.expectedState(), request.targetState(), CurrentUser.username(), request.note());
   }
 
   @ExceptionHandler(IllegalArgumentException.class)

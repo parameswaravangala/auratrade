@@ -9,6 +9,7 @@ import { useHealth } from "@/api/queries";
 import { istTime } from "@/lib/time";
 import { Aura } from "./Aura";
 import { CommandPalette } from "./CommandPalette";
+import { UserMenu } from "@/features/auth/UserMenu";
 
 export function Shell() {
   const [theme, toggleTheme] = useTheme();
@@ -98,6 +99,7 @@ export function Shell() {
             <span className="pill pill-paper">Paper · Dev</span>
             <BackendPill />
             <Clock />
+            <UserMenu />
           </div>
         </header>
 

@@ -9,6 +9,15 @@ spring:
     problemdetails:
       enabled: true # RFC 9457 error responses
 
+# Sign-in session (ADR 0079): server-side session, cookie not readable by scripts, same-site only.
+server:
+  servlet:
+    session:
+      timeout: 8h
+      cookie:
+        http-only: true
+        same-site: strict
+
 management:
   endpoints:
     web:
@@ -22,6 +31,11 @@ management:
 
 auratrade:
   security:
+    # The first owner, created at startup only if no active owner exists (ADR 0079). A BCrypt hash,
+    # never a password: see docs/runbooks/sign-in.md. Empty means nobody can sign in yet.
+    owner:
+      username: ${AURATRADE_OWNER_USERNAME:}
+      password-hash: ${AURATRADE_OWNER_PASSWORD_HASH:}
     # Host and Origin guard (platform.web.LocalRequestGuard). Until there is authentication the app
     # only serves this machine: Host must be loopback, and a browser Origin must be listed here.
     # On in every profile, prod included: fail closed until authentication exists (B-031, README).

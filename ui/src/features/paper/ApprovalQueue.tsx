@@ -1,20 +1,12 @@
 import { getRouteApi, Link } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useState } from "react";
-import { usePaperAccount, usePaperAccounts, usePaperOrders } from "@/api/queries";
+import { useMe, usePaperAccount, usePaperAccounts, usePaperOrders } from "@/api/queries";
 import type { PaperOrder } from "@/api/schemas";
 import { Panel } from "@/components/Panel";
 import { Empty, ErrorState, Loading } from "@/components/States";
 import { formatInt, formatPrice } from "@/lib/format";
-import {
-  byFillDate,
-  decisionDeadline,
-  ORDER_REASON,
-  rememberDecider,
-  rememberedDecider,
-  STATUS_TONE,
-  timeLeft,
-} from "@/lib/paper";
+import { byFillDate, decisionDeadline, ORDER_REASON, STATUS_TONE, timeLeft } from "@/lib/paper";
 import { label } from "@/lib/playbook";
 import { istDayMonth, istHm } from "@/lib/time";
 import { pickAccount, useNow } from "./account";
@@ -38,12 +30,9 @@ export function ApprovalQueue() {
   const view = usePaperAccount(account?.id);
   const orders = usePaperOrders(account?.id);
   const now = useNow();
-  const [decider, setDecider] = useState(rememberedDecider);
+  // The backend records the signed-in user as the decider (ADR 0079); shown, not typed.
+  const decider = useMe().data?.username ?? "";
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
-  const onDecider = (name: string) => {
-    setDecider(name);
-    rememberDecider(name.trim());
-  };
   const toggle = (ids: number[], on: boolean) => {
     setTicked((prev) => {
       const next = new Set(prev);
@@ -82,7 +71,6 @@ export function ApprovalQueue() {
           <BulkDecision
             selected={selected}
             decider={decider}
-            onDecider={onDecider}
             onClear={() => {
               setTicked(new Set());
             }}
@@ -137,7 +125,6 @@ export function ApprovalQueue() {
                         order={o}
                         open={left !== null}
                         decider={decider}
-                        onDecider={onDecider}
                         selected={ticked.has(o.id)}
                         onToggle={() => {
                           toggle([o.id], !ticked.has(o.id));

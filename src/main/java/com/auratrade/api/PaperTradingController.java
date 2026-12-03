@@ -8,6 +8,7 @@ import com.auratrade.paperbroker.PaperPerformanceService;
 import com.auratrade.paperbroker.PaperRepository;
 import com.auratrade.paperbroker.PaperRepository.Account;
 import com.auratrade.paperbroker.PaperTradingService;
+import com.auratrade.platform.security.CurrentUser;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -157,24 +158,24 @@ class PaperTradingController {
    * @param quantity optional, BUY only: 1 up to the proposed quantity
    * @param limitPrice optional: most to pay on a BUY, least to accept on a SELL
    */
-  record Decision(String by, String note, Long quantity, BigDecimal limitPrice) {}
+  record Decision(String note, Long quantity, BigDecimal limitPrice) {}
 
   @PostMapping("/orders/{id}/approve")
   PaperRepository.Order approve(@PathVariable long id, @RequestBody Decision d) {
-    return paper.decide(id, true, d.by(), d.note(), d.quantity(), d.limitPrice());
+    return paper.decide(id, true, CurrentUser.username(), d.note(), d.quantity(), d.limitPrice());
   }
 
   @PostMapping("/orders/{id}/reject")
   PaperRepository.Order reject(@PathVariable long id, @RequestBody Decision d) {
-    return paper.decide(id, false, d.by(), d.note(), d.quantity(), d.limitPrice());
+    return paper.decide(id, false, CurrentUser.username(), d.note(), d.quantity(), d.limitPrice());
   }
 
-  record BulkDecision(List<Long> orderIds, boolean approve, String by, String note) {}
+  record BulkDecision(List<Long> orderIds, boolean approve, String note) {}
 
   /** Same decision for several orders, each on its own; always 200 with one outcome per order. */
   @PostMapping("/orders/decide")
   List<PaperTradingService.Outcome> decideAll(@RequestBody BulkDecision d) {
-    return paper.decideAll(d.orderIds(), d.approve(), d.by(), d.note());
+    return paper.decideAll(d.orderIds(), d.approve(), CurrentUser.username(), d.note());
   }
 
   /** Possible corporate actions on held positions, newest first; status OPEN or RESOLVED. */
@@ -188,11 +189,11 @@ class PaperTradingController {
    * @param resolution NO_CORPORATE_ACTION or ADJUSTED
    * @param factor shares multiplier for ADJUSTED (2 for a 1:1 bonus or a 1:2 split), else null
    */
-  record Resolve(String by, String note, String resolution, BigDecimal factor) {}
+  record Resolve(String note, String resolution, BigDecimal factor) {}
 
   @PostMapping("/reviews/{id}/resolve")
   PaperRepository.Review resolve(@PathVariable long id, @RequestBody Resolve r) {
-    return paper.resolveReview(id, r.resolution(), r.factor(), r.by(), r.note());
+    return paper.resolveReview(id, r.resolution(), r.factor(), CurrentUser.username(), r.note());
   }
 
   /** Dev: process one session for one account now, for example to start on the latest data. */
