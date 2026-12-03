@@ -12,7 +12,7 @@ human approval, autonomous accounts later), and the owner monitors all of them.
 
 ## Decision
 
-1. Migration V25 adds `watchlist` (one per paper account, created on first use) and `watchlist_item`
+1. Migration V26 adds `watchlist` (one per paper account, created on first use) and `watchlist_item`
    (share, when and by whom it was added — `OWNER` or `AUTO` — where from, the latest stored close
    and the radar's score and tags at that moment, and an optional note of at most 500 characters).
 2. Module `watchlist` (`WatchlistService`, `WatchlistRepository`, pure `WatchlistView`). It reads
