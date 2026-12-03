@@ -17,6 +17,7 @@ import {
   ExecutionJobCancel,
   Health,
   SelectionView,
+  MoveWatch,
   StockOverview,
   DiscoveryView,
   IngestionResult,
@@ -675,6 +676,16 @@ export function useCopilotAsk() {
         body: JSON.stringify({ question }),
         contentType: "application/json",
       }),
+  });
+}
+
+/** The move watch (ADR 0077): end-of-day list of shares likely to move next session, either way. */
+export function useMoveWatch(limit = 20) {
+  return useQuery({
+    queryKey: ["screener", "movers", limit] as const,
+    queryFn: ({ signal }) => getJson(`/dev/screener/movers?limit=${limit}`, MoveWatch, { signal }),
+    refetchInterval: 15 * 60_000,
+    retry: false,
   });
 }
 

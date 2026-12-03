@@ -77,6 +77,17 @@ export const handlers = [
     }),
   ),
   http.get("*/dev/screener/screens", () => HttpResponse.json(SCREENS)),
+  http.get("*/dev/screener/movers", () =>
+    HttpResponse.json({
+      asOf: "2026-11-27",
+      source: "UPSTOX",
+      evaluated: 0,
+      skipped: {},
+      medianVolatilityPct: null,
+      basis: "Ranked by 20-day volatility.",
+      movers: [],
+    }),
+  ),
   http.get("*/dev/screener/:name", ({ params }) =>
     HttpResponse.json({ ...SHORTLIST, screen: String(params.name) }),
   ),

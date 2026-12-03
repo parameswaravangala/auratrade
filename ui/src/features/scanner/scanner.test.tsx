@@ -145,4 +145,44 @@ describe("stock scanner", () => {
     renderApp("/scanner");
     expect(await screen.findByText(/826 illiquid, 94 short history/)).toBeInTheDocument();
   });
+
+  it("shows the move watch as movement, not direction, with plain notes", async () => {
+    server.use(
+      http.get("*/dev/selection", () => HttpResponse.json(view([], [], []))),
+      http.get("*/dev/screener/movers", () =>
+        HttpResponse.json({
+          asOf: "2026-11-27",
+          source: "UPSTOX",
+          evaluated: 1211,
+          skipped: { ILLIQUID: 900 },
+          medianVolatilityPct: 2.1,
+          basis: "Ranked by 20-day volatility of daily returns.",
+          movers: [
+            {
+              symbol: "WILDCO",
+              name: "Wild Co Ltd",
+              close: 52.5,
+              volatilityPct: 6.42,
+              changePct: 9.98,
+              volumeRatio: 4.2,
+              closeLocation: 1,
+              volatilityRank: 1,
+              notes: ["CLOSED_AT_HIGH_AFTER_RISE", "VOLUME_SPIKE"],
+            },
+          ],
+        }),
+      ),
+    );
+    renderApp("/scanner");
+    const table = await screen.findByRole("table", { name: "move watch" });
+    expect(within(table).getByText("WILDCO")).toBeInTheDocument();
+    expect(within(table).getByText("6.42%")).toBeInTheDocument();
+    expect(within(table).getByText("+9.98%")).toBeInTheDocument();
+    expect(within(table).getByText("closed at high after rise")).toHaveAttribute(
+      "title",
+      expect.stringContaining("opening gap"),
+    );
+    expect(screen.getByText(/Not a buy list/)).toBeInTheDocument();
+    expect(screen.getByLabelText("move watch summary")).toHaveTextContent("median daily volatility 2.10%");
+  });
 });
