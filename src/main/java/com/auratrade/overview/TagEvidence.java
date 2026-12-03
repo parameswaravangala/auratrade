@@ -15,7 +15,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * The measured history of each discovery tag from a recorded backtest (ADR 0071). It replaces the
+ * The measured history of each discovery tag from a recorded backtest (ADR 0072). It replaces the
  * "confidence" of the design: a hit rate that was measured, shown next to the all-share control, so
  * nobody reads it as a probability for today's signal.
  */

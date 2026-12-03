@@ -614,7 +614,7 @@ export function useStockOverview(symbol: string) {
   });
 }
 
-/** Discovery candidates as cards with rank change, EOD price and tag evidence (ADR 0071). */
+/** Discovery candidates as cards with rank change, EOD price and tag evidence (ADR 0072). */
 export function useOpportunityBoard() {
   return useQuery({
     queryKey: ["market", "opportunities"] as const,

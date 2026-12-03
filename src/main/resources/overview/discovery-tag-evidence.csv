@@ -1,4 +1,4 @@
-# Measured history of each discovery tag (ADR 0067, ADR 0071). Our own research result, not exchange data.
+# Measured history of each discovery tag (ADR 0067, ADR 0072). Our own research result, not exchange data.
 # Copied from docs/research/2026-12-02-discovery-tag-backtest.md, table "All matches", 20 sessions.
 # Update this file only by re-running the backtest and recording the new run in docs/research.
 # study: Discovery tag backtest 2026-12-02

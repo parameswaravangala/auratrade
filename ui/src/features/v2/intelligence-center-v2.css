@@ -3342,7 +3342,7 @@
     39.1% 18.1%;
 }
 
-/* Opportunity cards (ADR 0071): EOD price, sparkline, score, measured tag hit rate, rank change. */
+/* Opportunity cards (ADR 0072): EOD price, sparkline, score, measured tag hit rate, rank change. */
 .ic-reference .ic-card-price {
   display: flex;
   align-items: baseline;

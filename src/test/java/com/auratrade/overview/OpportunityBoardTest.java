@@ -30,6 +30,7 @@ class OpportunityBoardTest {
 
   static DiscoveryScorer.Result share(String symbol, String score, String... tags) {
     return new DiscoveryScorer.Result(
+        symbol.hashCode(),
         symbol,
         symbol + " Ltd",
         new BigDecimal(score),
