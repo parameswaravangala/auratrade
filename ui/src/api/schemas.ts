@@ -1057,7 +1057,7 @@ const TagStat = z.object({
 });
 export type TagStat = z.infer<typeof TagStat>;
 
-/** com.auratrade.overview.OpportunityBoard (GET /api/v1/market/opportunities, ADR 0071) */
+/** com.auratrade.overview.OpportunityBoard (GET /api/v1/market/opportunities, ADR 0072) */
 export const OpportunityBoard = z.object({
   session: isoDate,
   previousSession: isoDate.nullable(),

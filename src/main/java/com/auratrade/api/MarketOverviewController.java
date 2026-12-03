@@ -33,7 +33,7 @@ class MarketOverviewController {
   }
 
   /**
-   * Discovery candidates as cards (ADR 0071): rank change, end-of-day price, sparkline and each
+   * Discovery candidates as cards (ADR 0072): rank change, end-of-day price, sparkline and each
    * tag's measured hit rate. Research candidates, not trade approvals.
    */
   @GetMapping("/opportunities")
