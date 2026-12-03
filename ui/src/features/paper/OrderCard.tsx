@@ -19,6 +19,7 @@ export function OrderCard({
   selected,
   onToggle,
   extra,
+  stockPage = "v1",
 }: {
   order: PaperOrder;
   open: boolean;
@@ -29,6 +30,8 @@ export function OrderCard({
   onDecider: (name: string) => void;
   /** Extra facts shown under the estimate, such as the decision brief's liquidity check. */
   extra?: ReactNode;
+  /** Where the share name links: the V1 dossier, or the V2 stock page. */
+  stockPage?: "v1" | "v2";
 }) {
   const [choice, setChoice] = useState<"approve" | "reject" | null>(null);
   const [note, setNote] = useState("");
@@ -65,13 +68,23 @@ export function OrderCard({
           onChange={onToggle}
         />
         <span className={clsx("tag", o.side === "BUY" ? "tag-g" : "tag-r")}>{o.side}</span>
-        <Link
-          to="/dossier"
-          search={{ symbol: o.symbol }}
-          className="num text-base font-semibold text-tx hover:text-a"
-        >
-          {o.symbol}
-        </Link>
+        {stockPage === "v2" ? (
+          <Link
+            to="/v2/stocks/$symbol"
+            params={{ symbol: o.symbol }}
+            className="num text-base font-semibold text-tx hover:text-a"
+          >
+            {o.symbol}
+          </Link>
+        ) : (
+          <Link
+            to="/dossier"
+            search={{ symbol: o.symbol }}
+            className="num text-base font-semibold text-tx hover:text-a"
+          >
+            {o.symbol}
+          </Link>
+        )}
         <span className="num text-tx">× {formatInt(o.quantity)}</span>
         <span className="text-xs text-tx2">{label(ORDER_REASON, o.reason)}</span>
         {o.stopPrice !== null && (

@@ -458,6 +458,8 @@ export const DecisionBriefOrder = z.object({
   pctOfTradedValue: dec,
   large: z.boolean(),
   decideBy: instant.nullable(),
+  /** PROPOSED waits for a decision; APPROVED is decided and waits to fill. Both count in the totals. */
+  status: z.enum(["PROPOSED", "APPROVED"]),
 });
 export type DecisionBriefOrder = z.infer<typeof DecisionBriefOrder>;
 
@@ -488,6 +490,8 @@ export const DecisionBrief = z.object({
   equity: z.number(),
   orders: z.array(DecisionBriefOrder),
   totals: z.object({
+    /** Orders already approved and waiting to fill; included in every total. */
+    approved: z.number().int(),
     buys: z.number().int(),
     sells: z.number().int(),
     buyValue: z.number(),
