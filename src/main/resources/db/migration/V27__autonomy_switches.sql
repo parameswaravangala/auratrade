@@ -11,7 +11,7 @@ CREATE TABLE autonomy_master (
 );
 
 INSERT INTO autonomy_master (id, enabled, changed_at, changed_by, note)
-VALUES (true, false, now(), 'migration V26', 'off until the owner turns it on');
+VALUES (true, false, now(), 'migration V27', 'off until the owner turns it on');
 
 CREATE TABLE paper_account_autonomy (
   account_id  BIGINT PRIMARY KEY REFERENCES paper_account (id),

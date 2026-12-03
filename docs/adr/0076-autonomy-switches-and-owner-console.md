@@ -14,7 +14,7 @@ research-only and already trade without approval; this ADR does not change them.
 
 ## Decision
 
-1. Migration V26 adds `autonomy_master` (a single row, seeded off), `paper_account_autonomy` (one
+1. Migration V27 adds `autonomy_master` (a single row, seeded off), `paper_account_autonomy` (one
    row per account that has ever had its switch set; absent means off) and `autonomy_switch_event`
    (every change: which switch, on or off, when, by whom, an optional note of at most 500 chars).
 2. `platform.autonomy.AutonomySwitches` lives in the shared kernel so the paper broker and the
