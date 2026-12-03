@@ -3342,7 +3342,7 @@
     39.1% 18.1%;
 }
 
-/* Opportunity cards (ADR 0071): EOD price, sparkline, score, measured tag hit rate, rank change. */
+/* Opportunity cards (ADR 0072): EOD price, sparkline, score, measured tag hit rate, rank change. */
 .ic-reference .ic-card-price {
   display: flex;
   align-items: baseline;
@@ -3415,4 +3415,107 @@
 }
 .ic-reference .ic-stock-card .ic-stock-foot {
   margin-top: auto;
+}
+
+/* Strategy health (ADR 0073): checks passed as a ring, out-of-sample results, paper vs NIFTY. */
+.ic-health-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 8px;
+}
+.ic-health-card {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  padding: 9px;
+  border: 1px solid #14395b;
+  border-radius: 7px;
+  background: linear-gradient(150deg, #082039, #041429);
+}
+.ic-health-ring {
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  background:
+    radial-gradient(closest-side, #071a33 79%, transparent 80% 100%),
+    conic-gradient(#ff9f43 var(--ring, 0%), #1a4264 0);
+}
+.ic-health-ring.pass {
+  background:
+    radial-gradient(closest-side, #071a33 79%, transparent 80% 100%),
+    conic-gradient(#00e5a8 var(--ring, 0%), #1a4264 0);
+}
+.ic-health-ring strong {
+  font-size: 13px;
+  color: #e8f1ff;
+}
+.ic-health-ring small,
+.ic-health-body small {
+  display: block;
+  font-size: 8px;
+  color: #91a9c7;
+  overflow-wrap: anywhere;
+}
+.ic-health-body b {
+  display: block;
+  font-size: 11px;
+  color: #d8e8fa;
+}
+.ic-health-verdict {
+  display: block;
+  font-size: 9px;
+  margin: 3px 0;
+}
+.ic-health-verdict.pass {
+  color: #00e3b0;
+}
+.ic-health-verdict.fail {
+  color: #ff9f43;
+}
+.ic-health-verdict.none {
+  color: #91a9c7;
+}
+.ic-health-paper {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px 9px;
+  border: 1px solid #14395b;
+  border-radius: 7px;
+}
+.ic-health-paper span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ic-health-paper small {
+  font-size: 8px;
+  color: #91a9c7;
+}
+.ic-health-paper b {
+  font-size: 12px;
+}
+.ic-health-paper b.up {
+  color: #00e3b0;
+}
+.ic-health-paper b.down {
+  color: #ff657d;
+}
+.ic-answer small.ic-answer-grounding,
+.ic-answer small.ic-answer-warning {
+  display: block;
+  margin-top: 6px;
+  font-size: 9px;
+  color: #91a9c7;
+}
+.ic-answer small.ic-answer-warning {
+  color: #ffb347;
+}
+.ic-answer.is-error {
+  color: #ff657d;
 }

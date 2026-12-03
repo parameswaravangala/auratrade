@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Today's discovery candidates as cards for the Intelligence Center (ADR 0071): rank and rank
+ * Today's discovery candidates as cards for the Intelligence Center (ADR 0072): rank and rank
  * change against the previous session, end-of-day price and sparkline, and each tag's measured hit
  * rate next to the all-share control. Research candidates, not trade approvals.
  */

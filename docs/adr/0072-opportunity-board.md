@@ -1,6 +1,9 @@
-# ADR 0071: Opportunity board for the Intelligence Center
+# ADR 0072: Opportunity board for the Intelligence Center
 
 Status: Accepted (2026-12-03)
+
+Numbered 0072: ADR 0071 (stored discovery ranking, PR #110) landed first. A follow-up can read
+the stored ranking for the previous session instead of recomputing it.
 
 ## Context
 The Intelligence Center design shows top-opportunity cards with price, sparkline, score, a

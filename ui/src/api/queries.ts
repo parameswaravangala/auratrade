@@ -41,6 +41,8 @@ import {
   FeedMonitorStatus,
   MarketOverview,
   OpportunityBoard,
+  StrategyHealth,
+  CopilotAnswer,
 } from "./schemas";
 
 export const JOBS = ["instrument-master", "eod-candles"] as const;
@@ -614,12 +616,34 @@ export function useStockOverview(symbol: string) {
   });
 }
 
-/** Discovery candidates as cards with rank change, EOD price and tag evidence (ADR 0071). */
+/** Discovery candidates as cards with rank change, EOD price and tag evidence (ADR 0072). */
 export function useOpportunityBoard() {
   return useQuery({
     queryKey: ["market", "opportunities"] as const,
     queryFn: ({ signal }) => getJson("/api/v1/market/opportunities", OpportunityBoard, { signal }),
     refetchInterval: 300_000,
     retry: false,
+  });
+}
+
+/** Stored gate results per strategy and paper accounts against NIFTY (ADR 0073). */
+export function useStrategyHealth() {
+  return useQuery({
+    queryKey: ["strategies", "health"] as const,
+    queryFn: ({ signal }) => getJson("/api/v1/strategies/health", StrategyHealth, { signal }),
+    refetchInterval: 300_000,
+    retry: false,
+  });
+}
+
+/** The copilot answers from a fact sheet built in Java; numbers are checked (ADR 0073, B-041). */
+export function useCopilotAsk() {
+  return useMutation({
+    mutationFn: (question: string) =>
+      getJson("/api/v1/copilot/ask", CopilotAnswer, {
+        method: "POST",
+        body: JSON.stringify({ question }),
+        contentType: "application/json",
+      }),
   });
 }

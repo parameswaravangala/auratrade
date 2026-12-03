@@ -51,6 +51,18 @@ final class RefreshingCache<T> {
     return cached;
   }
 
+  /**
+   * The cached result without waiting: empty (and a background computation started) when nothing
+   * has been computed yet; an old result also starts a refresh, as in {@link #get()}.
+   */
+  java.util.Optional<T> peek() {
+    T cached = last.get();
+    if (cached == null || !clock.instant().isBefore(computedAt.apply(cached).plus(reuseFor))) {
+      refreshInBackground();
+    }
+    return java.util.Optional.ofNullable(cached);
+  }
+
   /** Computes once in the background, for example at startup. */
   void warmUp() {
     refreshInBackground();

@@ -13,7 +13,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * The opportunity board (ADR 0071): today's discovery run, the previous session's run for rank
+ * The opportunity board (ADR 0072): today's discovery run, the previous session's run for rank
  * changes, and stored closes for the cards. Read-only; nothing here places or proposes orders.
  */
 public class OpportunityBoardService {
@@ -58,6 +58,11 @@ public class OpportunityBoardService {
 
   public OpportunityBoard board() {
     return cache.get();
+  }
+
+  /** The board if one is cached; never waits for discovery. */
+  public java.util.Optional<OpportunityBoard> cached() {
+    return cache.peek();
   }
 
   public void warmUp() {

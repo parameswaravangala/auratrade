@@ -1057,7 +1057,7 @@ const TagStat = z.object({
 });
 export type TagStat = z.infer<typeof TagStat>;
 
-/** com.auratrade.overview.OpportunityBoard (GET /api/v1/market/opportunities, ADR 0071) */
+/** com.auratrade.overview.OpportunityBoard (GET /api/v1/market/opportunities, ADR 0072) */
 export const OpportunityBoard = z.object({
   session: isoDate,
   previousSession: isoDate.nullable(),
@@ -1114,3 +1114,77 @@ export const OpportunityBoard = z.object({
   caveats: z.array(z.string()),
 });
 export type OpportunityBoard = z.infer<typeof OpportunityBoard>;
+
+/** com.auratrade.overview.StrategyHealth (GET /api/v1/strategies/health, ADR 0073) */
+export const StrategyHealth = z.object({
+  computedAt: z.string(),
+  strategies: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      lifecycle: z.string().nullable(),
+      validation: z
+        .object({
+          jobId: z.string(),
+          ref: z.string().nullable(),
+          finishedAt: z.string().nullable(),
+          passed: z.boolean(),
+          from: isoDate.nullable(),
+          oosStart: isoDate.nullable(),
+          to: isoDate.nullable(),
+          checksPassed: z.number().int(),
+          checksTotal: z.number().int(),
+          checks: z.array(
+            z.object({
+              name: z.string().nullable(),
+              passed: z.boolean(),
+              value: z.string().nullable(),
+              threshold: z.string().nullable(),
+            }),
+          ),
+          oosTrades: z.number().int().nullable(),
+          oosWinRatePct: z.number().nullable(),
+          oosProfitFactor: z.number().nullable(),
+          oosExpectancyInr: z.number().nullable(),
+          maxDrawdownPct: z.number().nullable(),
+          settingsBeatingNifty: z.number().int().nullable(),
+          settingCount: z.number().int().nullable(),
+        })
+        .nullable(),
+      lastAttempt: z
+        .object({ status: z.string(), at: z.string().nullable(), error: z.string().nullable() })
+        .nullable(),
+    }),
+  ),
+  paper: z.array(
+    z.object({
+      id: z.number().int(),
+      name: z.string(),
+      screen: z.string(),
+      active: z.boolean(),
+      startedOn: isoDate,
+      initialCapital: z.number(),
+      session: isoDate.nullable(),
+      equity: z.number().nullable(),
+      positions: z.number().int().nullable(),
+      returnPct: z.number().nullable(),
+      niftyReturnPct: z.number().nullable(),
+      closedTrades: z.number().int(),
+      winningTrades: z.number().int(),
+      strategyRef: z.string().nullable(),
+    }),
+  ),
+  caveats: z.array(z.string()),
+});
+export type StrategyHealth = z.infer<typeof StrategyHealth>;
+
+/** com.auratrade.overview.GroundedCopilot.Answer (POST /api/v1/copilot/ask, ADR 0073) */
+export const CopilotAnswer = z.object({
+  answer: z.string(),
+  session: z.string().nullable(),
+  facts: z.array(z.string()),
+  unverifiedNumbers: z.array(z.string()),
+  model: z.string().nullable(),
+  tier: z.string().nullable(),
+});
+export type CopilotAnswer = z.infer<typeof CopilotAnswer>;
