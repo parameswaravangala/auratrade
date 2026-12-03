@@ -2,7 +2,14 @@
  * Every backend call the UI makes, in one place. Today these hit the dev-profile endpoints; when the
  * backend adds `/api/v1` (ADR 0019) only this file changes.
  */
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import {
+  queryOptions,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { getJson } from "./client";
 import {
   AutonomyEvents,
@@ -710,7 +717,16 @@ const watchlistKey = (accountId: number) => ["paper", "watchlist", accountId] as
 
 /** An account's watchlist with since-added moves, the radar's view and live prices when streaming. */
 export function useWatchlist(accountId: number | undefined) {
-  return useQuery({
+  return useQuery(watchlistQuery(accountId));
+}
+
+/** Several accounts' watchlists at once; the same cache entries as {@link useWatchlist}. */
+export function useWatchlists(accountIds: number[]) {
+  return useQueries({ queries: accountIds.map((id) => watchlistQuery(id)) });
+}
+
+function watchlistQuery(accountId: number | undefined) {
+  return queryOptions({
     queryKey: watchlistKey(accountId ?? 0),
     queryFn: ({ signal }) =>
       getJson(`${PAPER}/accounts/${String(accountId)}/watchlist`, Watchlist, { signal }),
@@ -730,7 +746,9 @@ export function useAddToWatchlist() {
         body: JSON.stringify({ symbol: p.symbol, from: p.from, note: p.note ?? null }),
         contentType: "application/json",
       }),
-    onSuccess: (_data, p) => qc.invalidateQueries({ queryKey: watchlistKey(p.accountId) }),
+    // Settled, not only on success: a refusal (409 already listed, 404 not listed) means this
+    // page's copy of the list is out of date, so read it again.
+    onSettled: (_data, _error, p) => qc.invalidateQueries({ queryKey: watchlistKey(p.accountId) }),
   });
 }
 
@@ -743,7 +761,7 @@ export function useRemoveFromWatchlist() {
         NoContent,
         { method: "DELETE" },
       ),
-    onSuccess: (_data, p) => qc.invalidateQueries({ queryKey: watchlistKey(p.accountId) }),
+    onSettled: (_data, _error, p) => qc.invalidateQueries({ queryKey: watchlistKey(p.accountId) }),
   });
 }
 

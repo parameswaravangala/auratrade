@@ -101,6 +101,18 @@ export const handlers = [
   http.get("*/api/v1/paper/accounts/:id/watchlist", ({ params }) =>
     HttpResponse.json({
       accountId: Number(params.id),
+      accountName: PAPER_ACCOUNT.name,
+      source: "UPSTOX",
+      session: null,
+      count: 0,
+      maxItems: 200,
+      asOf: "2026-12-03T05:00:00Z",
+      items: [],
+    }),
+  ),
+  http.get("*/api/v1/paper/accounts/:id/watchlist", ({ params }) =>
+    HttpResponse.json({
+      accountId: Number(params.id),
       accountName: "rs-paper",
       source: "UPSTOX",
       session: "2026-12-02",
