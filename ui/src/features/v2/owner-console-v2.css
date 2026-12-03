@@ -1,0 +1,72 @@
+/* V2 owner console (ADR 0076). Builds on the Decision Desk classes (dd-*). */
+.oc-master {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.oc-master-on {
+  border-color: var(--dd-amber);
+}
+.oc-switch {
+  min-width: 92px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--dd-border);
+  background: transparent;
+  color: var(--text);
+  font-weight: 600;
+  cursor: pointer;
+}
+.oc-switch-on {
+  border-color: var(--dd-amber);
+  color: var(--dd-amber);
+}
+.oc-switch-small {
+  min-width: 52px;
+  padding: 3px 10px;
+  font-size: 12px;
+}
+.oc-switch:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.oc-note {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 520px;
+}
+.oc-note input {
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--dd-border);
+  background: transparent;
+  color: var(--text);
+}
+.oc-scroll {
+  overflow-x: auto;
+}
+.oc-mode {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  border: 1px solid var(--dd-border);
+  white-space: nowrap;
+}
+.oc-mode-auto {
+  color: var(--dd-amber);
+  border-color: var(--dd-amber);
+}
+.oc-mode-wait,
+.oc-mode-manual {
+  opacity: 0.8;
+}
+.oc-events {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}

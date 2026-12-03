@@ -71,6 +71,18 @@ public class WatchlistRepository {
         .single();
   }
 
+  /** Shares on an account's list; 0 when it has none yet. */
+  public int countForAccount(long accountId) {
+    return jdbc.sql(
+            """
+            select count(*) from watchlist_item i join watchlist w on w.id = i.watchlist_id
+            where w.account_id = :account
+            """)
+        .param("account", accountId)
+        .query(Integer.class)
+        .single();
+  }
+
   /** False when the share is already on the list (the existing row is kept as it was). */
   public boolean add(long watchlistId, Item item) {
     return jdbc.sql(
