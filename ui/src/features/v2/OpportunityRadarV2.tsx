@@ -5,20 +5,11 @@ import { useDiscovery, useIntradayOpportunities, useSelection } from "@/api/quer
 import type { DiscoveryView, IntradayOpportunity } from "@/api/schemas";
 import { istHm } from "@/lib/time";
 import "./opportunity-radar-v2.css";
+import { PATTERNS, num, patternLabel, pct } from "./patterns";
 import { placeLabels, spreadBubbles, type LabelSide } from "./radar-labels";
 
 type Candidate = DiscoveryView["candidates"][number];
 
-/** Pattern ids come from selection.DiscoveryScorer; anything new falls back to "other". */
-const PATTERNS: Record<string, { label: string; color: string }> = {
-  "momentum-breakout": { label: "Momentum breakout", color: "green" },
-  "52w-high-momentum": { label: "52-week-high momentum", color: "green" },
-  "relative-strength-leadership": { label: "Relative strength", color: "blue" },
-  "volume-expansion": { label: "Volume expansion", color: "orange" },
-  "pullback-continuation": { label: "Pullback continuation", color: "purple" },
-  "potential-trend-reversal": { label: "Potential trend reversal", color: "slate" },
-};
-const patternLabel = (id: string) => PATTERNS[id]?.label ?? id;
 const bubbleColor = (c: Candidate) => PATTERNS[c.strategyPatterns[0] ?? ""]?.color ?? "slate";
 
 /** Same palette as .or-sector-legend .c0 to .c7 in opportunity-radar-v2.css. */
@@ -40,10 +31,6 @@ const SIGNAL_TONE: Record<IntradayOpportunity["state"], string> = {
 const INTRADAY_LIMIT = 200;
 const ACTIVE_STATES = new Set<IntradayOpportunity["state"]>(["DISCOVERED", "QUALIFIED", "CONFIRMED"]);
 
-/** Fractions from the backend (0.034) shown as signed percentages ("+3.40%"). */
-const pct = (v: number | null, signed = true) =>
-  v == null ? "—" : `${signed && v > 0 ? "+" : ""}${(v * 100).toFixed(2)}%`;
-const num = (v: number | null, digits = 2) => (v == null ? "—" : v.toFixed(digits));
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /**
@@ -708,8 +695,8 @@ function CandidateDetail({
           <small className="or-panel-note">Not available: {c.unavailableFactors.join(", ")}</small>
         )}
       </div>
-      <Link className="or-analysis" to="/dossier" search={{ symbol: c.symbol }}>
-        Open instrument dossier <span>→</span>
+      <Link className="or-analysis" to="/v2/stocks/$symbol" params={{ symbol: c.symbol }}>
+        Open stock detail <span>→</span>
       </Link>
     </>
   );

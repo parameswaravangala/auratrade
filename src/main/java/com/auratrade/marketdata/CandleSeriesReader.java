@@ -118,6 +118,34 @@ public class CandleSeriesReader {
     forEachInstrument(source, interval, asOf, lookback, ids, consumer);
   }
 
+  /**
+   * The id of the active company share with this trading symbol, from the same universe as {@link
+   * #forEachShare}. Empty when there is none; fails when the symbol is not unique, rather than
+   * guessing.
+   */
+  public Optional<Long> shareId(String symbol, List<String> series) {
+    List<Long> ids =
+        jdbc.sql(
+                """
+                select i.id from instrument i
+                where i.exchange = :exchange and i.isin is not null and i.series in (:series)
+                  and i.isin not like :fundUnits and i.trading_symbol = :symbol
+                  and i.last_seen_on =
+                      (select max(last_seen_on) from instrument where exchange = :exchange)
+                """)
+            .param("exchange", EXCHANGE)
+            .param("series", series)
+            .param("fundUnits", FUND_UNIT_ISIN_PREFIX + "%")
+            .param("symbol", symbol)
+            .query(Long.class)
+            .list();
+    if (ids.size() > 1) {
+      throw new IllegalStateException(
+          symbol + " matches " + ids.size() + " active shares; resolve it by ISIN");
+    }
+    return ids.stream().findFirst();
+  }
+
   /** As {@link #forEachShare}, for the given instrument ids (any segment). */
   public void forEachInstrument(
       String source,

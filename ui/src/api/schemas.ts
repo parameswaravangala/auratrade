@@ -594,6 +594,54 @@ export type SelectionView = z.infer<typeof SelectionView>;
 export type SelectionCandidate = z.infer<typeof SelectionCandidate>;
 export type SelectionEvaluation = z.infer<typeof SelectionEvaluation>;
 
+/** One share's overview from `/dev/stocks/{symbol}/overview` (strategies, scores, regime). */
+const OverviewBar = z.object({
+  date: isoDate,
+  open: z.number(),
+  high: z.number(),
+  low: z.number(),
+  close: z.number(),
+  volume: z.number(),
+});
+export const StockOverview = z.object({
+  asOf: isoDate,
+  source: z.string(),
+  instrumentId: z.number(),
+  symbol: z.string(),
+  name: z.string(),
+  /** Index codes whose current snapshot lists the share, for example NIFTY500. */
+  indices: z.array(z.string()),
+  lastBar: OverviewBar,
+  previousBar: OverviewBar.nullable(),
+  approvedStrategies: z.array(z.string()),
+  scoringProfile: SelectionView.shape.scoringProfile,
+  regime: SelectionView.shape.regime,
+  /** A screener guard such as STALE or ILLIQUID; strategies were not evaluated. */
+  selectionSkip: z.string().nullable(),
+  evaluations: z.array(SelectionEvaluation),
+  /** Null unless an approved strategy passed. */
+  combinedScore: z.number().nullable(),
+  passedStrategies: z.array(z.string()),
+  discoverySkip: z.string().nullable(),
+  discovery: z
+    .object({
+      score: z.number(),
+      patterns: z.array(z.string()),
+      factors: z.array(
+        z.object({ id: z.string(), score: z.number(), weight: z.number(), evidence: z.string() }),
+      ),
+      unavailableFactors: z.array(z.string()),
+      return20d: z.number().nullable(),
+      return60d: z.number().nullable(),
+      relativeStrength60d: z.number().nullable(),
+      volumeRatio20d: z.number().nullable(),
+      rsi14: z.number().nullable(),
+      distanceFrom52wHigh: z.number().nullable(),
+    })
+    .nullable(),
+});
+export type StockOverview = z.infer<typeof StockOverview>;
+
 /** Reusable long-running execution job snapshot and SSE event envelope. */
 export const ExecutionStage = z.object({
   id: z.string(),

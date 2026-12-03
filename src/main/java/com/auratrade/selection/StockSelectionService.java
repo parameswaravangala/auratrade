@@ -68,7 +68,80 @@ public class StockSelectionService {
     return versions;
   }
 
+  /**
+   * What evaluating one session needs: the date, how many candles a share must hand over, and the
+   * benchmark context with its market regime.
+   */
+  public record Session(
+      String source,
+      LocalDate asOf,
+      int lookback,
+      int history,
+      StrategyContext context,
+      com.auratrade.strategy.MarketRegime.Snapshot regime) {}
+
+  /** Every strategy's result for one share that has passed the screener's guard. */
+  public List<StrategyEvaluation> evaluate(Series share, StrategyContext context) {
+    List<StrategyEvaluation> evaluations = new ArrayList<>(versions.size());
+    for (StrategyVersion v : versions) {
+      evaluations.add(StrategyEvaluator.evaluate(strategy(v), v, share, context));
+    }
+    return evaluations;
+  }
+
+  /** Strategy ids whose gate has passed, sorted. */
+  public List<String> approvedStrategies() {
+    return approved.stream().sorted().toList();
+  }
+
+  /** The scoring profile that combines strategy scores. */
+  public ScoringProfile profile() {
+    return ScoringProfile.BALANCED_SWING;
+  }
+
+  /** Ranks one share on its own, which gives it the same combined score as a full run. */
+  public Selection.Result rankOne(Selection.ShareEvaluations share) {
+    return Selection.rank(List.of(share), 1, Map.of(), approved, profile());
+  }
+
   public Run run(Optional<LocalDate> asOf, int limit) {
+    Session session = prepare(asOf);
+    LocalDate date = session.asOf();
+    List<Selection.ShareEvaluations> shares = new ArrayList<>();
+    Map<String, Integer> skipped = new TreeMap<>();
+    reader.forEachShare(
+        session.source(),
+        Interval.DAY,
+        date,
+        session.history(),
+        screener.series(),
+        share -> {
+          String guard = screener.guard(share, date, session.lookback());
+          if (guard != null) {
+            skipped.merge(guard, 1, Integer::sum);
+            return;
+          }
+          shares.add(
+              new Selection.ShareEvaluations(
+                  share.instrumentId(),
+                  share.symbol(),
+                  share.name(),
+                  evaluate(share, session.context())));
+        });
+    return new Run(
+        date,
+        session.source(),
+        List.copyOf(approved),
+        profile(),
+        session.regime(),
+        Selection.rank(shares, limit, skipped, approved, profile()));
+  }
+
+  /**
+   * Fixes the session (the newest data when {@code asOf} is empty) and loads the benchmark. Fails
+   * when a strategy needs the benchmark and it has no candle for that session.
+   */
+  public Session prepare(Optional<LocalDate> asOf) {
     String source = provider.name();
     LocalDate date =
         asOf.or(() -> reader.latestDate(source, Interval.DAY))
@@ -95,38 +168,13 @@ public class StockSelectionService {
       }
     }
     StrategyContext context = new StrategyContext(date, benchmark);
-    com.auratrade.strategy.MarketRegime.Snapshot regime =
-        com.auratrade.strategy.MarketRegime.snapshot(context).orElse(null);
-
-    List<Selection.ShareEvaluations> shares = new ArrayList<>();
-    Map<String, Integer> skipped = new TreeMap<>();
-    reader.forEachShare(
+    return new Session(
         source,
-        Interval.DAY,
         date,
+        lookback,
         history,
-        screener.series(),
-        share -> {
-          String guard = screener.guard(share, date, lookback);
-          if (guard != null) {
-            skipped.merge(guard, 1, Integer::sum);
-            return;
-          }
-          List<StrategyEvaluation> evaluations = new ArrayList<>(versions.size());
-          for (StrategyVersion v : versions) {
-            evaluations.add(StrategyEvaluator.evaluate(strategy(v), v, share, context));
-          }
-          shares.add(
-              new Selection.ShareEvaluations(
-                  share.instrumentId(), share.symbol(), share.name(), evaluations));
-        });
-    return new Run(
-        date,
-        source,
-        List.copyOf(approved),
-        ScoringProfile.BALANCED_SWING,
-        regime,
-        Selection.rank(shares, limit, skipped, approved, ScoringProfile.BALANCED_SWING));
+        context,
+        com.auratrade.strategy.MarketRegime.snapshot(context).orElse(null));
   }
 
   /** Comma-separated strategy ids whose gate has passed (ADR 0042). Blank means none. */

@@ -14,6 +14,7 @@ import {
   ExecutionJobCancel,
   Health,
   SelectionView,
+  StockOverview,
   DiscoveryView,
   IngestionResult,
   JobRuns,
@@ -597,6 +598,17 @@ export function useMarketOverview() {
     queryKey: ["market", "overview"] as const,
     queryFn: ({ signal }) => getJson("/api/v1/market/overview", MarketOverview, { signal }),
     refetchInterval: 300_000,
+    retry: false,
+  });
+}
+
+/** One share's overview: strategy results, combined and discovery scores, regime. */
+export function useStockOverview(symbol: string) {
+  return useQuery({
+    queryKey: ["stock-overview", symbol] as const,
+    queryFn: ({ signal }) =>
+      getJson(`/dev/stocks/${encodeURIComponent(symbol)}/overview`, StockOverview, { signal }),
+    enabled: symbol.length > 0,
     retry: false,
   });
 }

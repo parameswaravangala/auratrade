@@ -62,7 +62,7 @@ class SelectionDevController {
     return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
   }
 
-  private static ProfileView profile(com.auratrade.selection.ScoringProfile p) {
+  static ProfileView profile(com.auratrade.selection.ScoringProfile p) {
     return new ProfileView(p.id(), p.name(), p.policy().name(), p.weights());
   }
 
@@ -77,7 +77,7 @@ class SelectionDevController {
         c.evaluations().stream().map(SelectionDevController::evaluation).toList());
   }
 
-  private static EvaluationView evaluation(StrategyEvaluation e) {
+  static EvaluationView evaluation(StrategyEvaluation e) {
     return new EvaluationView(
         e.strategyRef(),
         e.status().name(),
