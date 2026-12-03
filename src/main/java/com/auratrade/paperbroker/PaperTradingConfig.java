@@ -49,6 +49,13 @@ class PaperTradingConfig {
         CostModel.zerodhaDelivery());
   }
 
+  /** The morning decision brief (B-045, B-052), with the same costs as the fills. */
+  @Bean
+  DecisionBriefService decisionBriefService(
+      PaperRepository repo, CandleSeriesReader reader, MarketDataProvider candleProvider) {
+    return new DecisionBriefService(repo, reader, candleProvider, CostModel.zerodhaDelivery());
+  }
+
   @Bean
   PaperTradingJob paperTradingJob(
       PaperTradingService paper,

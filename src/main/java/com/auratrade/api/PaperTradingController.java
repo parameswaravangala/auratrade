@@ -1,5 +1,7 @@
 package com.auratrade.api;
 
+import com.auratrade.paperbroker.DecisionBrief;
+import com.auratrade.paperbroker.DecisionBriefService;
 import com.auratrade.paperbroker.PaperLiveValuationService;
 import com.auratrade.paperbroker.PaperRepository;
 import com.auratrade.paperbroker.PaperRepository.Account;
@@ -32,12 +34,17 @@ class PaperTradingController {
   private final PaperTradingService paper;
   private final PaperRepository repo;
   private final PaperLiveValuationService liveValuation;
+  private final DecisionBriefService briefs;
 
   PaperTradingController(
-      PaperTradingService paper, PaperRepository repo, PaperLiveValuationService liveValuation) {
+      PaperTradingService paper,
+      PaperRepository repo,
+      PaperLiveValuationService liveValuation,
+      DecisionBriefService briefs) {
     this.paper = paper;
     this.repo = repo;
     this.liveValuation = liveValuation;
+    this.briefs = briefs;
   }
 
   /** Percentages are entered as percent: riskPct 1 means 1% of equity per trade. */
@@ -104,6 +111,16 @@ class PaperTradingController {
   PaperLiveValuationService.PortfolioValuation liveValuation(@PathVariable long id) {
     repo.account(id).orElseThrow(() -> new IllegalArgumentException("no account " + id));
     return liveValuation.value(id);
+  }
+
+  /**
+   * The morning brief: batch totals if every proposal is approved, order size against traded value,
+   * and distance to stop per holding (B-045, B-052). Read-only; estimates from the signal-day
+   * close.
+   */
+  @GetMapping("/accounts/{id}/decision-brief")
+  DecisionBrief.Brief decisionBrief(@PathVariable long id) {
+    return briefs.brief(id);
   }
 
   @GetMapping("/accounts/{id}/orders")

@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useDecide } from "@/api/queries";
 import type { PaperOrder } from "@/api/schemas";
 import { formatInt, formatPrice } from "@/lib/format";
@@ -18,6 +18,7 @@ export function OrderCard({
   onDecider,
   selected,
   onToggle,
+  extra,
 }: {
   order: PaperOrder;
   open: boolean;
@@ -26,6 +27,8 @@ export function OrderCard({
   /** Who decides; asked in the confirmation, shared across cards and remembered in this browser. */
   decider: string;
   onDecider: (name: string) => void;
+  /** Extra facts shown under the estimate, such as the decision brief's liquidity check. */
+  extra?: ReactNode;
 }) {
   const [choice, setChoice] = useState<"approve" | "reject" | null>(null);
   const [note, setNote] = useState("");
@@ -94,6 +97,7 @@ export function OrderCard({
         )}
         <span className="text-tx3">fills at the {o.fillDate} open + slippage, not at this price</span>
       </div>
+      {extra}
       {o.detail && <p className="m-0 text-xs text-tx2">{o.detail}</p>}
 
       {choice === null ? (
