@@ -1,5 +1,6 @@
 package com.auratrade.overview;
 
+import com.auratrade.llmgateway.LlmGateway;
 import com.auratrade.marketdata.Candle;
 import com.auratrade.marketdata.CandleSeriesReader;
 import com.auratrade.marketdata.Interval;
@@ -8,6 +9,7 @@ import com.auratrade.marketdata.TradingCalendar;
 import com.auratrade.overview.MarketOverviewCalculator.SectorDef;
 import com.auratrade.overview.MarketOverviewCalculator.Settings;
 import com.auratrade.selection.OpportunityDiscoveryService;
+import com.auratrade.strategy.StrategyRegistry;
 import java.time.Clock;
 import java.util.HashMap;
 import java.util.List;
@@ -77,6 +79,30 @@ class OverviewConfig {
         calendar,
         clock,
         TagEvidence.load("overview/discovery-tag-evidence.csv"));
+  }
+
+  @Bean
+  StrategyHealthService strategyHealthService(
+      JdbcClient jdbc,
+      StrategyRegistry registry,
+      Clock clock,
+      MarketDataProvider provider,
+      @Value("${auratrade.overview.regime-index:NIFTY}") String benchmark) {
+    return new StrategyHealthService(
+        new StrategyHealthRepository(jdbc),
+        registry.all(),
+        clock,
+        benchmark.strip(),
+        provider.name());
+  }
+
+  @Bean
+  GroundedCopilot groundedCopilot(
+      LlmGateway gateway,
+      MarketOverviewService overview,
+      OpportunityBoardService board,
+      StrategyHealthService health) {
+    return new GroundedCopilot(gateway, overview, board, health);
   }
 
   /**
