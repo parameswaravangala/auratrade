@@ -114,7 +114,8 @@ describe("Watchlist (V2)", () => {
       expect(await screen.findByRole("button", { name: /On 1 of 2 watchlists/ })).toBeInTheDocument();
     });
 
-    it("ticks the box as soon as it is clicked and keeps it ticked once the server agrees", async () => {
+    // The owner's report: "I can't see the check box checked even though I have clicked it".
+    it("is not left unchecked after a click: ticks at once and stays ticked once saved", async () => {
       let items: WatchlistRow[] = [];
       let release: () => void = () => undefined;
       const answered = new Promise<void>((r) => (release = r));
@@ -144,6 +145,40 @@ describe("Watchlist (V2)", () => {
       });
       expect(box(mine)).toBeChecked();
       expect(box(/auto-swing-1/)).not.toBeChecked();
+    });
+
+    it("rolls the box back and says why when saving fails", async () => {
+      let release: () => void = () => undefined;
+      const answered = new Promise<void>((r) => (release = r));
+      server.use(
+        http.get("*/api/v1/paper/accounts", () => HttpResponse.json(TWO)),
+        http.get("*/api/v1/paper/accounts/:id/watchlist", ({ params }) =>
+          HttpResponse.json(params.id === "1" ? list([]) : { ...list([]), accountId: 2 }),
+        ),
+        http.post("*/api/v1/paper/accounts/:id/watchlist/items", async () => {
+          await answered;
+          return HttpResponse.json(
+            { title: "Internal Server Error", status: 500, detail: "database unavailable" },
+            { status: 500 },
+          );
+        }),
+      );
+      renderToggle();
+      await userEvent.click(await screen.findByRole("button", { name: /Watchlists/ }));
+      const mine = new RegExp(PAPER_ACCOUNT.name);
+      await waitFor(() => {
+        expect(box(mine)).toBeEnabled();
+      });
+
+      await userEvent.click(box(mine));
+      expect(box(mine)).toBeChecked();
+      release();
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("database unavailable");
+      await waitFor(() => {
+        expect(box(mine)).not.toBeChecked();
+      });
+      expect(box(mine)).toBeEnabled();
     });
 
     it("re-reads the watchlist after a refusal so the box shows the server's state", async () => {
