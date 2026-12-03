@@ -49,7 +49,7 @@ class WatchlistServiceIT extends PostgresIntegrationTest {
   @BeforeEach
   void setUp() {
     jdbc.sql(
-            "truncate watchlist_item, watchlist, discovery_ranking, discovery_run,"
+            "truncate autonomy_switch_event, paper_account_autonomy, watchlist_item, watchlist, discovery_ranking, discovery_run,"
                 + " price_adjustment, paper_review, paper_equity, paper_signal_snapshot,"
                 + " paper_trade, paper_position, paper_order, paper_account, candle_quality,"
                 + " candle, instrument_alias, instrument_provider_key, instrument"

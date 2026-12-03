@@ -1,0 +1,173 @@
+package com.auratrade.platform.autonomy;
+
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * The autonomy switches (ADR 0076): one master switch and one per paper account. An account is
+ * autonomous only while both are on; everything starts off. Each change is recorded. Lives in the
+ * shared kernel so the paper broker and the watchlist can ask without depending on each other.
+ */
+public class AutonomySwitches {
+
+  public record Switch(boolean enabled, Instant changedAt, String changedBy, String note) {}
+
+  public record Event(
+      long id, Long accountId, boolean enabled, Instant changedAt, String changedBy, String note) {}
+
+  private final JdbcClient jdbc;
+  private final TransactionTemplate tx;
+  private final Clock clock;
+
+  public AutonomySwitches(JdbcClient jdbc, TransactionTemplate tx, Clock clock) {
+    this.jdbc = jdbc;
+    this.tx = tx;
+    this.clock = clock;
+  }
+
+  public Switch master() {
+    return jdbc.sql("select enabled, changed_at, changed_by, note from autonomy_master")
+        .query(
+            (rs, n) -> sw(rs.getBoolean(1), rs.getTimestamp(2), rs.getString(3), rs.getString(4)))
+        .single();
+  }
+
+  /** Accounts that have ever had their switch set; absent means off. */
+  public Map<Long, Switch> accounts() {
+    return jdbc
+        .sql("select account_id, enabled, changed_at, changed_by, note from paper_account_autonomy")
+        .query((rs, n) ->
+            Map.entry(
+                rs.getLong(1),
+                sw(rs.getBoolean(2), rs.getTimestamp(3), rs.getString(4), rs.getString(5))))
+        .list()
+        .stream()
+        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+  }
+
+  /** True only while the master switch and this account's switch are both on. */
+  public boolean isAutonomous(long accountId) {
+    return jdbc.sql(
+            """
+            select coalesce((select enabled from autonomy_master), false)
+               and coalesce((select enabled from paper_account_autonomy
+                              where account_id = :id), false)
+            """)
+        .param("id", accountId)
+        .query(Boolean.class)
+        .single();
+  }
+
+  public Switch setMaster(boolean enabled, String by, String note) {
+    String who = who(by);
+    Instant now = clock.instant();
+    tx.executeWithoutResult(s -> {
+      jdbc.sql(
+              "update autonomy_master set enabled = :e, changed_at = :t, changed_by = :by,"
+                  + " note = :note")
+          .param("e", enabled)
+          .param("t", Timestamp.from(now))
+          .param("by", who)
+          .param("note", clean(note))
+          .update();
+      event(null, enabled, now, who, note);
+    });
+    return master();
+  }
+
+  /**
+   * @throws IllegalArgumentException when no paper account has this id
+   */
+  public Switch setAccount(long accountId, boolean enabled, String by, String note) {
+    String who = who(by);
+    Instant now = clock.instant();
+    Integer exists =
+        jdbc.sql("select count(*) from paper_account where id = :id")
+            .param("id", accountId)
+            .query(Integer.class)
+            .single();
+    if (exists == 0) {
+      throw new IllegalArgumentException("no paper account has the id " + accountId);
+    }
+    tx.executeWithoutResult(s -> {
+      jdbc.sql(
+              """
+              insert into paper_account_autonomy (account_id, enabled, changed_at,
+                  changed_by, note)
+              values (:id, :e, :t, :by, :note)
+              on conflict (account_id) do update set enabled = excluded.enabled,
+                  changed_at = excluded.changed_at, changed_by = excluded.changed_by,
+                  note = excluded.note
+              """)
+          .param("id", accountId)
+          .param("e", enabled)
+          .param("t", Timestamp.from(now))
+          .param("by", who)
+          .param("note", clean(note))
+          .update();
+      event(accountId, enabled, now, who, note);
+    });
+    return accounts().get(accountId);
+  }
+
+  /** Newest first. */
+  public List<Event> events(int limit) {
+    return jdbc.sql(
+            """
+            select id, account_id, enabled, changed_at, changed_by, note
+            from autonomy_switch_event order by changed_at desc, id desc limit :limit
+            """)
+        .param("limit", Math.max(1, Math.min(limit, 500)))
+        .query((rs, n) ->
+            new Event(
+                rs.getLong(1),
+                (Long) rs.getObject(2, Long.class),
+                rs.getBoolean(3),
+                rs.getTimestamp(4).toInstant(),
+                rs.getString(5),
+                rs.getString(6)))
+        .list();
+  }
+
+  private void event(Long accountId, boolean enabled, Instant now, String by, String note) {
+    jdbc.sql(
+            """
+            insert into autonomy_switch_event (account_id, enabled, changed_at, changed_by, note)
+            values (:id, :e, :t, :by, :note)
+            """)
+        .param("id", accountId)
+        .param("e", enabled)
+        .param("t", Timestamp.from(now))
+        .param("by", by)
+        .param("note", clean(note))
+        .update();
+  }
+
+  private static Switch sw(boolean enabled, Timestamp at, String by, String note) {
+    return new Switch(enabled, at.toInstant(), by, note);
+  }
+
+  private static String who(String by) {
+    if (by == null || by.isBlank()) {
+      throw new IllegalArgumentException("say who changed the switch");
+    }
+    return by.strip();
+  }
+
+  private static String clean(String note) {
+    if (note == null || note.isBlank()) {
+      return null;
+    }
+    String n = note.strip();
+    if (n.length() > 500) {
+      throw new IllegalArgumentException("note is longer than 500 characters");
+    }
+    return n;
+  }
+}

@@ -18,6 +18,7 @@ import {
   SlidersHorizontal,
   Sun,
   TrendingUp,
+  Users,
   Wallet,
 } from "lucide-react";
 import { useMarketOverview } from "@/api/queries";
@@ -36,6 +37,7 @@ const navigation = [
   { icon: Lightbulb, label: "Research Lab", to: undefined },
   { icon: SlidersHorizontal, label: "Scoring Profiles", to: undefined },
   { icon: Wallet, label: "Paper Trading", to: "/v2/paper" as const },
+  { icon: Users, label: "Accounts", to: "/v2/accounts" as const },
   { icon: TrendingUp, label: "Portfolio Intelligence", to: undefined },
   { icon: ShieldCheck, label: "Risk Cockpit", to: undefined },
   { icon: CalendarDays, label: "Event Intelligence", to: undefined },

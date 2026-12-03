@@ -110,6 +110,16 @@ public class WatchlistService {
    * @throws Full when the list has {@link #MAX_ITEMS} shares
    */
   public WatchlistView.Row add(long accountId, String symbol, Source from, String note) {
+    return add(accountId, symbol, from, note, "OWNER");
+  }
+
+  /** As {@link #add(long, String, Source, String)}, recorded as added by the account itself. */
+  WatchlistView.Row addAutomatically(long accountId, String symbol, String note) {
+    return add(accountId, symbol, Source.RADAR, note, "AUTO");
+  }
+
+  private WatchlistView.Row add(
+      long accountId, String symbol, Source from, String note, String addedBy) {
     String key = normalise(symbol);
     String cleanNote = note == null || note.isBlank() ? null : note.strip();
     if (cleanNote != null && cleanNote.length() > MAX_NOTE) {
@@ -131,7 +141,7 @@ public class WatchlistService {
             id,
             key,
             clock.instant(),
-            "OWNER",
+            addedBy,
             (from == null ? Source.OTHER : from).name(),
             latest
                 .map(s -> WatchlistView.date(s.candles().get(s.candles().size() - 1)))
