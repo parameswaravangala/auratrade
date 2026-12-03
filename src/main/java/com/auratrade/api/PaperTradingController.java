@@ -1,6 +1,7 @@
 package com.auratrade.api;
 
 import com.auratrade.paperbroker.AccountAccess;
+import com.auratrade.paperbroker.AccountLifecycle;
 import com.auratrade.paperbroker.DecisionBrief;
 import com.auratrade.paperbroker.DecisionBriefService;
 import com.auratrade.paperbroker.PaperLiveValuationService;
@@ -44,6 +45,7 @@ class PaperTradingController {
   private final AccountAccess access;
   private final AutonomySwitches switches;
   private final AuditLog auditLog;
+  private final AccountLifecycle lifecycle;
 
   PaperTradingController(
       PaperTradingService paper,
@@ -53,8 +55,10 @@ class PaperTradingController {
       PaperPerformanceService performance,
       AccountAccess access,
       AutonomySwitches switches,
-      AuditLog auditLog) {
+      AuditLog auditLog,
+      AccountLifecycle lifecycle) {
     this.auditLog = auditLog;
+    this.lifecycle = lifecycle;
     this.paper = paper;
     this.repo = repo;
     this.liveValuation = liveValuation;
@@ -100,7 +104,8 @@ class PaperTradingController {
             r.slippageBps() == null ? 5 : r.slippageBps(),
             r.goLiveCriteria(),
             r.startOn() == null ? paper.latestCandleDate() : r.startOn(),
-            true));
+            true,
+            "ACTIVE"));
   }
 
   @GetMapping("/accounts")
@@ -238,6 +243,29 @@ class PaperTradingController {
       @PathVariable long id, @RequestParam(defaultValue = "50") int limit) {
     access.require(id, AccountAccess.Action.VIEW);
     return auditLog.recent(limit, id, null);
+  }
+
+  record SetStatus(String status, String note) {}
+
+  /**
+   * Pause, resume or close the account (ADR 0079 slice 4): ACTIVE, PAUSED or CLOSING; the paper job
+   * makes a closing account CLOSED once nothing is held. 409 for a transition that is not allowed.
+   */
+  @PostMapping("/accounts/{id}/status")
+  Account setStatus(@PathVariable long id, @RequestBody SetStatus body) {
+    access.require(id, AccountAccess.Action.EDIT);
+    if (body == null) {
+      throw new IllegalArgumentException("say the status");
+    }
+    return lifecycle.change(
+        id, body.status(), CurrentUser.username(), CurrentUser.require().id(), body.note());
+  }
+
+  /** Status changes, newest first. */
+  @GetMapping("/accounts/{id}/status-events")
+  List<PaperRepository.StatusEvent> statusEvents(@PathVariable long id) {
+    access.require(id, AccountAccess.Action.VIEW);
+    return repo.statusEvents(id);
   }
 
   /**

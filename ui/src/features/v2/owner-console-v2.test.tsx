@@ -12,6 +12,7 @@ const row = (over: Partial<OwnerAccountRow>): OwnerAccountRow => ({
   name: "rs-paper",
   screen: "relative-strength-leaders",
   active: true,
+  status: "ACTIVE",
   startedOn: "2026-11-26",
   initialCapital: 1_000_000,
   cash: 400_000,

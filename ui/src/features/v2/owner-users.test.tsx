@@ -12,6 +12,7 @@ const account: OwnerAccountRow = {
   name: "auto-swing",
   screen: "relative-strength-leaders",
   active: true,
+  status: "ACTIVE",
   startedOn: "2026-12-03",
   initialCapital: 1_000_000,
   cash: 1_000_000,
@@ -62,6 +63,10 @@ function backend() {
         },
         { status: 201 },
       );
+    }),
+    http.post("*/api/v1/paper/accounts/:id/status", async ({ request, params }) => {
+      posts.push({ url: `status ${String(params.id)}`, body: await request.json() });
+      return HttpResponse.json({}, { status: 500 });
     }),
     http.post("*/api/v1/owner/accounts/:id/holder", async ({ request, params }) => {
       posts.push({ url: `holder ${String(params.id)}`, body: await request.json() });
@@ -162,5 +167,25 @@ describe("Audit log (ADR 0079 slice 3)", () => {
     const table = await screen.findByRole("table", { name: "Audit entries" });
     expect(table).toHaveTextContent("Account holder set");
     expect(table).toHaveTextContent("to: 7");
+  });
+});
+
+describe("Account lifecycle (ADR 0079 slice 4)", () => {
+  it("pauses an account and asks twice before closing", async () => {
+    const posts = backend();
+    renderApp("/v2/accounts");
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Pause auto-swing" }));
+    await waitFor(() => {
+      expect(posts).toContainEqual({ url: "status 2", body: { status: "PAUSED" } });
+    });
+
+    await user.click(screen.getByRole("button", { name: "Close auto-swing" }));
+    expect(posts.filter((p) => p.url === "status 2")).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Confirm closing auto-swing" }));
+    await waitFor(() => {
+      expect(posts).toContainEqual({ url: "status 2", body: { status: "CLOSING" } });
+    });
   });
 });

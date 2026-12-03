@@ -36,7 +36,8 @@ class PaperPerformanceTest {
         5,
         "criteria",
         START,
-        true);
+        true,
+        "ACTIVE");
   }
 
   private static EquityPoint day(int offset, String equity) {

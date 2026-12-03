@@ -141,13 +141,17 @@ public class AutonomySwitches {
   public Switch setAccount(long accountId, boolean enabled, String by, String note) {
     String who = who(by);
     Instant now = clock.instant();
-    Integer exists =
-        jdbc.sql("select count(*) from paper_account where id = :id")
+    String status =
+        jdbc.sql("select status from paper_account where id = :id")
             .param("id", accountId)
-            .query(Integer.class)
-            .single();
-    if (exists == 0) {
-      throw new IllegalArgumentException("no paper account has the id " + accountId);
+            .query(String.class)
+            .optional()
+            .orElseThrow(
+                () -> new IllegalArgumentException("no paper account has the id " + accountId));
+    // ADR 0079: only an ACTIVE account may trade on its own.
+    if (enabled && !status.equals("ACTIVE")) {
+      throw new IllegalStateException(
+          "The account is " + status + "; only an ACTIVE account can be autonomous.");
     }
     if (enabled && !master().enabled()) {
       throw new IllegalStateException(

@@ -84,9 +84,9 @@ class AccountAccessIT extends PostgresIntegrationTest {
                 """
                 insert into paper_account (name, screen, initial_capital, cash, max_positions,
                     risk_per_trade, max_position, atr_multiple, max_hold_sessions, regime_filter,
-                    slippage_bps, go_live_criteria, started_on, active, created_at, holder_user_id)
+                    slippage_bps, go_live_criteria, started_on, created_at, holder_user_id)
                 values (:n, 'relative-strength-leaders', 1000000, 1000000, 10, 0.01, 0.2, 3, 120,
-                    true, 5, 'test only', '2026-11-02', true, now(), :h)
+                    true, 5, 'test only', '2026-11-02', now(), :h)
                 returning id
                 """)
             .param("n", "access-" + tag)

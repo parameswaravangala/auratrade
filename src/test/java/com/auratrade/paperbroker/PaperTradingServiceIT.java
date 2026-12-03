@@ -90,7 +90,7 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     jdbc.sql(
             "truncate discovery_ranking, discovery_run, price_adjustment, strategy_lifecycle_event, strategy_lifecycle, market_intelligence_event, market_intelligence_source_document, intraday_opportunity_transition, intraday_opportunity, paper_review, "
                 + "paper_equity, paper_signal_snapshot, paper_trade, paper_position, paper_order, "
-                + "paper_account, candle_quality, candle, backfill_item, backfill_request, "
+                + "paper_account_event, paper_account, candle_quality, candle, backfill_item, backfill_request, "
                 + "autonomy_switch_event, paper_account_autonomy, watchlist_item, watchlist, instrument_alias, instrument_provider_key, instrument restart identity")
         .update();
     long id =
@@ -138,7 +138,8 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
             5,
             "Paper CAGR above Nifty for 12 months with drawdown under 20%",
             d,
-            true));
+            true,
+            "ACTIVE"));
   }
 
   @Test
@@ -503,8 +504,115 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
                         5,
                         " ",
                         d,
-                        true)))
+                        true,
+                        "ACTIVE")))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("ADR 0005");
+  }
+
+  // ---- lifecycle (ADR 0079 slice 4)
+
+  private com.auratrade.platform.autonomy.AutonomySwitches switches(Instant now) {
+    Clock clock = Clock.fixed(now, ZoneOffset.UTC);
+    return new com.auratrade.platform.autonomy.AutonomySwitches(
+        jdbc,
+        new TransactionTemplate(transactions),
+        clock,
+        event -> {},
+        new com.auratrade.platform.audit.AuditLog(jdbc, clock));
+  }
+
+  private AccountLifecycle lifecycle(Instant now) {
+    Clock clock = Clock.fixed(now, ZoneOffset.UTC);
+    return new AccountLifecycle(
+        repo,
+        new AccountAccess(jdbc),
+        switches(now),
+        new com.auratrade.platform.notifications.Notifications(jdbc, clock),
+        new com.auratrade.platform.audit.AuditLog(jdbc, clock),
+        new TransactionTemplate(transactions),
+        clock);
+  }
+
+  @Test
+  void pausingWithdrawsOpenBuysTurnsAutonomyOffAndProposesNoEntries() {
+    var buy = proposedBuy();
+    long id = buy.accountId();
+    var sw = switches(ist(d, 20, 30));
+    sw.setMaster(true, "owner", null);
+    sw.setAccount(id, true, "owner", null);
+
+    var paused = lifecycle(ist(d, 20, 40)).change(id, "PAUSED", "owner", null, "holiday");
+
+    assertThat(paused.status()).isEqualTo("PAUSED");
+    assertThat(paused.active()).isTrue();
+    assertThat(sw.accounts().get(id).enabled()).isFalse();
+    var withdrawn = repo.order(buy.id()).orElseThrow();
+    assertThat(withdrawn.status()).isEqualTo("EXPIRED");
+    assertThat(withdrawn.statusNote()).contains("account paused");
+    assertThatThrownBy(() -> sw.setAccount(id, true, "owner", null))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("only an ACTIVE account");
+    assertThat(repo.statusEvents(id))
+        .singleElement()
+        .satisfies(e -> {
+          assertThat(e.fromStatus()).isEqualTo("ACTIVE");
+          assertThat(e.toStatus()).isEqualTo("PAUSED");
+          assertThat(e.changedBy()).isEqualTo("owner");
+          assertThat(e.note()).isEqualTo("holiday");
+        });
+    sw.setMaster(false, "owner", null);
+  }
+
+  @Test
+  void aPausedAccountKeepsManagingExitsButProposesNoEntries() {
+    var acc = account(at(ist(d, 20, 0)));
+    lifecycle(ist(d, 19, 0)).change(acc.id(), "PAUSED", "owner", null, null);
+
+    var r = at(ist(d, 20, 15)).process(acc.id(), d);
+
+    assertThat(r.entriesProposed()).isZero();
+    assertThat(r.note()).isEqualTo("account paused: no new entries");
+  }
+
+  @Test
+  void aClosingAccountSellsEveryHoldingAndClosesOnceNothingIsLeft() {
+    var p = held();
+    long id = p.accountId();
+    replace(n2, "106", "107", "105", "106"); // no stop, far from the holding limit
+    lifecycle(ist(n1, 21, 0)).change(id, "CLOSING", "owner", null, "experiment over");
+
+    var r2 = at(ist(n2, 20, 15)).process(id, n2);
+    assertThat(r2.exitsProposed()).isEqualTo(1);
+    assertThat(r2.entriesProposed()).isZero();
+    var sell = repo.orders(id, "PROPOSED", 10).get(0);
+    assertThat(sell.side()).isEqualTo("SELL");
+    assertThat(sell.reason()).isEqualTo("CLOSE");
+    assertThat(repo.account(id).orElseThrow().status()).isEqualTo("CLOSING");
+
+    at(ist(n3, 8, 0)).decide(sell.id(), true, "param", null);
+    var r3 = at(ist(n3, 20, 15)).process(id, n3);
+
+    assertThat(r3.filled()).isEqualTo(1);
+    assertThat(r3.note()).isEqualTo("account closed: nothing held and no open orders");
+    var closed = repo.account(id).orElseThrow();
+    assertThat(closed.status()).isEqualTo("CLOSED");
+    assertThat(closed.active()).isFalse();
+    assertThat(repo.statusEvents(id).get(0).changedBy()).isEqualTo(AccountLifecycle.PAPER_JOB);
+    assertThat(at(ist(n3, 20, 30)).due(n3)).noneMatch(a -> a.id() == id);
+    assertThatThrownBy(() -> lifecycle(ist(n3, 21, 0)).change(id, "ACTIVE", "owner", null, null))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("CLOSED to ACTIVE");
+  }
+
+  @Test
+  void closingAnAccountWithNothingHeldClosesItAtOnce() {
+    var acc = account(at(ist(d, 20, 0)));
+    var closed = lifecycle(ist(d, 19, 0)).change(acc.id(), "CLOSING", "owner", null, null);
+    assertThat(closed.status()).isEqualTo("CLOSED");
+    assertThatThrownBy(() -> lifecycle(ist(d, 19, 1)).change(acc.id(), "PAUSED", "o", null, null))
+        .isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> lifecycle(ist(d, 19, 1)).change(acc.id(), "GONE", "o", null, null))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 }

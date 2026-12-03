@@ -28,7 +28,14 @@ public class PaperRepository {
       int slippageBps,
       String goLiveCriteria,
       LocalDate startedOn,
-      boolean active) {}
+      boolean active,
+      String status) {
+
+    /** Only an ACTIVE account proposes new entries (ADR 0079). */
+    public boolean acceptsEntries() {
+      return "ACTIVE".equals(status);
+    }
+  }
 
   public record Order(
       long id,
@@ -99,9 +106,9 @@ public class PaperRepository {
             """
             insert into paper_account (name, screen, initial_capital, cash, max_positions,
                 risk_per_trade, max_position, atr_multiple, max_hold_sessions, regime_filter,
-                slippage_bps, go_live_criteria, started_on, active, created_at)
+                slippage_bps, go_live_criteria, started_on, created_at)
             values (:name, :screen, :capital, :capital, :maxPositions, :risk, :maxPosition, :atr,
-                :hold, :regime, :slip, :criteria, :started, true, :now)
+                :hold, :regime, :slip, :criteria, :started, :now)
             returning id
             """)
         .param("name", a.name())
@@ -124,7 +131,7 @@ public class PaperRepository {
   private static final String ACCOUNT_COLUMNS =
       "id, name, screen, initial_capital, cash, max_positions, risk_per_trade, max_position,"
           + " atr_multiple, max_hold_sessions, regime_filter, slippage_bps, go_live_criteria,"
-          + " started_on, active";
+          + " started_on, active, status";
 
   private static Account account(ResultSet rs, int n) throws SQLException {
     return new Account(
@@ -142,7 +149,8 @@ public class PaperRepository {
         rs.getInt(12),
         rs.getString(13),
         rs.getObject(14, LocalDate.class),
-        rs.getBoolean(15));
+        rs.getBoolean(15),
+        rs.getString(16));
   }
 
   public Optional<Account> account(long id) {
@@ -752,5 +760,90 @@ public class PaperRepository {
         .param("a", accountId)
         .param("i", instrumentId)
         .update();
+  }
+
+  // ---- lifecycle (ADR 0079 slice 4)
+
+  /** One transition of an account's status. */
+  public record StatusEvent(
+      long id,
+      long accountId,
+      String fromStatus,
+      String toStatus,
+      String changedBy,
+      Instant changedAt,
+      String note) {}
+
+  /** The status, locked for the rest of the transaction. */
+  Optional<String> lockStatus(long accountId) {
+    return jdbc.sql("select status from paper_account where id = :id for update")
+        .param("id", accountId)
+        .query(String.class)
+        .optional();
+  }
+
+  void setStatus(long accountId, String from, String to, String by, String note, Instant at) {
+    jdbc.sql("update paper_account set status = :to where id = :id and status = :from")
+        .param("id", accountId)
+        .param("from", from)
+        .param("to", to)
+        .update();
+    jdbc.sql(
+            """
+            insert into paper_account_event (account_id, from_status, to_status, changed_by,
+                changed_at, note)
+            values (:id, :from, :to, :by, :at, :note)
+            """)
+        .param("id", accountId)
+        .param("from", from)
+        .param("to", to)
+        .param("by", by)
+        .param("at", Timestamp.from(at))
+        .param("note", note)
+        .update();
+  }
+
+  /** Newest first. */
+  public List<StatusEvent> statusEvents(long accountId) {
+    return jdbc.sql(
+            """
+            select id, account_id, from_status, to_status, changed_by, changed_at, note
+            from paper_account_event where account_id = :id order by changed_at desc, id desc
+            """)
+        .param("id", accountId)
+        .query((rs, n) ->
+            new StatusEvent(
+                rs.getLong(1),
+                rs.getLong(2),
+                rs.getString(3),
+                rs.getString(4),
+                rs.getString(5),
+                rs.getTimestamp(6).toInstant(),
+                rs.getString(7)))
+        .list();
+  }
+
+  /** Unfilled BUY orders (proposed or approved) expire with the note; returns how many. */
+  int withdrawOpenBuys(long accountId, String note) {
+    return jdbc.sql(
+            """
+            update paper_order set status = 'EXPIRED', status_note = :note
+            where account_id = :id and side = 'BUY' and status in ('PROPOSED', 'APPROVED')
+            """)
+        .param("id", accountId)
+        .param("note", note)
+        .update();
+  }
+
+  /** Orders not yet filled, expired or decided against. */
+  int openOrders(long accountId) {
+    return jdbc.sql(
+            """
+            select count(*) from paper_order
+            where account_id = :id and status in ('PROPOSED', 'APPROVED')
+            """)
+        .param("id", accountId)
+        .query(Integer.class)
+        .single();
   }
 }
