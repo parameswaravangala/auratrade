@@ -106,7 +106,7 @@ public class StrategyLifecycleService {
       throw new IllegalArgumentException("an existing paperAccountId is required");
     }
     boolean activeAccount =
-        jdbc.sql("select exists(select 1 from paper_account where id=:id and active=true)")
+        jdbc.sql("select exists(select 1 from paper_account where id=:id and status='ACTIVE')")
             .param("id", paperAccountId)
             .query(Boolean.class)
             .single();

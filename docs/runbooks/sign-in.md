@@ -98,3 +98,17 @@ The session is kept in `~/.auratrade/cookies.txt`. Set `AURATRADE_API` for anoth
 - Account holders: Paper Trading, Account history, or `GET /api/v1/paper/accounts/{id}/history`.
 - The paper job's own approvals appear as actor `autonomous`; returns to PROPOSED after the platform
   switch goes off appear as `ORDER_RETURNED_TO_PROPOSED`.
+
+## Pausing and closing an account (slice 4)
+
+- **Pause:** Accounts screen (or Paper Trading header), Pause. No new BUY proposals; stops,
+  holding limits and corporate-action reviews still run. Unfilled BUY orders are withdrawn and the
+  account's autonomy switch goes off. Resume turns entries back on; switch autonomy on again by hand.
+- **Close:** Close…, then "Sell everything and close". The paper job proposes a SELL (reason CLOSE)
+  for every holding at its next run; a person approves them before 09:15 IST as usual. Once nothing
+  is held and no order is open, the job marks the account CLOSED. An account with nothing held
+  closes at once. Resume cancels a close that has not finished.
+- **Closed** accounts are read-only and kept; they cannot be reopened. Open a new account (or,
+  from slice 6, clone it) instead.
+- Every change is in `paper_account_event` and the audit log; the holder is notified when the owner
+  does it.

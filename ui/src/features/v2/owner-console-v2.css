@@ -119,3 +119,28 @@
   gap: 8px;
   font-size: 12px;
 }
+
+/* Account lifecycle (ADR 0079 slice 4) */
+.oc-lifecycle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.oc-status {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  border: 1px solid var(--border, currentColor);
+}
+.oc-status-active {
+  color: var(--up, #1a7f37);
+}
+.oc-status-paused,
+.oc-status-closing {
+  color: var(--warn, #9a6700);
+}
+.oc-status-closed {
+  opacity: 0.7;
+}

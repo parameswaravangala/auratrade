@@ -1,5 +1,6 @@
 import { AuditTable } from "./AuditTable";
 import { AccountAutonomyToggle } from "./AccountAutonomyToggle";
+import { AccountStatusControl } from "./AccountStatusControl";
 import "./owner-console-v2.css";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import clsx from "clsx";
@@ -98,6 +99,7 @@ export function PaperTradingV2() {
           </p>
         </div>
         <div className="pt-header-actions">
+          <AccountStatusControl accountId={account.id} name={account.name} status={account.status} />
           <AccountAutonomyToggle accountId={account.id} />
           <Link
             to="/v2/decision-desk"

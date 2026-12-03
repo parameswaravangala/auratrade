@@ -221,3 +221,16 @@ Gaps:
   target, account and JSON details. Owners read `GET /api/v1/owner/audit?limit=&accountId=&actor=`
   (Audit log on the Accounts screen); an account's holder reads
   `GET /api/v1/paper/accounts/{id}/history` (Account history on Paper Trading).
+- Slice 4 (2026-12-04): V31 `paper_account.status` (ACTIVE, PAUSED, CLOSING, CLOSED; inactive
+  accounts became CLOSED; `active` is now a generated column, true until CLOSED) and
+  `paper_account_event`. `paperbroker.AccountLifecycle`: ACTIVE and PAUSED go either way or to
+  CLOSING; CLOSING can be cancelled back to ACTIVE or PAUSED; CLOSED is final and reached only by
+  the paper job (actor `paper-job`) once a closing account holds nothing and has no open order, or
+  at once when closing an empty account. Leaving ACTIVE turns the account switch off and withdraws
+  unfilled BUY orders (EXPIRED, "withdrawn: account paused"); autonomy cannot be switched on again
+  until ACTIVE (409). The paper job proposes no entries unless ACTIVE, still manages stops, holding
+  limits and reviews, and on a closing account proposes a SELL (reason CLOSE) for every holding,
+  approved by a person. A BUY cannot be approved on a non-ACTIVE account; a CLOSED account's orders
+  are read-only. The holder is notified when someone else pauses or closes the account.
+  `POST /api/v1/paper/accounts/{id}/status` (holder or owner), `GET .../status-events`. UI: status
+  and Pause, Resume, Close (two clicks) on the Accounts screen and the Paper Trading header.

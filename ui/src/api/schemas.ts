@@ -295,6 +295,10 @@ export type SweepReport = z.infer<typeof SweepReport>;
 
 // ---- Paper trading (ADR 0024), /api/v1/paper. Money arrives as JSON numbers; display only. ----
 
+/** ADR 0079 slice 4. Older responses without a status read as ACTIVE. */
+export const AccountStatus = z.enum(["ACTIVE", "PAUSED", "CLOSING", "CLOSED"]);
+export type AccountStatus = z.infer<typeof AccountStatus>;
+
 /** com.auratrade.paperbroker.PaperRepository.Account. riskPerTrade and maxPosition are fractions. */
 export const PaperAccount = z.object({
   id: z.number(),
@@ -312,6 +316,7 @@ export const PaperAccount = z.object({
   goLiveCriteria: z.string().nullable(),
   startedOn: isoDate,
   active: z.boolean(),
+  status: AccountStatus.default("ACTIVE"),
 });
 export type PaperAccount = z.infer<typeof PaperAccount>;
 export const PaperAccounts = z.array(PaperAccount);
@@ -1430,6 +1435,7 @@ export const OwnerAccountRow = z.object({
   name: z.string(),
   screen: z.string(),
   active: z.boolean(),
+  status: AccountStatus.default("ACTIVE"),
   startedOn: z.string(),
   initialCapital: z.number(),
   cash: z.number(),

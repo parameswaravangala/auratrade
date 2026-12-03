@@ -10,6 +10,7 @@ import {
   useSetHolder,
 } from "@/api/queries";
 import type { AutonomyEvent, OwnerAccountRow, OwnerConsole, OwnerUser } from "@/api/schemas";
+import { AccountStatusControl } from "./AccountStatusControl";
 import { AuditTable } from "./AuditTable";
 import { OwnerUsersPanel } from "./OwnerUsersPanel";
 import { formatInt, formatPrice, formatSigned } from "@/lib/format";
@@ -112,6 +113,7 @@ export function OwnerConsoleV2() {
                   <th>Approved</th>
                   <th>Watchlist</th>
                   <th>Holder</th>
+                  <th>Status</th>
                   <th>Mode</th>
                   <th>
                     <span className="sr-only">Switch</span>
@@ -222,7 +224,6 @@ function AccountRow(props: {
         <Link className="pt-symbol" to="/v2/paper" search={{ account: a.id }}>
           {a.name}
         </Link>
-        {!a.active && <span className="dd-pill">closed</span>}
         <div className="dd-muted">since {a.startedOn}</div>
       </th>
       <td>{a.screen}</td>
@@ -259,6 +260,9 @@ function AccountRow(props: {
         </select>
       </td>
       <td>
+        <AccountStatusControl accountId={a.id} name={a.name} status={a.status} />
+      </td>
+      <td>
         <span className={clsx("oc-mode", mode.tone)}>{mode.text}</span>
       </td>
       <td>
@@ -268,7 +272,7 @@ function AccountRow(props: {
           role="switch"
           aria-checked={a.autonomySwitch}
           aria-label={`Autonomy for ${a.name}`}
-          disabled={props.busy || !a.active || locked}
+          disabled={props.busy || a.status !== "ACTIVE" || locked}
           title={locked ? "Locked while the platform switch is off" : undefined}
           onClick={() => {
             props.onFlip(!a.autonomySwitch);

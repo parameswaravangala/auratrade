@@ -6,6 +6,7 @@ import com.auratrade.marketdata.MarketDataProvider;
 import com.auratrade.marketdata.StartupCatchUpCompleted;
 import com.auratrade.marketdata.TradingCalendar;
 import com.auratrade.platform.audit.AuditLog;
+import com.auratrade.platform.autonomy.AutonomySwitches;
 import com.auratrade.platform.jobs.JobRunRepository.Trigger;
 import com.auratrade.platform.jobs.JobRunner;
 import com.auratrade.platform.notifications.Notifications;
@@ -32,6 +33,20 @@ class PaperTradingConfig {
   @Bean
   AccountAccess accountAccess(JdbcClient jdbc) {
     return new AccountAccess(jdbc);
+  }
+
+  /** Pause, resume and close (ADR 0079 slice 4). */
+  @Bean
+  AccountLifecycle accountLifecycle(
+      PaperRepository repo,
+      AccountAccess access,
+      AutonomySwitches switches,
+      Notifications notifications,
+      AuditLog audit,
+      PlatformTransactionManager transactions,
+      Clock clock) {
+    return new AccountLifecycle(
+        repo, access, switches, notifications, audit, new TransactionTemplate(transactions), clock);
   }
 
   @Bean

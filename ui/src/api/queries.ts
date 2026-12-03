@@ -14,6 +14,7 @@ import { z } from "zod";
 import { getJson, signIn } from "./client";
 import {
   AccountAutonomy,
+  AccountStatus,
   AuditEntries,
   AutonomyEvents,
   Inbox,
@@ -40,6 +41,7 @@ import {
   JobRuns,
   JobTriggered,
   LlmResult,
+  PaperAccount,
   PaperAccounts,
   DecisionBrief,
   PaperPerformance,
@@ -1025,5 +1027,24 @@ export function useAccountHistory(accountId: number | undefined) {
     queryFn: ({ signal }) =>
       getJson(`/api/v1/paper/accounts/${String(accountId)}/history?limit=30`, AuditEntries, { signal }),
     enabled: accountId !== undefined,
+  });
+}
+
+// ---- Account lifecycle (ADR 0079 slice 4) ----
+
+/** Pause, resume or close an account; 409 for a transition that is not allowed. */
+export function useSetAccountStatus() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { accountId: number; status: AccountStatus; note?: string }) =>
+      postJson(`/api/v1/paper/accounts/${String(v.accountId)}/status`, PaperAccount, {
+        status: v.status,
+        note: v.note,
+      }),
+    retry: false,
+    onSettled: async () => {
+      await qc.invalidateQueries({ queryKey: ["paper"] });
+      await qc.invalidateQueries({ queryKey: ownerKey });
+    },
   });
 }

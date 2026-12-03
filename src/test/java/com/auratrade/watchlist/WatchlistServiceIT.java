@@ -51,7 +51,7 @@ class WatchlistServiceIT extends PostgresIntegrationTest {
     jdbc.sql(
             "truncate autonomy_switch_event, paper_account_autonomy, watchlist_item, watchlist, discovery_ranking, discovery_run,"
                 + " price_adjustment, paper_review, paper_equity, paper_signal_snapshot,"
-                + " paper_trade, paper_position, paper_order, paper_account, candle_quality,"
+                + " paper_trade, paper_position, paper_order, paper_account_event, paper_account, candle_quality,"
                 + " candle, instrument_alias, instrument_provider_key, instrument"
                 + " restart identity cascade")
         .update();
@@ -185,9 +185,9 @@ class WatchlistServiceIT extends PostgresIntegrationTest {
             """
             insert into paper_account (name, screen, initial_capital, cash, max_positions,
               risk_per_trade, max_position, atr_multiple, max_hold_sessions, regime_filter,
-              slippage_bps, go_live_criteria, started_on, active, created_at)
+              slippage_bps, go_live_criteria, started_on, created_at)
             values (:name, 'screen-x', 1000000, 1000000, 10, 0.01, 0.2, 3, 120, true, 5,
-                    'synthetic criteria', '2026-12-01', true, :now)
+                    'synthetic criteria', '2026-12-01', :now)
             returning id
             """)
         .param("name", name)
