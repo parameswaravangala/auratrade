@@ -21,6 +21,9 @@ public final class PriceAdjustments {
 
   private static final MathContext MC = MathContext.DECIMAL64;
 
+  /** Decimal places of a stored price: {@code candle} prices are NUMERIC(18,4). */
+  static final int PRICE_SCALE = 4;
+
   /** One factor that applies to every bar before {@code exDate}. */
   public record Factor(LocalDate exDate, BigDecimal factor) {}
 
@@ -52,10 +55,19 @@ public final class PriceAdjustments {
         BigDecimal.valueOf(c.volume()).divide(f, MC).setScale(0, RoundingMode.HALF_UP).longValue();
     return new Candle(
         c.ts(),
-        c.open().multiply(f, MC),
-        c.high().multiply(f, MC),
-        c.low().multiply(f, MC),
-        c.close().multiply(f, MC),
+        price(c.open(), f),
+        price(c.high(), f),
+        price(c.low(), f),
+        price(c.close(), f),
         volume);
+  }
+
+  /**
+   * An adjusted price at the stored precision (4 decimal places, as in {@code candle}), so readers
+   * that hold prices as exact fixed-point units keep working. Rounding is monotone, so the order of
+   * open, high, low and close is kept.
+   */
+  private static BigDecimal price(BigDecimal raw, BigDecimal f) {
+    return raw.multiply(f, MC).setScale(PRICE_SCALE, RoundingMode.HALF_UP);
   }
 }
