@@ -1,7 +1,13 @@
-# Local development stack. Integration tests use Testcontainers and do not need this.
+# Local stack. Integration tests use Testcontainers and do not need this.
+#
+#   docker compose up -d db                 database only (development with ./mvnw spring-boot:run)
+#   docker compose --profile app up -d      always-on paper environment: db, app, nightly backup
+#
+# The always-on runbook is docs/runbooks/always-on.md.
 services:
   db:
     image: pgvector/pgvector:pg17
+    restart: unless-stopped
     environment:
       POSTGRES_DB: auratrade
       POSTGRES_USER: aura
@@ -16,6 +22,64 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # The backend with its scheduled jobs (instrument master, EOD candles, price adjustments, paper
+  # trading, backfill). It runs the dev profile because the paper API and the /dev endpoints the UI
+  # uses exist only there until sign-in lands (B-031); the local-only request guard still applies.
+  app:
+    build: .
+    profiles: ["app"]
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      DB_URL: jdbc:postgresql://db:5432/auratrade
+      DB_PASSWORD: ${DB_PASSWORD:-aura_dev}
+      # The dev profile binds to 127.0.0.1; inside the container that would refuse the published
+      # port. The host side below is still loopback only.
+      SERVER_ADDRESS: 0.0.0.0
+      SPRING_AI_OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      # bash, not sh: the image's sh is dash, which has no /dev/tcp, and the JRE image has no curl.
+      test:
+        - CMD
+        - bash
+        - -c
+        - |-
+          exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /actuator/health HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 && grep -q '"UP"' <&3
+      interval: 30s
+      timeout: 5s
+      start_period: 120s
+      retries: 3
+
+  # One compressed dump a day once the evening jobs are done (21:30 IST or later), keeping the
+  # newest 14. Dumps land in ./backups on the host (git-ignored). Restore: docs/runbooks/always-on.md.
+  backup:
+    image: pgvector/pgvector:pg17
+    profiles: ["app"]
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: aura
+      PGDATABASE: auratrade
+      PGPASSWORD: ${DB_PASSWORD:-aura_dev}
+      TZ: Asia/Kolkata
+      BACKUP_AFTER: "2130"
+      BACKUP_KEEP: "14"
+    volumes:
+      - ./backups:/backups
+      - ./scripts/backup/backup-loop.sh:/backup-loop.sh:ro
+    entrypoint: ["sh", "/backup-loop.sh"]
 
   # Optional local LLM for dev: docker compose --profile local-llm up -d
   ollama:

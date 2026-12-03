@@ -130,6 +130,7 @@ class MarketDataJobsConfig {
     private final EodCandleJob eod;
     private final BackfillJob backfill;
     private final PriceAdjustmentJob adjustments;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     Triggers(
         JobRunner runner,
@@ -137,8 +138,10 @@ class MarketDataJobsConfig {
         Nifty500SubscriptionManager nifty500,
         EodCandleJob eod,
         BackfillJob backfill,
-        PriceAdjustmentJob adjustments) {
+        PriceAdjustmentJob adjustments,
+        org.springframework.context.ApplicationEventPublisher events) {
       this.runner = runner;
+      this.events = events;
       this.adjustments = adjustments;
       this.instruments = instruments;
       this.nifty500 = nifty500;
@@ -178,10 +181,16 @@ class MarketDataJobsConfig {
           .name("job-startup-catch-up")
           .start(() -> {
             log.info("Startup catch-up: checking what is owed");
-            runner.run(instruments, Trigger.STARTUP);
-            nifty500.refresh();
-            runner.run(eod, Trigger.STARTUP);
-            runner.run(adjustments, Trigger.STARTUP);
+            try {
+              runner.run(instruments, Trigger.STARTUP);
+              nifty500.refresh();
+              runner.run(eod, Trigger.STARTUP);
+              runner.run(adjustments, Trigger.STARTUP);
+            } finally {
+              // Paper trading catches up next, even if a step above failed: it processes only
+              // sessions whose EOD run completed, so it never acts on missing data.
+              events.publishEvent(new StartupCatchUpCompleted());
+            }
             runner.run(backfill, Trigger.STARTUP);
           });
     }
