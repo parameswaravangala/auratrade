@@ -50,7 +50,7 @@ class BackfillServiceIT extends PostgresIntegrationTest {
 
     @Override
     public Set<Interval> supportedIntervals() {
-      return EnumSet.of(Interval.DAY);
+      return EnumSet.of(Interval.DAY, Interval.MINUTE_1);
     }
 
     @Override
@@ -61,6 +61,18 @@ class BackfillServiceIT extends PostgresIntegrationTest {
       }
       BigDecimal p = new BigDecimal("100");
       BigDecimal high = bad.contains(key) ? new BigDecimal("90") : new BigDecimal("101");
+      if (interval == Interval.MINUTE_1) {
+        return calendar.tradingDaysBetween(from, to).stream()
+            .map(d ->
+                new Candle(
+                    d.atTime(9, 15).atZone(java.time.ZoneId.of("Asia/Kolkata")).toInstant(),
+                    p,
+                    high,
+                    new BigDecimal("99"),
+                    p,
+                    10))
+            .toList();
+      }
       return calendar.tradingDaysBetween(from, to).stream()
           .map(d -> Candle.daily(d, p, high, new BigDecimal("99"), p, 10))
           .toList();
@@ -181,5 +193,48 @@ class BackfillServiceIT extends PostgresIntegrationTest {
 
     assertThat(service.runBatch(10)).isEmpty();
     assertThat(provider.calls).isZero();
+  }
+
+  @Test
+  void anIntradayBackfillIsOneRequestPerMonthNewestFirstAndStoresMinuteBars() {
+    var created =
+        service.createIntraday(
+            Interval.MINUTE_1,
+            LocalDate.parse("2026-01-20"),
+            LocalDate.parse("2026-02-01"),
+            List.of("EQ"));
+
+    assertThat(created)
+        .extracting(BackfillService.Status::from, BackfillService.Status::to)
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple(
+                LocalDate.parse("2026-02-01"), LocalDate.parse("2026-02-01")),
+            org.assertj.core.groups.Tuple.tuple(
+                LocalDate.parse("2026-01-20"), LocalDate.parse("2026-01-31")));
+    assertThat(created).allMatch(s -> s.interval() == Interval.MINUTE_1 && s.pending() == 3);
+
+    while (service.runBatch(10).isPresent()) {}
+
+    // 2026-01-20..30: eight trading days (26th is a holiday), one bar each; Feb 1 is a Sunday.
+    assertThat(
+            jdbc.sql("select count(*) from candle where bar_interval = 'MINUTE_1'")
+                .query(Long.class)
+                .single())
+        .isEqualTo(3 * 8);
+    assertThatThrownBy(() ->
+            service.createIntraday(Interval.DAY, LocalDate.parse("2026-01-20"), TO, List.of("EQ")))
+        .hasMessageContaining("DAY");
+    assertThatThrownBy(() ->
+            service.createIntraday(
+                Interval.MINUTE_5, LocalDate.parse("2026-01-20"), TO, List.of("EQ")))
+        .hasMessageContaining("does not provide");
+  }
+
+  @Test
+  void aDayRequestRunsBeforeOpenIntradayRequests() {
+    service.createIntraday(Interval.MINUTE_1, FROM, TO, List.of("EQ"));
+    var day = service.create(FROM, TO, List.of("EQ"));
+
+    assertThat(service.runBatch(10).orElseThrow().requestId()).isEqualTo(day.id());
   }
 }

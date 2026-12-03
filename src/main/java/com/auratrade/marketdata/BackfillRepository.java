@@ -91,9 +91,16 @@ class BackfillRepository {
         .findFirst();
   }
 
-  /** The oldest request that still has work. */
+  /**
+   * The request to work on next: open DAY requests first (the EOD correction must not wait behind
+   * days of intraday history, ADR 0078), then the oldest.
+   */
   Optional<Request> nextOpenRequest(String source) {
-    return requests("where status = 'PENDING' and source = :source")
+    return jdbc
+        .sql(
+            "select id, source, bar_interval, date_from, date_to, series, status, created_at,"
+                + " finished_at from backfill_request where status = 'PENDING' and source = :source"
+                + " order by (bar_interval = 'DAY') desc, id limit 1")
         .param("source", source)
         .query(BackfillRepository::request)
         .list()

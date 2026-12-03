@@ -25,6 +25,24 @@ export const JobRun = z.object({
 export type JobRun = z.infer<typeof JobRun>;
 export const JobRuns = z.array(JobRun);
 
+/** com.auratrade.marketdata.BackfillService.Status (GET /dev/marketdata/backfills) */
+export const BackfillStatus = z.object({
+  id: z.number(),
+  source: z.string(),
+  interval: z.string(),
+  from: isoDate,
+  to: isoDate,
+  series: z.string(),
+  status: z.enum(["PENDING", "DONE", "DONE_WITH_FAILURES", "CANCELLED"]),
+  pending: z.number(),
+  done: z.number(),
+  failed: z.number(),
+  candlesStored: z.number(),
+  firstFailures: z.array(z.string()),
+});
+export type BackfillStatus = z.infer<typeof BackfillStatus>;
+export const BackfillStatuses = z.array(BackfillStatus);
+
 /** POST /dev/jobs/{name}/run */
 export const JobTriggered = z.object({ job: z.string(), result: z.string() });
 

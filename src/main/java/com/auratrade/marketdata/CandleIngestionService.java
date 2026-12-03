@@ -59,6 +59,11 @@ public class CandleIngestionService {
     return provider.name();
   }
 
+  /** True when the selected provider serves history at this interval. */
+  public boolean supports(Interval interval) {
+    return provider.supportedIntervals().contains(interval);
+  }
+
   public Result ingest(String tradingSymbol, Interval interval, LocalDate from, LocalDate to) {
     CandleRepository.Target target =
         candles
