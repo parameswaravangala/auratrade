@@ -5,7 +5,10 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { getJson } from "./client";
 import {
+  AutonomyEvents,
+  AutonomySwitch,
   Candles,
+  OwnerConsole,
   DecideOutcomes,
   CalendarCoverage,
   Freshness,
@@ -715,5 +718,45 @@ export function useRemoveFromWatchlist() {
         { method: "DELETE" },
       ),
     onSuccess: (_data, p) => qc.invalidateQueries({ queryKey: watchlistKey(p.accountId) }),
+  });
+}
+
+// ---- Owner console (ADR 0076) ----
+
+const OWNER = "/api/v1/owner";
+const ownerKey = ["owner"] as const;
+
+/** Every paper account with its autonomy switch, and the master switch. */
+export function useOwnerConsole() {
+  return useQuery({
+    queryKey: [...ownerKey, "accounts"],
+    queryFn: ({ signal }) => getJson(`${OWNER}/accounts`, OwnerConsole, { signal }),
+    refetchInterval: 60_000,
+  });
+}
+
+export function useAutonomyEvents() {
+  return useQuery({
+    queryKey: [...ownerKey, "events"],
+    queryFn: ({ signal }) => getJson(`${OWNER}/autonomy/events`, AutonomyEvents, { signal }),
+  });
+}
+
+/** Turns the master switch (accountId undefined) or one account's switch on or off. */
+export function useSetAutonomy() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (p: { accountId?: number; enabled: boolean; note?: string }) =>
+      getJson(
+        p.accountId === undefined ? `${OWNER}/autonomy` : `${OWNER}/accounts/${String(p.accountId)}/autonomy`,
+        AutonomySwitch,
+        {
+          method: "POST",
+          body: JSON.stringify({ enabled: p.enabled, note: p.note ?? null }),
+          contentType: "application/json",
+        },
+      ),
+    retry: false,
+    onSettled: () => qc.invalidateQueries({ queryKey: ownerKey }),
   });
 }

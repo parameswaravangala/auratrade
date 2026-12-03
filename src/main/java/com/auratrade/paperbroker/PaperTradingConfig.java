@@ -71,8 +71,9 @@ class PaperTradingConfig {
   PaperTradingJob paperTradingJob(
       PaperTradingService paper,
       TradingCalendar calendar,
-      com.auratrade.platform.jobs.JobRunRepository runs) {
-    return new PaperTradingJob(paper, calendar, runs);
+      com.auratrade.platform.jobs.JobRunRepository runs,
+      com.auratrade.platform.autonomy.AutonomySwitches autonomy) {
+    return new PaperTradingJob(paper, calendar, runs, autonomy);
   }
 
   /**

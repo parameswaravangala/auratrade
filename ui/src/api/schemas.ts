@@ -1359,3 +1359,55 @@ export type Watchlist = z.infer<typeof Watchlist>;
 
 /** A 204 response: no body. */
 export const NoContent = z.null();
+
+// ---- Owner console and autonomy switches (ADR 0076). ----
+
+/** com.auratrade.platform.autonomy.AutonomySwitches.Switch */
+export const AutonomySwitch = z.object({
+  enabled: z.boolean(),
+  changedAt: z.string(),
+  changedBy: z.string(),
+  note: z.string().nullable(),
+});
+export type AutonomySwitch = z.infer<typeof AutonomySwitch>;
+
+/** com.auratrade.api.OwnerConsoleController.AccountRow. Equity is the last end-of-day valuation. */
+export const OwnerAccountRow = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  screen: z.string(),
+  active: z.boolean(),
+  startedOn: z.string(),
+  initialCapital: z.number(),
+  cash: z.number(),
+  equity: z.number(),
+  equitySession: z.string().nullable(),
+  returnPct: z.number(),
+  positions: z.number().int(),
+  maxPositions: z.number().int(),
+  proposed: z.number().int(),
+  approvedWaiting: z.number().int(),
+  watchlist: z.number().int(),
+  autonomySwitch: z.boolean(),
+  autonomous: z.boolean(),
+});
+export type OwnerAccountRow = z.infer<typeof OwnerAccountRow>;
+
+/** com.auratrade.api.OwnerConsoleController.Console */
+export const OwnerConsole = z.object({
+  master: AutonomySwitch,
+  accounts: z.array(OwnerAccountRow),
+});
+export type OwnerConsole = z.infer<typeof OwnerConsole>;
+
+/** com.auratrade.platform.autonomy.AutonomySwitches.Event; accountId null is the master switch. */
+export const AutonomyEvent = z.object({
+  id: z.number().int(),
+  accountId: z.number().int().nullable(),
+  enabled: z.boolean(),
+  changedAt: z.string(),
+  changedBy: z.string(),
+  note: z.string().nullable(),
+});
+export const AutonomyEvents = z.array(AutonomyEvent);
+export type AutonomyEvent = z.infer<typeof AutonomyEvent>;

@@ -195,6 +195,27 @@ public class PaperTradingService {
     return out;
   }
 
+  /** Who is recorded as deciding an order an autonomous account approved itself (ADR 0076). */
+  public static final String AUTONOMOUS = "autonomous";
+
+  /**
+   * Approves every PROPOSED order of an account that is autonomous (ADR 0076), within the same
+   * decision window as a person: an order whose window has closed is left to expire. The caller
+   * checks the switches; this only decides.
+   *
+   * @return how many orders were approved
+   */
+  public int autoApprove(long accountId) {
+    List<Long> ids = repo.orders(accountId, "PROPOSED", 500).stream().map(Order::id).toList();
+    if (ids.isEmpty()) {
+      return 0;
+    }
+    return (int)
+        decideAll(ids, true, AUTONOMOUS, "approved automatically: autonomy switches on").stream()
+            .filter(Outcome::ok)
+            .count();
+  }
+
   // ---- reviews (possible corporate actions)
 
   /**
