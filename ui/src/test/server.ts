@@ -87,6 +87,18 @@ export const handlers = [
   http.get("*/api/v1/paper/accounts/:id/orders", () => HttpResponse.json([...PROPOSED, ...DECIDED])),
   http.get("*/api/v1/paper/accounts/:id/trades", () => HttpResponse.json(PAPER_TRADES)),
   http.get("*/api/v1/paper/accounts/:id/signal-snapshots", () => HttpResponse.json([])),
+  http.get("*/api/v1/paper/accounts/:id/watchlist", ({ params }) =>
+    HttpResponse.json({
+      accountId: Number(params.id),
+      accountName: "rs-paper",
+      source: "UPSTOX",
+      session: "2026-12-02",
+      count: 0,
+      maxItems: 200,
+      asOf: "2026-12-03T05:00:00Z",
+      items: [],
+    }),
+  ),
 ];
 
 export const server = setupServer(...handlers);

@@ -9,8 +9,10 @@ import {
   usePaperOrders,
   usePaperPerformance,
   usePaperTrades,
+  useRemoveFromWatchlist,
+  useWatchlist,
 } from "@/api/queries";
-import type { PaperAccount, PaperPerformance } from "@/api/schemas";
+import type { PaperAccount, PaperPerformance, WatchlistRow } from "@/api/schemas";
 import { formatInt, formatPrice } from "@/lib/format";
 import { ORDER_REASON, STATUS_TONE } from "@/lib/paper";
 import { label, screenTitle } from "@/lib/playbook";
@@ -20,6 +22,7 @@ import { AccountPicker } from "@/features/paper/AccountPicker";
 import { EquityVsNiftyChart } from "./EquityVsNiftyChart";
 import "./decision-desk-v2.css";
 import "./paper-trading-v2.css";
+import "./watchlist-v2.css";
 
 const route = getRouteApi("/v2-layout/v2/paper");
 
@@ -39,7 +42,7 @@ const STATUS_LABEL: Record<PaperPerformance["criteria"][number]["status"], strin
   NOT_MEASURED: "not measured",
 };
 
-const TABS = ["Holdings", "Closed trades", "Orders", "Rules"] as const;
+const TABS = ["Holdings", "Watchlist", "Closed trades", "Orders", "Rules"] as const;
 type Tab = (typeof TABS)[number];
 
 /**
@@ -155,6 +158,7 @@ export function PaperTradingV2() {
         </div>
         <div role="tabpanel" aria-label={tab}>
           {tab === "Holdings" && <Holdings account={account} />}
+          {tab === "Watchlist" && <WatchlistTab accountId={account.id} />}
           {tab === "Closed trades" && <ClosedTrades accountId={account.id} perf={p} />}
           {tab === "Orders" && <Orders accountId={account.id} />}
           {tab === "Rules" && <Rules account={account} />}
@@ -464,6 +468,105 @@ function Orders({ accountId }: { accountId: number }) {
         ))}
       </tbody>
     </table>
+  );
+}
+
+const ADDED_FROM: Record<WatchlistRow["addedFrom"], string> = {
+  RADAR: "radar",
+  STOCK_PAGE: "stock page",
+  OTHER: "other",
+};
+
+/** This account's watchlist (ADR 0075): moves since added, the radar now, live price when streaming. */
+function WatchlistTab({ accountId }: { accountId: number }) {
+  const list = useWatchlist(accountId);
+  const remove = useRemoveFromWatchlist();
+  if (list.isPending) return <p className="dd-note">Loading watchlist…</p>;
+  if (list.isError)
+    return <p className="dd-error">The watchlist could not be loaded: {list.error.message}</p>;
+  const w = list.data;
+  if (w.items.length === 0)
+    return (
+      <p className="dd-note">
+        Nothing on {w.accountName}'s watchlist yet. Add shares from the{" "}
+        <Link to="/v2/opportunities">Opportunity Radar</Link> or any stock page.
+      </p>
+    );
+  return (
+    <>
+      <p className="dd-note">
+        {w.count} of {w.maxItems} · closes from {w.session ?? "—"} ({w.source}); live prices only while the
+        feed is streaming (NIFTY 500). A watchlist never places orders.
+      </p>
+      {remove.error && (
+        <p className="dd-error" role="alert">
+          {remove.error.message}
+        </p>
+      )}
+      <table className="dd-table" aria-label="Watchlist">
+        <thead>
+          <tr>
+            <th scope="col">Share</th>
+            <th scope="col">Added</th>
+            <th scope="col">Last close</th>
+            <th scope="col">Day</th>
+            <th scope="col">Since added</th>
+            <th scope="col">Live</th>
+            <th scope="col">Radar now</th>
+            <th scope="col">Note</th>
+            <th scope="col">
+              <span className="sr-only">Remove</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {w.items.map((i) => (
+            <tr key={i.instrumentId}>
+              <th scope="row">
+                <Link className="pt-symbol" to="/v2/stocks/$symbol" params={{ symbol: i.symbol }}>
+                  {i.symbol}
+                </Link>
+              </th>
+              <td>
+                {istDayMonth(new Date(i.addedAt))}{" "}
+                <span className="wl-by">
+                  {i.addedBy === "AUTO" ? "auto" : "you"} · {ADDED_FROM[i.addedFrom]}
+                </span>
+              </td>
+              <td>{i.lastClose === null ? "—" : formatPrice(i.lastClose)}</td>
+              <td className={tone(i.dayChangePct)}>{pct(i.dayChangePct)}</td>
+              <td className={tone(i.sinceAddedPct)}>{pct(i.sinceAddedPct)}</td>
+              <td className={tone(i.liveChangePct)}>
+                {i.live.freshness === "LIVE" && i.live.price !== null
+                  ? `${formatPrice(i.live.price)} (${pct(i.liveChangePct)})`
+                  : i.live.freshness === "STALE"
+                    ? "stale"
+                    : "—"}
+              </td>
+              <td>
+                {i.radar.score === null
+                  ? "not scored"
+                  : `${i.radar.score.toFixed(0)}${i.radar.onRadar ? ` · #${String(i.radar.rank)}` : " · off radar"}`}
+              </td>
+              <td>{i.note ?? ""}</td>
+              <td>
+                <button
+                  type="button"
+                  className="wl-remove"
+                  disabled={remove.isPending}
+                  aria-label={`Remove ${i.symbol} from the watchlist`}
+                  onClick={() => {
+                    remove.mutate({ accountId, instrumentId: i.instrumentId });
+                  }}
+                >
+                  Remove
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
   );
 }
 

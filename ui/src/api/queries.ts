@@ -45,6 +45,9 @@ import {
   OpportunityBoard,
   StrategyHealth,
   CopilotAnswer,
+  NoContent,
+  Watchlist,
+  WatchlistRow,
 } from "./schemas";
 
 export const JOBS = ["instrument-master", "eod-candles"] as const;
@@ -669,5 +672,48 @@ export function useCopilotAsk() {
         body: JSON.stringify({ question }),
         contentType: "application/json",
       }),
+  });
+}
+
+// ---- Watchlists (ADR 0075): one per paper account. ----
+
+const watchlistKey = (accountId: number) => ["paper", "watchlist", accountId] as const;
+
+/** An account's watchlist with since-added moves, the radar's view and live prices when streaming. */
+export function useWatchlist(accountId: number | undefined) {
+  return useQuery({
+    queryKey: watchlistKey(accountId ?? 0),
+    queryFn: ({ signal }) =>
+      getJson(`${PAPER}/accounts/${String(accountId)}/watchlist`, Watchlist, { signal }),
+    enabled: accountId !== undefined,
+    refetchInterval: 30_000,
+  });
+}
+
+export type WatchlistSource = "RADAR" | "STOCK_PAGE" | "OTHER";
+
+export function useAddToWatchlist() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (p: { accountId: number; symbol: string; from: WatchlistSource; note?: string }) =>
+      getJson(`${PAPER}/accounts/${String(p.accountId)}/watchlist/items`, WatchlistRow, {
+        method: "POST",
+        body: JSON.stringify({ symbol: p.symbol, from: p.from, note: p.note ?? null }),
+        contentType: "application/json",
+      }),
+    onSuccess: (_data, p) => qc.invalidateQueries({ queryKey: watchlistKey(p.accountId) }),
+  });
+}
+
+export function useRemoveFromWatchlist() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (p: { accountId: number; instrumentId: number }) =>
+      getJson(
+        `${PAPER}/accounts/${String(p.accountId)}/watchlist/items/${String(p.instrumentId)}`,
+        NoContent,
+        { method: "DELETE" },
+      ),
+    onSuccess: (_data, p) => qc.invalidateQueries({ queryKey: watchlistKey(p.accountId) }),
   });
 }
