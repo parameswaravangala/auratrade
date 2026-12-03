@@ -17,6 +17,9 @@ public class ShadowPaperJob implements ScheduledJob {
 
   static final String NAME = "shadow-paper";
 
+  /** Schedule (IST), used by the @Scheduled trigger and the jobs dashboard (ADR 0080). */
+  public static final String CRON = "${auratrade.jobs.shadow-paper.cron:0 30 20-23 * * *}";
+
   private final ShadowAccountService shadows;
   private final JobRunRepository runs;
 
@@ -28,6 +31,16 @@ public class ShadowPaperJob implements ScheduledJob {
   @Override
   public String name() {
     return NAME;
+  }
+
+  @Override
+  public String purpose() {
+    return "Replays each shadow paper account's frozen strategy up to the last completed EOD session (research only, no orders).";
+  }
+
+  @Override
+  public String cron() {
+    return CRON;
   }
 
   @Override

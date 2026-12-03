@@ -153,26 +153,24 @@ class MarketDataJobsConfig {
     }
 
     /** Takes the next batch of any open backfill; does nothing when none is open. */
-    @Scheduled(cron = "${auratrade.jobs.backfill.cron:0 */15 * * * *}", zone = "Asia/Kolkata")
+    @Scheduled(cron = BackfillJob.CRON, zone = "Asia/Kolkata")
     void backfill() {
       runner.run(backfill, Trigger.SCHEDULE);
     }
 
-    @Scheduled(cron = "${auratrade.jobs.instrument-master.cron:0 0 7 * * *}", zone = "Asia/Kolkata")
+    @Scheduled(cron = InstrumentMasterJob.CRON, zone = "Asia/Kolkata")
     void instrumentMaster() {
       runner.run(instruments, Trigger.SCHEDULE);
       nifty500.refresh();
     }
 
-    @Scheduled(cron = "${auratrade.jobs.eod-candles.cron:0 30 19 * * *}", zone = "Asia/Kolkata")
+    @Scheduled(cron = EodCandleJob.CRON, zone = "Asia/Kolkata")
     void eodCandles() {
       runner.run(eod, Trigger.SCHEDULE);
     }
 
     /** After the EOD candles (19:30) and before the paper-trading job (20:15). */
-    @Scheduled(
-        cron = "${auratrade.jobs.price-adjustments.cron:0 0 20 * * *}",
-        zone = "Asia/Kolkata")
+    @Scheduled(cron = PriceAdjustmentJob.CRON, zone = "Asia/Kolkata")
     void priceAdjustments() {
       runner.run(adjustments, Trigger.SCHEDULE);
     }

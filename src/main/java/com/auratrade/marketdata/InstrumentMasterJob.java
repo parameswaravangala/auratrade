@@ -15,6 +15,9 @@ public class InstrumentMasterJob implements ScheduledJob {
 
   static final String NAME = "instrument-master";
 
+  /** Schedule (IST), used by the @Scheduled trigger and the jobs dashboard (ADR 0080). */
+  public static final String CRON = "${auratrade.jobs.instrument-master.cron:0 0 7 * * *}";
+
   private final InstrumentLoader loader;
   private final SymbolResolverService resolver;
   private final Clock clock;
@@ -28,6 +31,21 @@ public class InstrumentMasterJob implements ScheduledJob {
   @Override
   public String name() {
     return NAME;
+  }
+
+  @Override
+  public String purpose() {
+    return "Downloads the public Upstox NSE instrument file and refreshes the instrument master (ISINs, symbols, tick sizes) and the symbol resolver; then refreshes the NIFTY 500 live-feed subscription.";
+  }
+
+  @Override
+  public String cron() {
+    return CRON;
+  }
+
+  @Override
+  public String otherTriggers() {
+    return "and after startup";
   }
 
   @Override

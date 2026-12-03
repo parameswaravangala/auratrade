@@ -13,6 +13,9 @@ public class BackfillJob implements ScheduledJob {
 
   static final String NAME = "backfill";
 
+  /** Schedule (IST), used by the @Scheduled trigger and the jobs dashboard (ADR 0080). */
+  public static final String CRON = "${auratrade.jobs.backfill.cron:0 */15 * * * *}";
+
   private final BackfillService backfills;
   private final int batchSize;
 
@@ -24,6 +27,21 @@ public class BackfillJob implements ScheduledJob {
   @Override
   public String name() {
     return NAME;
+  }
+
+  @Override
+  public String purpose() {
+    return "Works through open history backfill requests, one batch of shares at a time (daily requests first).";
+  }
+
+  @Override
+  public String cron() {
+    return CRON;
+  }
+
+  @Override
+  public String otherTriggers() {
+    return "and after startup";
   }
 
   @Override

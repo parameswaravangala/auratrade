@@ -61,9 +61,7 @@ class DiscoveryRankingConfig {
     }
 
     /** After price adjustments (20:00) and before paper trading (20:15). */
-    @Scheduled(
-        cron = "${auratrade.jobs.discovery-ranking.cron:0 10 20 * * *}",
-        zone = "Asia/Kolkata")
+    @Scheduled(cron = DiscoveryRankingJob.CRON, zone = "Asia/Kolkata")
     void discoveryRanking() {
       runner.run(job, Trigger.SCHEDULE);
     }

@@ -55,7 +55,7 @@ class ShadowConfig {
       this.job = job;
     }
 
-    @Scheduled(cron = "${auratrade.jobs.shadow-paper.cron:0 30 20-23 * * *}", zone = "Asia/Kolkata")
+    @Scheduled(cron = ShadowPaperJob.CRON, zone = "Asia/Kolkata")
     void shadowPaper() {
       runner.run(job, Trigger.SCHEDULE);
     }

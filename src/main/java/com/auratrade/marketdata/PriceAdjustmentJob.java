@@ -15,6 +15,9 @@ public class PriceAdjustmentJob implements ScheduledJob {
 
   static final String NAME = "price-adjustments";
 
+  /** Schedule (IST), used by the @Scheduled trigger and the jobs dashboard (ADR 0080). */
+  public static final String CRON = "${auratrade.jobs.price-adjustments.cron:0 0 20 * * *}";
+
   private final PriceAdjustmentService service;
   private final Clock clock;
 
@@ -26,6 +29,21 @@ public class PriceAdjustmentJob implements ScheduledJob {
   @Override
   public String name() {
     return NAME;
+  }
+
+  @Override
+  public String purpose() {
+    return "Detects possible splits and bonuses from price gaps, re-syncs the affected share histories and stores adjustment factors.";
+  }
+
+  @Override
+  public String cron() {
+    return CRON;
+  }
+
+  @Override
+  public String otherTriggers() {
+    return "and after startup";
   }
 
   @Override

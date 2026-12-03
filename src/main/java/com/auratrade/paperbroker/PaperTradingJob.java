@@ -20,6 +20,9 @@ public class PaperTradingJob implements ScheduledJob {
 
   static final String NAME = "paper-trading";
 
+  /** Schedule (IST), used by the @Scheduled trigger and the jobs dashboard (ADR 0080). */
+  public static final String CRON = "${auratrade.jobs.paper-trading.cron:0 15,45 20-23 * * *}";
+
   private final PaperTradingService paper;
   private final TradingCalendar calendar;
   private final JobRunRepository runs;
@@ -39,6 +42,21 @@ public class PaperTradingJob implements ScheduledJob {
   @Override
   public String name() {
     return NAME;
+  }
+
+  @Override
+  public String purpose() {
+    return "Fills approved paper orders at the open, then proposes exits and new entries, for each session the EOD job completed.";
+  }
+
+  @Override
+  public String cron() {
+    return CRON;
+  }
+
+  @Override
+  public String otherTriggers() {
+    return "and after the startup catch-up";
   }
 
   @Override

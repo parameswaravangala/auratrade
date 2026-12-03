@@ -53,6 +53,9 @@ import {
   NoContent,
   Watchlist,
   WatchlistRow,
+  JobsDashboard,
+  JobStarted,
+  ExecutionCancelRequested,
 } from "./schemas";
 
 export const JOBS = ["instrument-master", "eod-candles"] as const;
@@ -781,5 +784,57 @@ export function useSetAutonomy() {
       ),
     retry: false,
     onSettled: () => qc.invalidateQueries({ queryKey: ownerKey }),
+  });
+}
+
+// ---- Jobs dashboard (ADR 0080): one read model, computed in Java ----
+
+export const jobsDashboardKey = ["jobs", "dashboard"] as const;
+
+/**
+ * Every job in one read model. Polls every 5 s while anything runs (a job, an execution job or an
+ * open backfill), otherwise every 30 s (ADR 0080: polling, not SSE).
+ */
+export function useJobsDashboard() {
+  return useQuery({
+    queryKey: jobsDashboardKey,
+    queryFn: ({ signal }) => getJson("/api/v1/jobs/dashboard", JobsDashboard, { signal }),
+    refetchInterval: (q) => {
+      const d = q.state.data;
+      const busy =
+        d?.jobs.some((j) => j.status === "RUNNING") === true ||
+        d?.executions.some((e) => e.cancellable) === true;
+      return busy ? 5_000 : 30_000;
+    },
+  });
+}
+
+/** Starts whatever the job owes in the background (202); the dashboard shows the outcome. */
+export function useRunJobNow() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (job: string) =>
+      getJson(`/api/v1/jobs/${encodeURIComponent(job)}/run`, JobStarted, { method: "POST" }),
+    onSettled: () => qc.invalidateQueries({ queryKey: jobsDashboardKey }),
+  });
+}
+
+export function useCancelBackfillRequest() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => getJson(`/api/v1/jobs/backfills/${id}/cancel`, NoContent, { method: "POST" }),
+    onSettled: () => qc.invalidateQueries({ queryKey: jobsDashboardKey }),
+  });
+}
+
+/** Cooperative: the job stops at its next progress report. */
+export function useCancelExecution() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      getJson(`/api/v1/jobs/executions/${encodeURIComponent(id)}/cancel`, ExecutionCancelRequested, {
+        method: "POST",
+      }),
+    onSettled: () => qc.invalidateQueries({ queryKey: jobsDashboardKey }),
   });
 }

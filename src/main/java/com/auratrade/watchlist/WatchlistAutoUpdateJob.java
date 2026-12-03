@@ -17,6 +17,9 @@ public class WatchlistAutoUpdateJob implements ScheduledJob {
 
   static final String NAME = "watchlist-auto";
 
+  /** Schedule (IST), used by the @Scheduled trigger and the jobs dashboard (ADR 0080). */
+  public static final String CRON = "${auratrade.jobs.watchlist-auto.cron:0 20,50 20-23 * * *}";
+
   private final WatchlistAutoUpdate updates;
   private final TradingCalendar calendar;
   private final JobRunRepository runs;
@@ -31,6 +34,21 @@ public class WatchlistAutoUpdateJob implements ScheduledJob {
   @Override
   public String name() {
     return NAME;
+  }
+
+  @Override
+  public String purpose() {
+    return "For autonomous paper accounts, adds new radar entries to the watchlist and drops its own entries after 10 sessions off the radar.";
+  }
+
+  @Override
+  public String cron() {
+    return CRON;
+  }
+
+  @Override
+  public String otherTriggers() {
+    return "and after the startup catch-up";
   }
 
   @Override

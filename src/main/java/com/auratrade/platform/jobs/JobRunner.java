@@ -7,6 +7,7 @@ import com.auratrade.platform.jobs.ScheduledJob.JobOutcome;
 import com.auratrade.platform.jobs.ScheduledJob.JobWindow;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Executors;
@@ -43,6 +44,14 @@ public class JobRunner implements AutoCloseable {
     FAILED
   }
 
+  /**
+   * The last trigger of a job seen by this process (ADR 0080), so a trigger that ran nothing is
+   * visible: nothing due, lease held elsewhere, or a plan that threw. Lost on restart.
+   */
+  public record LastTrigger(Trigger trigger, Result result, Instant at, String message) {}
+
+  private final java.util.Map<String, LastTrigger> lastTriggers =
+      new java.util.concurrent.ConcurrentHashMap<>();
   private final JobRunRepository runs;
   private final Clock clock;
   private final Duration lease;
@@ -65,20 +74,37 @@ public class JobRunner implements AutoCloseable {
   public Result run(ScheduledJob job, Trigger trigger) {
     // In this process a job never runs twice at once, even after its lease was lost; so the
     // abandoned-run cleanup below can never close a run that is still alive here.
+    Instant at = clock.instant();
     if (!runningHere.add(job.name())) {
       log.info("{} is already running in this process; {} trigger skipped", job.name(), trigger);
+      remember(job, trigger, Result.LOCKED, at, "already running in this process");
       return Result.LOCKED;
     }
     try {
-      return runLocked(job, trigger);
+      return runLocked(job, trigger, at);
     } finally {
       runningHere.remove(job.name());
     }
   }
 
-  private Result runLocked(ScheduledJob job, Trigger trigger) {
+  /** Whether this process is running the job now. */
+  public boolean isRunningHere(String job) {
+    return runningHere.contains(job);
+  }
+
+  /** The last trigger per job seen by this process, by job name. */
+  public java.util.Map<String, LastTrigger> lastTriggers() {
+    return java.util.Map.copyOf(lastTriggers);
+  }
+
+  private void remember(ScheduledJob job, Trigger trigger, Result result, Instant at, String msg) {
+    lastTriggers.put(job.name(), new LastTrigger(trigger, result, at, msg));
+  }
+
+  private Result runLocked(ScheduledJob job, Trigger trigger, Instant at) {
     if (!runs.tryLock(job.name(), owner, clock.instant(), lease)) {
       log.info("{} is already running elsewhere; {} trigger skipped", job.name(), trigger);
+      remember(job, trigger, Result.LOCKED, at, "lease held by another process");
       return Result.LOCKED;
     }
     LeaseGuard guard = new LeaseGuard(job.name());
@@ -98,13 +124,17 @@ public class JobRunner implements AutoCloseable {
         window = job.plan(runs.lastCompletedWindowEnd(job.name()));
       } catch (RuntimeException e) {
         alerts.warn("{} could not work out what is due: {}", job.name(), e.getMessage());
+        remember(job, trigger, Result.FAILED, at, "could not work out what is due: " + describe(e));
         return Result.FAILED;
       }
       if (window.isEmpty()) {
         log.debug("{}: nothing due", job.name());
+        remember(job, trigger, Result.NOTHING_DUE, at, "nothing due");
         return Result.NOTHING_DUE;
       }
-      return execute(job, trigger, window.get());
+      Result result = execute(job, trigger, window.get());
+      remember(job, trigger, result, at, null);
+      return result;
     } finally {
       guard.release();
     }
@@ -147,8 +177,8 @@ public class JobRunner implements AutoCloseable {
     }
   }
 
-  /** This process's lease owner id (for tests). */
-  String owner() {
+  /** This process's lease owner id, as stored in job_lock.locked_by. */
+  public String owner() {
     return owner;
   }
 

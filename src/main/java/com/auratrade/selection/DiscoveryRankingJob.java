@@ -18,6 +18,9 @@ public class DiscoveryRankingJob implements ScheduledJob {
 
   public static final String NAME = "discovery-ranking";
 
+  /** Schedule (IST), used by the @Scheduled trigger and the jobs dashboard (ADR 0080). */
+  public static final String CRON = "${auratrade.jobs.discovery-ranking.cron:0 10 20 * * *}";
+
   private final DiscoveryRankingService rankings;
   private final TradingCalendar calendar;
   private final JobRunRepository runs;
@@ -38,6 +41,21 @@ public class DiscoveryRankingJob implements ScheduledJob {
   @Override
   public String name() {
     return NAME;
+  }
+
+  @Override
+  public String purpose() {
+    return "Scores and ranks every share for each session the EOD job completed, and stores the ranking.";
+  }
+
+  @Override
+  public String cron() {
+    return CRON;
+  }
+
+  @Override
+  public String otherTriggers() {
+    return "and after startup";
   }
 
   @Override
