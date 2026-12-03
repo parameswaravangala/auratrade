@@ -34,6 +34,7 @@ const BRIEF: DecisionBrief = {
       pctOfTradedValue: 2.7,
       large: true,
       decideBy: DEADLINE,
+      status: "PROPOSED",
     },
     {
       orderId: 12,
@@ -51,9 +52,11 @@ const BRIEF: DecisionBrief = {
       pctOfTradedValue: null,
       large: false,
       decideBy: DEADLINE,
+      status: "PROPOSED",
     },
   ],
   totals: {
+    approved: 0,
     buys: 1,
     sells: 1,
     buyValue: 54000,
@@ -117,7 +120,7 @@ describe("Decision Desk (V2)", () => {
     withBrief();
     renderApp("/v2/decision-desk");
 
-    const totals = await screen.findByRole("region", { name: "If you approve every proposal" });
+    const totals = await screen.findByRole("region", { name: "After the next fills" });
     expect(within(totals).getByText("Risk added")).toBeInTheDocument();
     expect(within(totals).getByText("0.47% of equity")).toBeInTheDocument();
     expect(within(totals).getByText("1 → 1")).toBeInTheDocument();
@@ -137,10 +140,26 @@ describe("Decision Desk (V2)", () => {
     expect(screen.getByRole("link", { name: /Decision Desk/ })).toHaveAttribute("href", "/v2/decision-desk");
   });
 
+  it("keeps approved orders waiting to fill in the totals and links shares to the V2 stock page", async () => {
+    const approved = { ...BRIEF.orders[0]!, status: "APPROVED" as const };
+    withBrief({
+      ...BRIEF,
+      orders: [approved, BRIEF.orders[1]!],
+      totals: { ...BRIEF.totals, approved: 1 },
+    });
+    renderApp("/v2/decision-desk");
+    const note = await screen.findByLabelText("What the totals include");
+    expect(note).toHaveTextContent("1 approved order(s) waiting to fill, plus every proposal as if approved");
+    expect(note).toHaveTextContent("Waiting to fill: BUY 120 ACME");
+
+    const acme = await screen.findByRole("listitem", { name: /Proposed BUY 120 ACME/ });
+    expect(within(acme).getByRole("link", { name: "ACME" })).toHaveAttribute("href", "/v2/stocks/ACME");
+  });
+
   it("marks cash going below zero", async () => {
     withBrief({ ...BRIEF, totals: { ...BRIEF.totals, cashAfter: -5000 } });
     renderApp("/v2/decision-desk");
-    const totals = await screen.findByRole("region", { name: "If you approve every proposal" });
+    const totals = await screen.findByRole("region", { name: "After the next fills" });
     expect(within(totals).getByText("-₹5,000")).toHaveClass("dd-down");
   });
 });

@@ -39,7 +39,9 @@ public class DecisionBriefService {
         repo.account(accountId)
             .orElseThrow(() -> new IllegalArgumentException("no account " + accountId));
     List<Position> positions = repo.positions(accountId);
-    List<Order> proposed = repo.orders(accountId, "PROPOSED", 100);
+    // Approved orders have not filled yet, so they still change cash and slots at the next open.
+    List<Order> proposed = new ArrayList<>(repo.orders(accountId, "APPROVED", 100));
+    proposed.addAll(repo.orders(accountId, "PROPOSED", 100));
     String source = provider.name();
     LocalDate asOf = reader.latestDate(source, Interval.DAY).orElse(null);
     Map<Long, DecisionBrief.Market> market = new HashMap<>();

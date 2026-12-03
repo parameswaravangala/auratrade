@@ -90,6 +90,7 @@ const BRIEF: DecisionBrief = {
   equity: 1012345.5,
   orders: [],
   totals: {
+    approved: 0,
     buys: 0,
     sells: 0,
     buyValue: 0,
