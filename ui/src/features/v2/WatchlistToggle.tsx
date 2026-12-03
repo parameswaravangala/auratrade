@@ -1,10 +1,11 @@
 import { Check, Plus } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   useAddToWatchlist,
   usePaperAccounts,
   useRemoveFromWatchlist,
   useWatchlist,
+  useWatchlists,
   type WatchlistSource,
 } from "@/api/queries";
 import type { PaperAccount } from "@/api/schemas";
@@ -16,7 +17,6 @@ import "./watchlist-v2.css";
  */
 export function WatchlistToggle({ symbol, from }: { symbol: string; from: WatchlistSource }) {
   const accounts = usePaperAccounts();
-  const [open, setOpen] = useState(false);
   const active = (accounts.data ?? []).filter((a) => a.active);
 
   if (accounts.isPending)
@@ -42,22 +42,55 @@ export function WatchlistToggle({ symbol, from }: { symbol: string; from: Watchl
     );
   const only = active.length === 1 ? active[0] : undefined;
   if (only) return <SingleToggle account={only} symbol={symbol} from={from} />;
+  return <AccountsMenu accounts={active} symbol={symbol} from={from} />;
+}
+
+function AccountsMenu(props: { accounts: PaperAccount[]; symbol: string; from: WatchlistSource }) {
+  const { accounts, symbol, from } = props;
+  // Open for one share only: when the page shows another share, the menu closes rather than
+  // silently offering the new share's boxes under the same open menu.
+  const [openFor, setOpenFor] = useState<string | null>(null);
+  const open = openFor === symbol;
+  const wrap = useRef<HTMLDivElement>(null);
+  const lists = useWatchlists(accounts.map((a) => a.id));
+  const known = lists.every((l) => l.isSuccess);
+  const holding = lists.filter((l) => l.data?.items.some((i) => i.symbol === symbol)).length;
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (wrap.current && !wrap.current.contains(e.target as Node)) setOpenFor(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenFor(null);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
   return (
-    <div className="wl-menu-wrap">
+    <div className="wl-menu-wrap" ref={wrap}>
       <button
         type="button"
-        className="wl-toggle"
+        className={holding > 0 ? "wl-toggle wl-on" : "wl-toggle"}
         aria-expanded={open}
         aria-haspopup="true"
         onClick={() => {
-          setOpen((o) => !o);
+          setOpenFor(open ? null : symbol);
         }}
       >
-        <Plus size={14} /> Watchlists
+        {holding > 0 ? <Check size={14} /> : <Plus size={14} />}
+        {known && holding > 0
+          ? `On ${String(holding)} of ${String(accounts.length)} watchlists`
+          : "Watchlists"}
       </button>
       {open && (
         <div className="wl-menu" role="group" aria-label={`Watchlists for ${symbol}`}>
-          {active.map((a) => (
+          {accounts.map((a) => (
             <AccountCheckbox key={a.id} account={a} symbol={symbol} from={from} />
           ))}
         </div>
@@ -66,18 +99,30 @@ export function WatchlistToggle({ symbol, from }: { symbol: string; from: Watchl
   );
 }
 
+/**
+ * One account's membership. `listed` is what the box shows: the server's answer, or while a
+ * request runs, the state that request asks for (so the box does not snap back and look ignored).
+ * Undefined while the list is loading or could not be read: then the truth is unknown.
+ */
 function useMembership(account: PaperAccount, symbol: string, from: WatchlistSource) {
   const list = useWatchlist(account.id);
   const add = useAddToWatchlist();
   const remove = useRemoveFromWatchlist();
   const row = list.data?.items.find((i) => i.symbol === symbol);
-  const busy = list.isPending || add.isPending || remove.isPending;
+  const listed: boolean | undefined = add.isPending
+    ? true
+    : remove.isPending
+      ? false
+      : list.isSuccess
+        ? row !== undefined
+        : undefined;
+  const busy = listed === undefined || add.isPending || remove.isPending;
   const error = add.error ?? remove.error ?? list.error;
   const toggle = () => {
     if (row) remove.mutate({ accountId: account.id, instrumentId: row.instrumentId });
     else add.mutate({ accountId: account.id, symbol, from });
   };
-  return { listed: row !== undefined, busy, error, toggle };
+  return { listed, busy, error, toggle };
 }
 
 function SingleToggle(props: { account: PaperAccount; symbol: string; from: WatchlistSource }) {
@@ -88,12 +133,13 @@ function SingleToggle(props: { account: PaperAccount; symbol: string; from: Watc
         type="button"
         className={listed ? "wl-toggle wl-on" : "wl-toggle"}
         disabled={busy}
-        aria-pressed={listed}
+        aria-pressed={listed ?? "mixed"}
+        aria-busy={listed === undefined}
         title={`${props.account.name}'s watchlist`}
         onClick={toggle}
       >
         {listed ? <Check size={14} /> : <Plus size={14} />}
-        {listed ? "On watchlist" : "Add to watchlist"}
+        {listed === undefined ? "Watchlist…" : listed ? "On watchlist" : "Add to watchlist"}
       </button>
       {error && (
         <small className="wl-error" role="alert">
@@ -106,9 +152,14 @@ function SingleToggle(props: { account: PaperAccount; symbol: string; from: Watc
 
 function AccountCheckbox(props: { account: PaperAccount; symbol: string; from: WatchlistSource }) {
   const { listed, busy, error, toggle } = useMembership(props.account, props.symbol, props.from);
+  const box = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    // Unknown is neither ticked nor empty: an empty box would claim the share is not listed.
+    if (box.current) box.current.indeterminate = listed === undefined;
+  }, [listed]);
   return (
     <label className="wl-menu-row">
-      <input type="checkbox" checked={listed} disabled={busy} onChange={toggle} />
+      <input ref={box} type="checkbox" checked={listed ?? false} disabled={busy} onChange={toggle} />
       <span>{props.account.name}</span>
       {error && (
         <small className="wl-error" role="alert">
