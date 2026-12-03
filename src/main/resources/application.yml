@@ -68,7 +68,7 @@ auratrade:
   marketdata:
     upstox:
       stream:
-        # Live feed is opt-in; requires UPSTOX_ACCESS_TOKEN. Subscription universe is supplied by
+        # Live feed is off by default (the dev profile turns it on); requires UPSTOX_ACCESS_TOKEN. Subscription universe is supplied by
         # the application after the NIFTY 500 constituent set has been loaded and validated.
         enabled: false
       recovery:
