@@ -75,18 +75,7 @@ public class AccountSettingsService {
           "write why (1 to 500 characters); it is kept with the version");
     }
     AccountSettings current = AccountSettings.of(a);
-    AccountSettings next =
-        new AccountSettings(
-            e.screen() == null ? current.screen() : e.screen().strip(),
-            e.maxPositions() == null ? current.maxPositions() : e.maxPositions(),
-            e.riskPct() == null ? current.riskPerTrade() : e.riskPct().movePointLeft(2),
-            e.maxPositionPct() == null
-                ? current.maxPosition()
-                : e.maxPositionPct().movePointLeft(2),
-            e.atrMultiple() == null ? current.atrMultiple() : e.atrMultiple(),
-            e.maxHold() == null ? current.maxHoldSessions() : e.maxHold(),
-            e.regime() == null ? current.regimeFilter() : e.regime(),
-            e.slippageBps() == null ? current.slippageBps() : e.slippageBps());
+    AccountSettings next = merge(current, e);
     String problem = next.problem();
     if (problem != null) {
       throw new IllegalArgumentException(problem);
@@ -123,6 +112,19 @@ public class AccountSettingsService {
           .findFirst()
           .orElseThrow();
     });
+  }
+
+  /** {@code current} with the edit's non-null fields; percentages in the edit are percent. */
+  public static AccountSettings merge(AccountSettings current, Edit e) {
+    return new AccountSettings(
+        e.screen() == null ? current.screen() : e.screen().strip(),
+        e.maxPositions() == null ? current.maxPositions() : e.maxPositions(),
+        e.riskPct() == null ? current.riskPerTrade() : e.riskPct().movePointLeft(2),
+        e.maxPositionPct() == null ? current.maxPosition() : e.maxPositionPct().movePointLeft(2),
+        e.atrMultiple() == null ? current.atrMultiple() : e.atrMultiple(),
+        e.maxHold() == null ? current.maxHoldSessions() : e.maxHold(),
+        e.regime() == null ? current.regimeFilter() : e.regime(),
+        e.slippageBps() == null ? current.slippageBps() : e.slippageBps());
   }
 
   public List<AccountSettings.Version> versions(long accountId) {

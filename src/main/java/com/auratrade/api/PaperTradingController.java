@@ -1,6 +1,7 @@
 package com.auratrade.api;
 
 import com.auratrade.paperbroker.AccountAccess;
+import com.auratrade.paperbroker.AccountCloning;
 import com.auratrade.paperbroker.AccountLifecycle;
 import com.auratrade.paperbroker.AccountSettings;
 import com.auratrade.paperbroker.AccountSettingsService;
@@ -49,6 +50,7 @@ class PaperTradingController {
   private final AuditLog auditLog;
   private final AccountLifecycle lifecycle;
   private final AccountSettingsService settingsService;
+  private final AccountCloning cloning;
 
   PaperTradingController(
       PaperTradingService paper,
@@ -60,7 +62,9 @@ class PaperTradingController {
       AutonomySwitches switches,
       AuditLog auditLog,
       AccountLifecycle lifecycle,
-      AccountSettingsService settingsService) {
+      AccountSettingsService settingsService,
+      AccountCloning cloning) {
+    this.cloning = cloning;
     this.settingsService = settingsService;
     this.auditLog = auditLog;
     this.lifecycle = lifecycle;
@@ -274,6 +278,17 @@ class PaperTradingController {
       @PathVariable long id, @RequestBody AccountSettingsService.Edit body) {
     access.require(id, AccountAccess.Action.EDIT);
     return settingsService.edit(id, body, CurrentUser.username());
+  }
+
+  /**
+   * Owner only: a new account from this one's current settings with some changed, for a
+   * side-by-side comparison (ADR 0079 slice 6).
+   */
+  @PostMapping("/accounts/{id}/clone")
+  @ResponseStatus(HttpStatus.CREATED)
+  Account cloneAccount(@PathVariable long id, @RequestBody AccountCloning.Request body) {
+    access.require(id, AccountAccess.Action.VIEW);
+    return cloning.cloneAccount(id, body, CurrentUser.username());
   }
 
   record SetStatus(String status, String note) {}

@@ -28,6 +28,7 @@ const account: OwnerAccountRow = {
   autonomous: false,
   holderUserId: null,
   holderUsername: null,
+  clonedFrom: null,
 };
 const asha: OwnerUser = {
   id: 7,
@@ -186,6 +187,57 @@ describe("Account lifecycle (ADR 0079 slice 4)", () => {
     await user.click(screen.getByRole("button", { name: "Confirm closing auto-swing" }));
     await waitFor(() => {
       expect(posts).toContainEqual({ url: "status 2", body: { status: "CLOSING" } });
+    });
+  });
+});
+
+describe("Clone and shadow accounts (ADR 0079 slice 6)", () => {
+  it("clones an account with changes and lists shadow accounts read-only", async () => {
+    const posts = backend();
+    server.use(
+      http.get("*/api/v1/owner/accounts", () =>
+        HttpResponse.json({
+          master: { enabled: false, changedAt: "2026-12-03T10:00:00Z", changedBy: "owner", note: null },
+          accounts: [account],
+          shadowAccounts: [
+            {
+              id: 9,
+              name: "shadow-rs",
+              strategyId: "relative-strength",
+              strategyVersion: "2.0.0",
+              startedOn: "2026-12-04",
+              active: true,
+              initialCapital: 1_000_000,
+              equity: 1_010_000,
+              equitySession: "2026-12-04",
+              returnPct: 1,
+              trades: 2,
+              drift: 0,
+              hypothesis: "synthetic",
+            },
+          ],
+        }),
+      ),
+      http.post("*/api/v1/paper/accounts/:id/clone", async ({ request, params }) => {
+        posts.push({ url: `clone ${String(params.id)}`, body: await request.json() });
+        return HttpResponse.json({}, { status: 500 });
+      }),
+    );
+    renderApp("/v2/accounts");
+    const user = userEvent.setup();
+
+    const shadows = await screen.findByRole("table", { name: "Shadow accounts" });
+    expect(within(shadows).getByText("shadow-rs")).toBeInTheDocument();
+    expect(within(shadows).queryByRole("button")).not.toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("New account name"), "auto-swing-short");
+    await user.type(screen.getByLabelText("Clone holding limit"), "60");
+    await user.click(screen.getByRole("button", { name: "Open clone" }));
+    await waitFor(() => {
+      expect(posts).toContainEqual({
+        url: "clone 2",
+        body: { name: "auto-swing-short", changes: { maxHold: 60 } },
+      });
     });
   });
 });

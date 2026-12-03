@@ -688,4 +688,40 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("unknown screen");
   }
+
+  // ---- clone with changes (ADR 0079 slice 6)
+
+  @Test
+  void aCloneStartsFromTheSourceSettingsWithItsChangesAndIsLinked() {
+    var paper = at(ist(d, 19, 0));
+    var source = account(paper);
+    var cloning =
+        new AccountCloning(
+            repo, paper, new com.auratrade.platform.audit.AuditLog(jdbc, Clock.systemUTC()), jdbc);
+
+    var copy =
+        cloning.cloneAccount(
+            source.id(),
+            new AccountCloning.Request("test-short-hold", null, null, d, maxHold(60, null)),
+            "owner");
+
+    assertThat(copy.id()).isNotEqualTo(source.id());
+    assertThat(copy.maxHoldSessions()).isEqualTo(60);
+    assertThat(copy.screen()).isEqualTo(source.screen());
+    assertThat(copy.initialCapital()).isEqualByComparingTo(source.initialCapital());
+    assertThat(copy.goLiveCriteria()).isEqualTo(source.goLiveCriteria());
+    assertThat(copy.status()).isEqualTo("ACTIVE");
+    assertThat(repo.clonedFrom()).containsEntry(copy.id(), source.id());
+    assertThat(repo.settingsVersions(copy.id()))
+        .singleElement()
+        .satisfies(v -> assertThat(v.settings().maxHoldSessions()).isEqualTo(60));
+    assertThat(repo.account(source.id()).orElseThrow().maxHoldSessions()).isEqualTo(120);
+    assertThatThrownBy(() ->
+            cloning.cloneAccount(
+                source.id(),
+                new AccountCloning.Request("TEST-short-hold", null, null, d, null),
+                "owner"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("exists");
+  }
 }

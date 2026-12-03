@@ -123,3 +123,12 @@ The session is kept in `~/.auratrade/cookies.txt`. Set `AURATRADE_API` for anoth
 - A trading-settings change restarts the go-live clock (12 months and 50 trades count from the new
   version's first session). Results per version appear under Go-live once there are two versions.
 - A closed account's settings are read-only. Every change is in the audit log.
+
+## Clone with changes and shadow accounts (slice 6)
+
+- **Clone:** Accounts screen, Clone with changes: pick the source, a new name and only the settings
+  to change (holding limit, stop, risk). The clone starts on the latest session with the source's
+  capital and written go-live criteria, its own cash and history, no holder and autonomy off. Owner
+  only. The Paper accounts table shows "cloned from" under its name.
+- **Shadow accounts** (ADR 0074) are listed read-only under Shadow accounts. Create or stop them
+  with the `/dev/shadow/accounts` endpoints as before.

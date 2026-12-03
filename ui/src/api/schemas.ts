@@ -1470,13 +1470,33 @@ export const OwnerAccountRow = z.object({
   // ADR 0079: who holds the account; null means the platform (owners).
   holderUserId: z.number().int().nullable(),
   holderUsername: z.string().nullable(),
+  clonedFrom: z.number().int().nullable().default(null),
 });
 export type OwnerAccountRow = z.infer<typeof OwnerAccountRow>;
 
 /** com.auratrade.api.OwnerConsoleController.Console */
+/** com.auratrade.api.OwnerConsoleController.ShadowRow: read-only research accounts (ADR 0074). */
+export const ShadowRow = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  strategyId: z.string(),
+  strategyVersion: z.string(),
+  startedOn: z.string(),
+  active: z.boolean(),
+  initialCapital: z.number(),
+  equity: z.number(),
+  equitySession: z.string().nullable(),
+  returnPct: z.number(),
+  trades: z.number().int(),
+  drift: z.number().int(),
+  hypothesis: z.string().nullable(),
+});
+export type ShadowRow = z.infer<typeof ShadowRow>;
+
 export const OwnerConsole = z.object({
   master: AutonomySwitch,
   accounts: z.array(OwnerAccountRow),
+  shadowAccounts: z.array(ShadowRow).default([]),
 });
 export type OwnerConsole = z.infer<typeof OwnerConsole>;
 
