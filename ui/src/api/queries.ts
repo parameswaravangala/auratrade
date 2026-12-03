@@ -17,6 +17,7 @@ import {
   StockOverview,
   DiscoveryView,
   IngestionResult,
+  BackfillStatuses,
   JobRuns,
   JobTriggered,
   LlmResult,
@@ -53,6 +54,7 @@ export type JobName = (typeof JOBS)[number];
 export const keys = {
   health: ["health"] as const,
   runs: ["jobs", "runs"] as const,
+  backfills: ["marketdata", "backfills"] as const,
   series: ["instruments", "series"] as const,
   spend: ["llm", "spend"] as const,
   resolve: (name: string) => ["resolve", name] as const,
@@ -86,6 +88,16 @@ export function useJobRuns(limit = 50) {
     queryKey: keys.runs,
     queryFn: ({ signal }) => getJson(`/dev/jobs/runs?limit=${limit}`, JobRuns, { signal }),
     refetchInterval: (q) => (q.state.data?.some((r) => r.status === "RUNNING") ? 5_000 : 30_000),
+  });
+}
+
+/** Backfill requests, newest first (the server caps the list at 100). Refreshed every 30 s. */
+export function useBackfills(limit = 100) {
+  return useQuery({
+    queryKey: keys.backfills,
+    queryFn: ({ signal }) =>
+      getJson(`/dev/marketdata/backfills?limit=${limit}`, BackfillStatuses, { signal }),
+    refetchInterval: 30_000,
   });
 }
 
