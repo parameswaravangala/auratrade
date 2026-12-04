@@ -1,7 +1,8 @@
 # Multi-Strategy Intelligence Engine: repository findings and design proposal
 
-- Status: **Proposal for review** (Issue #155). Documentation only. Nothing here is implemented,
-  approved or scheduled until the product owner decides the questions in section 10.
+- Status: **Proposal for review** (Issue #155). Documentation only. The owner answered the
+  section 10 questions on 2026-12-04; they are recorded in `docs/adr/0086-multi-strategy-intelligence.md`.
+  Where the owner chose differently from a recommendation here (Q5, Q6, Q12), ADR 0086 wins.
 - Date: 2026-12-04 (revisions 2 and 3 the same day, after two ChatGPT reviews on PR #156; see section 11)
 - Author: Claude (architect role, per `CLAUDE.md`), for review by ChatGPT and decision by the owner
 - Related: ADR 0005, 0020, 0023, 0024, 0038, 0042, 0044, 0045, 0047, 0048, 0049, 0051, 0053, 0054,
@@ -334,7 +335,9 @@ allocation SELECTED
 ```
 
 This uses the existing statuses (V9) and the existing approve-with-edits rules (V10). The only
-schema additions are the link columns. No proposal is created from a PARTIAL or FAILED_CLOSED run.
+schema additions are the link columns. No proposal is created from a FAILED_CLOSED run. A PARTIAL
+run may create proposals (owner decision Q6, ADR 0086); each carries the run's coverage and a
+`PARTIAL_RUN` warning, and paper autonomy does not auto-approve it (proposed safeguard).
 
 **Invariant: PROPOSED is not executable.** Verified in today's code: the fill step reads only
 APPROVED orders for the session (`PaperTradingService`, step 2, `repo.ordersToFill(accountId, d,
@@ -780,7 +783,7 @@ approved strategy, so no consensus score").
 | Strategy id missing from registry, parameters invalid, hash mismatch | Run FAILED_CLOSED for that strategy; others continue; job PARTIAL; alert to owner |
 | Calendar does not cover the session | No run (`TradingCalendar` throws, as today) |
 | EOD not completed for the session | Not owed yet; job waits (as ADR 0071, 0083) |
-| Coverage below threshold (proposal: 90%, as the EOD job) | Run PARTIAL; recommendations carry a warning; no proposals from a PARTIAL run (Q6) |
+| Coverage below threshold (proposal: 90%, as the EOD job) | Run PARTIAL; recommendations carry a warning; proposals allowed with a `PARTIAL_RUN` warning and never auto-approved (Q6, ADR 0086) |
 | Regime unknown or stale | Per strategy `RegimePolicy`; default BLOCK |
 | Required data source missing (sector, fundamentals) | Conditions UNKNOWN, never PASS (existing evaluator rule) |
 | Recommendation older than its validity | EXPIRED at next run or session end; STALE when inputs stopped updating |
@@ -851,6 +854,10 @@ slice 10 creates a paper order.
 | F12 | Second binding on a `SINGLE_STRATEGY` account; switching to `MULTI_STRATEGY` while a member is not APPROVED or the combination has no forward evidence | Refused by the database (binding) and by the settings service (mode), with the reason | `AccountBindingIT` |
 
 ## 10. Open questions and decisions for the product owner
+
+Answered by the owner on 2026-12-04; see ADR 0086 for the decisions. The recommendations below
+are kept as written for the record. The owner chose differently on Q5 (build swing and intraday
+together), Q6 (PARTIAL runs may propose, with a warning) and Q12 (review after slice 6).
 
 | # | Question | Options | My recommendation |
 |---|---|---|---|
