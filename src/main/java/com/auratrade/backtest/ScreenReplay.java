@@ -132,9 +132,29 @@ final class ScreenReplay {
    */
   static List<PortfolioSimulator.Signal> signals(
       Series share, Series benchmark, Screen screen, Set<LocalDate> dates, Guard guard) {
+    return ranked(share, benchmark, screen, dates, guard, (d, h) -> {}, h -> true).stream()
+        .map(Ranked::signal)
+        .toList();
+  }
+
+  /** A signal with the hit it came from, for a day-level selection (see RankedSource). */
+  record Ranked(PortfolioSimulator.Signal signal, Screen.Hit hit) {}
+
+  /**
+   * Like {@link #signals}, but every hit is first shown to {@code observe}, and only hits that pass
+   * {@code keep} become signals (features are captured only for those).
+   */
+  static List<Ranked> ranked(
+      Series share,
+      Series benchmark,
+      Screen screen,
+      Set<LocalDate> dates,
+      Guard guard,
+      java.util.function.BiConsumer<LocalDate, Screen.Hit> observe,
+      java.util.function.Predicate<Screen.Hit> keep) {
     List<Candle> c = share.candles();
     Map<LocalDate, Integer> benchIndex = indexByDate(benchmark.candles());
-    List<PortfolioSimulator.Signal> out = new ArrayList<>();
+    List<Ranked> out = new ArrayList<>();
     int need = screen.lookback();
     for (int i = need - 1; i < c.size(); i++) {
       LocalDate date = c.get(i).tradingDate();
@@ -153,19 +173,25 @@ final class ScreenReplay {
         }
         benchWindow = Optional.of(slice(benchmark, b + 1 - need, b + 1));
       }
-      int signalIndex = i;
-      screen
-          .evaluate(window, new Screen.Context(date, benchWindow))
-          .ifPresent(h ->
-              out.add(
-                  new PortfolioSimulator.Signal(
-                      date,
-                      share.instrumentId(),
-                      share.symbol(),
-                      h.score(),
-                      screen.name(),
-                      SignalFeatures.capture(
-                          share, signalIndex, benchmark, benchIndex.get(date), h.score()))));
+      Optional<Screen.Hit> hit = screen.evaluate(window, new Screen.Context(date, benchWindow));
+      if (hit.isEmpty()) {
+        continue;
+      }
+      Screen.Hit h = hit.get();
+      observe.accept(date, h);
+      if (!keep.test(h)) {
+        continue;
+      }
+      out.add(
+          new Ranked(
+              new PortfolioSimulator.Signal(
+                  date,
+                  share.instrumentId(),
+                  share.symbol(),
+                  h.score(),
+                  screen.name(),
+                  SignalFeatures.capture(share, i, benchmark, benchIndex.get(date), h.score())),
+              h));
     }
     return out;
   }

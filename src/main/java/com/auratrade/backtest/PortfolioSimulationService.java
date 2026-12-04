@@ -86,16 +86,37 @@ public class PortfolioSimulationService {
   private final MarketDataProvider provider;
   private final ScreenerService screener;
   private final TradingCalendar calendar;
+  private final Map<String, java.util.function.Supplier<RankedSource>> ranked;
 
   PortfolioSimulationService(
       CandleSeriesReader reader,
       MarketDataProvider provider,
       ScreenerService screener,
       TradingCalendar calendar) {
+    this(reader, provider, screener, calendar, Map.of());
+  }
+
+  /**
+   * @param ranked entry sources by name besides the screens, such as the Radar (ADR 0083); a fresh
+   *     instance per run
+   */
+  PortfolioSimulationService(
+      CandleSeriesReader reader,
+      MarketDataProvider provider,
+      ScreenerService screener,
+      TradingCalendar calendar,
+      Map<String, java.util.function.Supplier<RankedSource>> ranked) {
     this.reader = reader;
     this.provider = provider;
     this.screener = screener;
     this.calendar = calendar;
+    this.ranked = Map.copyOf(ranked);
+  }
+
+  /** Names a simulation accepts: the screens and the ranked sources. */
+  public boolean knows(String name) {
+    return ranked.containsKey(name)
+        || screener.definitions().stream().anyMatch(s -> s.name().equals(name));
   }
 
   /**
@@ -154,18 +175,69 @@ public class PortfolioSimulationService {
     return prepare(screenName, from, requestedTo, keepPerDay, null);
   }
 
+  /** One kept replay of a ranked source; see {@link #prepare}. */
+  private record Kept(String screen, LocalDate from, LocalDate to, int keep, Prepared prepared) {}
+
+  private final java.util.concurrent.atomic.AtomicReference<Kept> keptRanked =
+      new java.util.concurrent.atomic.AtomicReference<>();
+
   public Prepared prepare(
       String screenName,
       LocalDate from,
       LocalDate requestedTo,
       int keepPerDay,
       ExecutionJobService.Reporter progress) {
+    if (!ranked.containsKey(screenName)) {
+      return prepareFresh(screenName, from, requestedTo, keepPerDay, progress);
+    }
+    // A ranked source scores every share on every date, which is slow (about an hour for the
+    // Radar). A session's signals depend only on history up to that session, so the last replay is
+    // kept and a later run over a sub-period starting later reuses it.
+    Kept k = keptRanked.get();
+    if (k != null
+        && k.screen().equals(screenName)
+        && k.keep() == keepPerDay
+        && k.to().equals(requestedTo)
+        && !from.isBefore(k.from())) {
+      if (progress != null) {
+        progress.stage("prepare", "Reuse the replay of " + k.from() + " to " + k.to(), 1, 1);
+        progress.progress(1, 1, "Reused the kept replay");
+      }
+      Prepared p = k.prepared();
+      Map<LocalDate, List<Signal>> signals = new TreeMap<>();
+      p.signalsByDate()
+          .forEach((d, list) -> {
+            if (!d.isBefore(from)) signals.put(d, list);
+          });
+      return new Prepared(
+          p.screen(),
+          p.sessions().stream().filter(d -> !d.isBefore(from)).toList(),
+          p.prices(),
+          signals,
+          p.benchmark(),
+          p.candidateShares());
+    }
+    Prepared p = prepareFresh(screenName, from, requestedTo, keepPerDay, progress);
+    keptRanked.set(new Kept(screenName, from, requestedTo, keepPerDay, p));
+    return p;
+  }
+
+  private Prepared prepareFresh(
+      String screenName,
+      LocalDate from,
+      LocalDate requestedTo,
+      int keepPerDay,
+      ExecutionJobService.Reporter progress) {
     if (progress != null) progress.stage("prepare", "Prepare historical data", 1, 1);
+    RankedSource source0 = ranked.containsKey(screenName) ? ranked.get(screenName).get() : null;
     Screen screen =
-        screener.definitions().stream()
-            .filter(s -> s.name().equals(screenName))
-            .findFirst()
-            .orElseThrow(() -> new IllegalArgumentException("unknown screen '" + screenName + "'"));
+        source0 != null
+            ? source0.screen()
+            : screener.definitions().stream()
+                .filter(s -> s.name().equals(screenName))
+                .findFirst()
+                .orElseThrow(
+                    () -> new IllegalArgumentException("unknown screen '" + screenName + "'"));
     String source = provider.name();
     LocalDate latest =
         reader
@@ -186,27 +258,60 @@ public class PortfolioSimulationService {
     }
 
     // Pass 1: signals, keeping the best few per day.
-    List<Signal> all = Collections.synchronizedList(new ArrayList<>());
-    parallelOverShares(
-        source,
-        latest,
-        share -> all.addAll(ScreenReplay.signals(share, bench, screen, dates, screener::guard)),
-        progress);
-    if (progress != null) progress.checkCancelled();
     int keep = keepPerDay;
     Map<LocalDate, List<Signal>> byDate = new TreeMap<>();
-    all.stream()
-        .collect(Collectors.groupingBy(Signal::date))
-        .forEach((d, list) ->
+    if (source0 == null) {
+      List<Signal> all = Collections.synchronizedList(new ArrayList<>());
+      parallelOverShares(
+          source,
+          latest,
+          share -> all.addAll(ScreenReplay.signals(share, bench, screen, dates, screener::guard)),
+          progress);
+      if (progress != null) progress.checkCancelled();
+      all.stream()
+          .collect(Collectors.groupingBy(Signal::date))
+          .forEach((d, list) ->
+              byDate.put(
+                  d,
+                  list.stream()
+                      .sorted(
+                          Comparator.comparing(Signal::score)
+                              .reversed()
+                              .thenComparing(Signal::symbol))
+                      .limit(keep)
+                      .toList()));
+    } else {
+      // A ranked source sees every share's hit first; the day's list is decided afterwards.
+      List<ScreenReplay.Ranked> all = Collections.synchronizedList(new ArrayList<>());
+      parallelOverShares(
+          source,
+          latest,
+          share ->
+              all.addAll(
+                  ScreenReplay.ranked(
+                      share,
+                      bench,
+                      screen,
+                      dates,
+                      screener::guard,
+                      source0::observe,
+                      source0::candidate)),
+          progress);
+      if (progress != null) progress.checkCancelled();
+      all.stream()
+          .collect(Collectors.groupingBy(r -> r.signal().date()))
+          .forEach((d, list) -> {
+            Map<Screen.Hit, Signal> signalOf = new java.util.IdentityHashMap<>();
+            list.forEach(r -> signalOf.put(r.hit(), r.signal()));
             byDate.put(
                 d,
-                list.stream()
-                    .sorted(
-                        Comparator.comparing(Signal::score)
-                            .reversed()
-                            .thenComparing(Signal::symbol))
-                    .limit(keep)
-                    .toList()));
+                source0
+                    .select(d, list.stream().map(ScreenReplay.Ranked::hit).toList(), keep)
+                    .stream()
+                    .map(signalOf::get)
+                    .toList());
+          });
+    }
     Set<Long> candidates =
         byDate.values().stream()
             .flatMap(List::stream)
