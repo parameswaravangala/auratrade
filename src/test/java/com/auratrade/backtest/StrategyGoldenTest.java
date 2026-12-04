@@ -43,8 +43,10 @@ import org.junit.jupiter.api.Test;
  * diagnostic text record, line by line, with {@code src/test/resources/golden/strategy-golden.txt}:
  *
  * <ol>
- *   <li>every strategy's evaluation (status, score, every condition with value and threshold,
- *       explanation, trade plan) on sampled sessions, through {@link StrategyEvaluator};
+ *   <li>every strategy's evaluation on sampled sessions, through {@link StrategyEvaluator}: status,
+ *       score, the required conditions that blocked it, every condition with its id, whether it is
+ *       required, outcome, measured value, threshold and description, the trade plan and the
+ *       explanation;
  *   <li>the selection ranking through {@link Selection#rank}, with no strategy approved (the real
  *       configuration today) and with all approved (to exercise ordering and the shortlist);
  *   <li>the gate path for every grid setting: signals ({@link StrategyReplay}, the gate's top-15
@@ -284,20 +286,26 @@ class StrategyGoldenTest {
   }
 
   /**
-   * One evaluation: status, score, every condition's outcome and measured value, the plan and the
-   * explanation. Condition descriptions and thresholds are fixed per version and left out.
+   * One evaluation: status, score, the required-condition blockers, then every condition in full
+   * (id, required, outcome, measured value, threshold, description), the plan and the explanation.
+   * Fields are separated by {@code |} so free text cannot be confused with structure.
    */
   static String evalLine(StrategyEvaluation e) {
     StringBuilder b = new StringBuilder("eval ");
     b.append(e.strategyRef()).append(' ').append(e.symbol()).append(' ').append(e.asOf());
-    b.append(' ').append(e.status()).append(" score=").append(e.score()).append(" conds=[");
+    b.append(' ').append(e.status()).append(" score=").append(e.score());
+    b.append(" blockers=").append(e.blockers().stream().map(c -> c.id()).toList());
+    b.append(" conds=[");
     for (int i = 0; i < e.conditions().size(); i++) {
       var c = e.conditions().get(i);
       if (i > 0) {
         b.append(", ");
       }
-      b.append(c.id()).append(':').append(c.outcome()).append(':');
-      b.append(c.value().map(BigDecimal::toPlainString).orElse("-"));
+      b.append(c.id()).append("{required=").append(c.required());
+      b.append("|outcome=").append(c.outcome());
+      b.append("|value=").append(c.value().map(BigDecimal::toPlainString).orElse("-"));
+      b.append("|threshold=").append(c.threshold());
+      b.append("|description=").append(c.description()).append('}');
     }
     b.append("] plan=").append(e.plan().map(Object::toString).orElse("-"));
     b.append(" why=").append(e.explanation());
