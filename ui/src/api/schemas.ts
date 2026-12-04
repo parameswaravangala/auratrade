@@ -1681,3 +1681,15 @@ export const OperationsOverview = z.object({
   notes: z.array(z.string()),
 });
 export type OperationsOverview = z.infer<typeof OperationsOverview>;
+
+/** com.auratrade.operations.OpsCopilot.Answer (POST /api/v1/operations/explain and /ask, ADR 0082) */
+export const OpsAnswer = z.object({
+  subject: z.string().nullable(),
+  answer: z.string(),
+  facts: z.array(z.string()),
+  unverifiedNumbers: z.array(z.string()),
+  model: z.string().nullable(),
+  tier: z.string().nullable(),
+  generatedAt: z.string(),
+});
+export type OpsAnswer = z.infer<typeof OpsAnswer>;

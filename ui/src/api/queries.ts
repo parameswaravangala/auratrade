@@ -62,6 +62,7 @@ import {
   WatchlistRow,
   JobsDashboard,
   OperationsOverview,
+  OpsAnswer,
   JobStarted,
   ExecutionCancelRequested,
 } from "./schemas";
@@ -868,5 +869,29 @@ export function useCancelExecution() {
         method: "POST",
       }),
     onSettled: () => qc.invalidateQueries({ queryKey: jobsDashboardKey }),
+  });
+}
+
+/** "Explain" on a job: the model reads a fact sheet built in Java; text only (ADR 0082). */
+export function useOpsExplain() {
+  return useMutation({
+    mutationFn: (job: string) =>
+      getJson("/api/v1/operations/explain", OpsAnswer, {
+        method: "POST",
+        body: JSON.stringify({ job }),
+        contentType: "application/json",
+      }),
+  });
+}
+
+/** The ops copilot: answers about operations from the same kind of fact sheet; text only. */
+export function useOpsAsk() {
+  return useMutation({
+    mutationFn: (question: string) =>
+      getJson("/api/v1/operations/ask", OpsAnswer, {
+        method: "POST",
+        body: JSON.stringify({ question }),
+        contentType: "application/json",
+      }),
   });
 }

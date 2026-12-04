@@ -595,3 +595,92 @@
 .oc-step .oc-tag {
   margin-top: auto;
 }
+
+/* Explain and the ops copilot */
+.oc-span-all {
+  grid-column: 1 / -1;
+}
+.oc-btn-quiet {
+  border-color: var(--oc-rule-2);
+  background: transparent;
+  color: var(--oc-text);
+}
+.oc-link {
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--oc-accent);
+  font-family: var(--oc-mono);
+  font-size: 11px;
+  cursor: pointer;
+  text-align: left;
+}
+.oc-link:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.oc-answer {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--oc-rule);
+  border-left: 2px solid var(--oc-accent);
+  background: var(--oc-panel-2);
+}
+.oc-answer-text {
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+.oc-answer-warn {
+  margin-top: 8px;
+  color: var(--oc-warn);
+  font-family: var(--oc-mono);
+  font-size: 11.5px;
+}
+.oc-answer-facts {
+  margin-top: 8px;
+  color: var(--oc-muted);
+  font-size: 12px;
+}
+.oc-answer-facts summary {
+  cursor: pointer;
+  font-family: var(--oc-mono);
+  font-size: 11px;
+}
+.oc-answer-facts ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-family: var(--oc-mono);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.oc-copilot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.oc-ask {
+  display: flex;
+  gap: 8px;
+}
+.oc-input {
+  flex: 1;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--oc-rule-2);
+  border-radius: 2px;
+  background: #0c1015;
+  color: var(--oc-text);
+  font-size: 13px;
+}
+.oc-input:focus {
+  outline: 1px solid var(--oc-accent);
+}
+.oc-small {
+  margin: 0;
+  font-size: 11.5px;
+}
+.oc-copilot .oc-filters {
+  flex-wrap: wrap;
+  margin-bottom: 0;
+}

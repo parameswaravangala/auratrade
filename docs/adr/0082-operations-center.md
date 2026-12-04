@@ -46,5 +46,21 @@ Upstox calls per minute (the rate limiter has no counter yet).
 
 - The page polls every 30 s, or 10 s while something runs; each poll runs the jobs dashboard
   queries plus one `select 1` and at most one Ollama call per 30 s.
-- The next slice adds "Explain" on a failure and an ops copilot through `LlmGateway`, from a fact
-  sheet built in Java, read-only and with unverified numbers flagged as in ADR 0073.
+- The second slice (below) adds "Explain" on a job and an ops copilot.
+
+## Second slice: Explain and the ops copilot (2026-12-04)
+
+9. `POST /api/v1/operations/explain {job}` and `POST /api/v1/operations/ask {question}` (dev
+   profile, JSON only so a plain web form cannot spend budget). `operations.OpsCopilot` builds a
+   fact sheet in Java (Explain: the job's status, schedule, owed window, lock, typical duration,
+   its place in the chain and the job before it, its last 8 runs with details, its alerts and the
+   other non-OK checks; Ask: the whole overview and the 15 latest events), plus fixed pointers to
+   the runbooks and dev endpoints. The model is `ADHOC_CHAT` at temperature 0 through
+   `LlmGateway`; budget and tier rules apply as for every agent.
+10. **Grounding** as in ADR 0073: numbers in the reply that the facts lack are returned as
+    `unverifiedNumbers` and shown as a warning; the facts the model was given are shown under the
+    answer. The number check moved to `llmgateway.NumberGrounding` so both copilots share it.
+11. **Read-only.** Run details and errors can hold outside text, so the prompt treats the facts as
+    data, and the answer is text on the page. Nothing in it can start, stop or change a job; the
+    only controls stay the person's own buttons.
+12. Explain runs only on click (the inspector, or an alert about a chain job), never on poll.

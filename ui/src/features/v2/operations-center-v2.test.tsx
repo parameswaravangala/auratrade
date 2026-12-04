@@ -157,6 +157,65 @@ describe("Operations Center", () => {
     });
   });
 
+  it("explains a job from an alert and flags numbers the facts lack", async () => {
+    backend();
+    const asked: unknown[] = [];
+    server.use(
+      http.post("*/api/v1/operations/explain", async ({ request }) => {
+        asked.push(await request.json());
+        return HttpResponse.json({
+          subject: "eod-candles",
+          answer: "What happened: run failed. Likely cause: benchmark SAMPLE has no candle. Retry in 45 min.",
+          facts: ["Job eod-candles: loads bars", "Run #41: FAILED"],
+          unverifiedNumbers: ["45"],
+          model: "synthetic-model",
+          tier: "LOCAL",
+          generatedAt: "2026-12-03T17:31:00Z",
+        });
+      }),
+    );
+    renderApp("/v2/operations");
+    const user = userEvent.setup();
+
+    const alerts = await screen.findByRole("region", { name: "Alerts" });
+    await user.click(within(alerts).getByRole("button", { name: "Explain eod-candles" }));
+
+    const answer = await screen.findByRole("region", { name: "Explanation of eod-candles" });
+    expect(asked).toEqual([{ job: "eod-candles" }]);
+    expect(within(answer).getByText(/Likely cause/)).toBeInTheDocument();
+    expect(within(answer).getByRole("note")).toHaveTextContent("45");
+    expect(within(answer).getByText(/Facts given to the model \(2\)/)).toBeInTheDocument();
+  });
+
+  it("asks the ops copilot a suggested question", async () => {
+    backend();
+    const asked: unknown[] = [];
+    server.use(
+      http.post("*/api/v1/operations/ask", async ({ request }) => {
+        asked.push(await request.json());
+        return HttpResponse.json({
+          subject: null,
+          answer: "eod-candles failed at 19:30 IST.",
+          facts: ["Alert FAIL: eod-candles failed"],
+          unverifiedNumbers: [],
+          model: "synthetic-model",
+          tier: "LOCAL",
+          generatedAt: "2026-12-03T17:31:00Z",
+        });
+      }),
+    );
+    renderApp("/v2/operations");
+    const user = userEvent.setup();
+
+    const panel = await screen.findByRole("region", { name: "Ops copilot" });
+    await user.click(within(panel).getByRole("button", { name: "What failed today, and why?" }));
+
+    const answer = await within(panel).findByRole("region", { name: "Copilot answer" });
+    expect(asked).toEqual([{ question: "What failed today, and why?" }]);
+    expect(within(answer).getByText("eod-candles failed at 19:30 IST.")).toBeInTheDocument();
+    expect(within(answer).queryByRole("note")).not.toBeInTheDocument();
+  });
+
   it("is in the V2 navigation", async () => {
     backend();
     renderApp("/v2/operations");

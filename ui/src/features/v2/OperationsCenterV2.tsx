@@ -1,7 +1,8 @@
-import { useState } from "react";
-import { useOperationsOverview, useRunJobNow } from "@/api/queries";
+import { useRef, useState } from "react";
+import { useOperationsOverview, useOpsExplain, useRunJobNow } from "@/api/queries";
 import type { OperationsOverview, OpsLevel } from "@/api/schemas";
 import { duration, fmt, istWhen, relative } from "./jobs-format";
+import { AnswerView, OpsCopilotPanel } from "./OpsCopilotPanel";
 import "./operations-center-v2.css";
 
 type Overview = OperationsOverview;
@@ -143,8 +144,9 @@ function Pipeline({
 }
 
 /** Facts about one pipeline step, from the backend, with its Run now control. */
-function Inspector({ step }: { step: Step }) {
+function Inspector({ step, explain }: { step: Step; explain: ReturnType<typeof useOpsExplain> }) {
   const run = useRunJobNow();
+  const mine = explain.variables === step.job;
   return (
     <div className="oc-inspector" role="region" aria-label={`Inspector ${step.job}`}>
       <dl className="oc-facts">
@@ -186,9 +188,27 @@ function Inspector({ step }: { step: Step }) {
         >
           {run.isPending ? "Starting…" : `Run ${step.job} now`}
         </button>
+        <button
+          type="button"
+          className="oc-btn oc-btn-quiet"
+          disabled={explain.isPending}
+          onClick={() => {
+            explain.mutate(step.job);
+          }}
+        >
+          {explain.isPending && mine ? "Explaining…" : `Explain ${step.job}`}
+        </button>
         {run.isSuccess && <span className="oc-muted">Started; refreshing.</span>}
         {run.isError && <span className="oc-text-fail">{run.error.message}</span>}
       </div>
+      {mine && explain.isError && (
+        <p className="oc-text-fail oc-span-all">Explain failed: {explain.error.message}</p>
+      )}
+      {mine && explain.data && (
+        <div className="oc-span-all">
+          <AnswerView a={explain.data} label={`Explanation of ${step.job}`} />
+        </div>
+      )}
     </div>
   );
 }
@@ -224,6 +244,13 @@ export function OperationsCenterV2() {
   const q = useOperationsOverview();
   const [selected, setSelected] = useState<string | null>(null);
   const [alertFilter, setAlertFilter] = useState<(typeof ALERT_FILTERS)[number]>("ALL");
+  const explain = useOpsExplain();
+  const pipelineRef = useRef<HTMLDivElement>(null);
+  const explainJob = (job: string) => {
+    setSelected(job);
+    explain.mutate(job);
+    pipelineRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
   const o = q.data;
   const autoPick = o?.pipeline.find((s) => s.level === "FAIL")?.job ?? o?.pipeline[0]?.job ?? null;
   const step = o?.pipeline.find((s) => s.job === (selected ?? autoPick));
@@ -257,8 +284,10 @@ export function OperationsCenterV2() {
             meta={`Each step waits for the one before · session ${o.day} · times IST`}
             className="oc-span-12"
           >
-            <Pipeline steps={o.pipeline} selected={step?.job ?? null} onSelect={setSelected} />
-            {step && <Inspector step={step} />}
+            <div ref={pipelineRef}>
+              <Pipeline steps={o.pipeline} selected={step?.job ?? null} onSelect={setSelected} />
+              {step && <Inspector step={step} explain={explain} />}
+            </div>
           </Panel>
 
           <Panel title="Active jobs" meta={`${o.counts.runningNow} running`} className="oc-span-5">
@@ -346,6 +375,18 @@ export function OperationsCenterV2() {
                     </div>
                     {a.detail && <div className="oc-muted oc-mono oc-wrap">{a.detail}</div>}
                     {a.at && <div className="oc-muted">{istWhen(a.at)}</div>}
+                    {o.pipeline.some((p) => p.job === a.source) && (
+                      <button
+                        type="button"
+                        className="oc-link"
+                        disabled={explain.isPending}
+                        onClick={() => {
+                          explainJob(a.source);
+                        }}
+                      >
+                        Explain {a.source}
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -417,6 +458,14 @@ export function OperationsCenterV2() {
                 </li>
               ))}
             </ul>
+          </Panel>
+
+          <Panel
+            title="Ops copilot"
+            meta="Local model · reads this page's facts · read-only"
+            className="oc-span-12"
+          >
+            <OpsCopilotPanel />
           </Panel>
 
           <footer className="oc-span-12 oc-notes">

@@ -1,5 +1,6 @@
 package com.auratrade.operations;
 
+import com.auratrade.llmgateway.LlmGateway;
 import com.auratrade.marketdata.TradingCalendar;
 import com.auratrade.marketdata.UpstoxMarketDataFeedClient;
 import com.auratrade.platform.jobs.ExecutionJobService;
@@ -13,7 +14,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-/** Jobs dashboard (ADR 0080) and Operations Center (ADR 0082) wiring. */
+/** Jobs dashboard (ADR 0080), Operations Center and its copilot (ADR 0082) wiring. */
 @Configuration(proxyBeanMethods = false)
 class OperationsConfig {
 
@@ -62,5 +63,14 @@ class OperationsConfig {
         environment.getProperty("spring.ai.ollama.base-url", "http://localhost:11434"),
         clock,
         BACKFILL_JOB);
+  }
+
+  @Bean
+  OpsCopilot opsCopilot(
+      LlmGateway gateway,
+      OperationsService operationsService,
+      JobsDashboardService jobsDashboardService,
+      Clock clock) {
+    return new OpsCopilot(gateway, operationsService, jobsDashboardService, clock);
   }
 }
