@@ -175,7 +175,54 @@ public class PortfolioSimulationService {
     return prepare(screenName, from, requestedTo, keepPerDay, null);
   }
 
+  /** One kept replay of a ranked source; see {@link #prepare}. */
+  private record Kept(String screen, LocalDate from, LocalDate to, int keep, Prepared prepared) {}
+
+  private final java.util.concurrent.atomic.AtomicReference<Kept> keptRanked =
+      new java.util.concurrent.atomic.AtomicReference<>();
+
   public Prepared prepare(
+      String screenName,
+      LocalDate from,
+      LocalDate requestedTo,
+      int keepPerDay,
+      ExecutionJobService.Reporter progress) {
+    if (!ranked.containsKey(screenName)) {
+      return prepareFresh(screenName, from, requestedTo, keepPerDay, progress);
+    }
+    // A ranked source scores every share on every date, which is slow (about an hour for the
+    // Radar). A session's signals depend only on history up to that session, so the last replay is
+    // kept and a later run over a sub-period starting later reuses it.
+    Kept k = keptRanked.get();
+    if (k != null
+        && k.screen().equals(screenName)
+        && k.keep() == keepPerDay
+        && k.to().equals(requestedTo)
+        && !from.isBefore(k.from())) {
+      if (progress != null) {
+        progress.stage("prepare", "Reuse the replay of " + k.from() + " to " + k.to(), 1, 1);
+        progress.progress(1, 1, "Reused the kept replay");
+      }
+      Prepared p = k.prepared();
+      Map<LocalDate, List<Signal>> signals = new TreeMap<>();
+      p.signalsByDate()
+          .forEach((d, list) -> {
+            if (!d.isBefore(from)) signals.put(d, list);
+          });
+      return new Prepared(
+          p.screen(),
+          p.sessions().stream().filter(d -> !d.isBefore(from)).toList(),
+          p.prices(),
+          signals,
+          p.benchmark(),
+          p.candidateShares());
+    }
+    Prepared p = prepareFresh(screenName, from, requestedTo, keepPerDay, progress);
+    keptRanked.set(new Kept(screenName, from, requestedTo, keepPerDay, p));
+    return p;
+  }
+
+  private Prepared prepareFresh(
       String screenName,
       LocalDate from,
       LocalDate requestedTo,
