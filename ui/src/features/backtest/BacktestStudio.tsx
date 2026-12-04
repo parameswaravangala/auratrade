@@ -1,10 +1,18 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { CheckCircle2, FlaskConical, Layers3, Play, ShieldCheck } from "lucide-react";
 import { useScreens, useShortlist, useSubmitPortfolioJob, type PortfolioJobParams } from "@/api/queries";
-import type { ExecutionJob } from "@/api/schemas";
+import type { ExecutionJob, ScreenInfo } from "@/api/schemas";
 import { Panel } from "@/components/Panel";
 import { ErrorState, Loading } from "@/components/States";
 import { BacktestJobCard } from "./BacktestJobCard";
+
+/** The Radar as a backtest entry source (backend `selection.RadarReplay`). */
+const RADAR_SOURCE: ScreenInfo = {
+  name: "discovery-radar",
+  description:
+    "Radar: the discovery ranking replayed day by day (score 60+ with a pattern tag, best first). Not a screen.",
+  lookback: 253,
+};
 
 const DEFAULTS = {
   from: "2021-01-01",
@@ -20,9 +28,11 @@ type SubmittedJob = { id: string; screen: string; from: string; to: string };
 
 export function BacktestStudio() {
   const screens = useScreens();
-  const available = screens.data ?? [];
+  // The Radar replays as an entry source next to the screens (ADR 0083; pre-registered 2026-12-04).
+  const available = screens.data ? [...screens.data, RADAR_SOURCE] : [];
   const [selected, setSelected] = useState<string[]>([]);
-  const dateProbe = useShortlist(selected[0]);
+  // The latest session comes from a real screen's shortlist; the Radar has none.
+  const dateProbe = useShortlist(selected.find((s) => s !== RADAR_SOURCE.name) ?? screens.data?.[0]?.name);
   const latestSession = dateProbe.data?.asOf;
   const [draft, setDraft] = useState<Draft>({ ...DEFAULTS, to: "" });
   const [submitted, setSubmitted] = useState<SubmittedJob[]>(loadSavedJobs);
