@@ -1646,3 +1646,67 @@ a.or-analysis {
 .or-validation b {
   color: #ffcf7a;
 }
+
+/* Screen vs Radar: the account screen's shortlist next to the Radar's top shares. */
+.or-panel.or-compare {
+  height: auto;
+  margin-top: 8px;
+  padding-bottom: 8px;
+}
+.or-compare-pick {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+.or-compare-pick select {
+  background: #041222;
+  color: inherit;
+  border: 1px solid #173b5b;
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 11px;
+}
+.or-compare-summary {
+  margin: 8px 10px;
+  font-size: 12px;
+}
+.or-compare-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding: 0 10px;
+}
+.or-compare-grid h4 {
+  margin: 4px 0 6px;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.or-compare-grid h4 small {
+  font-weight: 400;
+  opacity: 0.7;
+}
+.or-compare-grid table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+.or-compare-grid th,
+.or-compare-grid td {
+  text-align: left;
+  padding: 3px 6px;
+  border-bottom: 1px solid #102d49;
+}
+.or-compare-grid tr.both td {
+  background: rgba(85, 183, 255, 0.12);
+}
+.or-compare-grid a {
+  color: #55b7ff;
+}
+.or-compare > .or-panel-note {
+  display: block;
+  padding: 6px 10px 0;
+}

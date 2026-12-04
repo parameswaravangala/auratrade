@@ -11,6 +11,8 @@ import com.auratrade.platform.jobs.JobRunRepository.Trigger;
 import com.auratrade.platform.jobs.JobRunner;
 import com.auratrade.platform.notifications.Notifications;
 import com.auratrade.screener.ScreenerService;
+import com.auratrade.selection.DiscoveryRankingRepository;
+import com.auratrade.selection.OpportunityDiscoveryService;
 import java.time.Clock;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -86,7 +88,8 @@ class PaperTradingConfig {
       PlatformTransactionManager transactions,
       JdbcClient jdbc,
       Clock clock,
-      AuditLog audit) {
+      AuditLog audit,
+      DiscoveryRankingRepository rankings) {
     return new PaperTradingService(
         repo,
         reader,
@@ -97,7 +100,27 @@ class PaperTradingConfig {
         jdbc,
         clock,
         CostModel.zerodhaDelivery(),
-        audit);
+        audit,
+        radarEntries(rankings, candleProvider.name()));
+  }
+
+  /** The stored discovery ranking (ADR 0071) as an entry source: only the session asked for. */
+  static RadarEntries radarEntries(DiscoveryRankingRepository rankings, String source) {
+    return (d, limit) -> {
+      if (rankings.run(d, source).isEmpty()) {
+        return java.util.Optional.empty();
+      }
+      var qualified =
+          rankings.qualified(d, source, OpportunityDiscoveryService.DEFAULT_MIN_SCORE, limit);
+      var out = new java.util.ArrayList<RadarEntries.Candidate>();
+      for (int i = 0; i < qualified.size(); i++) {
+        var r = qualified.get(i);
+        out.add(
+            new RadarEntries.Candidate(
+                r.instrumentId(), r.symbol(), i + 1, r.discoveryScore(), r.strategyPatterns()));
+      }
+      return java.util.Optional.of(java.util.List.copyOf(out));
+    };
   }
 
   /** Performance against Nifty 50 and go-live progress (B-046). */
@@ -146,6 +169,15 @@ class PaperTradingConfig {
 
     @Scheduled(cron = PaperTradingJob.CRON, zone = "Asia/Kolkata")
     void paperTrading() {
+      runner.run(job, Trigger.SCHEDULE);
+    }
+
+    /**
+     * A last run before the 09:15 decision deadline, so a session whose Radar ranking was stored
+     * late (after 23:45) is still proposed, and approved for an autonomous account, in time.
+     */
+    @Scheduled(cron = PaperTradingJob.MORNING_CRON, zone = "Asia/Kolkata")
+    void paperTradingMorning() {
       runner.run(job, Trigger.SCHEDULE);
     }
 
