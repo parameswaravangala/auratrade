@@ -23,6 +23,10 @@ public class PaperTradingJob implements ScheduledJob {
   /** Schedule (IST), used by the @Scheduled trigger and the jobs dashboard (ADR 0080). */
   public static final String CRON = "${auratrade.jobs.paper-trading.cron:0 15,45 20-23 * * *}";
 
+  /** The morning run (IST), before the 09:15 decision deadline. */
+  public static final String MORNING_CRON =
+      "${auratrade.jobs.paper-trading.morning-cron:0 0 9 * * MON-FRI}";
+
   private final PaperTradingService paper;
   private final TradingCalendar calendar;
   private final JobRunRepository runs;
@@ -56,7 +60,7 @@ public class PaperTradingJob implements ScheduledJob {
 
   @Override
   public String otherTriggers() {
-    return "and after the startup catch-up";
+    return "and at 09:00 IST on weekdays, and after the startup catch-up";
   }
 
   @Override
@@ -67,6 +71,11 @@ public class PaperTradingJob implements ScheduledJob {
     }
     LocalDate latest = eodDone.get();
     LocalDate from = lastCompleted.map(calendar::nextTradingDay).orElse(latest);
+    // An account that waited for the Radar ranking is still owed its session (healed on rerun).
+    Optional<LocalDate> owed = paper.earliestOwed();
+    if (owed.isPresent() && owed.get().isBefore(from)) {
+      from = owed.get();
+    }
     if (from.isAfter(latest)) {
       return Optional.empty();
     }
@@ -77,9 +86,22 @@ public class PaperTradingJob implements ScheduledJob {
   public JobOutcome execute(JobWindow window) {
     int ok = 0;
     StringBuilder detail = new StringBuilder();
+    java.util.Set<Long> waiting = new java.util.HashSet<>();
     List<LocalDate> days = calendar.tradingDaysBetween(window.from(), window.to());
     for (LocalDate d : days) {
       for (var account : paper.due(d)) {
+        if (waiting.contains(account.id())) {
+          continue;
+        }
+        if (paper.waitingForRadar(account.id(), d)) {
+          // Sessions are processed in order: this account waits for the ranking (the
+          // discovery-ranking job, 20:10 IST) and is processed on a later run of this job.
+          waiting.add(account.id());
+          detail.append(
+              String.format(
+                  "%s #%d: waiting for the Radar ranking of this session. ", d, account.id()));
+          continue;
+        }
         var r = paper.process(account.id(), d);
         // ADR 0076: an autonomous account approves its own proposals, inside the usual window.
         int autoApproved =

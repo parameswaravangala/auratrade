@@ -51,6 +51,14 @@ class OverviewConfig {
   }
 
   @Bean
+  ScreenRadarService screenRadarService(
+      com.auratrade.screener.ScreenerService screener,
+      com.auratrade.selection.DiscoveryRankingRepository rankings,
+      OpportunityDiscoveryService discovery) {
+    return new ScreenRadarService(screener, rankings, discovery.source());
+  }
+
+  @Bean
   OpportunityBoardService opportunityBoardService(
       OpportunityDiscoveryService discovery,
       CandleSeriesReader reader,

@@ -79,6 +79,7 @@ public class PaperTradingService {
   private final CostModel costs;
 
   private final AuditLog audit;
+  private final RadarEntries radar;
 
   PaperTradingService(
       PaperRepository repo,
@@ -91,6 +92,33 @@ public class PaperTradingService {
       Clock clock,
       CostModel costs,
       AuditLog audit) {
+    this(
+        repo,
+        reader,
+        provider,
+        screener,
+        calendar,
+        tx,
+        jdbc,
+        clock,
+        costs,
+        audit,
+        RadarEntries.NONE);
+  }
+
+  PaperTradingService(
+      PaperRepository repo,
+      CandleSeriesReader reader,
+      MarketDataProvider provider,
+      ScreenerService screener,
+      TradingCalendar calendar,
+      TransactionTemplate tx,
+      JdbcClient jdbc,
+      Clock clock,
+      CostModel costs,
+      AuditLog audit,
+      RadarEntries radar) {
+    this.radar = radar;
     this.audit = audit;
     this.repo = repo;
     this.reader = reader;
@@ -113,7 +141,8 @@ public class PaperTradingService {
       throw new IllegalArgumentException(
           "write the criteria for ever going live before the paper run starts (ADR 0005)");
     }
-    if (screener.definitions().stream().noneMatch(s -> s.name().equals(a.screen()))) {
+    if (!RadarEntries.isRadar(a.screen())
+        && screener.definitions().stream().noneMatch(s -> s.name().equals(a.screen()))) {
       throw new IllegalArgumentException("unknown screen '" + a.screen() + "'");
     }
     long id = repo.insertAccount(a, clock.instant());
@@ -801,12 +830,42 @@ public class PaperTradingService {
                   .filter(o -> o.side().equals("BUY") && o.fillDate().equals(next))
                   .count();
       int slots = a.maxPositions() - held.size() - pendingBuys;
+      List<EntryCandidate> picks = List.of();
       if (slots > 0) {
-        var result = screener.run(a.screen(), Optional.of(d), ScreenerService.MAX_SHORTLIST);
-        Map<String, Long> symbolIds = new HashMap<>();
-        for (Screen.Hit h : result.shortlist()) {
-          activeShareId(h.symbol()).ifPresent(id -> symbolIds.put(h.symbol(), id));
+        if (RadarEntries.isRadar(a.screen())) {
+          // The Radar's newest ranking for this very session; never an older one (fail closed).
+          var ranked = radar.top(d, ScreenerService.MAX_SHORTLIST);
+          if (ranked.isEmpty()) {
+            note = "the Radar ranking for " + d + " is not stored yet; no new entries";
+          } else {
+            picks =
+                ranked.get().stream()
+                    .map(c ->
+                        new EntryCandidate(
+                            c.instrumentId(),
+                            c.symbol(),
+                            c.score(),
+                            "Radar #"
+                                + c.rank()
+                                + ", score "
+                                + c.score().stripTrailingZeros().toPlainString()
+                                + (c.tags().isEmpty() ? "" : ": " + String.join(", ", c.tags()))))
+                    .toList();
+          }
+        } else {
+          var result = screener.run(a.screen(), Optional.of(d), ScreenerService.MAX_SHORTLIST);
+          List<EntryCandidate> fromScreen = new java.util.ArrayList<>();
+          for (Screen.Hit h : result.shortlist()) {
+            activeShareId(h.symbol())
+                .ifPresent(id ->
+                    fromScreen.add(new EntryCandidate(id, h.symbol(), h.score(), h.reason())));
+          }
+          picks = fromScreen;
         }
+      }
+      if (slots > 0 && !picks.isEmpty()) {
+        Map<String, Long> symbolIds = new HashMap<>();
+        picks.forEach(p -> symbolIds.put(p.symbol(), p.instrumentId()));
         Map<Long, Series> candidates = load(source, d, new HashSet<>(symbolIds.values()));
         Series benchmark =
             reader.index(source, Interval.DAY, screener.benchmark(), d, HISTORY).orElse(null);
@@ -814,12 +873,12 @@ public class PaperTradingService {
             benchmark == null || !d.equals(benchmark.lastDate())
                 ? null
                 : benchmark.candles().size() - 1;
-        for (Screen.Hit h : result.shortlist()) {
+        for (EntryCandidate h : picks) {
           if (slots <= 0) {
             break;
           }
-          Long id = symbolIds.get(h.symbol());
-          if (id == null || held.containsKey(id) || repo.hasOpenOrder(accountId, id, next)) {
+          long id = h.instrumentId();
+          if (held.containsKey(id) || repo.hasOpenOrder(accountId, id, next)) {
             continue;
           }
           Series s = candidates.get(id);
@@ -895,6 +954,33 @@ public class PaperTradingService {
   }
 
   // ---- helpers
+
+  /** A share to consider for an entry, from the account's screen or the Radar. */
+  private record EntryCandidate(
+      long instrumentId, String symbol, BigDecimal score, String reason) {}
+
+  /**
+   * True when this account takes its entries from the Radar on session {@code d} and that session's
+   * ranking is not stored yet: the job then waits rather than process the session without it.
+   */
+  public boolean waitingForRadar(long accountId, LocalDate d) {
+    Account stored = repo.account(accountId).orElseThrow();
+    Account a =
+        repo.settingsFor(accountId, d).map(v -> v.settings().applyTo(stored)).orElse(stored);
+    return RadarEntries.isRadar(a.screen()) && a.acceptsEntries() && radar.top(d, 1).isEmpty();
+  }
+
+  /** The first session some active account has not processed yet, if any. */
+  public Optional<LocalDate> earliestOwed() {
+    return repo.accounts().stream()
+        .filter(Account::active)
+        .map(a ->
+            repo.lastProcessed(a.id())
+                .map(calendar::nextTradingDay)
+                .filter(n -> n.isAfter(a.startedOn()))
+                .orElse(a.startedOn()))
+        .min(LocalDate::compareTo);
+  }
 
   private static String beyondLimit(BigDecimal price, Order o) {
     return "open with slippage "

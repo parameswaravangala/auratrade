@@ -13,6 +13,7 @@ import {
 import { z } from "zod";
 import { getJson, signIn } from "./client";
 import {
+  ScreenRadarComparison,
   AccountAutonomy,
   AccountStatus,
   SettingsVersion,
@@ -1171,5 +1172,18 @@ export function usePlaceManualBuy() {
         }),
       }),
     onSettled: () => qc.invalidateQueries({ queryKey: keys.paper }),
+  });
+}
+
+/** A screen's shortlist next to the Radar for the latest stored Radar session (read-only). */
+export function useScreenVsRadar(screen: string) {
+  return useQuery({
+    queryKey: ["market", "screen-vs-radar", screen] as const,
+    queryFn: ({ signal }) =>
+      getJson(`/api/v1/market/screen-vs-radar?screen=${encodeURIComponent(screen)}`, ScreenRadarComparison, {
+        signal,
+      }),
+    staleTime: 300_000,
+    retry: false,
   });
 }

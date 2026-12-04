@@ -80,7 +80,8 @@ public class AccountSettingsService {
     if (problem != null) {
       throw new IllegalArgumentException(problem);
     }
-    if (screener.definitions().stream().noneMatch(s -> s.name().equals(next.screen()))) {
+    if (!RadarEntries.isRadar(next.screen())
+        && screener.definitions().stream().noneMatch(s -> s.name().equals(next.screen()))) {
       throw new IllegalArgumentException("unknown screen '" + next.screen() + "'");
     }
     List<AccountSettings.Change> changes = current.changesTo(next);
@@ -131,8 +132,10 @@ public class AccountSettingsService {
     return repo.settingsVersions(accountId);
   }
 
-  /** Screens an account may run, for the settings form. */
+  /** Screens an account may run, and the Radar (ADR 0071), for the settings form. */
   public List<ScreenerService.ScreenInfo> screens() {
-    return screener.screens();
+    var all = new java.util.ArrayList<>(screener.screens());
+    all.add(RadarEntries.INFO);
+    return List.copyOf(all);
   }
 }

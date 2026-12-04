@@ -1894,3 +1894,39 @@ export const ManualBuyPreview = z.object({
   warnings: z.array(z.string()),
 });
 export type ManualBuyPreview = z.infer<typeof ManualBuyPreview>;
+
+// ---- Screen vs Radar (GET /api/v1/market/screen-vs-radar) ----
+
+/** com.auratrade.overview.ScreenRadarComparison.ScreenPick */
+export const ScreenRadarScreenPick = z.object({
+  rank: z.number(),
+  symbol: z.string(),
+  name: z.string(),
+  score: z.number(),
+  reason: z.string(),
+  radarRank: z.number().nullable(),
+  radarScore: z.number().nullable(),
+  radarTags: z.array(z.string()),
+});
+
+/** com.auratrade.overview.ScreenRadarComparison.RadarPick */
+export const ScreenRadarRadarPick = z.object({
+  rank: z.number(),
+  symbol: z.string(),
+  name: z.string(),
+  score: z.number(),
+  tags: z.array(z.string()),
+  screenRank: z.number().nullable(),
+});
+
+/** com.auratrade.overview.ScreenRadarComparison.Result */
+export const ScreenRadarComparison = z.object({
+  session: isoDate,
+  screen: z.string(),
+  screenDescription: z.string(),
+  radarQualified: z.number(),
+  overlap: z.number(),
+  screenPicks: z.array(ScreenRadarScreenPick),
+  radarTop: z.array(ScreenRadarRadarPick),
+});
+export type ScreenRadarComparison = z.infer<typeof ScreenRadarComparison>;

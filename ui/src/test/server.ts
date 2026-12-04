@@ -103,6 +103,56 @@ export const handlers = [
     }),
   ),
   http.get("*/dev/screener/screens", () => HttpResponse.json(SCREENS)),
+  // Synthetic symbols only (CLAUDE.md: fixtures are synthetic).
+  http.get("*/api/v1/market/screen-vs-radar", ({ request }) =>
+    HttpResponse.json({
+      session: "2026-12-01",
+      screen: new URL(request.url).searchParams.get("screen") ?? "relative-strength-leaders",
+      screenDescription: "Synthetic screen",
+      radarQualified: 40,
+      overlap: 1,
+      screenPicks: [
+        {
+          rank: 1,
+          symbol: "ACME",
+          name: "Acme Ltd",
+          score: 2.1,
+          reason: "beat Nifty by 210%",
+          radarRank: 2,
+          radarScore: 95.5,
+          radarTags: ["pullback-continuation"],
+        },
+        {
+          rank: 2,
+          symbol: "OMEGA",
+          name: "Omega Ltd",
+          score: 1.4,
+          reason: "beat Nifty by 140%",
+          radarRank: null,
+          radarScore: null,
+          radarTags: [],
+        },
+      ],
+      radarTop: [
+        {
+          rank: 1,
+          symbol: "ZETA",
+          name: "Zeta Ltd",
+          score: 100,
+          tags: ["momentum-breakout"],
+          screenRank: null,
+        },
+        {
+          rank: 2,
+          symbol: "ACME",
+          name: "Acme Ltd",
+          score: 95.5,
+          tags: ["pullback-continuation"],
+          screenRank: 1,
+        },
+      ],
+    }),
+  ),
   http.get("*/dev/screener/movers", () =>
     HttpResponse.json({
       asOf: "2026-11-27",

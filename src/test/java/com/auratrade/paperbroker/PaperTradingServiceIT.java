@@ -800,4 +800,107 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     assertThat(preview.fillDate()).isEqualTo(n1);
     assertThat(preview.blockers()).isEmpty();
   }
+
+  // ---- the Radar as entry source
+
+  @Autowired com.auratrade.selection.DiscoveryRankingRepository rankings;
+
+  @Test
+  void aRadarAccountBuysFromThatSessionsStoredRankingAndWaitsUntilItIsStored() {
+    Instant now = ist(d, 20, 0);
+    var paper =
+        new PaperTradingService(
+            repo,
+            reader,
+            provider,
+            screener,
+            calendar,
+            new TransactionTemplate(transactions),
+            jdbc,
+            Clock.fixed(now, ZoneOffset.UTC),
+            CostModel.zerodhaDelivery(),
+            new com.auratrade.platform.audit.AuditLog(jdbc, Clock.fixed(now, ZoneOffset.UTC)),
+            PaperTradingConfig.radarEntries(rankings, provider.name()));
+    var acc =
+        paper.open(
+            new PaperRepository.Account(
+                0,
+                "radar",
+                RadarEntries.NAME,
+                new BigDecimal("1000000"),
+                new BigDecimal("1000000"),
+                10,
+                new BigDecimal("0.01"),
+                new BigDecimal("0.20"),
+                BigDecimal.valueOf(3),
+                120,
+                false,
+                5,
+                "synthetic criteria",
+                d,
+                true,
+                "ACTIVE"));
+
+    // No ranking stored for the session: the job waits, and a manual run proposes nothing.
+    assertThat(paper.waitingForRadar(acc.id(), d)).isTrue();
+    var before = paper.process(acc.id(), d);
+    assertThat(before.entriesProposed()).isZero();
+    assertThat(before.note()).contains("Radar ranking for " + d + " is not stored");
+
+    // An older session's ranking is never used.
+    storeRanking(days.get(days.indexOf(d) - 1), "90");
+    assertThat(paper.waitingForRadar(acc.id(), d)).isTrue();
+
+    storeRanking(d, "80");
+    assertThat(paper.waitingForRadar(acc.id(), d)).isFalse();
+    var after = paper.process(acc.id(), d);
+    assertThat(after.entriesProposed()).isEqualTo(1);
+    assertThat(repo.orders(acc.id(), "PROPOSED", 10))
+        .singleElement()
+        .satisfies(o -> {
+          assertThat(o.symbol()).isEqualTo("ACME");
+          assertThat(o.side()).isEqualTo("BUY");
+          assertThat(o.detail()).startsWith("Radar #1, score 80: 52w-high-breakout");
+        });
+  }
+
+  @Test
+  void theRadarIsOfferedNextToTheScreensAndCanBeChosenAsANewSettingsVersion() {
+    var acc = account(at(ist(d, 20, 0)));
+    var s = settings(ist(d, 20, 0));
+    assertThat(s.screens())
+        .extracting(ScreenerService.ScreenInfo::name)
+        .contains(RadarEntries.NAME);
+    var v =
+        s.edit(
+            acc.id(),
+            new AccountSettingsService.Edit(
+                RadarEntries.NAME, null, null, null, null, null, null, null, "follow the Radar"),
+            "owner");
+    assertThat(v.settings().screen()).isEqualTo(RadarEntries.NAME);
+  }
+
+  private void storeRanking(LocalDate session, String score) {
+    jdbc.sql(
+            """
+            insert into discovery_run (as_of, candle_source, evaluated, scored, skipped,
+                                       computed_at)
+            values (:d, :source, 1, 1, '{}'::jsonb, now())
+            """)
+        .param("d", session)
+        .param("source", provider.name())
+        .update();
+    jdbc.sql(
+            """
+            insert into discovery_ranking (as_of, candle_source, instrument_id, symbol, name,
+                score_rank, score, patterns, factors, unavailable_factors)
+            values (:d, :source, :id, 'ACME', 'ACME LTD', 1, :score,
+                    '["52w-high-breakout"]'::jsonb, '[]'::jsonb, '[]'::jsonb)
+            """)
+        .param("d", session)
+        .param("source", provider.name())
+        .param("id", acmeId())
+        .param("score", new BigDecimal(score))
+        .update();
+  }
 }

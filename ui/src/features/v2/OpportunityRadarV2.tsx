@@ -5,6 +5,7 @@ import { useDiscovery, useIntradayOpportunities, useSelection } from "@/api/quer
 import type { DiscoveryView, IntradayOpportunity } from "@/api/schemas";
 import { istHm } from "@/lib/time";
 import { PaperBuyButton } from "./PaperBuyButton";
+import { ScreenVsRadarPanel } from "./ScreenVsRadarPanel";
 import { WatchlistToggle } from "./WatchlistToggle";
 import "./opportunity-radar-v2.css";
 import { PATTERNS, num, patternLabel, pct } from "./patterns";
@@ -596,6 +597,7 @@ export function OpportunityRadar() {
                 )}
               </Panel>
             </div>
+            <ScreenVsRadarPanel />
           </section>
 
           <aside className="or-detail" aria-label="Candidate detail">
