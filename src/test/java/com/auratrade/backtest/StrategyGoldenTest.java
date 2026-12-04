@@ -56,6 +56,11 @@ import org.junit.jupiter.api.Test;
  * data. Two simplifications against {@link GateRunService#run}: the screener's share guards are not
  * applied (they need the database), and sessions are the synthetic weekdays, not the NSE calendar.
  *
+ * <p>Evaluations, rankings, simulation outcomes and gate reports are recorded in full. Signals and
+ * trades are recorded as a SHA-256 per grid setting plus the first {@value #SAMPLE} lines of the
+ * default setting, to keep the file small; rerun with {@code -Dgolden.update=true} to see the
+ * difference in detail.
+ *
  * <p>To regenerate after an intended behaviour change, run with {@code -Dgolden.update=true} and
  * review the diff in the pull request.
  */
@@ -69,6 +74,9 @@ class StrategyGoldenTest {
   private static final int SESSIONS = 700;
   private static final int SHARES = 24;
   private static final long SEED = 20261205L;
+
+  /** Full lines kept for the default setting's first signals and trades; the rest are hashed. */
+  private static final int SAMPLE = 5;
 
   private static final List<Strategy> STRATEGIES =
       List.of(
@@ -133,7 +141,7 @@ class StrategyGoldenTest {
           StrategyEvaluation e =
               StrategyEvaluator.evaluate(s, v, window, new StrategyContext(asOf, b));
           evaluations.add(e);
-          out.add("eval " + e);
+          out.add(evalLine(e));
         }
         shares.add(
             new Selection.ShareEvaluations(
@@ -202,14 +210,14 @@ class StrategyGoldenTest {
                 .sorted(java.util.Comparator.comparing(PlanPortfolioSimulator.Signal::date))
                 .toList();
         out.add("gate signals " + strategy.id() + " " + setting.id() + " count=" + signals.size());
+        boolean isDefault = setting.id().equals(GateGrids.defaultSettingId(strategy.id()));
         List<String> signalLines = new ArrayList<>();
         for (PlanPortfolioSimulator.Signal s : signals) {
           signalLines.add(signalLine(setting.id(), s));
         }
-        if (setting.id().equals(GateGrids.defaultSettingId(strategy.id()))) {
-          out.addAll(signalLines);
-        } else {
-          out.add("gate signals-sha256 " + setting.id() + " " + sha256(signalLines));
+        out.add("gate signals-sha256 " + setting.id() + " " + sha256(signalLines));
+        if (isDefault) {
+          out.addAll(signalLines.subList(0, Math.min(SAMPLE, signalLines.size())));
         }
         PlanPortfolioSimulator.Outcome outcome =
             PlanPortfolioSimulator.run(dates, bars, signals, settings);
@@ -226,7 +234,12 @@ class StrategyGoldenTest {
                 + outcome.finalEquity()
                 + " costs="
                 + outcome.totalCosts());
-        outcome.trades().forEach(t -> out.add("gate trade " + setting.id() + " " + t));
+        List<String> tradeLines = new ArrayList<>();
+        outcome.trades().forEach(t -> tradeLines.add("gate trade " + setting.id() + " " + t));
+        out.add("gate trades-sha256 " + setting.id() + " " + sha256(tradeLines));
+        if (isDefault) {
+          out.addAll(tradeLines.subList(0, Math.min(SAMPLE, tradeLines.size())));
+        }
         results.add(
             new GateEvaluator.SettingResult(setting.id(), outcome.trades(), outcome.days()));
       }
@@ -268,6 +281,27 @@ class StrategyGoldenTest {
 
   private static String candidate(Selection.Candidate c) {
     return c.symbol() + ":" + c.bestScore() + ":" + c.combinedScore() + ":" + c.passedStrategies();
+  }
+
+  /**
+   * One evaluation: status, score, every condition's outcome and measured value, the plan and the
+   * explanation. Condition descriptions and thresholds are fixed per version and left out.
+   */
+  static String evalLine(StrategyEvaluation e) {
+    StringBuilder b = new StringBuilder("eval ");
+    b.append(e.strategyRef()).append(' ').append(e.symbol()).append(' ').append(e.asOf());
+    b.append(' ').append(e.status()).append(" score=").append(e.score()).append(" conds=[");
+    for (int i = 0; i < e.conditions().size(); i++) {
+      var c = e.conditions().get(i);
+      if (i > 0) {
+        b.append(", ");
+      }
+      b.append(c.id()).append(':').append(c.outcome()).append(':');
+      b.append(c.value().map(BigDecimal::toPlainString).orElse("-"));
+    }
+    b.append("] plan=").append(e.plan().map(Object::toString).orElse("-"));
+    b.append(" why=").append(e.explanation());
+    return b.toString();
   }
 
   static String signalLine(String settingId, PlanPortfolioSimulator.Signal s) {
