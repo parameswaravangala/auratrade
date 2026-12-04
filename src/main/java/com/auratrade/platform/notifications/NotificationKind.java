@@ -8,6 +8,8 @@ public enum NotificationKind {
   PLATFORM_AUTONOMY_ON,
   /** An account was assigned to this user. */
   ACCOUNT_ASSIGNED,
+  /** An account this user held was given to someone else or back to the platform. */
+  ACCOUNT_UNASSIGNED,
   /** The owner paused an account. */
   ACCOUNT_PAUSED,
   /** The owner closed or started closing an account. */

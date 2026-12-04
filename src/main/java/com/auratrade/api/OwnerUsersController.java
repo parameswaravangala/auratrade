@@ -3,6 +3,7 @@ package com.auratrade.api;
 import com.auratrade.paperbroker.AccountAccess;
 import com.auratrade.paperbroker.PaperRepository;
 import com.auratrade.platform.audit.AuditLog;
+import com.auratrade.platform.autonomy.AutonomySwitches;
 import com.auratrade.platform.notifications.NotificationKind;
 import com.auratrade.platform.notifications.Notifications;
 import com.auratrade.platform.security.AppUser;
@@ -41,14 +42,17 @@ class OwnerUsersController {
   private final PaperRepository paper;
   private final Notifications notifications;
   private final AuditLog audit;
+  private final AutonomySwitches switches;
 
   OwnerUsersController(
       UserAccounts users,
       AccountAccess access,
       PaperRepository paper,
       Notifications notifications,
-      AuditLog audit) {
+      AuditLog audit,
+      AutonomySwitches switches) {
     this.audit = audit;
+    this.switches = switches;
     this.users = users;
     this.access = access;
     this.paper = paper;
@@ -125,20 +129,46 @@ class OwnerUsersController {
       }
     }
     Long previous = access.holder(id).orElse(null);
+    if (java.util.Objects.equals(previous, userId)) {
+      return Map.of("accountId", id, "holderUserId", userId == null ? "" : userId);
+    }
+    String by = CurrentUser.username();
     access.setHolder(id, userId);
+    // A transfer turns the account's autonomy off, so the new holder switches it on knowingly.
+    var own = switches.accounts().get(id);
+    boolean autonomyWasOn = own != null && own.enabled();
+    if (autonomyWasOn) {
+      switches.setAccount(id, false, by, "holder changed");
+    }
     audit.record(
-        CurrentUser.username(),
+        by,
         "ACCOUNT_HOLDER_SET",
         "PAPER_ACCOUNT",
         id,
         id,
-        AuditLog.details("from", previous, "to", userId));
+        AuditLog.details("from", previous, "to", userId, "autonomyTurnedOff", autonomyWasOn));
+    String autonomyNote = autonomyWasOn ? " Its autonomy was switched off for the handover." : "";
     if (userId != null) {
       notifications.notify(
           userId,
           NotificationKind.ACCOUNT_ASSIGNED,
-          "You now hold the paper account " + account.name() + ".",
+          "You now hold the paper account " + account.name() + "." + autonomyNote,
           "/v2/paper?account=" + id);
+    }
+    if (previous != null) {
+      notifications.notify(
+          previous,
+          NotificationKind.ACCOUNT_UNASSIGNED,
+          "You no longer hold the paper account "
+              + account.name()
+              + "; "
+              + (userId == null
+                  ? "it is back with the platform owners"
+                  : "it was given to another user")
+              + " by "
+              + by
+              + ".",
+          null);
     }
     return Map.of("accountId", id, "holderUserId", userId == null ? "" : userId);
   }

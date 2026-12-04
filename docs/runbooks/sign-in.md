@@ -79,7 +79,9 @@ The session is kept in `~/.auratrade/cookies.txt`. Set `AURATRADE_API` for anoth
 - **Disable:** Users, Disable. They are signed out on their next request. The last active owner
   cannot be disabled.
 - **Give someone an account:** Paper accounts, Holder. "Platform (owners)" means only owners see it.
-  The new holder is notified. Another user's account answers 404.
+  The new holder is notified. Another user's account answers 404. A transfer notifies the previous holder
+  too, and switches the account's autonomy off if it was on, so the new holder turns it on
+  knowingly. Choosing the current holder again changes nothing.
 - **Who may do what:** owners everything. Account users see and act on the accounts they hold
   (decide orders, watchlist, the account's autonomy switch) and may read market research
   (`GET /dev/discovery`, screener, stocks, candles, backtests). Everything else under `/dev`, the
