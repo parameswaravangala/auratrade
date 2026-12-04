@@ -143,5 +143,8 @@ class SignInIT extends PostgresIntegrationTest {
     b.signIn("plain.user", OWNER_PASSWORD);
 
     assertThat(b.get("/api/v1/owner/accounts").statusCode()).isEqualTo(403);
+    // Platform operations: the jobs dashboard, Run now and the Operations Center (ADR 0080, 0082).
+    assertThat(b.get("/api/v1/jobs/dashboard").statusCode()).isEqualTo(403);
+    assertThat(b.get("/api/v1/operations/overview").statusCode()).isEqualTo(403);
   }
 }

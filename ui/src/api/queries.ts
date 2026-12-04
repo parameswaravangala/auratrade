@@ -74,6 +74,8 @@ import {
   Watchlist,
   WatchlistRow,
   JobsDashboard,
+  OperationsOverview,
+  OpsAnswer,
   JobStarted,
   ExecutionCancelRequested,
 } from "./schemas";
@@ -839,12 +841,25 @@ export function useJobsDashboard() {
 }
 
 /** Starts whatever the job owes in the background (202); the dashboard shows the outcome. */
+/** The Operations Center (ADR 0082); faster while something runs. */
+export function useOperationsOverview() {
+  return useQuery({
+    queryKey: ["operations", "overview"] as const,
+    queryFn: ({ signal }) => getJson("/api/v1/operations/overview", OperationsOverview, { signal }),
+    refetchInterval: (q) => ((q.state.data?.counts.runningNow ?? 0) > 0 ? 10_000 : 30_000),
+  });
+}
+
 export function useRunJobNow() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (job: string) =>
       getJson(`/api/v1/jobs/${encodeURIComponent(job)}/run`, JobStarted, { method: "POST" }),
-    onSettled: () => qc.invalidateQueries({ queryKey: jobsDashboardKey }),
+    onSettled: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: jobsDashboardKey }),
+        qc.invalidateQueries({ queryKey: ["operations"] }),
+      ]),
   });
 }
 
@@ -865,6 +880,30 @@ export function useCancelExecution() {
         method: "POST",
       }),
     onSettled: () => qc.invalidateQueries({ queryKey: jobsDashboardKey }),
+  });
+}
+
+/** "Explain" on a job: the model reads a fact sheet built in Java; text only (ADR 0082). */
+export function useOpsExplain() {
+  return useMutation({
+    mutationFn: (job: string) =>
+      getJson("/api/v1/operations/explain", OpsAnswer, {
+        method: "POST",
+        body: JSON.stringify({ job }),
+        contentType: "application/json",
+      }),
+  });
+}
+
+/** The ops copilot: answers about operations from the same kind of fact sheet; text only. */
+export function useOpsAsk() {
+  return useMutation({
+    mutationFn: (question: string) =>
+      getJson("/api/v1/operations/ask", OpsAnswer, {
+        method: "POST",
+        body: JSON.stringify({ question }),
+        contentType: "application/json",
+      }),
   });
 }
 

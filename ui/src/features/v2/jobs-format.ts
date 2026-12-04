@@ -11,6 +11,11 @@ export function duration(seconds: number | null | undefined): string {
     const rest = s % 60;
     return rest === 0 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 60)} min ${rest} s`;
   }
+  if (s >= 48 * 3600) {
+    const d = Math.floor(s / 86400);
+    const rh = Math.floor((s % 86400) / 3600);
+    return rh === 0 ? `${d} days` : `${d} days ${rh} h`;
+  }
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   return `${h} h ${String(m).padStart(2, "0")} min`;

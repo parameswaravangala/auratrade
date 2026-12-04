@@ -112,6 +112,10 @@ class SecurityConfig {
                   // paper account) stay with the owner until they are filtered per user.
                   .requestMatchers("/api/v1/strategies/health", "/api/v1/copilot/**")
                   .hasRole(OWNER)
+                  // Platform operations (jobs dashboard, Run now, Operations Center, its copilot)
+                  // are the owner's, like the /dev job tools (ADR 0080, 0082).
+                  .requestMatchers("/api/v1/jobs/**", "/api/v1/operations/**")
+                  .hasRole(OWNER)
                   // Market research reads are for every signed-in user ...
                   .requestMatchers(HttpMethod.GET, RESEARCH_READS)
                   .authenticated()

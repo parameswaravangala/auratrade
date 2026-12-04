@@ -16,6 +16,7 @@ import { StockScanner } from "@/features/scanner/StockScanner";
 import { OpportunityRadar } from "@/features/opportunities/OpportunityRadar";
 import { OpportunityRadar as OpportunityRadarV2 } from "@/features/v2/OpportunityRadarV2";
 import { DecisionDeskV2 } from "@/features/v2/DecisionDeskV2";
+import { OperationsCenterV2 } from "@/features/v2/OperationsCenterV2";
 import { OwnerConsoleV2 } from "@/features/v2/OwnerConsoleV2";
 import { PaperTradingV2 } from "@/features/v2/PaperTradingV2";
 import { StockDetailV2 } from "@/features/v2/StockDetailV2";
@@ -138,6 +139,12 @@ const v2DecisionDeskRoute = createRoute({
   component: DecisionDeskV2,
 });
 
+const v2OperationsRoute = createRoute({
+  getParentRoute: () => v2LayoutRoute,
+  path: "/v2/operations",
+  component: OperationsCenterV2,
+});
+
 const v2AccountsRoute = createRoute({
   getParentRoute: () => v2LayoutRoute,
   path: "/v2/accounts",
@@ -198,6 +205,7 @@ const routeTree = rootRoute.addChildren([
     intelligenceCenterRoute,
     v2OpportunitiesRoute,
     v2PaperRoute,
+    v2OperationsRoute,
     v2AccountsRoute,
     v2DecisionDeskRoute,
     v2StockRoute,

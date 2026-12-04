@@ -4,16 +4,12 @@ import com.auratrade.llmgateway.AgentType;
 import com.auratrade.llmgateway.CallOptions;
 import com.auratrade.llmgateway.LlmGateway;
 import com.auratrade.llmgateway.LlmResult;
+import com.auratrade.llmgateway.NumberGrounding;
 import com.auratrade.overview.MarketOverview.IndexQuote;
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * The Intelligence Center copilot, grounded in AuraTrade data (ADR 0073, B-041). Java builds a fact
@@ -36,11 +32,6 @@ public class GroundedCopilot {
 
   /** Opportunity cards listed in the fact sheet. */
   static final int CARDS = 10;
-
-  /** Whole numbers up to this are list numbering and counts in prose; they are not checked. */
-  static final int SMALL = 10;
-
-  private static final Pattern NUMBER = Pattern.compile("(?<![\\w.])[-+]?\\d[\\d,]*(?:\\.\\d+)?");
 
   public record Answer(
       String answer,
@@ -258,38 +249,7 @@ public class GroundedCopilot {
 
   /** Numbers in the answer that the fact sheet does not contain. */
   static List<String> unverifiedNumbers(String answer, String grounding) {
-    Set<String> known = new LinkedHashSet<>();
-    Matcher g = NUMBER.matcher(grounding);
-    while (g.find()) {
-      BigDecimal v = value(g.group());
-      if (v == null) continue;
-      for (BigDecimal x : List.of(v, v.abs())) {
-        known.add(plain(x));
-        for (int d = 0; d <= 2; d++) known.add(plain(x.setScale(d, RoundingMode.HALF_UP)));
-      }
-    }
-    Set<String> out = new LinkedHashSet<>();
-    Matcher a = NUMBER.matcher(answer == null ? "" : answer);
-    while (a.find()) {
-      BigDecimal v = value(a.group());
-      if (v == null) continue;
-      if (v.scale() <= 0 && v.abs().compareTo(BigDecimal.valueOf(SMALL)) <= 0) continue;
-      if (!known.contains(plain(v)) && !known.contains(plain(v.abs()))) out.add(a.group());
-    }
-    return List.copyOf(out);
-  }
-
-  private static BigDecimal value(String token) {
-    try {
-      return new BigDecimal(token.replace(",", "").replace("+", ""));
-    } catch (NumberFormatException e) {
-      return null;
-    }
-  }
-
-  private static String plain(BigDecimal v) {
-    BigDecimal s = v.stripTrailingZeros();
-    return (s.scale() < 0 ? s.setScale(0) : s).toPlainString();
+    return NumberGrounding.unverifiedNumbers(answer, grounding);
   }
 
   private static String quote(IndexQuote q) {

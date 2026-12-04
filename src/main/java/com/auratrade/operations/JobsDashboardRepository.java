@@ -48,6 +48,21 @@ class JobsDashboardRepository {
         .collect(Collectors.groupingBy(JobRun::jobName, Collectors.toList()));
   }
 
+  /** Runs started at or after {@code since}, newest first, at most {@code limit}. */
+  List<JobRun> runsSince(Instant since, int limit) {
+    return jdbc.sql(
+            """
+            select id, job_name, trigger_type, window_from, window_to, status, items_ok,
+                   items_failed, detail, started_at, finished_at
+            from job_run where started_at >= :since
+            order by started_at desc, id desc limit :limit
+            """)
+        .param("since", Timestamp.from(since))
+        .param("limit", limit)
+        .query(JobsDashboardRepository::run)
+        .list();
+  }
+
   /** End of the latest SUCCEEDED or PARTIAL window per job (what plan() is given). */
   Map<String, LocalDate> coveredThrough() {
     Map<String, LocalDate> out = new HashMap<>();
