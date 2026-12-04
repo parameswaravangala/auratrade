@@ -1,7 +1,7 @@
 # ADR 0086: Multi-strategy intelligence: owner decisions on the design
 
-- Status: proposed (owner decisions recorded 2026-12-04; accepted after one more review, then
-  implementation may start)
+- Status: accepted (owner approval 2026-12-04, after the ChatGPT design review accepted revision 5,
+  commit `f7dcc85`). Each implementation slice still needs the owner's explicit go-ahead
 - Date: 2026-12-04
 - Related: Issue #155, PR #156, `docs/architecture/multi-strategy-intelligence-design.md`
   (the design; section numbers below refer to it), ADR 0024, 0047, 0048, 0051, 0059, 0060, 0063,
@@ -98,4 +98,17 @@ Other consequences:
 - Storage grows by an estimated 2 to 5 GB a year (design 4.4), to be measured in slice 3.
 - Until a strategy is APPROVED, slices 8 to 10 produce only read-only views; no strategy creates a
   paper order.
-- Implementation starts only after this ADR is reviewed once more and its status set to accepted.
+- Implementation proceeds slice by slice, each with the owner's explicit go-ahead.
+
+### Conditions carried into implementation (from the accepting review)
+
+- Every budget-changing path takes the account lock before any status, cash, risk or order-state
+  read that informs its decision. F14 and F15 run against real PostgreSQL (Testcontainers).
+- `PARTIAL_RUN` proposals are excluded from every autonomy path, including bulk and background
+  approval.
+- Intraday recommendations stay research-only until their own pre-registered gate and forward
+  evidence pass. No intraday paper account until the square-off time and charges are verified at
+  the source.
+- Fail-closed strategy eligibility, the approval-time recheck, the PROPOSED-not-executable
+  invariant and the NOT MEASURED correlation status are kept.
+- No live trading is authorised by this ADR.

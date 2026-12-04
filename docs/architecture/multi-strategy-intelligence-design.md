@@ -1,6 +1,6 @@
 # Multi-Strategy Intelligence Engine: repository findings and design proposal
 
-- Status: **Proposal for review** (Issue #155). Documentation only. The owner answered the
+- Status: **Accepted design** (owner approval and ChatGPT review, 2026-12-04; ADR 0086 accepted). Documentation only. The owner answered the
   section 10 questions on 2026-12-04; they are recorded in `docs/adr/0086-multi-strategy-intelligence.md`.
   Where the owner chose differently from a recommendation here (Q5, Q6, Q12), ADR 0086 wins.
 - Date: 2026-12-04 (revisions 2 and 3 the same day, after two ChatGPT reviews on PR #156; see section 11)
