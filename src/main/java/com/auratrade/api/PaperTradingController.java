@@ -20,6 +20,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -184,6 +185,36 @@ class PaperTradingController {
   List<PaperRepository.SignalSnapshot> signalSnapshots(@PathVariable long id) {
     access.require(id, AccountAccess.Action.VIEW);
     return repo.signalSnapshots(id);
+  }
+
+  /**
+   * What a manual paper BUY would be (ADR 0081): suggested size, ATR stop, fill date, blockers and
+   * warnings. Changes nothing.
+   */
+  @GetMapping("/accounts/{id}/manual-buy")
+  PaperTradingService.ManualBuyPreview manualBuyPreview(
+      @PathVariable long id, @RequestParam(required = false) String symbol) {
+    access.require(id, AccountAccess.Action.VIEW);
+    if (symbol == null || symbol.isBlank()) {
+      throw new IllegalArgumentException("say which symbol");
+    }
+    return paper.previewManualBuy(id, symbol);
+  }
+
+  /**
+   * A manual paper BUY by the holder or the owner: approved at once, fills at the next open. Paper
+   * only. The buyer is the signed-in user (ADR 0079); a "by" in the body is ignored.
+   */
+  record ManualBuy(String symbol, Long quantity, BigDecimal limitPrice, String note) {}
+
+  @PostMapping(path = "/accounts/{id}/manual-buy", consumes = MediaType.APPLICATION_JSON_VALUE)
+  PaperRepository.Order manualBuy(@PathVariable long id, @RequestBody ManualBuy b) {
+    access.require(id, AccountAccess.Action.DECIDE);
+    if (b == null || b.quantity() == null) {
+      throw new IllegalArgumentException("say how many shares");
+    }
+    return paper.placeManualBuy(
+        id, b.symbol(), b.quantity(), b.limitPrice(), CurrentUser.username(), b.note());
   }
 
   /**

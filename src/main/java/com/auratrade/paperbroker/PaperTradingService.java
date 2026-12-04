@@ -215,6 +215,245 @@ public class PaperTradingService {
     });
   }
 
+  // ---- manual buys (ADR 0081)
+
+  /** Reason recorded on an order the owner placed by hand, not proposed by the strategy. */
+  public static final String MANUAL = "MANUAL";
+
+  /**
+   * What a manual paper BUY of {@code symbol} would be, sized by the account's own rules: risk per
+   * trade against an ATR stop, the position cap and the cash not already committed to approved
+   * buys. {@code blockers} stop the order; {@code warnings} (for example the regime filter) do not.
+   * Prices are the signal-session close; the order fills at the next open.
+   */
+  public record ManualBuyPreview(
+      long accountId,
+      String accountName,
+      String symbol,
+      LocalDate signalDate,
+      LocalDate fillDate,
+      Instant decideBy,
+      BigDecimal referencePrice,
+      BigDecimal atr,
+      BigDecimal atrMultiple,
+      BigDecimal stopPrice,
+      long suggestedQuantity,
+      long byRisk,
+      long byPositionCap,
+      long byCash,
+      BigDecimal equity,
+      BigDecimal cashAvailable,
+      int freeSlots,
+      BigDecimal estimatedValue,
+      BigDecimal riskAmount,
+      List<String> blockers,
+      List<String> warnings) {
+
+    public boolean allowed() {
+      return blockers.isEmpty();
+    }
+  }
+
+  public ManualBuyPreview previewManualBuy(long accountId, String symbol) {
+    Account a =
+        repo.account(accountId)
+            .orElseThrow(() -> new IllegalArgumentException("no paper account " + accountId));
+    String sym = symbol == null ? "" : symbol.strip().toUpperCase(java.util.Locale.ROOT);
+    List<String> blockers = new ArrayList<>();
+    List<String> warnings = new ArrayList<>();
+    String source = provider.name();
+    LocalDate d = latestCandleDate();
+    LocalDate fill = manualFillDate();
+    if (!a.acceptsEntries()) {
+      blockers.add("account " + a.name() + " is " + a.status() + "; it takes no new positions");
+    }
+    if (a.startedOn().isAfter(fill)) {
+      blockers.add("account starts on " + a.startedOn() + ", after the fill date " + fill);
+    }
+    Optional<Long> id = activeShareId(sym);
+    if (id.isEmpty()) {
+      blockers.add(sym + " is not an active share in " + screener.series());
+    }
+    Series s = id.map(i -> load(source, d, Set.of(i)).get(i)).orElse(null);
+    Candle bar = barOn(s, d);
+    Optional<BigDecimal> atr = atr(s);
+    if (id.isPresent() && bar == null) {
+      blockers.add("no daily bar for " + sym + " on " + d + " (the latest stored session)");
+    } else if (id.isPresent() && atr.isEmpty()) {
+      blockers.add("not enough history for a " + ATR_PERIOD + "-session ATR stop");
+    }
+
+    Map<Long, Position> held = new HashMap<>();
+    repo.positions(accountId).forEach(p -> held.put(p.instrumentId(), p));
+    List<Order> approvedBuys =
+        repo.orders(accountId, "APPROVED", 200).stream()
+            .filter(o -> o.side().equals("BUY"))
+            .toList();
+    if (id.isPresent() && held.containsKey(id.get())) {
+      blockers.add(sym + " is already held in " + a.name());
+    }
+    if (id.isPresent() && repo.hasOpenOrder(accountId, id.get(), fill)) {
+      blockers.add(sym + " already has an open order for " + fill);
+    }
+    int freeSlots = a.maxPositions() - held.size() - approvedBuys.size();
+    if (freeSlots <= 0) {
+      blockers.add(
+          "no free slot: "
+              + held.size()
+              + " held and "
+              + approvedBuys.size()
+              + " approved buys of "
+              + a.maxPositions());
+    }
+    BigDecimal committed =
+        approvedBuys.stream()
+            .map(o ->
+                (o.limitPrice() != null ? o.limitPrice() : nz(o.referencePrice()))
+                    .multiply(BigDecimal.valueOf(o.quantityToTrade())))
+            .reduce(BigDecimal.ZERO, BigDecimal::add);
+    BigDecimal cashAvailable = a.cash().subtract(committed).setScale(2, RoundingMode.HALF_UP);
+    List<PaperRepository.EquityPoint> curve = repo.equity(accountId);
+    BigDecimal equity = curve.isEmpty() ? a.cash() : curve.getLast().equity();
+    if (calendar.previousTradingDay(fill).isAfter(d)) {
+      warnings.add(
+          "prices are from "
+              + d
+              + "; the session before the fill ("
+              + calendar.previousTradingDay(fill)
+              + ") is not loaded yet");
+    }
+    if (a.regimeFilter() && !regimeAllows(source, d)) {
+      warnings.add(
+          "regime filter: Nifty 50 is not above its 200-session average; the strategy would not"
+              + " enter now");
+    }
+
+    BigDecimal ref = bar == null ? null : bar.close();
+    BigDecimal stop = null;
+    long byRisk = 0, byCap = 0, byCash = 0, qty = 0;
+    if (ref != null && atr.isPresent()) {
+      stop = ref.subtract(atr.get().multiply(a.atrMultiple())).setScale(4, RoundingMode.HALF_UP);
+      BigDecimal risk = ref.subtract(stop);
+      if (stop.signum() <= 0 || risk.signum() <= 0) {
+        blockers.add("the ATR stop would be at or below zero");
+      } else {
+        byRisk = equity.multiply(a.riskPerTrade()).divide(risk, 0, RoundingMode.FLOOR).longValue();
+        byCap = equity.multiply(a.maxPosition()).divide(ref, 0, RoundingMode.FLOOR).longValue();
+        // The same 1% margin the fill keeps for slippage and costs.
+        byCash =
+            cashAvailable.signum() <= 0
+                ? 0
+                : cashAvailable
+                    .divide(ref.multiply(new BigDecimal("1.01")), 0, RoundingMode.FLOOR)
+                    .longValue();
+        qty = Math.max(0, Math.min(byRisk, Math.min(byCap, byCash)));
+        if (qty < 1) {
+          blockers.add(byCash < 1 ? "not enough uncommitted cash" : "sizes to less than 1 share");
+        }
+      }
+    }
+    if (clock.instant().isAfter(PaperRepository.decideBy(fill))) {
+      blockers.add("the decision window for " + fill + " has closed");
+    }
+    return new ManualBuyPreview(
+        a.id(),
+        a.name(),
+        sym,
+        d,
+        fill,
+        PaperRepository.decideBy(fill),
+        ref,
+        atr.map(x -> x.setScale(4, RoundingMode.HALF_UP)).orElse(null),
+        a.atrMultiple(),
+        stop,
+        qty,
+        byRisk,
+        byCap,
+        byCash,
+        equity.setScale(2, RoundingMode.HALF_UP),
+        cashAvailable,
+        Math.max(0, freeSlots),
+        ref == null
+            ? null
+            : ref.multiply(BigDecimal.valueOf(qty)).setScale(2, RoundingMode.HALF_UP),
+        ref == null || stop == null
+            ? null
+            : ref.subtract(stop)
+                .multiply(BigDecimal.valueOf(qty))
+                .setScale(2, RoundingMode.HALF_UP),
+        List.copyOf(blockers),
+        List.copyOf(warnings));
+  }
+
+  /**
+   * Places a manual paper BUY (ADR 0081): an order with reason MANUAL, already approved by {@code
+   * by}, filling at the next open like any approved entry, with the ATR stop of the preview. The
+   * quantity may be at most the suggested one; a limit price is optional. Paper only: nothing is
+   * sent to a broker.
+   */
+  public Order placeManualBuy(
+      long accountId, String symbol, long quantity, BigDecimal limitPrice, String by, String note) {
+    if (by == null || by.isBlank()) {
+      throw new IllegalArgumentException("say who decided");
+    }
+    return tx.execute(status -> {
+      ManualBuyPreview p = previewManualBuy(accountId, symbol);
+      if (!p.allowed()) {
+        throw new IllegalStateException(String.join("; ", p.blockers()));
+      }
+      if (quantity < 1 || quantity > p.suggestedQuantity()) {
+        throw new IllegalArgumentException(
+            "quantity must be 1 to " + p.suggestedQuantity() + " (the account's sizing rules)");
+      }
+      long instrumentId = activeShareId(p.symbol()).orElseThrow();
+      long id =
+          repo.insertOrder(
+              accountId,
+              instrumentId,
+              p.symbol(),
+              "BUY",
+              p.suggestedQuantity(),
+              MANUAL,
+              p.signalDate(),
+              p.fillDate(),
+              p.stopPrice(),
+              null,
+              "manual buy by "
+                  + by.strip()
+                  + "; stop "
+                  + p.stopPrice().toPlainString()
+                  + " ("
+                  + p.atrMultiple().toPlainString()
+                  + " x ATR)"
+                  + (p.warnings().isEmpty()
+                      ? ""
+                      : "; acknowledged: " + String.join("; ", p.warnings())),
+              p.referencePrice(),
+              clock.instant());
+      return decide(
+          id,
+          true,
+          by.strip(),
+          note,
+          quantity == p.suggestedQuantity() ? null : quantity,
+          limitPrice);
+    });
+  }
+
+  /** Today if it is a trading day and the open has not passed, else the next trading day (IST). */
+  LocalDate manualFillDate() {
+    var now = clock.instant().atZone(com.auratrade.platform.time.MarketZones.IST);
+    LocalDate today = now.toLocalDate();
+    return calendar.isTradingDay(today)
+            && now.toLocalTime().isBefore(PaperRepository.DECISION_DEADLINE)
+        ? today
+        : calendar.nextTradingDay(today);
+  }
+
+  private static BigDecimal nz(BigDecimal v) {
+    return v == null ? BigDecimal.ZERO : v;
+  }
+
   /** The outcome of one order in a bulk decision: the updated order, or why it was refused. */
   public record Outcome(long orderId, boolean ok, Order order, String error) {}
 
@@ -553,9 +792,12 @@ public class PaperTradingService {
     } else if (a.regimeFilter() && !regimeAllows(source, d)) {
       note = "regime filter: Nifty 50 not above its 200-session average; no new entries";
     } else {
+      // Approved buys for the next open (manual ones included, ADR 0081) also take a slot.
       int pendingBuys =
           (int)
-              repo.orders(accountId, "PROPOSED", 100).stream()
+              java.util.stream.Stream.concat(
+                      repo.orders(accountId, "PROPOSED", 100).stream(),
+                      repo.orders(accountId, "APPROVED", 100).stream())
                   .filter(o -> o.side().equals("BUY") && o.fillDate().equals(next))
                   .count();
       int slots = a.maxPositions() - held.size() - pendingBuys;

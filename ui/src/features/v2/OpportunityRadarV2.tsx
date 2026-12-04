@@ -4,6 +4,7 @@ import { Activity, ChevronRight, Filter, Radar, RefreshCw, Target, Zap } from "l
 import { useDiscovery, useIntradayOpportunities, useSelection } from "@/api/queries";
 import type { DiscoveryView, IntradayOpportunity } from "@/api/schemas";
 import { istHm } from "@/lib/time";
+import { PaperBuyButton } from "./PaperBuyButton";
 import { WatchlistToggle } from "./WatchlistToggle";
 import "./opportunity-radar-v2.css";
 import { PATTERNS, num, patternLabel, pct } from "./patterns";
@@ -697,7 +698,7 @@ function CandidateDetail({
         )}
       </div>
       <div className="wl-panel-actions">
-        <WatchlistToggle symbol={c.symbol} from="RADAR" />
+        <WatchlistToggle symbol={c.symbol} from="RADAR" /> <PaperBuyButton symbol={c.symbol} />
       </div>
       <Link className="or-analysis" to="/v2/stocks/$symbol" params={{ symbol: c.symbol }}>
         Open stock detail <span>→</span>

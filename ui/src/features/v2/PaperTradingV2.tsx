@@ -26,6 +26,7 @@ import { istDayMonth, istHm } from "@/lib/time";
 import { pickAccount } from "@/features/paper/account";
 import { AccountPicker } from "@/features/paper/AccountPicker";
 import { EquityVsNiftyChart } from "./EquityVsNiftyChart";
+import { PaperBuyButton } from "./PaperBuyButton";
 import "./decision-desk-v2.css";
 import "./paper-trading-v2.css";
 import "./watchlist-v2.css";
@@ -576,6 +577,9 @@ function WatchlistTab({ accountId }: { accountId: number }) {
             <th scope="col">Radar now</th>
             <th scope="col">Note</th>
             <th scope="col">
+              <span className="sr-only">Buy</span>
+            </th>
+            <th scope="col">
               <span className="sr-only">Remove</span>
             </th>
           </tr>
@@ -610,6 +614,9 @@ function WatchlistTab({ accountId }: { accountId: number }) {
                   : `${i.radar.score.toFixed(0)}${i.radar.onRadar ? ` · #${String(i.radar.rank)}` : " · off radar"}`}
               </td>
               <td>{i.note ?? ""}</td>
+              <td>
+                <PaperBuyButton symbol={i.symbol} accountId={accountId} />
+              </td>
               <td>
                 <button
                   type="button"

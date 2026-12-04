@@ -724,4 +724,80 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("exists");
   }
+
+  private void dropCandlesAfter(LocalDate last) {
+    jdbc.sql("delete from candle where ts > :ts")
+        .param("ts", Timestamp.from(last.atStartOfDay(MarketZones.IST).toInstant()))
+        .update();
+  }
+
+  @Test
+  void aManualBuyIsSizedByTheAccountRulesAndFillsAtTheNextOpen() {
+    dropCandlesAfter(d);
+    var paper = at(ist(d, 20, 0));
+    var acc = account(paper);
+
+    var preview = paper.previewManualBuy(acc.id(), " acme ");
+    assertThat(preview.blockers()).isEmpty();
+    assertThat(preview.symbol()).isEqualTo("ACME");
+    assertThat(preview.signalDate()).isEqualTo(d);
+    assertThat(preview.fillDate()).isEqualTo(n1);
+    assertThat(preview.referencePrice()).isEqualByComparingTo("105");
+    assertThat(preview.stopPrice()).isLessThan(preview.referencePrice());
+    assertThat(preview.suggestedQuantity())
+        .isPositive()
+        .isEqualTo(Math.min(preview.byRisk(), Math.min(preview.byPositionCap(), preview.byCash())));
+    assertThat(preview.freeSlots()).isEqualTo(10);
+
+    var order = paper.placeManualBuy(acc.id(), "ACME", 10, null, "owner", "my pick");
+    assertThat(order.status()).isEqualTo("APPROVED");
+    assertThat(order.reason()).isEqualTo(PaperTradingService.MANUAL);
+    assertThat(order.fillDate()).isEqualTo(n1);
+    assertThat(order.quantityToTrade()).isEqualTo(10);
+    assertThat(order.decidedBy()).isEqualTo("owner");
+
+    // The same share cannot be bought twice for the same open, and the slot is taken.
+    var again = paper.previewManualBuy(acc.id(), "ACME");
+    assertThat(again.blockers()).anyMatch(b -> b.contains("already has an open order"));
+    assertThat(again.freeSlots()).isEqualTo(9);
+    assertThatThrownBy(() -> paper.placeManualBuy(acc.id(), "ACME", 1, null, "owner", null))
+        .isInstanceOf(IllegalStateException.class);
+
+    // It fills at the next open like any approved entry, with the preview's stop.
+    candle(acmeId(), n1, "105", "107", "104", "106", 300_000);
+    at(ist(n1, 20, 15)).process(acc.id(), n1);
+    assertThat(repo.positions(acc.id()))
+        .singleElement()
+        .satisfies(p -> {
+          assertThat(p.quantity()).isEqualTo(10);
+          assertThat(p.stopPrice()).isEqualByComparingTo(preview.stopPrice());
+        });
+  }
+
+  @Test
+  void aManualBuyIsRefusedAboveTheSuggestedSizeOrForAnUnknownShare() {
+    dropCandlesAfter(d);
+    var paper = at(ist(d, 20, 0));
+    var acc = account(paper);
+    long max = paper.previewManualBuy(acc.id(), "ACME").suggestedQuantity();
+
+    assertThatThrownBy(() -> paper.placeManualBuy(acc.id(), "ACME", max + 1, null, "owner", null))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("quantity must be 1 to " + max);
+    assertThat(repo.orders(acc.id(), "PROPOSED", 10)).isEmpty();
+    assertThat(repo.orders(acc.id(), "APPROVED", 10)).isEmpty();
+
+    assertThat(paper.previewManualBuy(acc.id(), "NOPE").blockers())
+        .anyMatch(b -> b.contains("NOPE is not an active share"));
+  }
+
+  @Test
+  void beforeTheOpenAManualBuyFillsTheSameDay() {
+    dropCandlesAfter(d);
+    var paper = at(ist(n1, 8, 30));
+    var acc = account(paper);
+    var preview = paper.previewManualBuy(acc.id(), "ACME");
+    assertThat(preview.fillDate()).isEqualTo(n1);
+    assertThat(preview.blockers()).isEmpty();
+  }
 }

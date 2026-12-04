@@ -44,6 +44,7 @@ import {
   todaysChanges,
   type FactorRow,
 } from "./stock-detail";
+import { PaperBuyButton } from "./PaperBuyButton";
 import { WatchlistToggle } from "./WatchlistToggle";
 import "./stock-detail-v2.css";
 
@@ -167,7 +168,7 @@ function Header({ o }: { o: StockOverview }) {
         )}
       </div>
       <div className="sd-actions">
-        <WatchlistToggle symbol={o.symbol} from="STOCK_PAGE" />
+        <WatchlistToggle symbol={o.symbol} from="STOCK_PAGE" /> <PaperBuyButton symbol={o.symbol} />
         <button type="button" className="primary" disabled title="Tracking is not built yet">
           <Radar size={14} /> Track
         </button>
