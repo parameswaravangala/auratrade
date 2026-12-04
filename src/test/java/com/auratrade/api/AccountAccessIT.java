@@ -206,10 +206,52 @@ class AccountAccessIT extends PostgresIntegrationTest {
     Matcher id = Pattern.compile("\"user\":\\{\"id\":(\\d+)").matcher(created.body());
     assertThat(id.find()).isTrue();
 
+    // The account trades on its own before the handover.
+    jdbc.sql("update autonomy_master set enabled = true, changed_by = 'test', changed_at = now()")
+        .update();
+    jdbc.sql(
+            """
+            insert into paper_account_autonomy (account_id, enabled, changed_at, changed_by, note)
+            values (:a, true, now(), 'test', null)
+            on conflict (account_id) do update set enabled = true
+            """)
+        .param("a", account)
+        .update();
+
     var assigned =
         asOwner.postJson(
             "/api/v1/owner/accounts/" + account + "/holder", "{\"userId\":" + id.group(1) + "}");
     assertThat(assigned.statusCode()).isEqualTo(200);
+
+    // The handover switched autonomy off, and the previous holder was told.
+    assertThat(
+            jdbc.sql("select enabled from paper_account_autonomy where account_id = :a")
+                .param("a", account)
+                .query(Boolean.class)
+                .single())
+        .isFalse();
+    assertThat(asHolder.get("/api/v1/notifications").body()).contains("ACCOUNT_UNASSIGNED");
+    jdbc.sql("update autonomy_master set enabled = false, changed_by = 'test', changed_at = now()")
+        .update();
+
+    // Giving it to the same user again changes and records nothing.
+    int holderRows =
+        jdbc.sql(
+                "select count(*) from audit_event where action = 'ACCOUNT_HOLDER_SET'"
+                    + " and account_id = :a")
+            .param("a", account)
+            .query(Integer.class)
+            .single();
+    asOwner.postJson(
+        "/api/v1/owner/accounts/" + account + "/holder", "{\"userId\":" + id.group(1) + "}");
+    assertThat(
+            jdbc.sql(
+                    "select count(*) from audit_event where action = 'ACCOUNT_HOLDER_SET'"
+                        + " and account_id = :a")
+                .param("a", account)
+                .query(Integer.class)
+                .single())
+        .isEqualTo(holderRows);
 
     var newcomer = new TestSessions.Browser(port);
     assertThat(newcomer.signIn(name, pw.group(1)).statusCode()).isEqualTo(204);
