@@ -218,7 +218,17 @@ public final class PaperPerformance {
       List<VersionStart> starts) {
     Performance total = compute(account, equity, trades, orders, niftyCloses, today, thresholds);
     LocalDate asOf = total.summary().asOf();
-    List<VersionStart> effective = starts.stream().filter(s -> !s.from().isAfter(today)).toList();
+    List<VersionStart> started = starts.stream().filter(s -> !s.from().isAfter(today)).toList();
+    // A version replaced on or before the account's start (after a reset, ADR 0085) never
+    // traded on this record, so it gets no window.
+    List<VersionStart> effective = new ArrayList<>();
+    for (int i = 0; i < started.size(); i++) {
+      boolean replacedBeforeStart =
+          i + 1 < started.size() && !started.get(i + 1).from().isAfter(account.startedOn());
+      if (!replacedBeforeStart) {
+        effective.add(started.get(i));
+      }
+    }
     if (effective.size() <= 1) {
       return total;
     }

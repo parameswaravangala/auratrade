@@ -235,6 +235,48 @@ class PaperPerformanceTest {
   }
 
   @Test
+  void aVersionReplacedBeforeAResetStartGetsNoWindow() {
+    // ADR 0085: the account was reset to start on START; versions 1 and 2 began earlier, and
+    // version 2 is the one in effect from the start. Version 1 never traded on this record.
+    var p =
+        PaperPerformance.computeVersioned(
+            account(),
+            List.of(day(0, "1000000"), day(1, "1010000"), day(2, "1030000")),
+            List.of(),
+            List.of(),
+            nifty(),
+            START.plusDays(3),
+            Thresholds.STANDARD,
+            List.of(
+                new PaperPerformance.VersionStart(1, START.minusDays(10), "settings at opening"),
+                new PaperPerformance.VersionStart(2, START.minusDays(3), "radar"),
+                new PaperPerformance.VersionStart(3, START.plusDays(2), "tighter stop")));
+
+    assertThat(p.versions()).extracting(v -> v.version()).containsExactly(2, 3);
+    assertThat(p.versions().get(0).from()).isEqualTo(START);
+    assertThat(p.versions().get(0).until()).isEqualTo(START.plusDays(2));
+    assertThat(p.goLiveFrom()).isEqualTo(START.plusDays(2));
+  }
+
+  @Test
+  void aResetWithOneVersionInEffectReadsAsOneVersion() {
+    var p =
+        PaperPerformance.computeVersioned(
+            account(),
+            List.of(day(0, "1000000")),
+            List.of(),
+            List.of(),
+            nifty(),
+            START.plusDays(1),
+            Thresholds.STANDARD,
+            List.of(
+                new PaperPerformance.VersionStart(1, START.minusDays(10), "settings at opening"),
+                new PaperPerformance.VersionStart(2, START.minusDays(3), "radar")));
+    assertThat(p.goLiveFrom()).isEqualTo(START);
+    assertThat(p.versions()).isEmpty();
+  }
+
+  @Test
   void oneVersionReadsAsBefore() {
     var p =
         PaperPerformance.computeVersioned(

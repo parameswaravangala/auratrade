@@ -113,4 +113,43 @@ describe("Owner console", () => {
       expect(posts).toContainEqual({ url: "account 2", body: { enabled: false, note: null } });
     });
   });
+
+  it("resets an account only with a reason and a second click, and says what was archived", async () => {
+    backend(false);
+    const resets: unknown[] = [];
+    server.use(
+      http.post("/api/v1/owner/accounts/:id/reset", async ({ request, params }) => {
+        resets.push({ id: params.id, body: await request.json() });
+        return HttpResponse.json({
+          id: 1,
+          accountId: 2,
+          resetAt: "2026-12-04T14:00:00Z",
+          resetBy: "owner",
+          reason: "fresh start",
+          previousStartedOn: "2026-12-03",
+          startedOn: "2026-12-04",
+          previousCash: 120_000,
+          cash: 1_000_000,
+          removed: { paper_order: 10, paper_position: 0, paper_trade: 0, paper_equity: 1 },
+        });
+      }),
+    );
+    renderApp("/v2/accounts");
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Reset auto-swing" }));
+    const confirm = screen.getByRole("button", { name: "Confirm resetting auto-swing" });
+    expect(confirm).toBeDisabled();
+    expect(resets).toHaveLength(0);
+
+    await user.type(screen.getByRole("textbox", { name: "Reason for resetting auto-swing" }), "fresh start");
+    await user.click(confirm);
+
+    await waitFor(() => {
+      expect(resets).toEqual([{ id: "2", body: { reason: "fresh start" } }]);
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Reset: starts 2026-12-04 with 10,00,000; archived 10 orders, 1 equity sessions.",
+    );
+  });
 });

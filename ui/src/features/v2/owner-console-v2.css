@@ -165,3 +165,32 @@
 .ps-reason input {
   width: 20rem;
 }
+
+/* ADR 0085: portfolio reset, below the lifecycle buttons. */
+.oc-reset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.oc-reset-open {
+  max-width: 340px;
+  padding: 8px;
+  border: 1px solid var(--dd-border);
+  border-radius: 6px;
+}
+.oc-reset-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  opacity: 0.85;
+}
+.oc-reset-reason {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.oc-reset-done {
+  font-size: 12px;
+  opacity: 0.85;
+}

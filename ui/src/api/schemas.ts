@@ -319,6 +319,21 @@ export const PaperAccount = z.object({
   status: AccountStatus.default("ACTIVE"),
 });
 export type PaperAccount = z.infer<typeof PaperAccount>;
+
+/** com.auratrade.paperbroker.AccountReset.Reset (ADR 0085): rows archived per table. */
+export const AccountResetResult = z.object({
+  id: z.number(),
+  accountId: z.number(),
+  resetAt: z.string(),
+  resetBy: z.string(),
+  reason: z.string(),
+  previousStartedOn: isoDate,
+  startedOn: isoDate,
+  previousCash: z.number(),
+  cash: z.number(),
+  removed: z.record(z.string(), z.number()),
+});
+export type AccountResetResult = z.infer<typeof AccountResetResult>;
 export const PaperAccounts = z.array(PaperAccount);
 
 export const ORDER_STATUSES = ["PROPOSED", "APPROVED", "REJECTED", "EXPIRED", "FILLED", "UNFILLED"] as const;
