@@ -44,6 +44,30 @@ class PaperTradingConfig {
     return new AccountCloning(repo, paper, audit, jdbc);
   }
 
+  /** Owner-only portfolio reset with an archived record (ADR 0085). */
+  @Bean
+  AccountReset accountReset(
+      JdbcClient jdbc,
+      PaperRepository repo,
+      com.auratrade.platform.jobs.JobRunRepository locks,
+      TradingCalendar calendar,
+      AccountAccess access,
+      com.auratrade.platform.notifications.Notifications notifications,
+      AuditLog audit,
+      PlatformTransactionManager transactions,
+      Clock clock) {
+    return new AccountReset(
+        jdbc,
+        repo,
+        locks,
+        calendar,
+        access,
+        notifications,
+        audit,
+        new TransactionTemplate(transactions),
+        clock);
+  }
+
   /** Versioned trading settings (ADR 0079 slice 5). */
   @Bean
   AccountSettingsService accountSettingsService(

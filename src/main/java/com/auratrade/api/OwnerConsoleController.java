@@ -41,6 +41,7 @@ class OwnerConsoleController {
   private final UserAccounts users;
   private final AuditLog auditLog;
   private final com.auratrade.shadow.ShadowRepository shadows;
+  private final com.auratrade.paperbroker.AccountReset resets;
 
   OwnerConsoleController(
       PaperRepository paper,
@@ -49,7 +50,9 @@ class OwnerConsoleController {
       AccountAccess access,
       UserAccounts users,
       AuditLog auditLog,
-      com.auratrade.shadow.ShadowRepository shadows) {
+      com.auratrade.shadow.ShadowRepository shadows,
+      com.auratrade.paperbroker.AccountReset resets) {
+    this.resets = resets;
     this.auditLog = auditLog;
     this.shadows = shadows;
     this.paper = paper;
@@ -228,6 +231,29 @@ class OwnerConsoleController {
   }
 
   /** Account switches are locked off while the platform switch is off. */
+  record ResetRequest(String reason) {}
+
+  /**
+   * Resets an account's portfolio (ADR 0085): its orders, positions, trades and equity are archived
+   * and removed, cash returns to the initial capital, and it starts again from today's session (or
+   * the next one). 409 while the paper job runs or for a CLOSING or CLOSED account.
+   */
+  @PostMapping("/accounts/{id}/reset")
+  com.auratrade.paperbroker.AccountReset.Reset reset(
+      @PathVariable long id, @RequestBody ResetRequest body) {
+    return resets.reset(
+        id,
+        body == null ? null : body.reason(),
+        CurrentUser.username(),
+        CurrentUser.require().id());
+  }
+
+  /** Earlier resets of an account, newest first, without the archived rows. */
+  @GetMapping("/accounts/{id}/resets")
+  List<com.auratrade.paperbroker.AccountReset.Reset> resets(@PathVariable long id) {
+    return resets.resets(id);
+  }
+
   @ExceptionHandler(IllegalStateException.class)
   ProblemDetail conflict(IllegalStateException e) {
     return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());

@@ -14,6 +14,8 @@ public enum NotificationKind {
   ACCOUNT_PAUSED,
   /** The owner closed or started closing an account. */
   ACCOUNT_CLOSED,
+  /** The owner reset an account this user holds (ADR 0085). */
+  ACCOUNT_RESET,
   /** A new strategy version is available for an account. */
   STRATEGY_VERSION_AVAILABLE
 }
