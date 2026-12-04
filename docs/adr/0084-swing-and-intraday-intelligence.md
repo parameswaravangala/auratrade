@@ -58,6 +58,17 @@ feed. They share infrastructure, not logic. Each has its own scoring, alerts and
 
 Common rules:
 
+- **Trading style per account.** Each paper account sets a style, `SWING` or `INTRADAY` (owner
+  direction 2026-12-04).
+  - The style decides which strategies the account may choose:
+    - a swing account picks a screen or the Radar;
+    - an intraday account picks an intraday strategy, which is a set of signal types with their
+      entry, stop, target and square-off rules.
+  - The style also decides which intelligence, alerts, exit rules and money booking apply.
+  - The style is part of the versioned settings (ADR 0079 slice 5). Changing it is allowed only
+    while the account holds nothing and has no open orders, so swing and intraday positions never
+    mix in one account.
+  - Existing accounts are `SWING`.
 - **Universe.** NIFTY 500 membership comes from `index_constituent`, the latest snapshot. Each
   account sets its own universe (`ALL` or `NIFTY500`). Account 1 keeps `ALL`, because its written
   go-live criteria were set on that universe. auto-swing-1 moves to the Radar with `NIFTY500`.
@@ -83,7 +94,7 @@ Common rules:
 
 1. **Swing risk.**
    - Book stops from the day's bar as in the backtest.
-   - Add the per-account universe.
+   - Add the per-account style (`SWING`, `INTRADAY`) and universe.
    - Widen feed coverage to holdings and approved orders.
    - Add live risk alerts for holdings and the V2 alert feed.
 2. **Swing opportunities.** The live overlay on Radar candidates (trigger, volume pace, strength
