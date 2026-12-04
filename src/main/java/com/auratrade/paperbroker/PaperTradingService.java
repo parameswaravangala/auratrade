@@ -12,6 +12,8 @@ import com.auratrade.marketdata.TradingCalendar;
 import com.auratrade.paperbroker.PaperRepository.Account;
 import com.auratrade.paperbroker.PaperRepository.Order;
 import com.auratrade.paperbroker.PaperRepository.Position;
+import com.auratrade.platform.audit.AuditLog;
+import com.auratrade.platform.security.CurrentUser;
 import com.auratrade.screener.Screen;
 import com.auratrade.screener.ScreenerService;
 import java.math.BigDecimal;
@@ -76,6 +78,8 @@ public class PaperTradingService {
   private final Clock clock;
   private final CostModel costs;
 
+  private final AuditLog audit;
+
   PaperTradingService(
       PaperRepository repo,
       CandleSeriesReader reader,
@@ -85,7 +89,9 @@ public class PaperTradingService {
       TransactionTemplate tx,
       JdbcClient jdbc,
       Clock clock,
-      CostModel costs) {
+      CostModel costs,
+      AuditLog audit) {
+    this.audit = audit;
     this.repo = repo;
     this.reader = reader;
     this.provider = provider;
@@ -111,6 +117,13 @@ public class PaperTradingService {
       throw new IllegalArgumentException("unknown screen '" + a.screen() + "'");
     }
     long id = repo.insertAccount(a, clock.instant());
+    audit.record(
+        CurrentUser.get().map(u -> u.getUsername()).orElse("system"),
+        "ACCOUNT_OPENED",
+        "PAPER_ACCOUNT",
+        id,
+        id,
+        AuditLog.details("name", a.name(), "screen", a.screen(), "capital", a.initialCapital()));
     return repo.account(id).orElseThrow();
   }
 
@@ -162,18 +175,44 @@ public class PaperTradingService {
     if (limitPrice != null && limitPrice.signum() <= 0) {
       throw new IllegalArgumentException("limit price must be positive");
     }
-    if (!repo.decide(
-        orderId,
-        "PROPOSED",
-        approve ? "APPROVED" : "REJECTED",
-        now,
-        by,
-        note,
-        quantity,
-        limitPrice)) {
-      throw new IllegalStateException("order " + orderId + " is " + o.status() + ", not PROPOSED");
+    // ADR 0079: a closed account is read-only; only an ACTIVE account takes new positions.
+    String accountStatus = repo.account(o.accountId()).map(Account::status).orElse("CLOSED");
+    if (accountStatus.equals("CLOSED")) {
+      throw new IllegalStateException("the account is closed; its orders are read-only");
     }
-    return repo.order(orderId).orElseThrow();
+    if (approve && o.side().equals("BUY") && !accountStatus.equals("ACTIVE")) {
+      throw new IllegalStateException(
+          "the account is " + accountStatus + "; it takes no new positions");
+    }
+    return tx.execute(status -> {
+      if (!repo.decide(
+          orderId,
+          "PROPOSED",
+          approve ? "APPROVED" : "REJECTED",
+          now,
+          by,
+          note,
+          quantity,
+          limitPrice)) {
+        throw new IllegalStateException(
+            "order " + orderId + " is " + o.status() + ", not PROPOSED");
+      }
+      audit.record(
+          by,
+          approve ? "ORDER_APPROVED" : "ORDER_REJECTED",
+          "PAPER_ORDER",
+          orderId,
+          o.accountId(),
+          AuditLog.details(
+              "symbol", o.symbol(),
+              "side", o.side(),
+              "proposedQuantity", o.quantity(),
+              "approvedQuantity", quantity,
+              "limitPrice", limitPrice,
+              "fillDate", o.fillDate().toString(),
+              "note", note));
+      return repo.order(orderId).orElseThrow();
+    });
   }
 
   /** The outcome of one order in a bulk decision: the updated order, or why it was refused. */
@@ -276,6 +315,14 @@ public class PaperTradingService {
                 "resolution must be NO_CORPORATE_ACTION or ADJUSTED");
       }
       repo.resolveReview(reviewId, resolution, factor, clock.instant(), by, note);
+      audit.record(
+          by,
+          "REVIEW_RESOLVED",
+          "PAPER_REVIEW",
+          reviewId,
+          r.accountId(),
+          AuditLog.details(
+              "symbol", r.symbol(), "resolution", resolution, "factor", factor, "note", note));
       return repo.review(reviewId).orElseThrow();
     });
   }
@@ -288,7 +335,11 @@ public class PaperTradingService {
   }
 
   private SessionResult processInTx(long accountId, LocalDate d) {
-    Account a = repo.account(accountId).orElseThrow();
+    Account stored = repo.account(accountId).orElseThrow();
+    // ADR 0079 slice 5: the settings version effective on this session, not the latest edit.
+    Account a =
+        repo.settingsFor(accountId, d).map(v -> v.settings().applyTo(stored)).orElse(stored);
+    Map<Long, Integer> holdLimits = repo.positionHoldLimits(accountId);
     String source = provider.name();
     LocalDate next = calendar.nextTradingDay(d);
     BigDecimal slip = BigDecimal.valueOf(a.slippageBps()).movePointLeft(4);
@@ -409,16 +460,20 @@ public class PaperTradingService {
             new Position(
                 accountId, o.instrumentId(), o.symbol(), qty, price, d, cost, o.stopPrice(), 0);
         repo.insertPosition(p);
+        repo.setPositionHoldLimit(accountId, o.instrumentId(), a.maxHoldSessions());
+        holdLimits.put(o.instrumentId(), a.maxHoldSessions());
         held.put(p.instrumentId(), p);
         repo.markFilled(o.id(), price, cost);
         filled++;
       }
     }
 
-    // 3. Exits for positions held before today.
+    // 3. Exits for positions held before today; a closing account exits every holding (ADR 0079).
+    boolean closing = "CLOSING".equals(a.status());
     int exits = 0;
     for (Position p : new ArrayList<>(held.values())) {
-      if (!p.entryDate().isBefore(d)) {
+      boolean heldBefore = p.entryDate().isBefore(d);
+      if (!heldBefore && !closing) {
         continue;
       }
       Candle bar = barOn(series.get(p.instrumentId()), d);
@@ -437,13 +492,19 @@ public class PaperTradingService {
         }
         continue;
       }
-      int sessions = p.sessionsHeld() + 1;
-      repo.setSessionsHeld(accountId, p.instrumentId(), sessions);
+      // A position keeps the holding limit it was bought under (ADR 0079 slice 5).
+      int limit = holdLimits.getOrDefault(p.instrumentId(), a.maxHoldSessions());
+      int sessions = heldBefore ? p.sessionsHeld() + 1 : p.sessionsHeld();
+      if (heldBefore) {
+        repo.setSessionsHeld(accountId, p.instrumentId(), sessions);
+      }
       String reason = null;
-      if (bar.low().compareTo(p.stopPrice()) <= 0) {
+      if (heldBefore && bar.low().compareTo(p.stopPrice()) <= 0) {
         reason = "STOP";
-      } else if (sessions >= a.maxHoldSessions()) {
+      } else if (heldBefore && sessions >= limit) {
         reason = "TIME";
+      } else if (closing) {
+        reason = "CLOSE";
       }
       if (reason != null && !repo.hasOpenOrder(accountId, p.instrumentId(), next)) {
         repo.insertOrder(
@@ -462,7 +523,9 @@ public class PaperTradingService {
                     + bar.low().toPlainString()
                     + " reached the stop "
                     + p.stopPrice().toPlainString()
-                : "Held " + sessions + " sessions (limit " + a.maxHoldSessions() + ")",
+                : reason.equals("CLOSE")
+                    ? "Account closing: every holding is sold"
+                    : "Held " + sessions + " sessions (limit " + limit + ")",
             bar.close(),
             clock.instant());
         exits++;
@@ -485,7 +548,9 @@ public class PaperTradingService {
     // 4. Entry proposals.
     int entries = 0;
     String note = null;
-    if (a.regimeFilter() && !regimeAllows(source, d)) {
+    if (!a.acceptsEntries()) {
+      note = "account " + a.status().toLowerCase(java.util.Locale.ROOT) + ": no new entries";
+    } else if (a.regimeFilter() && !regimeAllows(source, d)) {
       note = "regime filter: Nifty 50 not above its 200-session average; no new entries";
     } else {
       int pendingBuys =
@@ -577,6 +642,9 @@ public class PaperTradingService {
         accountId,
         new PaperRepository.EquityPoint(
             d, cash.setScale(2, RoundingMode.HALF_UP), eq, held.size()));
+    if (closing && AccountLifecycle.closeIfDone(repo, audit, clock, accountId)) {
+      note = "account closed: nothing held and no open orders";
+    }
     var r =
         new SessionResult(
             accountId, d, expired, filled, unfilled, exits, entries, reviews, eq, note);

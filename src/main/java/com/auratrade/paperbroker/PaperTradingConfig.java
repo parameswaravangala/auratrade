@@ -5,8 +5,11 @@ import com.auratrade.marketdata.CandleSeriesReader;
 import com.auratrade.marketdata.MarketDataProvider;
 import com.auratrade.marketdata.StartupCatchUpCompleted;
 import com.auratrade.marketdata.TradingCalendar;
+import com.auratrade.platform.audit.AuditLog;
+import com.auratrade.platform.autonomy.AutonomySwitches;
 import com.auratrade.platform.jobs.JobRunRepository.Trigger;
 import com.auratrade.platform.jobs.JobRunner;
+import com.auratrade.platform.notifications.Notifications;
 import com.auratrade.screener.ScreenerService;
 import java.time.Clock;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -26,6 +29,52 @@ class PaperTradingConfig {
     return new PaperRepository(jdbc);
   }
 
+  /** Who may act on which account (ADR 0079). */
+  @Bean
+  AccountAccess accountAccess(JdbcClient jdbc) {
+    return new AccountAccess(jdbc);
+  }
+
+  /** Clone with changes (ADR 0079 slice 6). */
+  @Bean
+  AccountCloning accountCloning(
+      PaperRepository repo, PaperTradingService paper, AuditLog audit, JdbcClient jdbc) {
+    return new AccountCloning(repo, paper, audit, jdbc);
+  }
+
+  /** Versioned trading settings (ADR 0079 slice 5). */
+  @Bean
+  AccountSettingsService accountSettingsService(
+      PaperRepository repo,
+      ScreenerService screener,
+      TradingCalendar calendar,
+      AuditLog audit,
+      PlatformTransactionManager transactions,
+      Clock clock) {
+    return new AccountSettingsService(
+        repo, screener, calendar, audit, new TransactionTemplate(transactions), clock);
+  }
+
+  /** Pause, resume and close (ADR 0079 slice 4). */
+  @Bean
+  AccountLifecycle accountLifecycle(
+      PaperRepository repo,
+      AccountAccess access,
+      AutonomySwitches switches,
+      Notifications notifications,
+      AuditLog audit,
+      PlatformTransactionManager transactions,
+      Clock clock) {
+    return new AccountLifecycle(
+        repo, access, switches, notifications, audit, new TransactionTemplate(transactions), clock);
+  }
+
+  @Bean
+  AutonomyReactions autonomyReactions(
+      JdbcClient jdbc, Notifications notifications, AuditLog audit) {
+    return new AutonomyReactions(jdbc, notifications, audit);
+  }
+
   /** Costs: Zerodha's published equity-delivery charges (see CostModel). */
   @Bean
   PaperTradingService paperTradingService(
@@ -36,7 +85,8 @@ class PaperTradingConfig {
       TradingCalendar calendar,
       PlatformTransactionManager transactions,
       JdbcClient jdbc,
-      Clock clock) {
+      Clock clock,
+      AuditLog audit) {
     return new PaperTradingService(
         repo,
         reader,
@@ -46,7 +96,8 @@ class PaperTradingConfig {
         new TransactionTemplate(transactions),
         jdbc,
         clock,
-        CostModel.zerodhaDelivery());
+        CostModel.zerodhaDelivery(),
+        audit);
   }
 
   /** Performance against Nifty 50 and go-live progress (B-046). */

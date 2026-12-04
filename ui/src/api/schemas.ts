@@ -295,6 +295,10 @@ export type SweepReport = z.infer<typeof SweepReport>;
 
 // ---- Paper trading (ADR 0024), /api/v1/paper. Money arrives as JSON numbers; display only. ----
 
+/** ADR 0079 slice 4. Older responses without a status read as ACTIVE. */
+export const AccountStatus = z.enum(["ACTIVE", "PAUSED", "CLOSING", "CLOSED"]);
+export type AccountStatus = z.infer<typeof AccountStatus>;
+
 /** com.auratrade.paperbroker.PaperRepository.Account. riskPerTrade and maxPosition are fractions. */
 export const PaperAccount = z.object({
   id: z.number(),
@@ -312,6 +316,7 @@ export const PaperAccount = z.object({
   goLiveCriteria: z.string().nullable(),
   startedOn: isoDate,
   active: z.boolean(),
+  status: AccountStatus.default("ACTIVE"),
 });
 export type PaperAccount = z.infer<typeof PaperAccount>;
 export const PaperAccounts = z.array(PaperAccount);
@@ -579,6 +584,24 @@ export const PaperPerformance = z.object({
     }),
   ),
   eligible: z.boolean(),
+  // ADR 0079 slice 5; older responses lack them.
+  goLiveFrom: isoDate.optional(),
+  versions: z
+    .array(
+      z.object({
+        version: z.number().int(),
+        from: isoDate,
+        until: isoDate.nullable(),
+        reason: z.string(),
+        sessions: z.number().int(),
+        returnPct: z.number(),
+        niftyReturnPct: dec,
+        maxDrawdownPct: z.number(),
+        closedTrades: z.number().int(),
+        netPnl: z.number(),
+      }),
+    )
+    .default([]),
 });
 export type PaperPerformance = z.infer<typeof PaperPerformance>;
 
@@ -1430,6 +1453,7 @@ export const OwnerAccountRow = z.object({
   name: z.string(),
   screen: z.string(),
   active: z.boolean(),
+  status: AccountStatus.default("ACTIVE"),
   startedOn: z.string(),
   initialCapital: z.number(),
   cash: z.number(),
@@ -1443,13 +1467,36 @@ export const OwnerAccountRow = z.object({
   watchlist: z.number().int(),
   autonomySwitch: z.boolean(),
   autonomous: z.boolean(),
+  // ADR 0079: who holds the account; null means the platform (owners).
+  holderUserId: z.number().int().nullable(),
+  holderUsername: z.string().nullable(),
+  clonedFrom: z.number().int().nullable().default(null),
 });
 export type OwnerAccountRow = z.infer<typeof OwnerAccountRow>;
 
 /** com.auratrade.api.OwnerConsoleController.Console */
+/** com.auratrade.api.OwnerConsoleController.ShadowRow: read-only research accounts (ADR 0074). */
+export const ShadowRow = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  strategyId: z.string(),
+  strategyVersion: z.string(),
+  startedOn: z.string(),
+  active: z.boolean(),
+  initialCapital: z.number(),
+  equity: z.number(),
+  equitySession: z.string().nullable(),
+  returnPct: z.number(),
+  trades: z.number().int(),
+  drift: z.number().int(),
+  hypothesis: z.string().nullable(),
+});
+export type ShadowRow = z.infer<typeof ShadowRow>;
+
 export const OwnerConsole = z.object({
   master: AutonomySwitch,
   accounts: z.array(OwnerAccountRow),
+  shadowAccounts: z.array(ShadowRow).default([]),
 });
 export type OwnerConsole = z.infer<typeof OwnerConsole>;
 
@@ -1693,3 +1740,131 @@ export const OpsAnswer = z.object({
   generatedAt: z.string(),
 });
 export type OpsAnswer = z.infer<typeof OpsAnswer>;
+// ---- Sign-in (ADR 0079) ----
+
+export const Role = z.enum(["OWNER", "ACCOUNT_USER"]);
+export type Role = z.infer<typeof Role>;
+
+/** The signed-in user. */
+export const Me = z.object({
+  id: z.number(),
+  username: z.string(),
+  displayName: z.string(),
+  role: Role,
+  mustChangePassword: z.boolean(),
+});
+export type Me = z.infer<typeof Me>;
+
+// ---- Users, holders and notifications (ADR 0079 slice 2) ----
+
+/** com.auratrade.api.OwnerUsersController.UserRow */
+export const OwnerUser = z.object({
+  id: z.number().int(),
+  username: z.string(),
+  displayName: z.string(),
+  role: Role,
+  active: z.boolean(),
+  mustChangePassword: z.boolean(),
+  lockedUntil: z.string().nullable(),
+  lastSignInAt: z.string().nullable(),
+  createdAt: z.string(),
+  createdBy: z.string(),
+  accounts: z.array(z.number().int()),
+});
+export type OwnerUser = z.infer<typeof OwnerUser>;
+export const OwnerUsers = z.array(OwnerUser);
+
+/** A user with a one-time password, shown once. */
+export const UserWithPassword = z.object({ user: OwnerUser, oneTimePassword: z.string() });
+export type UserWithPassword = z.infer<typeof UserWithPassword>;
+
+export const NotificationKind = z.enum([
+  "PLATFORM_AUTONOMY_OFF",
+  "PLATFORM_AUTONOMY_ON",
+  "ACCOUNT_ASSIGNED",
+  "ACCOUNT_PAUSED",
+  "ACCOUNT_CLOSED",
+  "STRATEGY_VERSION_AVAILABLE",
+]);
+export const UserNotification = z.object({
+  id: z.number().int(),
+  kind: z.string(),
+  message: z.string(),
+  link: z.string().nullable(),
+  createdAt: z.string(),
+  readAt: z.string().nullable(),
+});
+export type UserNotification = z.infer<typeof UserNotification>;
+export const Inbox = z.object({ unread: z.number().int(), items: z.array(UserNotification) });
+export type Inbox = z.infer<typeof Inbox>;
+
+/** One account's autonomy as its holder sees it. */
+export const AccountAutonomy = z.object({
+  platformEnabled: z.boolean(),
+  accountEnabled: z.boolean(),
+  autonomous: z.boolean(),
+});
+export type AccountAutonomy = z.infer<typeof AccountAutonomy>;
+
+// ---- Audit log (ADR 0079 slice 3) ----
+
+/** com.auratrade.platform.audit.AuditLog.Entry */
+export const AuditEntry = z.object({
+  id: z.number().int(),
+  at: z.string(),
+  actor: z.string(),
+  action: z.string(),
+  targetType: z.string(),
+  targetId: z.string().nullable(),
+  accountId: z.number().int().nullable(),
+  details: z.record(z.string(), z.unknown()),
+});
+export type AuditEntry = z.infer<typeof AuditEntry>;
+export const AuditEntries = z.array(AuditEntry);
+
+// ---- Account settings versions (ADR 0079 slice 5) ----
+
+/** com.auratrade.paperbroker.AccountSettings: fractions, as stored. */
+export const AccountSettings = z.object({
+  screen: z.string(),
+  maxPositions: z.number().int(),
+  riskPerTrade: z.number(),
+  maxPosition: z.number(),
+  atrMultiple: z.number(),
+  maxHoldSessions: z.number().int(),
+  regimeFilter: z.boolean(),
+  slippageBps: z.number().int(),
+});
+export type AccountSettings = z.infer<typeof AccountSettings>;
+
+export const SettingsVersion = z.object({
+  accountId: z.number().int(),
+  version: z.number().int(),
+  settings: AccountSettings,
+  effectiveFrom: isoDate,
+  reason: z.string(),
+  createdBy: z.string(),
+  createdAt: z.string(),
+});
+export type SettingsVersion = z.infer<typeof SettingsVersion>;
+
+/** com.auratrade.api.PaperTradingController.SettingsView */
+export const SettingsView = z.object({
+  currentVersion: z.number().int(),
+  versions: z.array(SettingsVersion),
+  screens: z.array(z.object({ name: z.string(), description: z.string(), lookback: z.number().int() })),
+});
+export type SettingsView = z.infer<typeof SettingsView>;
+
+/** The edit request; percentages entered as percent. */
+export type SettingsEdit = {
+  screen?: string;
+  maxPositions?: number;
+  riskPct?: number;
+  maxPositionPct?: number;
+  atrMultiple?: number;
+  maxHold?: number;
+  regime?: boolean;
+  slippageBps?: number;
+  reason: string;
+};

@@ -59,13 +59,19 @@ class AutonomyAndAutoWatchlistIT extends PostgresIntegrationTest {
             "truncate autonomy_switch_event, paper_account_autonomy, watchlist_item, watchlist,"
                 + " discovery_ranking, discovery_run, price_adjustment, paper_review,"
                 + " paper_equity, paper_signal_snapshot, paper_trade, paper_position,"
-                + " paper_order, paper_account, candle_quality, candle, instrument_alias,"
+                + " paper_order, paper_account_settings, paper_account_event, paper_account, candle_quality, candle, instrument_alias,"
                 + " instrument_provider_key, instrument restart identity cascade")
         .update();
     jdbc.sql("update autonomy_master set enabled = false, changed_by = 'test', changed_at = now()")
         .update();
     Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
-    switches = new AutonomySwitches(jdbc, new TransactionTemplate(transactions), clock);
+    switches =
+        new AutonomySwitches(
+            jdbc,
+            new TransactionTemplate(transactions),
+            clock,
+            event -> {},
+            new com.auratrade.platform.audit.AuditLog(jdbc, clock));
     watchlists =
         new WatchlistService(
             repo,
@@ -89,22 +95,33 @@ class AutonomyAndAutoWatchlistIT extends PostgresIntegrationTest {
   void anAccountIsAutonomousOnlyWhileBothSwitchesAreOnAndEveryChangeIsKept() {
     assertThat(switches.isAutonomous(auto)).isFalse();
 
-    switches.setAccount(auto, true, "owner", "monitor for a few days");
-    assertThat(switches.isAutonomous(auto)).isFalse(); // master still off
+    // Account switches are locked off while the platform switch is off (ADR 0079).
+    assertThatThrownBy(() -> switches.setAccount(auto, true, "owner", "too early"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("locked");
 
     switches.setMaster(true, "owner", null);
+    assertThat(switches.isAutonomous(auto)).isFalse(); // nothing turns on by itself
+    switches.setAccount(auto, true, "owner", "monitor for a few days");
     assertThat(switches.isAutonomous(auto)).isTrue();
     assertThat(switches.isAutonomous(manual)).isFalse();
 
+    // Off turns the account switch off too, and turning the platform on again does not restore it.
     switches.setMaster(false, "owner", "pause everything");
+    assertThat(switches.isAutonomous(auto)).isFalse();
+    assertThat(switches.accounts().get(auto).enabled()).isFalse();
+    assertThat(switches.accounts().get(auto).note()).isEqualTo(AutonomySwitches.PLATFORM_OFF);
+    switches.setMaster(true, "owner", null);
     assertThat(switches.isAutonomous(auto)).isFalse();
 
     assertThat(switches.events(10))
         .extracting(AutonomySwitches.Event::accountId, AutonomySwitches.Event::enabled)
         .containsExactly(
-            org.assertj.core.groups.Tuple.tuple(null, false),
             org.assertj.core.groups.Tuple.tuple(null, true),
-            org.assertj.core.groups.Tuple.tuple(auto, true));
+            org.assertj.core.groups.Tuple.tuple(auto, false),
+            org.assertj.core.groups.Tuple.tuple(null, false),
+            org.assertj.core.groups.Tuple.tuple(auto, true),
+            org.assertj.core.groups.Tuple.tuple(null, true));
     assertThatThrownBy(() -> switches.setAccount(999, true, "owner", null))
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> switches.setMaster(true, " ", null))
@@ -132,8 +149,8 @@ class AutonomyAndAutoWatchlistIT extends PostgresIntegrationTest {
     run(today);
     ranking(today, acme, "ACME", 1, "90");
     ranking(today, beta, "BETA", 2, "75");
-    switches.setAccount(auto, true, "owner", null);
     switches.setMaster(true, "owner", null);
+    switches.setAccount(auto, true, "owner", null);
 
     long list = repo.forAccount(auto, NOW).id();
     repo.add(list, item(gone, "GONE", "AUTO"));
@@ -232,9 +249,9 @@ class AutonomyAndAutoWatchlistIT extends PostgresIntegrationTest {
             """
             insert into paper_account (name, screen, initial_capital, cash, max_positions,
               risk_per_trade, max_position, atr_multiple, max_hold_sessions, regime_filter,
-              slippage_bps, go_live_criteria, started_on, active, created_at)
+              slippage_bps, go_live_criteria, started_on, created_at)
             values (:name, 'screen-x', 1000000, 1000000, 10, 0.01, 0.2, 3, 120, true, 5,
-                    'synthetic criteria', '2026-12-01', true, :now)
+                    'synthetic criteria', '2026-12-01', :now)
             returning id
             """)
         .param("name", name)

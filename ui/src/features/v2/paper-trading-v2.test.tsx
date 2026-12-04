@@ -78,6 +78,7 @@ const PERFORMANCE: PaperPerformance = {
     },
   ],
   eligible: false,
+  versions: [],
 };
 
 const BRIEF: DecisionBrief = {

@@ -12,6 +12,7 @@ const row = (over: Partial<OwnerAccountRow>): OwnerAccountRow => ({
   name: "rs-paper",
   screen: "relative-strength-leaders",
   active: true,
+  status: "ACTIVE",
   startedOn: "2026-11-26",
   initialCapital: 1_000_000,
   cash: 400_000,
@@ -25,6 +26,9 @@ const row = (over: Partial<OwnerAccountRow>): OwnerAccountRow => ({
   watchlist: 3,
   autonomySwitch: false,
   autonomous: false,
+  holderUserId: null,
+  holderUsername: null,
+  clonedFrom: null,
   ...over,
 });
 
@@ -34,6 +38,7 @@ function backend(masterOn: boolean, events: AutonomyEvent[] = []) {
   let autoSwitch = true;
   const console_ = (): OwnerConsole => ({
     master: { enabled: master, changedAt: "2026-12-03T10:00:00Z", changedBy: "owner", note: null },
+    shadowAccounts: [],
     accounts: [
       row({}),
       row({

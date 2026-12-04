@@ -1,7 +1,13 @@
+import { AuditTable } from "./AuditTable";
+import { AccountAutonomyToggle } from "./AccountAutonomyToggle";
+import { AccountStatusControl } from "./AccountStatusControl";
+import { AccountSettingsPanel } from "./AccountSettingsPanel";
+import "./owner-console-v2.css";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useMemo, useState, type ReactNode } from "react";
 import {
+  useAccountHistory,
   useDecisionBrief,
   usePaperAccount,
   usePaperAccounts,
@@ -94,6 +100,8 @@ export function PaperTradingV2() {
           </p>
         </div>
         <div className="pt-header-actions">
+          <AccountStatusControl accountId={account.id} name={account.name} status={account.status} />
+          <AccountAutonomyToggle accountId={account.id} />
           <Link
             to="/v2/decision-desk"
             search={{ account: account.id }}
@@ -135,6 +143,7 @@ export function PaperTradingV2() {
               </p>
             </section>
             <GoLive perf={p} />
+            <ByVersion perf={p} />
           </div>
         </>
       )}
@@ -161,9 +170,15 @@ export function PaperTradingV2() {
           {tab === "Watchlist" && <WatchlistTab accountId={account.id} />}
           {tab === "Closed trades" && <ClosedTrades accountId={account.id} perf={p} />}
           {tab === "Orders" && <Orders accountId={account.id} />}
-          {tab === "Rules" && <Rules account={account} />}
+          {tab === "Rules" && (
+            <>
+              <Rules account={account} />
+              <AccountSettingsPanel accountId={account.id} readOnly={account.status === "CLOSED"} />
+            </>
+          )}
         </div>
       </section>
+      <AccountHistory accountId={account.id} />
     </div>
   );
 }
@@ -225,6 +240,46 @@ function Kpi(props: { label: string; value: string; sub: string; valueClass?: st
   );
 }
 
+/** Results per settings version (ADR 0079 slice 5); shown only once an account has more than one. */
+function ByVersion({ perf }: { perf: PaperPerformance }) {
+  if (perf.versions.length < 2) return null;
+  return (
+    <section className="dd-card" aria-label="Results by settings version">
+      <h2 className="dd-h2">By settings version</h2>
+      <table className="dd-table" aria-label="Results by settings version">
+        <thead>
+          <tr>
+            <th>Version</th>
+            <th>From</th>
+            <th>Until</th>
+            <th>Sessions</th>
+            <th>Return</th>
+            <th>Nifty 50</th>
+            <th>Worst drawdown</th>
+            <th>Closed trades</th>
+            <th>Net P&amp;L</th>
+          </tr>
+        </thead>
+        <tbody>
+          {perf.versions.map((v) => (
+            <tr key={v.version}>
+              <td title={v.reason}>v{v.version}</td>
+              <td>{v.from}</td>
+              <td>{v.until ?? "now"}</td>
+              <td>{v.sessions}</td>
+              <td>{v.returnPct.toFixed(2)}%</td>
+              <td>{v.niftyReturnPct === null ? "n/a" : `${v.niftyReturnPct.toFixed(2)}%`}</td>
+              <td>{v.maxDrawdownPct.toFixed(2)}%</td>
+              <td>{v.closedTrades}</td>
+              <td>{rupees(v.netPnl)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
 function GoLive({ perf }: { perf: PaperPerformance }) {
   return (
     <section className="dd-card" aria-label="Go-live criteria">
@@ -234,6 +289,12 @@ function GoLive({ perf }: { perf: PaperPerformance }) {
           {perf.eligible ? "all met: eligible for a go-live decision" : "not eligible yet"}
         </span>
       </h2>
+      {perf.goLiveFrom && perf.goLiveFrom !== perf.summary.startedOn && (
+        <p className="dd-note">
+          Counted from {perf.goLiveFrom}, when the current trading settings took effect; a settings change
+          restarts the clock.
+        </p>
+      )}
       <ol className="pt-criteria">
         {perf.criteria.map((c) => (
           <li key={c.id} aria-label={c.title}>
@@ -601,5 +662,17 @@ function Rules({ account: a }: { account: PaperAccount }) {
         <p className="dd-note pt-criteria-text">{a.goLiveCriteria ?? "None recorded."}</p>
       </section>
     </div>
+  );
+}
+
+/** What was recorded about this account (ADR 0079): decisions, switches, holder changes. */
+function AccountHistory({ accountId }: { accountId: number }) {
+  const history = useAccountHistory(accountId);
+  return (
+    <section className="dd-card" aria-label="Account history">
+      <h2 className="dd-h2">History</h2>
+      {history.isError && <p className="dd-error">The history could not be loaded.</p>}
+      {history.data && <AuditTable entries={history.data} label="Account history entries" />}
+    </section>
   );
 }

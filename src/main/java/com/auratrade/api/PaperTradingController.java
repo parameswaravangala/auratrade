@@ -1,5 +1,10 @@
 package com.auratrade.api;
 
+import com.auratrade.paperbroker.AccountAccess;
+import com.auratrade.paperbroker.AccountCloning;
+import com.auratrade.paperbroker.AccountLifecycle;
+import com.auratrade.paperbroker.AccountSettings;
+import com.auratrade.paperbroker.AccountSettingsService;
 import com.auratrade.paperbroker.DecisionBrief;
 import com.auratrade.paperbroker.DecisionBriefService;
 import com.auratrade.paperbroker.PaperLiveValuationService;
@@ -8,10 +13,12 @@ import com.auratrade.paperbroker.PaperPerformanceService;
 import com.auratrade.paperbroker.PaperRepository;
 import com.auratrade.paperbroker.PaperRepository.Account;
 import com.auratrade.paperbroker.PaperTradingService;
+import com.auratrade.platform.audit.AuditLog;
+import com.auratrade.platform.autonomy.AutonomySwitches;
+import com.auratrade.platform.security.CurrentUser;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
-import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -25,11 +32,11 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Paper trading API (ADR 0024). Only in the dev profile until authentication exists, because it
- * lets a caller approve orders. The UI is meant to use these endpoints.
+ * Paper trading API (ADR 0024). Every profile since sign-in exists (ADR 0079): each account-scoped
+ * call goes through {@link AccountAccess} (owner: every account; account user: only accounts they
+ * hold; anything else 404). The UI is meant to use these endpoints.
  */
 @RestController
-@Profile("dev")
 @RequestMapping("/api/v1/paper")
 class PaperTradingController {
 
@@ -38,18 +45,36 @@ class PaperTradingController {
   private final PaperLiveValuationService liveValuation;
   private final DecisionBriefService briefs;
   private final PaperPerformanceService performance;
+  private final AccountAccess access;
+  private final AutonomySwitches switches;
+  private final AuditLog auditLog;
+  private final AccountLifecycle lifecycle;
+  private final AccountSettingsService settingsService;
+  private final AccountCloning cloning;
 
   PaperTradingController(
       PaperTradingService paper,
       PaperRepository repo,
       PaperLiveValuationService liveValuation,
       DecisionBriefService briefs,
-      PaperPerformanceService performance) {
+      PaperPerformanceService performance,
+      AccountAccess access,
+      AutonomySwitches switches,
+      AuditLog auditLog,
+      AccountLifecycle lifecycle,
+      AccountSettingsService settingsService,
+      AccountCloning cloning) {
+    this.cloning = cloning;
+    this.settingsService = settingsService;
+    this.auditLog = auditLog;
+    this.lifecycle = lifecycle;
     this.paper = paper;
     this.repo = repo;
     this.liveValuation = liveValuation;
     this.briefs = briefs;
     this.performance = performance;
+    this.access = access;
+    this.switches = switches;
   }
 
   /** Percentages are entered as percent: riskPct 1 means 1% of equity per trade. */
@@ -88,12 +113,13 @@ class PaperTradingController {
             r.slippageBps() == null ? 5 : r.slippageBps(),
             r.goLiveCriteria(),
             r.startOn() == null ? paper.latestCandleDate() : r.startOn(),
-            true));
+            true,
+            "ACTIVE"));
   }
 
   @GetMapping("/accounts")
   List<Account> accounts() {
-    return repo.accounts();
+    return access.visible(repo.accounts());
   }
 
   record AccountView(
@@ -104,6 +130,7 @@ class PaperTradingController {
 
   @GetMapping("/accounts/{id}")
   AccountView account(@PathVariable long id) {
+    access.require(id, AccountAccess.Action.VIEW);
     return new AccountView(
         repo.account(id).orElseThrow(() -> new IllegalArgumentException("no account " + id)),
         repo.positions(id),
@@ -114,6 +141,7 @@ class PaperTradingController {
   /** Read-only tick-marked holdings; incomplete or stale quotes never produce aggregate P&L. */
   @GetMapping("/accounts/{id}/live-valuation")
   PaperLiveValuationService.PortfolioValuation liveValuation(@PathVariable long id) {
+    access.require(id, AccountAccess.Action.VIEW);
     repo.account(id).orElseThrow(() -> new IllegalArgumentException("no account " + id));
     return liveValuation.value(id);
   }
@@ -125,12 +153,14 @@ class PaperTradingController {
    */
   @GetMapping("/accounts/{id}/decision-brief")
   DecisionBrief.Brief decisionBrief(@PathVariable long id) {
+    access.require(id, AccountAccess.Action.VIEW);
     return briefs.brief(id);
   }
 
   /** Equity against Nifty 50, drawdowns, trade statistics and go-live progress (B-046). */
   @GetMapping("/accounts/{id}/performance")
   PaperPerformance.Performance performance(@PathVariable long id) {
+    access.require(id, AccountAccess.Action.VIEW);
     return performance.performance(id);
   }
 
@@ -139,17 +169,20 @@ class PaperTradingController {
       @PathVariable long id,
       @RequestParam(required = false) String status,
       @RequestParam(defaultValue = "100") int limit) {
+    access.require(id, AccountAccess.Action.VIEW);
     return repo.orders(id, status, Math.min(limit, 500));
   }
 
   @GetMapping("/accounts/{id}/trades")
   List<PaperRepository.Trade> trades(@PathVariable long id) {
+    access.require(id, AccountAccess.Action.VIEW);
     return repo.trades(id);
   }
 
   /** Point-in-time entry evidence for BUY proposals, linked to closed trades when available. */
   @GetMapping("/accounts/{id}/signal-snapshots")
   List<PaperRepository.SignalSnapshot> signalSnapshots(@PathVariable long id) {
+    access.require(id, AccountAccess.Action.VIEW);
     return repo.signalSnapshots(id);
   }
 
@@ -157,30 +190,36 @@ class PaperTradingController {
    * @param quantity optional, BUY only: 1 up to the proposed quantity
    * @param limitPrice optional: most to pay on a BUY, least to accept on a SELL
    */
-  record Decision(String by, String note, Long quantity, BigDecimal limitPrice) {}
+  record Decision(String note, Long quantity, BigDecimal limitPrice) {}
 
   @PostMapping("/orders/{id}/approve")
   PaperRepository.Order approve(@PathVariable long id, @RequestBody Decision d) {
-    return paper.decide(id, true, d.by(), d.note(), d.quantity(), d.limitPrice());
+    access.requireOrder(id, AccountAccess.Action.DECIDE);
+    return paper.decide(id, true, CurrentUser.username(), d.note(), d.quantity(), d.limitPrice());
   }
 
   @PostMapping("/orders/{id}/reject")
   PaperRepository.Order reject(@PathVariable long id, @RequestBody Decision d) {
-    return paper.decide(id, false, d.by(), d.note(), d.quantity(), d.limitPrice());
+    access.requireOrder(id, AccountAccess.Action.DECIDE);
+    return paper.decide(id, false, CurrentUser.username(), d.note(), d.quantity(), d.limitPrice());
   }
 
-  record BulkDecision(List<Long> orderIds, boolean approve, String by, String note) {}
+  record BulkDecision(List<Long> orderIds, boolean approve, String note) {}
 
   /** Same decision for several orders, each on its own; always 200 with one outcome per order. */
   @PostMapping("/orders/decide")
   List<PaperTradingService.Outcome> decideAll(@RequestBody BulkDecision d) {
-    return paper.decideAll(d.orderIds(), d.approve(), d.by(), d.note());
+    if (d.orderIds() != null) {
+      d.orderIds().forEach(o -> access.requireOrder(o, AccountAccess.Action.DECIDE));
+    }
+    return paper.decideAll(d.orderIds(), d.approve(), CurrentUser.username(), d.note());
   }
 
   /** Possible corporate actions on held positions, newest first; status OPEN or RESOLVED. */
   @GetMapping("/accounts/{id}/reviews")
   List<PaperRepository.Review> reviews(
       @PathVariable long id, @RequestParam(required = false) String status) {
+    access.require(id, AccountAccess.Action.VIEW);
     return repo.reviews(id, status);
   }
 
@@ -188,18 +227,124 @@ class PaperTradingController {
    * @param resolution NO_CORPORATE_ACTION or ADJUSTED
    * @param factor shares multiplier for ADJUSTED (2 for a 1:1 bonus or a 1:2 split), else null
    */
-  record Resolve(String by, String note, String resolution, BigDecimal factor) {}
+  record Resolve(String note, String resolution, BigDecimal factor) {}
 
   @PostMapping("/reviews/{id}/resolve")
   PaperRepository.Review resolve(@PathVariable long id, @RequestBody Resolve r) {
-    return paper.resolveReview(id, r.resolution(), r.factor(), r.by(), r.note());
+    access.requireReview(id, AccountAccess.Action.DECIDE);
+    return paper.resolveReview(id, r.resolution(), r.factor(), CurrentUser.username(), r.note());
   }
 
   /** Dev: process one session for one account now, for example to start on the latest data. */
   @PostMapping("/accounts/{id}/process")
   PaperTradingService.SessionResult process(
       @PathVariable long id, @RequestParam LocalDate session) {
+    access.require(id, AccountAccess.Action.EDIT);
     return paper.process(id, session);
+  }
+
+  /**
+   * Everything recorded about this account in the audit log (ADR 0079), newest first, including
+   * what the owner did on it, so its holder sees it.
+   */
+  @GetMapping("/accounts/{id}/history")
+  List<AuditLog.Entry> history(
+      @PathVariable long id, @RequestParam(defaultValue = "50") int limit) {
+    access.require(id, AccountAccess.Action.VIEW);
+    return auditLog.recent(limit, id, null);
+  }
+
+  /** Current settings version, every version, and the screens an account may run. */
+  record SettingsView(
+      int currentVersion,
+      List<AccountSettings.Version> versions,
+      List<com.auratrade.screener.ScreenerService.ScreenInfo> screens) {}
+
+  /** Settings versions (ADR 0079 slice 5), oldest first. */
+  @GetMapping("/accounts/{id}/settings")
+  SettingsView settings(@PathVariable long id) {
+    access.require(id, AccountAccess.Action.VIEW);
+    List<AccountSettings.Version> versions = settingsService.versions(id);
+    return new SettingsView(
+        versions.isEmpty() ? 0 : versions.getLast().version(), versions, settingsService.screens());
+  }
+
+  /**
+   * A new settings version for this account only, effective from the next trading session. A reason
+   * is required. Changing trading settings restarts the go-live clock.
+   */
+  @PostMapping("/accounts/{id}/settings")
+  AccountSettings.Version editSettings(
+      @PathVariable long id, @RequestBody AccountSettingsService.Edit body) {
+    access.require(id, AccountAccess.Action.EDIT);
+    return settingsService.edit(id, body, CurrentUser.username());
+  }
+
+  /**
+   * Owner only: a new account from this one's current settings with some changed, for a
+   * side-by-side comparison (ADR 0079 slice 6).
+   */
+  @PostMapping("/accounts/{id}/clone")
+  @ResponseStatus(HttpStatus.CREATED)
+  Account cloneAccount(@PathVariable long id, @RequestBody AccountCloning.Request body) {
+    access.require(id, AccountAccess.Action.VIEW);
+    return cloning.cloneAccount(id, body, CurrentUser.username());
+  }
+
+  record SetStatus(String status, String note) {}
+
+  /**
+   * Pause, resume or close the account (ADR 0079 slice 4): ACTIVE, PAUSED or CLOSING; the paper job
+   * makes a closing account CLOSED once nothing is held. 409 for a transition that is not allowed.
+   */
+  @PostMapping("/accounts/{id}/status")
+  Account setStatus(@PathVariable long id, @RequestBody SetStatus body) {
+    access.require(id, AccountAccess.Action.EDIT);
+    if (body == null) {
+      throw new IllegalArgumentException("say the status");
+    }
+    return lifecycle.change(
+        id, body.status(), CurrentUser.username(), CurrentUser.require().id(), body.note());
+  }
+
+  /** Status changes, newest first. */
+  @GetMapping("/accounts/{id}/status-events")
+  List<PaperRepository.StatusEvent> statusEvents(@PathVariable long id) {
+    access.require(id, AccountAccess.Action.VIEW);
+    return repo.statusEvents(id);
+  }
+
+  /**
+   * This account's autonomy (ADR 0076, 0079): its own switch, the platform switch, and the result.
+   */
+  record AccountAutonomy(boolean platformEnabled, boolean accountEnabled, boolean autonomous) {}
+
+  record SetAutonomy(Boolean enabled, String note) {}
+
+  @GetMapping("/accounts/{id}/autonomy")
+  AccountAutonomy autonomy(@PathVariable long id) {
+    access.require(id, AccountAccess.Action.VIEW);
+    return autonomyOf(id);
+  }
+
+  /**
+   * The holder (or the owner) turns this account's autonomy on or off. Refused (409) while the
+   * platform switch is off: account switches are locked off then.
+   */
+  @PostMapping("/accounts/{id}/autonomy")
+  AccountAutonomy setAutonomy(@PathVariable long id, @RequestBody SetAutonomy body) {
+    access.require(id, AccountAccess.Action.AUTONOMY);
+    if (body == null || body.enabled() == null) {
+      throw new IllegalArgumentException("say enabled true or false");
+    }
+    switches.setAccount(id, body.enabled(), CurrentUser.username(), body.note());
+    return autonomyOf(id);
+  }
+
+  private AccountAutonomy autonomyOf(long id) {
+    AutonomySwitches.Switch own = switches.accounts().get(id);
+    return new AccountAutonomy(
+        switches.master().enabled(), own != null && own.enabled(), switches.isAutonomous(id));
   }
 
   @ExceptionHandler(IllegalArgumentException.class)

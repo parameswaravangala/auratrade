@@ -70,3 +70,98 @@
   gap: 4px;
   font-size: 13px;
 }
+.oc-user-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+.oc-user-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.oc-user-form input,
+.oc-user-form select,
+.oc-holder {
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--dd-border);
+  background: transparent;
+  color: var(--text);
+}
+.oc-issued {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--dd-amber);
+  font-size: 13px;
+}
+.oc-issued code {
+  font-size: 14px;
+  user-select: all;
+}
+.oc-link {
+  background: transparent;
+  border: 0;
+  color: var(--dd-amber);
+  cursor: pointer;
+  padding: 0 6px;
+}
+.oc-link:disabled {
+  opacity: 0.5;
+}
+.oc-actions {
+  white-space: nowrap;
+}
+.pt-autonomy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+/* Account lifecycle (ADR 0079 slice 4) */
+.oc-lifecycle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.oc-status {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  border: 1px solid var(--border, currentColor);
+}
+.oc-status-active {
+  color: var(--up, #1a7f37);
+}
+.oc-status-paused,
+.oc-status-closing {
+  color: var(--warn, #9a6700);
+}
+.oc-status-closed {
+  opacity: 0.7;
+}
+
+/* Settings versions (ADR 0079 slice 5) */
+.ps-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+  margin-top: 12px;
+}
+.ps-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ps-field input,
+.ps-field select {
+  width: 9rem;
+}
+.ps-reason input {
+  width: 20rem;
+}

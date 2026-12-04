@@ -1,3 +1,5 @@
+import { NotificationBell } from "@/features/auth/NotificationBell";
+import { UserMenu } from "@/features/auth/UserMenu";
 import { useState } from "react";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import {
@@ -97,7 +99,6 @@ function TickerStrip() {
 export function V2Layout() {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const [query, setQuery] = useState("");
-  const [alerts, setAlerts] = useState(false);
   const [light, setLight] = useState(false);
   return (
     <div className={"v2-app" + (light ? " ic-light" : "")}>
@@ -164,16 +165,7 @@ export function V2Layout() {
           <kbd>⌘ K</kbd>
         </div>
         <TickerStrip />
-        <button
-          className="ic-topicon"
-          aria-label="Notifications"
-          onClick={() => {
-            setAlerts(!alerts);
-          }}
-        >
-          <Bell size={18} />
-          <i />
-        </button>
+        <NotificationBell className="ic-topicon" />
         <button
           className="ic-topicon"
           aria-label="Toggle theme"
@@ -183,27 +175,7 @@ export function V2Layout() {
         >
           <Sun size={19} />
         </button>
-        <div className="ic-user">
-          <span>A</span>
-          <b>
-            AuraTrade
-            <br />
-            Workspace
-          </b>
-        </div>
-        {alerts && (
-          <div className="ic-alert-pop">
-            <b>Alerts Center</b>
-            <p>No connected alert feed is available in this preview.</p>
-            <button
-              onClick={() => {
-                setAlerts(false);
-              }}
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
+        <UserMenu className="ic-user" />
       </header>
       <div className="v2-route-content">
         <Outlet />

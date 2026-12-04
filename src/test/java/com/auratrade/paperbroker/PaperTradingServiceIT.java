@@ -58,7 +58,8 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
         new TransactionTemplate(transactions),
         jdbc,
         Clock.fixed(now, ZoneOffset.UTC),
-        CostModel.zerodhaDelivery());
+        CostModel.zerodhaDelivery(),
+        new com.auratrade.platform.audit.AuditLog(jdbc, Clock.fixed(now, ZoneOffset.UTC)));
   }
 
   private static Instant ist(LocalDate date, int hour, int minute) {
@@ -89,7 +90,7 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     jdbc.sql(
             "truncate discovery_ranking, discovery_run, price_adjustment, strategy_lifecycle_event, strategy_lifecycle, market_intelligence_event, market_intelligence_source_document, intraday_opportunity_transition, intraday_opportunity, paper_review, "
                 + "paper_equity, paper_signal_snapshot, paper_trade, paper_position, paper_order, "
-                + "paper_account, candle_quality, candle, backfill_item, backfill_request, "
+                + "paper_account_settings, paper_account_event, paper_account, candle_quality, candle, backfill_item, backfill_request, "
                 + "autonomy_switch_event, paper_account_autonomy, watchlist_item, watchlist, instrument_alias, instrument_provider_key, instrument restart identity")
         .update();
     long id =
@@ -137,7 +138,8 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
             5,
             "Paper CAGR above Nifty for 12 months with drawdown under 20%",
             d,
-            true));
+            true,
+            "ACTIVE"));
   }
 
   @Test
@@ -502,8 +504,224 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
                         5,
                         " ",
                         d,
-                        true)))
+                        true,
+                        "ACTIVE")))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("ADR 0005");
+  }
+
+  // ---- lifecycle (ADR 0079 slice 4)
+
+  private com.auratrade.platform.autonomy.AutonomySwitches switches(Instant now) {
+    Clock clock = Clock.fixed(now, ZoneOffset.UTC);
+    return new com.auratrade.platform.autonomy.AutonomySwitches(
+        jdbc,
+        new TransactionTemplate(transactions),
+        clock,
+        event -> {},
+        new com.auratrade.platform.audit.AuditLog(jdbc, clock));
+  }
+
+  private AccountLifecycle lifecycle(Instant now) {
+    Clock clock = Clock.fixed(now, ZoneOffset.UTC);
+    return new AccountLifecycle(
+        repo,
+        new AccountAccess(jdbc),
+        switches(now),
+        new com.auratrade.platform.notifications.Notifications(jdbc, clock),
+        new com.auratrade.platform.audit.AuditLog(jdbc, clock),
+        new TransactionTemplate(transactions),
+        clock);
+  }
+
+  @Test
+  void pausingWithdrawsOpenBuysTurnsAutonomyOffAndProposesNoEntries() {
+    var buy = proposedBuy();
+    long id = buy.accountId();
+    var sw = switches(ist(d, 20, 30));
+    sw.setMaster(true, "owner", null);
+    sw.setAccount(id, true, "owner", null);
+
+    var paused = lifecycle(ist(d, 20, 40)).change(id, "PAUSED", "owner", null, "holiday");
+
+    assertThat(paused.status()).isEqualTo("PAUSED");
+    assertThat(paused.active()).isTrue();
+    assertThat(sw.accounts().get(id).enabled()).isFalse();
+    var withdrawn = repo.order(buy.id()).orElseThrow();
+    assertThat(withdrawn.status()).isEqualTo("EXPIRED");
+    assertThat(withdrawn.statusNote()).contains("account paused");
+    assertThatThrownBy(() -> sw.setAccount(id, true, "owner", null))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("only an ACTIVE account");
+    assertThat(repo.statusEvents(id))
+        .singleElement()
+        .satisfies(e -> {
+          assertThat(e.fromStatus()).isEqualTo("ACTIVE");
+          assertThat(e.toStatus()).isEqualTo("PAUSED");
+          assertThat(e.changedBy()).isEqualTo("owner");
+          assertThat(e.note()).isEqualTo("holiday");
+        });
+    sw.setMaster(false, "owner", null);
+  }
+
+  @Test
+  void aPausedAccountKeepsManagingExitsButProposesNoEntries() {
+    var acc = account(at(ist(d, 20, 0)));
+    lifecycle(ist(d, 19, 0)).change(acc.id(), "PAUSED", "owner", null, null);
+
+    var r = at(ist(d, 20, 15)).process(acc.id(), d);
+
+    assertThat(r.entriesProposed()).isZero();
+    assertThat(r.note()).isEqualTo("account paused: no new entries");
+  }
+
+  @Test
+  void aClosingAccountSellsEveryHoldingAndClosesOnceNothingIsLeft() {
+    var p = held();
+    long id = p.accountId();
+    replace(n2, "106", "107", "105", "106"); // no stop, far from the holding limit
+    lifecycle(ist(n1, 21, 0)).change(id, "CLOSING", "owner", null, "experiment over");
+
+    var r2 = at(ist(n2, 20, 15)).process(id, n2);
+    assertThat(r2.exitsProposed()).isEqualTo(1);
+    assertThat(r2.entriesProposed()).isZero();
+    var sell = repo.orders(id, "PROPOSED", 10).get(0);
+    assertThat(sell.side()).isEqualTo("SELL");
+    assertThat(sell.reason()).isEqualTo("CLOSE");
+    assertThat(repo.account(id).orElseThrow().status()).isEqualTo("CLOSING");
+
+    at(ist(n3, 8, 0)).decide(sell.id(), true, "param", null);
+    var r3 = at(ist(n3, 20, 15)).process(id, n3);
+
+    assertThat(r3.filled()).isEqualTo(1);
+    assertThat(r3.note()).isEqualTo("account closed: nothing held and no open orders");
+    var closed = repo.account(id).orElseThrow();
+    assertThat(closed.status()).isEqualTo("CLOSED");
+    assertThat(closed.active()).isFalse();
+    assertThat(repo.statusEvents(id).get(0).changedBy()).isEqualTo(AccountLifecycle.PAPER_JOB);
+    assertThat(at(ist(n3, 20, 30)).due(n3)).noneMatch(a -> a.id() == id);
+    assertThatThrownBy(() -> lifecycle(ist(n3, 21, 0)).change(id, "ACTIVE", "owner", null, null))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("CLOSED to ACTIVE");
+  }
+
+  @Test
+  void closingAnAccountWithNothingHeldClosesItAtOnce() {
+    var acc = account(at(ist(d, 20, 0)));
+    var closed = lifecycle(ist(d, 19, 0)).change(acc.id(), "CLOSING", "owner", null, null);
+    assertThat(closed.status()).isEqualTo("CLOSED");
+    assertThatThrownBy(() -> lifecycle(ist(d, 19, 1)).change(acc.id(), "PAUSED", "o", null, null))
+        .isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> lifecycle(ist(d, 19, 1)).change(acc.id(), "GONE", "o", null, null))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  // ---- settings versions (ADR 0079 slice 5)
+
+  private AccountSettingsService settings(Instant now) {
+    Clock clock = Clock.fixed(now, ZoneOffset.UTC);
+    return new AccountSettingsService(
+        repo,
+        screener,
+        calendar,
+        new com.auratrade.platform.audit.AuditLog(jdbc, clock),
+        new TransactionTemplate(transactions),
+        clock);
+  }
+
+  private static AccountSettingsService.Edit maxHold(int sessions, String reason) {
+    return new AccountSettingsService.Edit(
+        null, null, null, null, null, sessions, null, null, reason);
+  }
+
+  @Test
+  void aSettingsEditAppliesFromTheNextSessionAndAPositionKeepsItsHoldingLimit() {
+    var acc = account(at(ist(d, 19, 0)));
+    assertThat(repo.settingsVersions(acc.id()))
+        .singleElement()
+        .satisfies(v -> assertThat(v.effectiveFrom()).isEqualTo(d));
+
+    // Edited on D before the close: version 2 applies from N1, so D is processed with version 1.
+    var v2 = settings(ist(d, 19, 30)).edit(acc.id(), maxHold(1, "short test hold"), "param");
+    assertThat(v2.version()).isEqualTo(2);
+    assertThat(v2.effectiveFrom()).isEqualTo(n1);
+    assertThat(repo.account(acc.id()).orElseThrow().maxHoldSessions()).isEqualTo(1);
+    assertThat(repo.settingsFor(acc.id(), d).orElseThrow().version()).isEqualTo(1);
+
+    at(ist(d, 20, 15)).process(acc.id(), d);
+    var buy = repo.orders(acc.id(), "PROPOSED", 10).get(0);
+    at(ist(n1, 8, 0)).decide(buy.id(), true, "param", null);
+    at(ist(n1, 20, 15)).process(acc.id(), n1); // fills under version 2: holding limit 1
+
+    // Version 3 lifts the limit from N2, but the position keeps the limit it was bought under.
+    settings(ist(n1, 20, 30)).edit(acc.id(), maxHold(120, "back to normal"), "param");
+    replace(n2, "106", "107", "105", "106"); // no stop
+    var r = at(ist(n2, 20, 15)).process(acc.id(), n2);
+
+    assertThat(r.exitsProposed()).isEqualTo(1);
+    var sell = repo.orders(acc.id(), "PROPOSED", 10).get(0);
+    assertThat(sell.reason()).isEqualTo("TIME");
+    assertThat(sell.detail()).contains("limit 1");
+    assertThat(
+            jdbc.sql("select count(*) from audit_event where action = 'SETTINGS_CHANGED'")
+                .query(Integer.class)
+                .single())
+        .isGreaterThanOrEqualTo(2);
+  }
+
+  @Test
+  void aSettingsEditNeedsAReasonAndAChange() {
+    var acc = account(at(ist(d, 19, 0)));
+    var s = settings(ist(d, 19, 30));
+    assertThatThrownBy(() -> s.edit(acc.id(), maxHold(60, " "), "param"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("write why");
+    assertThatThrownBy(() -> s.edit(acc.id(), maxHold(120, "same"), "param"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("nothing changed");
+    assertThatThrownBy(() ->
+            s.edit(
+                acc.id(),
+                new AccountSettingsService.Edit(
+                    "no-such-screen", null, null, null, null, null, null, null, "try"),
+                "param"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("unknown screen");
+  }
+
+  // ---- clone with changes (ADR 0079 slice 6)
+
+  @Test
+  void aCloneStartsFromTheSourceSettingsWithItsChangesAndIsLinked() {
+    var paper = at(ist(d, 19, 0));
+    var source = account(paper);
+    var cloning =
+        new AccountCloning(
+            repo, paper, new com.auratrade.platform.audit.AuditLog(jdbc, Clock.systemUTC()), jdbc);
+
+    var copy =
+        cloning.cloneAccount(
+            source.id(),
+            new AccountCloning.Request("test-short-hold", null, null, d, maxHold(60, null)),
+            "owner");
+
+    assertThat(copy.id()).isNotEqualTo(source.id());
+    assertThat(copy.maxHoldSessions()).isEqualTo(60);
+    assertThat(copy.screen()).isEqualTo(source.screen());
+    assertThat(copy.initialCapital()).isEqualByComparingTo(source.initialCapital());
+    assertThat(copy.goLiveCriteria()).isEqualTo(source.goLiveCriteria());
+    assertThat(copy.status()).isEqualTo("ACTIVE");
+    assertThat(repo.clonedFrom()).containsEntry(copy.id(), source.id());
+    assertThat(repo.settingsVersions(copy.id()))
+        .singleElement()
+        .satisfies(v -> assertThat(v.settings().maxHoldSessions()).isEqualTo(60));
+    assertThat(repo.account(source.id()).orElseThrow().maxHoldSessions()).isEqualTo(120);
+    assertThatThrownBy(() ->
+            cloning.cloneAccount(
+                source.id(),
+                new AccountCloning.Request("TEST-short-hold", null, null, d, null),
+                "owner"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("exists");
   }
 }

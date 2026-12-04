@@ -37,7 +37,8 @@ class DecisionBriefTest {
         5,
         "criteria",
         LocalDate.of(2026, 11, 26),
-        true);
+        true,
+        "ACTIVE");
   }
 
   private static Order order(

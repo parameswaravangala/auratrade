@@ -15,7 +15,6 @@ export function OrderCard({
   order: o,
   open,
   decider,
-  onDecider,
   selected,
   onToggle,
   extra,
@@ -27,7 +26,6 @@ export function OrderCard({
   onToggle: () => void;
   /** Who decides; asked in the confirmation, shared across cards and remembered in this browser. */
   decider: string;
-  onDecider: (name: string) => void;
   /** Extra facts shown under the estimate, such as the decision brief's liquidity check. */
   extra?: ReactNode;
   /** Where the share name links: the V1 dossier, or the V2 stock page. */
@@ -147,7 +145,6 @@ export function OrderCard({
             decide.mutate({
               orderId: o.id,
               approve: choice === "approve",
-              by,
               note: note.trim(),
               ...(choice === "approve" ? edits : {}),
             });
@@ -215,16 +212,12 @@ export function OrderCard({
             </p>
           )}
           <label className="grid gap-1 text-[11px] text-tx3">
-            Your name (recorded with the decision)
+            Decided as (the signed-in user)
             <input
               className="num w-56 rounded-lg border border-line2 bg-s2 px-2 py-1.5 text-xs text-tx outline-none focus:border-a/60"
               value={decider}
-              required
-              maxLength={60}
-              autoComplete="name"
-              onChange={(e) => {
-                onDecider(e.target.value);
-              }}
+              readOnly
+              aria-readonly="true"
             />
           </label>
           <label className="grid gap-1 text-[11px] text-tx3">
@@ -260,7 +253,7 @@ export function OrderCard({
             {invalid ? (
               <span className="text-[11px] text-warn">{invalid}</span>
             ) : (
-              by === "" && <span className="text-[11px] text-warn">Enter your name to confirm.</span>
+              by === "" && <span className="text-[11px] text-warn">Sign in again to decide.</span>
             )}
           </div>
           {decide.isError && (

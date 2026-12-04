@@ -28,7 +28,14 @@ public class PaperRepository {
       int slippageBps,
       String goLiveCriteria,
       LocalDate startedOn,
-      boolean active) {}
+      boolean active,
+      String status) {
+
+    /** Only an ACTIVE account proposes new entries (ADR 0079). */
+    public boolean acceptsEntries() {
+      return "ACTIVE".equals(status);
+    }
+  }
 
   public record Order(
       long id,
@@ -99,9 +106,9 @@ public class PaperRepository {
             """
             insert into paper_account (name, screen, initial_capital, cash, max_positions,
                 risk_per_trade, max_position, atr_multiple, max_hold_sessions, regime_filter,
-                slippage_bps, go_live_criteria, started_on, active, created_at)
+                slippage_bps, go_live_criteria, started_on, created_at)
             values (:name, :screen, :capital, :capital, :maxPositions, :risk, :maxPosition, :atr,
-                :hold, :regime, :slip, :criteria, :started, true, :now)
+                :hold, :regime, :slip, :criteria, :started, :now)
             returning id
             """)
         .param("name", a.name())
@@ -124,7 +131,7 @@ public class PaperRepository {
   private static final String ACCOUNT_COLUMNS =
       "id, name, screen, initial_capital, cash, max_positions, risk_per_trade, max_position,"
           + " atr_multiple, max_hold_sessions, regime_filter, slippage_bps, go_live_criteria,"
-          + " started_on, active";
+          + " started_on, active, status";
 
   private static Account account(ResultSet rs, int n) throws SQLException {
     return new Account(
@@ -142,7 +149,8 @@ public class PaperRepository {
         rs.getInt(12),
         rs.getString(13),
         rs.getObject(14, LocalDate.class),
-        rs.getBoolean(15));
+        rs.getBoolean(15),
+        rs.getString(16));
   }
 
   public Optional<Account> account(long id) {
@@ -752,5 +760,234 @@ public class PaperRepository {
         .param("a", accountId)
         .param("i", instrumentId)
         .update();
+  }
+
+  // ---- lifecycle (ADR 0079 slice 4)
+
+  /** One transition of an account's status. */
+  public record StatusEvent(
+      long id,
+      long accountId,
+      String fromStatus,
+      String toStatus,
+      String changedBy,
+      Instant changedAt,
+      String note) {}
+
+  /** The status, locked for the rest of the transaction. */
+  Optional<String> lockStatus(long accountId) {
+    return jdbc.sql("select status from paper_account where id = :id for update")
+        .param("id", accountId)
+        .query(String.class)
+        .optional();
+  }
+
+  void setStatus(long accountId, String from, String to, String by, String note, Instant at) {
+    jdbc.sql("update paper_account set status = :to where id = :id and status = :from")
+        .param("id", accountId)
+        .param("from", from)
+        .param("to", to)
+        .update();
+    jdbc.sql(
+            """
+            insert into paper_account_event (account_id, from_status, to_status, changed_by,
+                changed_at, note)
+            values (:id, :from, :to, :by, :at, :note)
+            """)
+        .param("id", accountId)
+        .param("from", from)
+        .param("to", to)
+        .param("by", by)
+        .param("at", Timestamp.from(at))
+        .param("note", note)
+        .update();
+  }
+
+  /** Newest first. */
+  public List<StatusEvent> statusEvents(long accountId) {
+    return jdbc.sql(
+            """
+            select id, account_id, from_status, to_status, changed_by, changed_at, note
+            from paper_account_event where account_id = :id order by changed_at desc, id desc
+            """)
+        .param("id", accountId)
+        .query((rs, n) ->
+            new StatusEvent(
+                rs.getLong(1),
+                rs.getLong(2),
+                rs.getString(3),
+                rs.getString(4),
+                rs.getString(5),
+                rs.getTimestamp(6).toInstant(),
+                rs.getString(7)))
+        .list();
+  }
+
+  /** Unfilled BUY orders (proposed or approved) expire with the note; returns how many. */
+  int withdrawOpenBuys(long accountId, String note) {
+    return jdbc.sql(
+            """
+            update paper_order set status = 'EXPIRED', status_note = :note
+            where account_id = :id and side = 'BUY' and status in ('PROPOSED', 'APPROVED')
+            """)
+        .param("id", accountId)
+        .param("note", note)
+        .update();
+  }
+
+  /** Orders not yet filled, expired or decided against. */
+  int openOrders(long accountId) {
+    return jdbc.sql(
+            """
+            select count(*) from paper_order
+            where account_id = :id and status in ('PROPOSED', 'APPROVED')
+            """)
+        .param("id", accountId)
+        .query(Integer.class)
+        .single();
+  }
+
+  // ---- settings versions (ADR 0079 slice 5)
+
+  private static final String SETTINGS_COLUMNS =
+      "account_id, version, screen, max_positions, risk_per_trade, max_position, atr_multiple,"
+          + " max_hold_sessions, regime_filter, slippage_bps, effective_from, reason, created_by,"
+          + " created_at";
+
+  private static AccountSettings.Version settingsVersion(ResultSet rs, int n) throws SQLException {
+    return new AccountSettings.Version(
+        rs.getLong(1),
+        rs.getInt(2),
+        new AccountSettings(
+            rs.getString(3),
+            rs.getInt(4),
+            rs.getBigDecimal(5),
+            rs.getBigDecimal(6),
+            rs.getBigDecimal(7),
+            rs.getInt(8),
+            rs.getBoolean(9),
+            rs.getInt(10)),
+        rs.getObject(11, LocalDate.class),
+        rs.getString(12),
+        rs.getString(13),
+        rs.getTimestamp(14).toInstant());
+  }
+
+  /** Oldest first. */
+  public List<AccountSettings.Version> settingsVersions(long accountId) {
+    return jdbc.sql(
+            "select "
+                + SETTINGS_COLUMNS
+                + " from paper_account_settings where account_id = :id"
+                + " order by version")
+        .param("id", accountId)
+        .query(PaperRepository::settingsVersion)
+        .list();
+  }
+
+  /** The latest version effective on {@code session}. */
+  public Optional<AccountSettings.Version> settingsFor(long accountId, LocalDate session) {
+    return jdbc.sql(
+            "select "
+                + SETTINGS_COLUMNS
+                + " from paper_account_settings where account_id = :id"
+                + " and effective_from <= :d order by version desc limit 1")
+        .param("id", accountId)
+        .param("d", session)
+        .query(PaperRepository::settingsVersion)
+        .optional();
+  }
+
+  /** Stores the next version and makes it the account's current settings; returns its number. */
+  int insertSettingsVersion(
+      long accountId,
+      AccountSettings s,
+      LocalDate effectiveFrom,
+      String reason,
+      String by,
+      Instant at) {
+    int version =
+        jdbc.sql(
+                "select coalesce(max(version), 0) + 1 from paper_account_settings"
+                    + " where account_id = :id")
+            .param("id", accountId)
+            .query(Integer.class)
+            .single();
+    jdbc.sql(
+            """
+            insert into paper_account_settings (account_id, version, screen, max_positions,
+                risk_per_trade, max_position, atr_multiple, max_hold_sessions, regime_filter,
+                slippage_bps, effective_from, reason, created_by, created_at)
+            values (:id, :v, :screen, :maxPositions, :risk, :maxPosition, :atr, :hold, :regime,
+                :slip, :from, :reason, :by, :at)
+            """)
+        .param("id", accountId)
+        .param("v", version)
+        .param("screen", s.screen())
+        .param("maxPositions", s.maxPositions())
+        .param("risk", s.riskPerTrade())
+        .param("maxPosition", s.maxPosition())
+        .param("atr", s.atrMultiple())
+        .param("hold", s.maxHoldSessions())
+        .param("regime", s.regimeFilter())
+        .param("slip", s.slippageBps())
+        .param("from", effectiveFrom)
+        .param("reason", reason)
+        .param("by", by)
+        .param("at", Timestamp.from(at))
+        .update();
+    jdbc.sql(
+            """
+            update paper_account set screen = :screen, max_positions = :maxPositions,
+                risk_per_trade = :risk, max_position = :maxPosition, atr_multiple = :atr,
+                max_hold_sessions = :hold, regime_filter = :regime, slippage_bps = :slip,
+                settings_version = :v
+            where id = :id
+            """)
+        .param("id", accountId)
+        .param("v", version)
+        .param("screen", s.screen())
+        .param("maxPositions", s.maxPositions())
+        .param("risk", s.riskPerTrade())
+        .param("maxPosition", s.maxPosition())
+        .param("atr", s.atrMultiple())
+        .param("hold", s.maxHoldSessions())
+        .param("regime", s.regimeFilter())
+        .param("slip", s.slippageBps())
+        .update();
+    return version;
+  }
+
+  /** The holding limit each position was bought under, where recorded. */
+  java.util.Map<Long, Integer> positionHoldLimits(long accountId) {
+    java.util.Map<Long, Integer> out = new java.util.HashMap<>();
+    jdbc.sql(
+            "select instrument_id, max_hold_sessions from paper_position where account_id = :id"
+                + " and max_hold_sessions is not null")
+        .param("id", accountId)
+        .query(rs -> {
+          out.put(rs.getLong(1), rs.getInt(2));
+        });
+    return out;
+  }
+
+  void setPositionHoldLimit(long accountId, long instrumentId, int sessions) {
+    jdbc.sql(
+            "update paper_position set max_hold_sessions = :s where account_id = :a"
+                + " and instrument_id = :i")
+        .param("s", sessions)
+        .param("a", accountId)
+        .param("i", instrumentId)
+        .update();
+  }
+
+  /** Account id to the account it was cloned from (ADR 0079 slice 6). */
+  public java.util.Map<Long, Long> clonedFrom() {
+    java.util.Map<Long, Long> out = new java.util.HashMap<>();
+    jdbc.sql("select id, cloned_from from paper_account where cloned_from is not null")
+        .query(rs -> {
+          out.put(rs.getLong(1), rs.getLong(2));
+        });
+    return out;
   }
 }

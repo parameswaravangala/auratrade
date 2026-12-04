@@ -1,8 +1,19 @@
 import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useState } from "react";
-import { useAutonomyEvents, useOwnerConsole, useSetAutonomy } from "@/api/queries";
-import type { AutonomyEvent, OwnerAccountRow, OwnerConsole } from "@/api/schemas";
+import {
+  useAutonomyEvents,
+  useOwnerAudit,
+  useOwnerConsole,
+  useOwnerUsers,
+  useSetAutonomy,
+  useSetHolder,
+} from "@/api/queries";
+import type { AutonomyEvent, OwnerAccountRow, OwnerConsole, OwnerUser, ShadowRow } from "@/api/schemas";
+import { AccountStatusControl } from "./AccountStatusControl";
+import { CloneAccountForm } from "./CloneAccountForm";
+import { AuditTable } from "./AuditTable";
+import { OwnerUsersPanel } from "./OwnerUsersPanel";
 import { formatInt, formatPrice, formatSigned } from "@/lib/format";
 import { istDayMonth, istHm } from "@/lib/time";
 import "./decision-desk-v2.css";
@@ -16,6 +27,8 @@ export function OwnerConsoleV2() {
   const console_ = useOwnerConsole();
   const events = useAutonomyEvents();
   const setAutonomy = useSetAutonomy();
+  const users = useOwnerUsers();
+  const setHolder = useSetHolder();
   const [note, setNote] = useState("");
 
   if (console_.isPending) return <p className="dd-root dd-note">Loading accounts…</p>;
@@ -72,6 +85,11 @@ export function OwnerConsoleV2() {
         />
       </label>
 
+      {setHolder.isError && (
+        <p className="dd-card dd-error" role="alert">
+          The holder was not changed: {setHolder.error.message}
+        </p>
+      )}
       {setAutonomy.isError && (
         <p className="dd-card dd-error" role="alert">
           The switch was not changed: {setAutonomy.error.message}
@@ -95,6 +113,8 @@ export function OwnerConsoleV2() {
                   <th>Proposed</th>
                   <th>Approved</th>
                   <th>Watchlist</th>
+                  <th>Holder</th>
+                  <th>Status</th>
                   <th>Mode</th>
                   <th>
                     <span className="sr-only">Switch</span>
@@ -108,8 +128,14 @@ export function OwnerConsoleV2() {
                     a={a}
                     masterOn={c.master.enabled}
                     busy={setAutonomy.isPending}
+                    users={users.data ?? []}
+                    allNames={new Map(c.accounts.map((x) => [x.id, x.name]))}
+                    holderBusy={setHolder.isPending}
                     onFlip={(on) => {
                       flip(a.id, on);
+                    }}
+                    onHolder={(userId) => {
+                      setHolder.mutate({ accountId: a.id, userId });
                     }}
                   />
                 ))}
@@ -117,10 +143,11 @@ export function OwnerConsoleV2() {
             </table>
           </div>
         )}
-        <p className="dd-note">
-          Shadow accounts (research only) are not listed here; they always trade without approval.
-        </p>
       </section>
+
+      <CloneAccountForm accounts={c.accounts.filter((a) => a.status !== "CLOSED")} />
+
+      <ShadowAccounts rows={c.shadowAccounts} />
 
       <section className="dd-card" aria-label="Switch changes">
         <h2 className="dd-h2">Switch changes</h2>
@@ -135,7 +162,65 @@ export function OwnerConsoleV2() {
           </ol>
         )}
       </section>
+
+      <OwnerUsersPanel />
+
+      <AuditSection />
     </div>
+  );
+}
+
+/** Shadow accounts (ADR 0074), read-only: research forward tests, never orders or approvals. */
+function ShadowAccounts({ rows }: { rows: ShadowRow[] }) {
+  return (
+    <section className="dd-card" aria-label="Shadow accounts">
+      <h2 className="dd-h2">Shadow accounts</h2>
+      <p className="dd-note">
+        Research only: each replays one frozen strategy setting without approval and places no orders.
+        Read-only here; they never count as approval for a strategy.
+      </p>
+      {rows.length === 0 ? (
+        <p className="dd-note">No shadow accounts.</p>
+      ) : (
+        <div className="oc-scroll">
+          <table className="dd-table" aria-label="Shadow accounts">
+            <thead>
+              <tr>
+                <th>Account</th>
+                <th>Strategy</th>
+                <th>Equity</th>
+                <th>Return</th>
+                <th>Trades</th>
+                <th>Drift</th>
+                <th>State</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((s) => (
+                <tr key={s.id}>
+                  <th scope="row" title={s.hypothesis ?? undefined}>
+                    {s.name}
+                    <div className="dd-muted">since {s.startedOn}</div>
+                  </th>
+                  <td>
+                    {s.strategyId} {s.strategyVersion}
+                  </td>
+                  <td title={s.equitySession ? `booked to ${s.equitySession}` : "no session booked yet"}>
+                    {formatPrice(s.equity)}
+                  </td>
+                  <td className={s.returnPct > 0 ? "dd-up" : s.returnPct < 0 ? "dd-down" : undefined}>
+                    {formatSigned(s.returnPct)}
+                  </td>
+                  <td>{s.trades}</td>
+                  <td className={s.drift > 0 ? "dd-warn" : undefined}>{s.drift}</td>
+                  <td>{s.active ? "running" : "stopped"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -177,9 +262,15 @@ function AccountRow(props: {
   a: OwnerAccountRow;
   masterOn: boolean;
   busy: boolean;
+  users: OwnerUser[];
+  holderBusy: boolean;
+  allNames: Map<number, string>;
   onFlip: (on: boolean) => void;
+  onHolder: (userId: number | null) => void;
 }) {
   const a = props.a;
+  // ADR 0079: account switches are locked off while the platform switch is off.
+  const locked = !props.masterOn && !a.autonomySwitch;
   const mode = a.autonomous
     ? { text: "Autonomous", tone: "oc-mode-auto" }
     : a.autonomySwitch
@@ -191,8 +282,12 @@ function AccountRow(props: {
         <Link className="pt-symbol" to="/v2/paper" search={{ account: a.id }}>
           {a.name}
         </Link>
-        {!a.active && <span className="dd-pill">closed</span>}
         <div className="dd-muted">since {a.startedOn}</div>
+        {a.clonedFrom !== null && (
+          <div className="dd-muted">
+            cloned from {props.allNames.get(a.clonedFrom) ?? `#${String(a.clonedFrom)}`}
+          </div>
+        )}
       </th>
       <td>{a.screen}</td>
       <td title={a.equitySession ? `valued at the ${a.equitySession} close` : "no valuation yet"}>
@@ -208,6 +303,29 @@ function AccountRow(props: {
       <td>{a.approvedWaiting}</td>
       <td>{a.watchlist}</td>
       <td>
+        <select
+          className="oc-holder"
+          aria-label={`Holder of ${a.name}`}
+          value={a.holderUserId === null ? "" : String(a.holderUserId)}
+          disabled={props.holderBusy}
+          onChange={(e) => {
+            props.onHolder(e.target.value === "" ? null : Number(e.target.value));
+          }}
+        >
+          <option value="">Platform (owners)</option>
+          {props.users
+            .filter((u) => u.active || u.id === a.holderUserId)
+            .map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.displayName} ({u.username})
+              </option>
+            ))}
+        </select>
+      </td>
+      <td>
+        <AccountStatusControl accountId={a.id} name={a.name} status={a.status} />
+      </td>
+      <td>
         <span className={clsx("oc-mode", mode.tone)}>{mode.text}</span>
       </td>
       <td>
@@ -217,7 +335,8 @@ function AccountRow(props: {
           role="switch"
           aria-checked={a.autonomySwitch}
           aria-label={`Autonomy for ${a.name}`}
-          disabled={props.busy || !a.active}
+          disabled={props.busy || a.status !== "ACTIVE" || locked}
+          title={locked ? "Locked while the platform switch is off" : undefined}
           onClick={() => {
             props.onFlip(!a.autonomySwitch);
           }}
@@ -247,4 +366,20 @@ function EventLine(props: { e: AutonomyEvent; accounts: OwnerAccountRow[] }) {
 function when(iso: string): string {
   const d = new Date(iso);
   return `${istDayMonth(d)} ${istHm(d)} IST`;
+}
+
+/** The append-only audit log (ADR 0079), newest first. */
+function AuditSection() {
+  const audit = useOwnerAudit(100);
+  return (
+    <section className="dd-card" aria-label="Audit log">
+      <h2 className="dd-h2">Audit log</h2>
+      <p className="dd-note">
+        Sign-ins, user changes, decisions, switches and holders. Rows are never edited.
+      </p>
+      {audit.isPending && <p className="dd-note">Loading…</p>}
+      {audit.isError && <p className="dd-error">The audit log could not be loaded.</p>}
+      {audit.data && <AuditTable entries={audit.data} label="Audit entries" />}
+    </section>
+  );
 }

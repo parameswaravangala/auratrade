@@ -2,6 +2,7 @@ package com.auratrade.api;
 
 import com.auratrade.platform.lifecycle.StrategyLifecycleService;
 import com.auratrade.platform.lifecycle.StrategyLifecycleService.Lifecycle;
+import com.auratrade.platform.security.CurrentUser;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;
@@ -32,15 +33,15 @@ class StrategyLifecycleDevController {
     return lifecycle.list(id);
   }
 
-  record ApprovalRequest(UUID validationJobId, String approvedBy, String note) {}
+  record ApprovalRequest(UUID validationJobId, String note) {}
 
   @PostMapping("/{id}/approve")
   @ResponseStatus(HttpStatus.CREATED)
   Lifecycle approve(@PathVariable String id, @RequestBody ApprovalRequest request) {
-    return lifecycle.approve(id, request.validationJobId(), request.approvedBy(), request.note());
+    return lifecycle.approve(id, request.validationJobId(), CurrentUser.username(), request.note());
   }
 
-  record PaperDeploymentRequest(Long paperAccountId, String deployedBy, String note) {}
+  record PaperDeploymentRequest(Long paperAccountId, String note) {}
 
   @ExceptionHandler(IllegalArgumentException.class)
   ProblemDetail badRequest(IllegalArgumentException error) {
@@ -59,6 +60,6 @@ class StrategyLifecycleDevController {
           "paperAccountId is required; choose an existing paper account explicitly.");
     }
     return lifecycle.deploy(
-        lifecycleId, request.paperAccountId(), request.deployedBy(), request.note());
+        lifecycleId, request.paperAccountId(), CurrentUser.username(), request.note());
   }
 }

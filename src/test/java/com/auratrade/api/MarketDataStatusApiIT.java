@@ -3,14 +3,15 @@ package com.auratrade.api;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.auratrade.PostgresIntegrationTest;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
+import com.auratrade.platform.security.AppUserRepository;
+import com.auratrade.platform.security.Role;
+import com.auratrade.platform.security.TestSessions;
 import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -38,9 +39,19 @@ class MarketDataStatusApiIT extends PostgresIntegrationTest {
   @Value("${local.server.port}")
   int port;
 
+  @Autowired AppUserRepository users;
+
+  private TestSessions.Browser browser;
+
+  /** Every API call needs a session (ADR 0079). */
   private HttpResponse<String> get(String path) throws Exception {
-    var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).build();
-    return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+    if (browser == null) {
+      String name = "status.reader" + System.nanoTime() % 100000;
+      TestSessions.createUser(users, name, "status reader password", Role.OWNER, false);
+      browser = new TestSessions.Browser(port);
+      browser.signIn(name, "status reader password");
+    }
+    return browser.get(path);
   }
 
   @Test

@@ -251,6 +251,7 @@ export const PAPER_ACCOUNT: PaperAccount = {
   goLiveCriteria: "At least 12 months and 50 closed trades; beat Nifty after costs.",
   startedOn: "2026-11-20",
   active: true,
+  status: "ACTIVE",
 };
 
 export function order(p: Partial<PaperOrder> & Pick<PaperOrder, "id" | "symbol">): PaperOrder {

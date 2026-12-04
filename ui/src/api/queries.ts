@@ -10,9 +10,21 @@ import {
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
-import { getJson } from "./client";
+import { z } from "zod";
+import { getJson, signIn } from "./client";
 import {
+  AccountAutonomy,
+  AccountStatus,
+  SettingsVersion,
+  SettingsView,
+  type SettingsEdit,
+  AuditEntries,
   AutonomyEvents,
+  Inbox,
+  OwnerUser,
+  OwnerUsers,
+  UserWithPassword,
+  Me,
   AutonomySwitch,
   Candles,
   OwnerConsole,
@@ -32,6 +44,7 @@ import {
   JobRuns,
   JobTriggered,
   LlmResult,
+  PaperAccount,
   PaperAccounts,
   DecisionBrief,
   PaperPerformance,
@@ -387,7 +400,6 @@ export function usePaperSignalSnapshots(id: number | undefined) {
 export type Decision = {
   orderId: number;
   approve: boolean;
-  by: string;
   note: string;
   /** BUY only: fewer shares than proposed (1 to the proposed quantity). */
   quantity?: number;
@@ -406,7 +418,6 @@ export function useDecide() {
       getJson(`${PAPER}/orders/${String(d.orderId)}/${d.approve ? "approve" : "reject"}`, PaperOrder, {
         method: "POST",
         body: JSON.stringify({
-          by: d.by,
           note: d.note,
           ...(d.quantity !== undefined && { quantity: d.quantity }),
           ...(d.limitPrice !== undefined && { limitPrice: d.limitPrice }),
@@ -418,7 +429,7 @@ export function useDecide() {
   });
 }
 
-export type ManyDecisions = { orderIds: number[]; approve: boolean; by: string; note: string };
+export type ManyDecisions = { orderIds: number[]; approve: boolean; note: string };
 export type DecisionOutcome = { orderId: number; ok: boolean; message: string | null };
 
 /**
@@ -893,5 +904,235 @@ export function useOpsAsk() {
         body: JSON.stringify({ question }),
         contentType: "application/json",
       }),
+  });
+}
+
+// ---- Sign-in (ADR 0079) ----
+
+export const authKeys = { me: ["auth", "me"] as const };
+
+/** The signed-in user; a 401 means nobody is signed in (the sign-in gate shows the sign-in page). */
+export function useMe() {
+  return useQuery({
+    queryKey: authKeys.me,
+    queryFn: ({ signal }) => getJson("/api/v1/auth/me", Me, { signal }),
+    retry: false,
+    staleTime: 60_000,
+  });
+}
+
+export function useSignIn() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { username: string; password: string }) => signIn(v.username, v.password),
+    // Everything cached belongs to the previous session: reset it, which also refetches "me".
+    onSuccess: () => qc.resetQueries(),
+  });
+}
+
+export function useSignOut() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => getJson("/api/v1/auth/logout", z.unknown(), { method: "POST" }),
+    onSettled: () => qc.resetQueries(),
+  });
+}
+
+export function useChangePassword() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { currentPassword: string; newPassword: string }) =>
+      getJson("/api/v1/auth/password", z.unknown(), {
+        method: "POST",
+        contentType: "application/json",
+        body: JSON.stringify(v),
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: authKeys.me }),
+  });
+}
+
+// ---- Users, holders and notifications (ADR 0079 slice 2) ----
+
+export function useOwnerUsers() {
+  return useQuery({
+    queryKey: [...ownerKey, "users"],
+    queryFn: ({ signal }) => getJson(`${OWNER}/users`, OwnerUsers, { signal }),
+  });
+}
+
+const postJson = <S extends z.ZodType>(path: string, schema: S, body: unknown) =>
+  getJson(path, schema, { method: "POST", body: JSON.stringify(body), contentType: "application/json" });
+
+/** Creates a user; the response carries the one-time password, shown once. */
+export function useCreateUser() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { username: string; displayName: string; role: "OWNER" | "ACCOUNT_USER" }) =>
+      postJson(`${OWNER}/users`, UserWithPassword, v),
+    retry: false,
+    onSettled: () => qc.invalidateQueries({ queryKey: ownerKey }),
+  });
+}
+
+export function useResetPassword() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (userId: number) =>
+      postJson(`${OWNER}/users/${String(userId)}/password-reset`, UserWithPassword, {}),
+    retry: false,
+    onSettled: () => qc.invalidateQueries({ queryKey: ownerKey }),
+  });
+}
+
+export function useSetUserActive() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { userId: number; active: boolean }) =>
+      postJson(`${OWNER}/users/${String(v.userId)}/status`, OwnerUser, { active: v.active }),
+    retry: false,
+    onSettled: () => qc.invalidateQueries({ queryKey: ownerKey }),
+  });
+}
+
+/** Assigns an account to a user, or back to the platform with userId null. */
+export function useSetHolder() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { accountId: number; userId: number | null }) =>
+      postJson(`${OWNER}/accounts/${String(v.accountId)}/holder`, z.unknown(), { userId: v.userId }),
+    retry: false,
+    onSettled: () => qc.invalidateQueries({ queryKey: ownerKey }),
+  });
+}
+
+export const notificationsKey = ["notifications"] as const;
+
+export function useNotifications() {
+  return useQuery({
+    queryKey: notificationsKey,
+    queryFn: ({ signal }) => getJson("/api/v1/notifications", Inbox, { signal }),
+    refetchInterval: 60_000,
+  });
+}
+
+export function useMarkNotificationsRead() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id?: number) =>
+      postJson(
+        id === undefined ? "/api/v1/notifications/read-all" : `/api/v1/notifications/${String(id)}/read`,
+        z.unknown(),
+        {},
+      ),
+    onSettled: () => qc.invalidateQueries({ queryKey: notificationsKey }),
+  });
+}
+
+export function useAccountAutonomy(accountId: number | undefined) {
+  return useQuery({
+    queryKey: ["paper", "autonomy", accountId],
+    queryFn: ({ signal }) =>
+      getJson(`/api/v1/paper/accounts/${String(accountId)}/autonomy`, AccountAutonomy, { signal }),
+    enabled: accountId !== undefined,
+  });
+}
+
+export function useSetAccountAutonomy() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { accountId: number; enabled: boolean }) =>
+      postJson(`/api/v1/paper/accounts/${String(v.accountId)}/autonomy`, AccountAutonomy, {
+        enabled: v.enabled,
+      }),
+    retry: false,
+    onSettled: async () => {
+      await qc.invalidateQueries({ queryKey: ["paper", "autonomy"] });
+      await qc.invalidateQueries({ queryKey: ownerKey });
+    },
+  });
+}
+
+// ---- Audit log (ADR 0079 slice 3) ----
+
+/** The owner's view of the audit log, newest first. */
+export function useOwnerAudit(limit = 100) {
+  return useQuery({
+    queryKey: [...ownerKey, "audit", limit],
+    queryFn: ({ signal }) => getJson(`${OWNER}/audit?limit=${String(limit)}`, AuditEntries, { signal }),
+  });
+}
+
+/** Everything recorded about one account, for its holder and the owner. */
+export function useAccountHistory(accountId: number | undefined) {
+  return useQuery({
+    queryKey: ["paper", "history", accountId],
+    queryFn: ({ signal }) =>
+      getJson(`/api/v1/paper/accounts/${String(accountId)}/history?limit=30`, AuditEntries, { signal }),
+    enabled: accountId !== undefined,
+  });
+}
+
+// ---- Account lifecycle (ADR 0079 slice 4) ----
+
+/** Pause, resume or close an account; 409 for a transition that is not allowed. */
+export function useSetAccountStatus() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { accountId: number; status: AccountStatus; note?: string }) =>
+      postJson(`/api/v1/paper/accounts/${String(v.accountId)}/status`, PaperAccount, {
+        status: v.status,
+        note: v.note,
+      }),
+    retry: false,
+    onSettled: async () => {
+      await qc.invalidateQueries({ queryKey: ["paper"] });
+      await qc.invalidateQueries({ queryKey: ownerKey });
+    },
+  });
+}
+
+// ---- Account settings versions (ADR 0079 slice 5) ----
+
+export function useAccountSettings(accountId: number | undefined) {
+  return useQuery({
+    queryKey: ["paper", "settings", accountId ?? 0] as const,
+    queryFn: ({ signal }) =>
+      getJson(`/api/v1/paper/accounts/${String(accountId)}/settings`, SettingsView, { signal }),
+    enabled: accountId !== undefined,
+  });
+}
+
+/** A new settings version, effective from the next trading session. */
+export function useEditAccountSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { accountId: number; edit: SettingsEdit }) =>
+      postJson(`/api/v1/paper/accounts/${String(v.accountId)}/settings`, SettingsVersion, v.edit),
+    retry: false,
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["paper"] });
+    },
+  });
+}
+
+// ---- Clone with changes (ADR 0079 slice 6) ----
+
+export type CloneRequest = {
+  name: string;
+  capital?: number;
+  changes?: Omit<SettingsEdit, "reason"> & { reason?: string };
+};
+
+/** Owner only: a new account from another's current settings with some changed. */
+export function useCloneAccount() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { accountId: number; request: CloneRequest }) =>
+      postJson(`/api/v1/paper/accounts/${String(v.accountId)}/clone`, PaperAccount, v.request),
+    retry: false,
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["paper"] });
+      await qc.invalidateQueries({ queryKey: ownerKey });
+    },
   });
 }

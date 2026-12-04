@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-router";
 import { z } from "zod";
 import { Shell } from "@/components/Shell";
+import { AuthGate } from "@/features/auth/AuthGate";
 import { ErrorState } from "@/components/States";
 import { About } from "@/features/about/About";
 import { DataCalendar } from "@/features/calendar/DataCalendar";
@@ -33,7 +34,13 @@ import { IntelligenceCenter as IntelligenceCenterV2 } from "@/features/v2/Intell
 import { V2Dashboard } from "@/features/v2/V2Dashboard";
 import { V2Layout } from "@/features/v2/V2Layout";
 
-const rootRoute = createRootRoute({ component: Shell });
+const rootRoute = createRootRoute({
+  component: () => (
+    <AuthGate>
+      <Shell />
+    </AuthGate>
+  ),
+});
 const v2LayoutRoute = createRoute({ getParentRoute: () => rootRoute, id: "v2-layout", component: V2Layout });
 
 const indexRoute = createRoute({

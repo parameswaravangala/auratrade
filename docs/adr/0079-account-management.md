@@ -1,6 +1,6 @@
-# ADR 0078: Account management (sign-in, lifecycle, audit)
+# ADR 0079: Account management (sign-in, lifecycle, audit)
 
-- Status: Proposed (owner decisions recorded 2026-12-03)
+- Status: Accepted (owner decisions recorded 2026-12-03; delivered in slices, see "Delivery status")
 - Date: 2026-12-03
 - Related: ADR 0005 (paper first, human approves every trade), 0024 (paper trading), 0074 (shadow
   accounts), 0075 (watchlists per account), 0076 (autonomy switches and owner console); backlog
@@ -192,3 +192,68 @@ Gaps:
    platform strategy version is published, and each account opts in by choice.
 4. No read-only viewer role.
 5. Other people will hold accounts; the platform owner has full access to manage every account.
+
+## Delivery status
+
+- Slice 1 (2026-12-03): `app_user` (V28), owner bootstrap from `.env`, form login with session
+  cookie and CSRF, lockout, forced change of one-time passwords, disabled users signed out on their
+  next request, `/api/v1/owner/**` for owners only, actor from the signed-in user (order decisions,
+  reviews, autonomy switches, strategy approvals and deployments, intraday transitions). UI sign-in
+  gate, password page, user menu. Runbook `docs/runbooks/sign-in.md`.
+- Slice 2 (2026-12-03): V29 `paper_account.holder_user_id` (NULL means the platform, so existing
+  accounts stay with the owner) and `user_notification`. `paperbroker.AccountAccess` guards every
+  account-scoped endpoint (404 for another user's account, order or review; `AccountAccessIT`
+  walks every `/api/v1/paper/**` mapping with an id as a second user). Owner user management
+  (`/api/v1/owner/users`: create with a server-generated one-time password shown once, reset,
+  disable or enable; the last active owner cannot be disabled) and holder assignment
+  (`POST /api/v1/owner/accounts/{id}/holder`). The platform switch off turns every account switch
+  off, locks them (409 while off), returns unfilled `autonomous` approvals to PROPOSED and notifies
+  holders; on again turns nothing on and notifies holders. Holders switch their own account at
+  `/api/v1/paper/accounts/{id}/autonomy`. In-app notifications `/api/v1/notifications`. The paper,
+  watchlist and owner APIs leave the dev profile. Access rules: `/api/v1/owner/**`, opening
+  accounts, replaying a session, strategy health and the copilot (they list every account) and all
+  `/dev/**` except GET market research reads are owner-only.
+- Slice 3 (2026-12-04): V30 `audit_event`, append-only (a trigger refuses UPDATE, DELETE and
+  TRUNCATE). `platform.audit.AuditLog` records sign-in, failed sign-in and sign-out; user created,
+  password changed and reset, user enabled and disabled; holder set; autonomy switches (platform
+  and account); account opened; order approved or rejected (with quantity, limit and note);
+  review resolved; autonomous approvals returned to PROPOSED. Each row has the actor, action,
+  target, account and JSON details. Owners read `GET /api/v1/owner/audit?limit=&accountId=&actor=`
+  (Audit log on the Accounts screen); an account's holder reads
+  `GET /api/v1/paper/accounts/{id}/history` (Account history on Paper Trading).
+- Slice 4 (2026-12-04): V31 `paper_account.status` (ACTIVE, PAUSED, CLOSING, CLOSED; inactive
+  accounts became CLOSED; `active` is now a generated column, true until CLOSED) and
+  `paper_account_event`. `paperbroker.AccountLifecycle`: ACTIVE and PAUSED go either way or to
+  CLOSING; CLOSING can be cancelled back to ACTIVE or PAUSED; CLOSED is final and reached only by
+  the paper job (actor `paper-job`) once a closing account holds nothing and has no open order, or
+  at once when closing an empty account. Leaving ACTIVE turns the account switch off and withdraws
+  unfilled BUY orders (EXPIRED, "withdrawn: account paused"); autonomy cannot be switched on again
+  until ACTIVE (409). The paper job proposes no entries unless ACTIVE, still manages stops, holding
+  limits and reviews, and on a closing account proposes a SELL (reason CLOSE) for every holding,
+  approved by a person. A BUY cannot be approved on a non-ACTIVE account; a CLOSED account's orders
+  are read-only. The holder is notified when someone else pauses or closes the account.
+  `POST /api/v1/paper/accounts/{id}/status` (holder or owner), `GET .../status-events`. UI: status
+  and Pause, Resume, Close (two clicks) on the Accounts screen and the Paper Trading header.
+- Slice 5 (2026-12-04): V32 `paper_account_settings` (account, version, screen, sizing, stop,
+  holding limit, regime filter, slippage, effective session, reason, who). Version 1 of every account
+  is its opening settings (backfilled; a trigger adds it for each new account).
+  `paperbroker.AccountSettingsService` stores an edit as the next version, for that account only,
+  effective from the next trading session after the edit (IST), with a required reason; refused on a
+  closed account, for no change or an unknown screen; audited as `SETTINGS_CHANGED` with the changed
+  fields. `paper_account` keeps the latest version's values; the paper job uses the version in
+  effect on the session it processes. A position keeps its stop and the holding limit it was bought
+  under (`paper_position.max_hold_sessions`). Performance reports each version's window (return,
+  Nifty, drawdown, closed trades, net P&L), and the go-live criteria count from the start of the
+  current version (`goLiveFrom`). `GET` and `POST /api/v1/paper/accounts/{id}/settings`. UI:
+  settings versions and an edit form under Rules, results by version under Go-live.
+  Not done: paper accounts run screens, which have no versions, so "new strategy version
+  available" has no source yet. Choosing another screen is the opt-in for now; the notification
+  kind exists for when strategy-bound accounts arrive.
+- Slice 6 (2026-12-04): V33 `paper_account.cloned_from`. `paperbroker.AccountCloning` opens a new
+  account from another's current settings with the given changes (name required and unique;
+  capital, go-live criteria and start session default to the source's, the criteria, and the latest
+  session); it is opened like any account (version 1, own cash and history, no holder, autonomy off)
+  and audited as `ACCOUNT_CLONED` with the changed fields. `POST /api/v1/paper/accounts/{id}/clone`
+  is owner-only (opening accounts is). The owner console lists shadow accounts (ADR 0074)
+  read-only next to paper accounts (strategy and version, equity booked, return, trades, drift)
+  and shows which account a clone came from. All six slices are delivered.

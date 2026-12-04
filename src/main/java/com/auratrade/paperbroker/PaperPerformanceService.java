@@ -58,13 +58,16 @@ public class PaperPerformanceService {
             nifty.put(c.tradingDate(), c.close());
           }
         });
-    return PaperPerformance.compute(
+    return PaperPerformance.computeVersioned(
         account,
         equity,
         repo.trades(accountId),
         repo.orders(accountId, null, ORDER_LIMIT),
         nifty,
         today,
-        PaperPerformance.Thresholds.STANDARD);
+        PaperPerformance.Thresholds.STANDARD,
+        repo.settingsVersions(accountId).stream()
+            .map(v -> new PaperPerformance.VersionStart(v.version(), v.effectiveFrom(), v.reason()))
+            .toList());
   }
 }

@@ -12,11 +12,10 @@ import { estimate } from "@/lib/paper";
 export function BulkDecision(props: {
   selected: PaperOrder[];
   decider: string;
-  onDecider: (name: string) => void;
   onClear: () => void;
   onDecided: (orderIds: number[]) => void;
 }) {
-  const { selected, decider, onDecider, onClear, onDecided } = props;
+  const { selected, decider, onClear, onDecided } = props;
   const [choice, setChoice] = useState<"approve" | "reject" | null>(null);
   const [note, setNote] = useState("");
   const [outcomes, setOutcomes] = useState<{ approve: boolean; list: DecisionOutcome[] } | null>(null);
@@ -96,7 +95,7 @@ export function BulkDecision(props: {
             if (by === "" || many.isPending) return;
             const approve = choice === "approve";
             many.mutate(
-              { orderIds: selected.map((o) => o.id), approve, by, note: note.trim() },
+              { orderIds: selected.map((o) => o.id), approve, note: note.trim() },
               {
                 onSuccess: (list) => {
                   setOutcomes({ approve, list });
@@ -147,16 +146,12 @@ export function BulkDecision(props: {
           </table>
           <div className="flex flex-wrap gap-3">
             <label className="grid gap-1 text-[11px] text-tx3">
-              Your name (recorded with each decision)
+              Decided as (the signed-in user)
               <input
                 className="num w-56 rounded-lg border border-line2 bg-s2 px-2 py-1.5 text-xs text-tx outline-none focus:border-a/60"
                 value={decider}
-                required
-                maxLength={60}
-                autoComplete="name"
-                onChange={(e) => {
-                  onDecider(e.target.value);
-                }}
+                readOnly
+                aria-readonly="true"
               />
             </label>
             <label className="grid min-w-60 flex-1 gap-1 text-[11px] text-tx3">
@@ -191,7 +186,7 @@ export function BulkDecision(props: {
             >
               Cancel
             </button>
-            {by === "" && <span className="text-[11px] text-warn">Enter your name to confirm.</span>}
+            {by === "" && <span className="text-[11px] text-warn">Sign in again to decide.</span>}
           </div>
         </form>
       )}

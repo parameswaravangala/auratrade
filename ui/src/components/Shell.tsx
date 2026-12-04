@@ -9,6 +9,8 @@ import { useHealth } from "@/api/queries";
 import { istTime } from "@/lib/time";
 import { Aura } from "./Aura";
 import { CommandPalette } from "./CommandPalette";
+import { NotificationBell } from "@/features/auth/NotificationBell";
+import { UserMenu } from "@/features/auth/UserMenu";
 
 export function Shell() {
   const [theme, toggleTheme] = useTheme();
@@ -98,6 +100,8 @@ export function Shell() {
             <span className="pill pill-paper">Paper · Dev</span>
             <BackendPill />
             <Clock />
+            <NotificationBell className="grid size-9 cursor-pointer place-items-center rounded-lg text-tx3 hover:bg-s2 hover:text-tx" />
+            <UserMenu />
           </div>
         </header>
 

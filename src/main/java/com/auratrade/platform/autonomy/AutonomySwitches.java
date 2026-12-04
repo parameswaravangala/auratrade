@@ -1,11 +1,13 @@
 package com.auratrade.platform.autonomy;
 
+import com.auratrade.platform.audit.AuditLog;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -23,12 +25,25 @@ public class AutonomySwitches {
 
   private final JdbcClient jdbc;
   private final TransactionTemplate tx;
-  private final Clock clock;
 
-  public AutonomySwitches(JdbcClient jdbc, TransactionTemplate tx, Clock clock) {
+  /** Recorded as the note on account switches the platform switch turned off. */
+  public static final String PLATFORM_OFF = "platform switch off";
+
+  private final Clock clock;
+  private final ApplicationEventPublisher events;
+  private final AuditLog audit;
+
+  public AutonomySwitches(
+      JdbcClient jdbc,
+      TransactionTemplate tx,
+      Clock clock,
+      ApplicationEventPublisher events,
+      AuditLog audit) {
+    this.audit = audit;
     this.jdbc = jdbc;
     this.tx = tx;
     this.clock = clock;
+    this.events = events;
   }
 
   public Switch master() {
@@ -64,6 +79,12 @@ public class AutonomySwitches {
         .single();
   }
 
+  /**
+   * Turns the platform switch on or off (ADR 0079). Off turns every account switch off too (each
+   * change recorded, reason "platform switch off") and locks them until it is on again. On turns no
+   * account on: each holder decides. Listeners of {@link PlatformAutonomyChanged} run in the same
+   * transaction.
+   */
   public Switch setMaster(boolean enabled, String by, String note) {
     String who = who(by);
     Instant now = clock.instant();
@@ -77,6 +98,39 @@ public class AutonomySwitches {
           .param("note", clean(note))
           .update();
       event(null, enabled, now, who, note);
+      audit.record(
+          who,
+          enabled ? "AUTONOMY_PLATFORM_ON" : "AUTONOMY_PLATFORM_OFF",
+          "PLATFORM",
+          null,
+          null,
+          AuditLog.details("note", clean(note)));
+      List<Long> turnedOff = List.of();
+      if (!enabled) {
+        turnedOff =
+            jdbc.sql(
+                    """
+                    update paper_account_autonomy set enabled = false, changed_at = :t,
+                           changed_by = :by, note = :note
+                     where enabled returning account_id
+                    """)
+                .param("t", Timestamp.from(now))
+                .param("by", who)
+                .param("note", PLATFORM_OFF)
+                .query(Long.class)
+                .list();
+        for (Long id : turnedOff) {
+          event(id, false, now, who, PLATFORM_OFF);
+          audit.record(
+              who,
+              "AUTONOMY_ACCOUNT_OFF",
+              "PAPER_ACCOUNT",
+              id,
+              id,
+              AuditLog.details("note", PLATFORM_OFF));
+        }
+      }
+      events.publishEvent(new PlatformAutonomyChanged(enabled, who, turnedOff));
     });
     return master();
   }
@@ -87,13 +141,22 @@ public class AutonomySwitches {
   public Switch setAccount(long accountId, boolean enabled, String by, String note) {
     String who = who(by);
     Instant now = clock.instant();
-    Integer exists =
-        jdbc.sql("select count(*) from paper_account where id = :id")
+    String status =
+        jdbc.sql("select status from paper_account where id = :id")
             .param("id", accountId)
-            .query(Integer.class)
-            .single();
-    if (exists == 0) {
-      throw new IllegalArgumentException("no paper account has the id " + accountId);
+            .query(String.class)
+            .optional()
+            .orElseThrow(
+                () -> new IllegalArgumentException("no paper account has the id " + accountId));
+    // ADR 0079: only an ACTIVE account may trade on its own.
+    if (enabled && !status.equals("ACTIVE")) {
+      throw new IllegalStateException(
+          "The account is " + status + "; only an ACTIVE account can be autonomous.");
+    }
+    if (enabled && !master().enabled()) {
+      throw new IllegalStateException(
+          "The platform autonomy switch is off, so account switches are locked off. Ask the owner"
+              + " to turn it on first.");
     }
     tx.executeWithoutResult(s -> {
       jdbc.sql(
@@ -112,6 +175,13 @@ public class AutonomySwitches {
           .param("note", clean(note))
           .update();
       event(accountId, enabled, now, who, note);
+      audit.record(
+          who,
+          enabled ? "AUTONOMY_ACCOUNT_ON" : "AUTONOMY_ACCOUNT_OFF",
+          "PAPER_ACCOUNT",
+          accountId,
+          accountId,
+          AuditLog.details("note", clean(note)));
     });
     return accounts().get(accountId);
   }
