@@ -183,9 +183,9 @@ Rules (new ArchUnit tests in the slice that creates each module):
   knows about accounts (issue section 3.1).
 - `paperbroker` may read `intelligence` recommendations; it never writes them.
 - Only `paperbroker` creates `paper_order` rows (unchanged).
-- Later (separate slice, behaviour unchanged): move `IntradaySignalEngine` detection out of
-  `marketdata` into an `IntradayStrategy` implementation, and `platform.lifecycle` into
-  `intelligence`.
+- Slice I1 (alongside the shared slices, owner decision Q5): move `IntradaySignalEngine` detection
+  out of `marketdata` into `IntradayStrategy` implementations, behaviour unchanged (replay parity).
+- A later tidy-up slice, behaviour unchanged: move `platform.lifecycle` into `intelligence`.
 
 ### 2.2 Entities
 
@@ -516,7 +516,7 @@ Notes:
 - Missed nights heal: the job plans owed sessions from the last completed one, like `JobRunner`
   does today, capped (proposal: 2 sessions, as `discovery-ranking`).
 
-### 3.2 Fast intraday evaluation (later phase)
+### 3.2 Fast intraday evaluation (intraday track I1 to I3)
 
 ```mermaid
 sequenceDiagram
@@ -916,28 +916,28 @@ and what stays later:
 
 ## 10. Open questions and decisions for the product owner
 
-Answered by the owner on 2026-12-04; see ADR 0086 for the decisions. The recommendations below
-are kept as written for the record. The owner chose differently on Q5 (build swing and intraday
-together), Q6 (PARTIAL runs may propose, with a warning) and Q12 (review after slice 6).
+Answered by the owner on 2026-12-04 and recorded in ADR 0086. The **Owner decision** column is
+the current plan. The "Architect recommendation" column is kept only as history; where the two
+differ (Q5, Q6, Q12), the owner decision applies and the recommendation is superseded.
 
-| # | Question | Options | My recommendation |
-|---|---|---|---|
-| Q1 | Top five: store all and show five, or store five? | All / five | All, with full diagnostics per the matrix in 4.5 (D1; ChatGPT agrees) |
-| Q2 | May unvalidated strategies publish recommendations at all? | Yes, labelled research / Only GATE_PASSED and above | Yes, in research views only; never account-eligible (2.4 invariant; ChatGPT agrees) |
-| Q3 | Probability field before calibration | Null + UNCALIBRATED / hide the field | Null + UNCALIBRATED, with measured evidence and sample size beside it (D2; ChatGPT agrees) |
-| Q4 | Calibration thresholds (section 5.3) | N per bin, total, target event | 50 per bin, 200 total, event per pre-registration; provisional until validated (ChatGPT's wording) |
-| Q5 | Swing first, intraday later? | Swing first / both together | Design both now (3.3), implement swing first (D3; ChatGPT agrees) |
-| Q6 | Can a PARTIAL run (low coverage) produce proposals? | No / Yes with warning | No (ChatGPT agrees) |
-| Q7 | Which regime methodology is the "common" one shown on the Intelligence Center? | ADR 0048 / ADR 0023 / RGPR's | Keep ADR 0048 as the displayed default; every strategy names its own methodology and version (2.8) |
-| Q8 | Accept RGPR v1 pre-registration as frozen (status PREREGISTERED)? | Yes / revise first | Revise first: the stop anchor and the invalidation rule need wording that the code can implement exactly |
-| Q9 | RGPR stop: anchored to actual fill or to trigger? | Fill / trigger | Fill, as written, through the explicit plan anchor (2.7), tested before any RGPR run (ChatGPT: re-anchor to fill) |
-| Q10 | Material-change threshold and alert caps | 0.25 R, 20 per hour, intraday 5-minute revision interval / other | As proposed, configurable and provisional; revisited after two weeks of real data |
-| Q11 | Should screens and the Radar appear in the strategy catalogue? | Yes as "baselines" / No | No in the catalogue; yes as baselines in Comparison (ChatGPT agrees) |
-| Q12 | Where is the first review point? | After slice 4 / after slice 6 | After slice 4, the first vertical slice through the recommendation lifecycle (ChatGPT's suggestion; D6 updated) |
-| Q13 | ADRs 0049, 0051, 0059, 0060, 0063, 0064, 0067 are still "Proposed". Accept or supersede as part of ADR 0086? | Accept / supersede / leave | Decide 0051, 0059, 0060, 0063 explicitly in ADR 0086, stating for each whether it is accepted, amended or superseded |
-| Q14 | May one paper account take several strategies? ADR 0069 (accepted) says one account runs one frozen strategy version | One per account / several with priorities | The platform supports both; `SINGLE_STRATEGY` is the default and the only selectable mode until a combination has its own forward evidence (D8). Exact ADR changes in 2.9 (ChatGPT agrees on supporting both with a single-strategy default) |
-| Q15 | Separate `trade_proposal` entity, or `paper_order` PROPOSED as the proposal? | Separate / existing | Existing `paper_order`, with the PROPOSED-not-executable invariant made explicit and tested (2.6, F9, F10; ChatGPT accepts) |
-| Q16 | Correlation limit | Not measured for now / define an estimator | Not measured for now, stated in every allocation and never counted as a passed check (2.5 step 6; ChatGPT agrees) |
+| # | Question | Options | Architect recommendation (history) | **Owner decision (ADR 0086)** |
+|---|---|---|---|---|
+| Q1 | Top five: store all and show five, or store five? | All / five | All, with full diagnostics per the matrix in 4.5 (D1; ChatGPT agrees) | Store every evaluation with diagnostics; show top five |
+| Q2 | May unvalidated strategies publish recommendations at all? | Yes, labelled research / Only GATE_PASSED and above | Yes, in research views only; never account-eligible (2.4 invariant; ChatGPT agrees) | Yes, research views only; never account-eligible |
+| Q3 | Probability field before calibration | Null + UNCALIBRATED / hide the field | Null + UNCALIBRATED, with measured evidence and sample size beside it (D2; ChatGPT agrees) | Null + `UNCALIBRATED`, measured evidence beside it |
+| Q4 | Calibration thresholds (section 5.3) | N per bin, total, target event | 50 per bin, 200 total, event per pre-registration; provisional until validated (ChatGPT's wording) | 200 total, 50 per band; provisional |
+| Q5 | Swing first, intraday later? | Swing first / both together | Design both now (3.3), implement swing first (D3; ChatGPT agrees) | **Build swing and intraday together** (intraday track I1 to I4, section 9). Recommendation superseded |
+| Q6 | Can a PARTIAL run (low coverage) produce proposals? | No / Yes with warning | No (ChatGPT agrees) | **Yes, under three rules**: `PARTIAL_RUN` warning with coverage and gaps; never auto-approved; candidate data complete (2.6.1). Recommendation superseded |
+| Q7 | Which regime methodology is the "common" one shown on the Intelligence Center? | ADR 0048 / ADR 0023 / RGPR's | Keep ADR 0048 as the displayed default; every strategy names its own methodology and version (2.8) | ADR 0048 displayed; strategies pin their own methodology and version |
+| Q8 | Accept RGPR v1 pre-registration as frozen (status PREREGISTERED)? | Yes / revise first | Revise first: the stop anchor and the invalidation rule need wording that the code can implement exactly | Reword, then freeze |
+| Q9 | RGPR stop: anchored to actual fill or to trigger? | Fill / trigger | Fill, as written, through the explicit plan anchor (2.7), tested before any RGPR run (ChatGPT: re-anchor to fill) | Actual fill (`anchor = FILL`) |
+| Q10 | Material-change threshold and alert caps | 0.25 R, 20 per hour, intraday 5-minute revision interval / other | As proposed, configurable and provisional; revisited after two weeks of real data | Defaults as proposed; configurable; review after two weeks |
+| Q11 | Should screens and the Radar appear in the strategy catalogue? | Yes as "baselines" / No | No in the catalogue; yes as baselines in Comparison (ChatGPT agrees) | Baselines only, not in the catalogue |
+| Q12 | Where is the first review point? | After slice 4 / after slice 6 | After slice 4, the first vertical slice through the recommendation lifecycle (ChatGPT's suggestion; D6 updated) | **After slice 6**, the only formal checkpoint; slice 4 one-week sample as early evidence. Recommendation superseded |
+| Q13 | ADRs 0049, 0051, 0059, 0060, 0063, 0064, 0067 are still "Proposed". Accept or supersede as part of ADR 0086? | Accept / supersede / leave | Decide 0051, 0059, 0060, 0063 explicitly in ADR 0086, stating for each whether it is accepted, amended or superseded | Decided in ADR 0086: 0051, 0059, 0060 accepted; 0063 binding superseded; 0024, 0047, 0069 amended |
+| Q14 | May one paper account take several strategies? ADR 0069 (accepted) says one account runs one frozen strategy version | One per account / several with priorities | The platform supports both; `SINGLE_STRATEGY` is the default and the only selectable mode until a combination has its own forward evidence (D8). Exact ADR changes in 2.9 (ChatGPT agrees on supporting both with a single-strategy default) | Supported; `SINGLE_STRATEGY` default and only selectable mode until the evidence rule is met |
+| Q15 | Separate `trade_proposal` entity, or `paper_order` PROPOSED as the proposal? | Separate / existing | Existing `paper_order`, with the PROPOSED-not-executable invariant made explicit and tested (2.6, F9, F10; ChatGPT accepts) | Reuse `paper_order` PROPOSED; non-executable invariant tested |
+| Q16 | Correlation limit | Not measured for now / define an estimator | Not measured for now, stated in every allocation and never counted as a passed check (2.5 step 6; ChatGPT agrees) | Not measured; never counted as diversified |
 
 ### Assumptions
 - Volumes stay at one owner, a few accounts, about 3,600 EQ shares and five to ten strategies in
@@ -993,4 +993,12 @@ together), Q6 (PARTIAL runs may propose, with a warning) and Q12 (review after s
 | 2. Q12 not in the plan | Fixed: one formal checkpoint after slice 6; the slice 4 one-week sample is an early evidence artifact | 9, D6, Risks |
 | 3. Q6 safeguard not decided | The owner confirmed all three rules on 2026-12-04. Coverage denominator and threshold defined; candidate-level completeness required; never auto-approved | 2.6.1, 8, F13 |
 | 4. Concurrent approvals | Account row lock (existing `lockStatus` pattern) on every budget-changing operation; recheck after the lock; one account per transaction. Found and noted a pre-existing race between approval and Pause | 2.6.2, F14, F15 |
+
+### Revision 5: stale-reference sweep (2026-12-04)
+
+| Point | Response |
+|---|---|
+| Section 2.1 still said the intraday move happens later | Now slice I1, alongside the shared slices |
+| Section 10 showed superseded recommendations as if current | Added an **Owner decision (ADR 0086)** column; the recommendation column is labelled history, and Q5, Q6, Q12 say "superseded" |
+| Sweep | Searched both documents for "swing first", "slice 11", "after slice 4", "later (separate slice", "later phase": remaining hits are only in the history column, the D3/D6 rows that state the owner decision, and the revision logs. Section 3.2 heading now names the intraday track. PR description updated |
 
