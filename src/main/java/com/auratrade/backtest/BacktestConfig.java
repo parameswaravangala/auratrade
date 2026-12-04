@@ -25,7 +25,14 @@ class BacktestConfig {
       MarketDataProvider candleProvider,
       ScreenerService screener,
       TradingCalendar calendar) {
-    return new PortfolioSimulationService(reader, candleProvider, screener, calendar);
+    return new PortfolioSimulationService(
+        reader,
+        candleProvider,
+        screener,
+        calendar,
+        java.util.Map.of(
+            com.auratrade.selection.RadarReplay.NAME,
+            (java.util.function.Supplier<RankedSource>) RadarRankedSource::new));
   }
 
   @Bean
