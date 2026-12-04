@@ -57,6 +57,13 @@ class ArchitectureTest {
               "com.auratrade.backtest..",
               "com.auratrade.paperbroker..",
               "com.auratrade.api..",
+              "com.auratrade.selection..",
+              "com.auratrade.overview..",
+              "com.auratrade.shadow..",
+              "com.auratrade.operations..",
+              "com.auratrade.watchlist..",
+              "com.auratrade.regime..",
+              "com.auratrade.intelligence..",
               "org.springframework..")
           .allowEmptyShould(true);
 

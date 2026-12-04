@@ -37,6 +37,14 @@ public interface Strategy {
   /** Declared parameters. Return the same instance on every call. */
   ParameterSchema parameterSchema();
 
+  /**
+   * What kind of strategy this is: style, timeframe, cadence, default universe, direction, holding
+   * period and regime policy (ADR 0086). Fixed for a version: changing it for an existing {@code
+   * id@version} needs a new version. {@link StrategyRegistry} refuses a descriptor whose style is
+   * not supported or that breaks its style's policy.
+   */
+  StrategyDescriptor descriptor();
+
   /** Data the strategy reads; conditions on unavailable data come back UNKNOWN. */
   Set<DataRequirement> requires();
 

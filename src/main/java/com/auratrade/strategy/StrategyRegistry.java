@@ -1,5 +1,6 @@
 package com.auratrade.strategy;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -16,6 +17,14 @@ public final class StrategyRegistry {
   private final Map<String, Strategy> byId;
 
   public StrategyRegistry(Collection<? extends Strategy> strategies) {
+    this(strategies, StylePolicies.standard());
+  }
+
+  /**
+   * @param styles the supported styles; a strategy whose descriptor does not conform fails here, so
+   *     a misdescribed strategy stops the application from starting (ADR 0086)
+   */
+  public StrategyRegistry(Collection<? extends Strategy> strategies, StylePolicies styles) {
     Map<String, Strategy> map = new LinkedHashMap<>();
     for (Strategy s : strategies) {
       if (!Strategy.ID.matcher(s.id()).matches()) {
@@ -24,8 +33,33 @@ public final class StrategyRegistry {
       if (map.putIfAbsent(s.id(), s) != null) {
         throw new IllegalArgumentException("duplicate strategy id: " + s.id());
       }
+      checkDescriptor(s.id() + "@" + s.version(), s.descriptor(), styles);
     }
     this.byId = java.util.Collections.unmodifiableMap(map);
+  }
+
+  /**
+   * Refuses a missing descriptor, an unsupported style, a descriptor that breaks its style's
+   * policy, and (until slice 2 adds regime methodologies) a pinned regime policy.
+   *
+   * @throws IllegalArgumentException with every problem found
+   */
+  public static void checkDescriptor(String ref, StrategyDescriptor d, StylePolicies styles) {
+    if (d == null) {
+      throw new IllegalArgumentException(ref + ": no descriptor");
+    }
+    List<String> problems = new ArrayList<>(styles.violations(d));
+    if (d.regimePolicy() instanceof RegimePolicy.Pinned p) {
+      problems.add(
+          "regime methodology "
+              + p.methodologyId()
+              + "@"
+              + p.methodologyVersion()
+              + " is not registered (no methodologies exist before slice 2)");
+    }
+    if (!problems.isEmpty()) {
+      throw new IllegalArgumentException(ref + ": " + String.join("; ", problems));
+    }
   }
 
   public Optional<Strategy> find(String id) {

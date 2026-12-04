@@ -5,18 +5,22 @@ import com.auratrade.marketdata.Candle;
 import com.auratrade.marketdata.CandleSeriesReader.Series;
 import com.auratrade.strategy.ConditionResult;
 import com.auratrade.strategy.DataRequirement;
+import com.auratrade.strategy.HoldingHorizon;
 import com.auratrade.strategy.MarketRegime;
 import com.auratrade.strategy.Outcome;
 import com.auratrade.strategy.ParameterSchema;
 import com.auratrade.strategy.Parameters;
+import com.auratrade.strategy.RegimePolicy;
 import com.auratrade.strategy.Strategy;
 import com.auratrade.strategy.StrategyContext;
-import com.auratrade.strategy.TradePlan;
+import com.auratrade.strategy.StrategyDescriptor;
 import com.auratrade.strategy.TradePlan.Entry;
 import com.auratrade.strategy.TradePlan.EntryType;
 import com.auratrade.strategy.TradePlan.Invalidation;
 import com.auratrade.strategy.TradePlan.Target;
 import com.auratrade.strategy.TradePlan.TrailingRule;
+import com.auratrade.strategy.TradePlan;
+import com.auratrade.strategy.UniverseScope;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.math.RoundingMode;
@@ -110,6 +114,22 @@ public final class Pullback20Ema implements Strategy {
   @Override
   public ParameterSchema parameterSchema() {
     return SCHEMA;
+  }
+
+  /**
+   * Swing, daily, all shares; the regime is applied inside the rules by {@code regimeFilter} (ADR
+   * 0048). Holding 3 to 12 sessions. Source: Swing scanner spec section 4 (indicative 3 to 12
+   * trading days); ADR 0046 (gate grid 8 and 12); maxHold 3 to 12, default 12.
+   */
+  private static final StrategyDescriptor DESCRIPTOR =
+      StrategyDescriptor.swingDaily(
+          UniverseScope.ALL_EQ,
+          HoldingHorizon.sessions(3, 12),
+          new RegimePolicy.Internal("regimeFilter parameter, ADR 0048"));
+
+  @Override
+  public StrategyDescriptor descriptor() {
+    return DESCRIPTOR;
   }
 
   @Override
