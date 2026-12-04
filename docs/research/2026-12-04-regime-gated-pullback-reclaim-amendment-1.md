@@ -1,8 +1,8 @@
 # RGPR v1 pre-registration, amendment 1: definitions and validation protocol (2026-12-04)
 
 - Amends: `docs/research/2026-12-04-regime-gated-pullback-reclaim-preregistration.md` (PR #149).
-- Status: **Draft for owner approval.** No RGPR code may run on history until this file is merged
-  to `main`. The merge commit is the timestamp that shows these definitions came before any result.
+- Status: **Owner decisions accepted 2026-12-04 (section 7).** No RGPR code may run on history
+  until this file is merged to `main`. The merge commit is the timestamp that shows these definitions came before any result.
 - Written before any RGPR code exists and before any RGPR result has been seen.
 - Research record, not investment advice.
 
@@ -14,8 +14,8 @@ can be checked against a single text.
 
 It does **not** change any threshold, the exit model, the risk limits, the experiment plan or the
 acceptance criteria in sections 4 to 11 of the pre-registration. Where a choice below is a new
-number the pre-registration did not give, it is marked **Owner decision** and is proposed, not
-assumed.
+number the pre-registration did not give, it is marked **Owner decision**. The owner accepted
+all five as proposed on 2026-12-04 (section 7).
 
 Any rule change after this amendment is merged is a new version (`1.1.0` or a new id). It needs its
 own pre-registration and is judged only on data after that version is frozen.
@@ -97,7 +97,7 @@ The regime decides only new entries. Open positions keep their exits (pre-regist
 5. **Abnormal one-session move.** The existing screener guard already drops any share with a
    one-day move over 40% in the window (POSSIBLE_CORPORATE_ACTION). On top of that, the signal is
    rejected when `|C_t / C_{t-1} - 1| > 3 x ATR14_{t-1} / C_{t-1}`.
-   **Owner decision:** keep this 3 x ATR rule, choose another multiple, or use only the 40% guard.
+   **Owner decision (accepted 2026-12-04):** the 3 x ATR rule, in addition to the 40% guard.
 6. **Unresolved corporate action.**
    - The signal is rejected when a `price_adjustment` row with status PENDING, UNCONFIRMED or
      UNMATCHED has its ex-date inside the 550-session window.
@@ -152,7 +152,7 @@ average close x volume under INR 1 crore).
   - Capital-cap quantity is `floor(c x E / M)`, using the chase limit `M` as the worst-case price.
   - The order is for the smaller of the two, further reduced until cash covers the value and the
     buy costs. A quantity of 0 is rejected (SIZE_ZERO).
-- **Per-position cap `c`.** **Owner decision:** proposed `c = 0.10` (the 50% gross cap spread over
+- **Per-position cap `c`.** **Owner decision (accepted 2026-12-04):** `c = 0.10` (the 50% gross cap spread over
   5 positions). The pre-registration names a "capital-cap quantity" but gives no number.
 - **Aggregate open risk.** Each open position's risk is `qty x R`, fixed at entry. The stop never
   moves in v1. A new position must keep the total at or below `0.0125 x E`.
@@ -178,11 +178,11 @@ average close x volume under INR 1 crore).
   2026-11-26. The report states that read date.
 - **Primary configuration** (the one every decision is about): v1 defaults, Zerodha costs,
   **10 bps slippage per side**, regime gate on.
-  - **Owner decision:** 10 bps is proposed over the gate's usual 5 bps, because a 0.75R target
+  - **Owner decision (accepted 2026-12-04):** 10 bps, not the gate's usual 5 bps, because a 0.75R target
     leaves little room for costs. Zero-cost runs are diagnostics only and are never the headline.
 - **"Conservative gap-through-stop".** Experiment D run 6 charges an extra **25 bps** on every exit
   at an open below the stop (STOP_GAP) and on every invalidation exit at an open below the entry.
-  **Owner decision** on the 25 bps.
+  **Owner decision (accepted 2026-12-04):** 25 bps.
 
 ## 3. Experiments (pre-registration §9), made exact
 
@@ -202,8 +202,8 @@ to the one before:
 
 The pre-registration's literal "3. Trend + pullback" could be read without the relative-strength
 condition. The nested order is chosen so that each step measures exactly one added layer.
-**Owner decision:** accept the nested order, or also run the literal reading as a fifth
-configuration (it then counts as an extra trial in §4.5).
+**Owner decision (accepted 2026-12-04):** the nested order only. The literal reading is not run
+as a fifth configuration.
 
 ### B. Exit grid
 
@@ -360,14 +360,16 @@ new forward-only Flyway migration (the next free number on `main`).
 - No real-money path. RGPR stays out of the daily selection registry until it is approved, so it
   does not appear in the Stock scanner, Stock detail or strategy health.
 
-## 7. Owner decisions requested before merge
+## 7. Owner decisions (accepted 2026-12-04)
 
-1. Abnormal-move rule: the signal-session move above 3 x ATR, a different multiple, or only the
-   existing 40% guard (§2.5.5).
+The owner accepted all five as proposed:
+
+1. Abnormal move: reject a signal whose signal-session move is above 3 x ATR14 of the previous
+   session, in addition to the existing 40% guard (§2.5.5).
 2. Per-position capital cap `c = 0.10` (§2.8).
 3. Primary slippage of 10 bps per side (§2.9).
-4. The extra 25 bps for the conservative gap run (§2.9).
-5. Nested ablation order, with or without the literal fifth configuration (§3.A).
+4. An extra 25 bps for the conservative gap run, Experiment D run 6 (§2.9).
+5. Nested ablation order A1 to A4 only; the literal reading is not run (§3.A).
 
-All other choices above are interpretations of the pre-registration's text. The owner can still
-change them before merge; after merge they are fixed for v1.
+All other choices above are interpretations of the pre-registration's text. After merge, every
+choice in this amendment is fixed for v1.
