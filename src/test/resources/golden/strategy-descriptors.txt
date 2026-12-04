@@ -1,0 +1,7 @@
+# Descriptor of each built-in strategy version (ADR 0086, Issue #157 slice 1).
+# A version's line never changes: a different descriptor needs a new version and a new line.
+momentum-breakout@1.1.0 StrategyDescriptor[style=SWING, timeframe=DAY, cadence=EOD, defaultUniverse=ALL_EQ, direction=LONG, horizon=3-15 SESSIONS, regimePolicy=Internal[reason=regimeFilter parameter, ADR 0048]]
+pullback-20ema@1.1.0 StrategyDescriptor[style=SWING, timeframe=DAY, cadence=EOD, defaultUniverse=ALL_EQ, direction=LONG, horizon=3-12 SESSIONS, regimePolicy=Internal[reason=regimeFilter parameter, ADR 0048]]
+relative-strength@1.1.0 StrategyDescriptor[style=SWING, timeframe=DAY, cadence=EOD, defaultUniverse=ALL_EQ, direction=LONG, horizon=5-20 SESSIONS, regimePolicy=Internal[reason=regimeFilter parameter, ADR 0048]]
+high-52w-momentum@1.1.0 StrategyDescriptor[style=SWING, timeframe=DAY, cadence=EOD, defaultUniverse=ALL_EQ, direction=LONG, horizon=5-20 SESSIONS, regimePolicy=Internal[reason=regimeFilter parameter, ADR 0048]]
+relative-strength-v2@2.0.0 StrategyDescriptor[style=SWING, timeframe=DAY, cadence=EOD, defaultUniverse=ALL_EQ, direction=LONG, horizon=60-120 SESSIONS, regimePolicy=Internal[reason=regimeFilter parameter, ADR 0048]]

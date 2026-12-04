@@ -5,16 +5,20 @@ import com.auratrade.marketdata.Candle;
 import com.auratrade.marketdata.CandleSeriesReader.Series;
 import com.auratrade.strategy.ConditionResult;
 import com.auratrade.strategy.DataRequirement;
+import com.auratrade.strategy.HoldingHorizon;
 import com.auratrade.strategy.Outcome;
 import com.auratrade.strategy.ParameterSchema;
 import com.auratrade.strategy.Parameters;
+import com.auratrade.strategy.RegimePolicy;
 import com.auratrade.strategy.Strategy;
 import com.auratrade.strategy.StrategyContext;
+import com.auratrade.strategy.StrategyDescriptor;
 import com.auratrade.strategy.TradePlan;
 import com.auratrade.strategy.TradePlan.Entry;
 import com.auratrade.strategy.TradePlan.EntryType;
 import com.auratrade.strategy.TradePlan.Invalidation;
 import com.auratrade.strategy.TradePlan.TrailingRule;
+import com.auratrade.strategy.UniverseScope;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.util.ArrayList;
@@ -97,6 +101,26 @@ public final class RelativeStrengthV2 implements Strategy {
   @Override
   public ParameterSchema parameterSchema() {
     return SCHEMA;
+  }
+
+  /**
+   * Swing, daily, all shares; the regime is applied inside the rules by {@code regimeFilter} (ADR
+   * 0048). Holding 60 to 120 sessions. Source: Pre-registration
+   * docs/research/2026-12-03-relative-strength-v2-preregistration.md: the tested holding limits are
+   * 60 and 120 sessions. The parameter schema allows 5 to 120, but 5 is a technical floor, not the
+   * hypothesis. Flagged for the owner in PR: 60 to 120 sessions is closer to the POSITIONAL style
+   * than to swing; kept SWING so this version stays runnable and unchanged (it is Rejected, ADR
+   * 0086 does not support POSITIONAL yet).
+   */
+  private static final StrategyDescriptor DESCRIPTOR =
+      StrategyDescriptor.swingDaily(
+          UniverseScope.ALL_EQ,
+          HoldingHorizon.sessions(60, 120),
+          new RegimePolicy.Internal("regimeFilter parameter, ADR 0048"));
+
+  @Override
+  public StrategyDescriptor descriptor() {
+    return DESCRIPTOR;
   }
 
   @Override

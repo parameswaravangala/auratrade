@@ -38,6 +38,16 @@ class StrategyEvaluatorTest {
     TradePlan planToReturn;
     BigDecimal quality = BigDecimal.valueOf(80);
     boolean returnPlan = true;
+    StrategyDescriptor descriptor =
+        StrategyDescriptor.swingDaily(
+            UniverseScope.ALL_EQ,
+            HoldingHorizon.sessions(1, 10),
+            new RegimePolicy.Internal("none, test strategy"));
+
+    @Override
+    public StrategyDescriptor descriptor() {
+      return descriptor;
+    }
 
     @Override
     public String version() {
