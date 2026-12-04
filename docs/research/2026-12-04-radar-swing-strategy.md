@@ -1,7 +1,10 @@
 # Radar swing strategy: draft specification (2026-12-04)
 
-- Status: **Draft for owner review.** Nothing here changes code or an account until the owner
-  decides the open questions at the end.
+- Status: **Draft for owner review.** Owner decision 2026-12-04: `auto-swing-1` forward-tests
+  version 1.0.0, recorded as unsupported by the backtest. Its settings version 2 (screen
+  `discovery-radar`, other settings unchanged) is effective from session 2026-12-07. That
+  session's evening run makes the first Radar proposals, for the 2026-12-08 open. Questions 2 to 4
+  at the end are still open.
 - Name: `radar-swing@1.0.0`. Version 1.0.0 is exactly what the Radar portfolio backtest ran and
   what an account using `discovery-radar` does today (ADR 0083). Any rule change gets a new
   version.
@@ -157,9 +160,10 @@ whatever else is decided.
 
 ## 10. Open questions for the owner
 
-1. **auto-swing-1.** Should it follow `radar-swing@1.0.0` as a recorded forward test, or stay
-   on `relative-strength-leaders`? The backtest favours the screen (better out of sample, more
-   robust across settings). Following the Radar is allowed, but only as a recorded forward test.
+1. **auto-swing-1** (decided 2026-12-04: forward test). One thing is open. Its 10 slots fill
+   tonight with the screen's buys from the 2026-12-04 open, so the Radar can only enter as those
+   positions exit. Its record will mix both sources for months. A clean test would need a fresh
+   account that starts on the Radar.
 2. **Universe.** Should version 1.0.0 run on all shares (as tested), or should a NIFTY 500
    version be its own forward test?
 3. **Make it a `strategy`?** Should the Radar become a `strategy` module strategy with

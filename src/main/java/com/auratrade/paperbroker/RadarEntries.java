@@ -22,7 +22,8 @@ public interface RadarEntries {
       new ScreenerService.ScreenInfo(
           NAME,
           "Radar: the best-ranked shares of the stored discovery ranking for the session (score 60"
-              + " or more with a pattern tag, ADR 0067). Not backtested.",
+              + " or more with a pattern tag, ADR 0067). Failed its backtest 2026-12-04 (4 of 6"
+              + " checks); forward test only.",
           0);
 
   /** One share of the ranking, best first. */
