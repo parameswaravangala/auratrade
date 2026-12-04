@@ -27,13 +27,13 @@ recommendation.
 | Q3 | Probability before calibration | Field empty, marked `UNCALIBRATED`; the strategy version's measured win rate and sample size shown beside it |
 | Q4 | Calibration rule | At least 200 outcomes in total and 50 per score band, fitted only on earlier data. Provisional |
 | Q5 | Swing and intraday | **Build both together** (architect recommended swing first; see Consequences) |
-| Q6 | Incomplete (PARTIAL) runs | **May create proposals, with a warning** (architect recommended no; see Consequences) |
+| Q6 | Incomplete (PARTIAL) runs | **May create proposals** (architect recommended no), under three rules the owner confirmed on 2026-12-04: the proposal shows a `PARTIAL_RUN` warning with the coverage percentage and missing instruments; paper autonomy never auto-approves it; the proposed share itself must have all its own required data fresh. Coverage and threshold: design 2.6.1 |
 | Q7 | Regime shown on the Intelligence Center | ADR 0048 three-state NIFTY 50 regime. Each strategy pins its own methodology and version (design 2.8) |
 | Q8 | RGPR v1 pre-registration | Reword the stop placement and the "two closes below EMA20" exit into exact, testable rules, then freeze |
 | Q9 | RGPR stop anchor | Actual fill price (`anchor = FILL`, design 2.7). Planned vs actual R recorded; a fill whose risk exceeds the account cap is UNFILLED |
 | Q10 | Alerts | Re-announce only on a material change (0.25 R, state, top-N entry or exit); 20 alerts per hour; intraday revisions at most every 5 minutes. Configurable; review after two weeks of real data |
 | Q11 | Screens and the Radar | Baselines in comparison views, not strategies in the catalogue. They keep working as today |
-| Q12 | First review checkpoint | **After slice 6** (Strategy Studio screens), not slice 4 (see Consequences) |
+| Q12 | First review checkpoint | **After slice 6** (Strategy Studio screens), the only formal checkpoint (architect recommended slice 4). Slice 4 attaches a one-week sample as an early evidence artifact |
 | Q13 | Proposed ADRs this builds on | Decided here (next table) |
 | Q14 | Several strategies per account | Supported. `SINGLE_STRATEGY` is the default and the only selectable mode until a combination has its own forward evidence and every member is APPROVED |
 | Q15 | Proposal entity | `paper_order` in status PROPOSED is the proposal. PROPOSED is never executable; approval only after the approval-time recheck (design 2.6) |
@@ -53,16 +53,24 @@ recommendation.
 
 ### Build order
 
-Both styles are built together (Q5), so the plan in design section 9 becomes two tracks after the
-shared slices:
+Both styles are built together (Q5). Design section 9 is authoritative; in short:
 
-- Shared: slices 1 (descriptor), 2 (regime), 3 (stored runs and evaluations), 4 (recommendations),
-  5 (catalogue and config), 6 (UI). Slices 3 and 4 cover both styles: the run and recommendation
-  tables carry the intraday time keys and `setup_key` from the start (design 3.3).
-- Intraday track from slice 3 onward, in parallel: `IntradayStrategy` and host, ADR 0059
-  detectors moved behind it, intraday recommendations and alerts (ADR 0084 slice 3).
-- **Review checkpoint after slice 6** (Q12).
-- Then slices 7, 8, 8b, 9 (RGPR, after Q8 rewording), 10; intraday evidence (ADR 0084 slice 5).
+- Shared slices 1 (descriptor), 2 (regime), 3 (stored runs and evaluations), 4 (recommendations,
+  both time keys and `setup_key`), 5 (catalogue and config), 6 (UI for both styles).
+- Intraday track alongside: I1 `IntradayStrategy` and host with the ADR 0059 detectors moved out of
+  `marketdata` (after slice 1), I2 intraday runs (with slice 3), I3 intraday recommendations and
+  alerts (with slice 4), I4 intraday context and ranking (ADR 0084 slice 3).
+- **Formal review checkpoint after slice 6** (Q12).
+- Then slices 7, 8, 8b, 9 (RGPR, after the Q8 rewording), 10. Intraday paper account (ADR 0084
+  slice 4, blocked until square-off time and intraday charges are verified at the source) and
+  intraday evidence (ADR 0084 slice 5) stay later.
+
+### Approval safety
+
+Every operation that changes an account's committed budget locks the account row first
+(`PaperRepository.lockStatus`, as `AccountLifecycle` and `AccountReset` do), then rechecks budgets
+counting approved but unfilled orders. Concurrent approvals cannot together exceed any account or
+strategy limit (design 2.6.2, tests F14 and F15).
 
 ## Consequences
 
@@ -74,11 +82,9 @@ does not change the decision:
   under Q2 until an intraday strategy passes its own pre-registered gate (ADR 0084 slice 5), so
   building early adds visibility, not trading risk. The square-off time and intraday charges must
   be verified at the source before any intraday paper account exists (ADR 0084).
-- **Q6, proposals from PARTIAL runs.** A proposal can rest on data for, say, 85% of shares. Safeguard
-  proposed for the owner to confirm at the next review: such a proposal carries the coverage figure
-  and a `PARTIAL_RUN` warning on the Decision Desk, and paper autonomy (ADR 0076) does not
-  auto-approve it, so a person always sees the warning. Runs that FAILED_CLOSED still create
-  nothing. The design document (sections 2.6 and 8) is updated to this rule.
+- **Q6, proposals from PARTIAL runs.** A proposal can come from a run that saw, say, 85% of its
+  universe. The owner's three rules (above) keep it safe: the candidate's own data is complete,
+  the coverage and gaps are shown, and a person always decides. FAILED_CLOSED runs create nothing.
 - **Q12, review after slice 6.** Real output is reviewed later, after the UI is built on the
   recommendation contract. If the contract needs changes, the UI changes too. Mitigation: slice 4
   ends with a short written sample of one week's stored recommendations attached to its PR, so a

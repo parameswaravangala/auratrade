@@ -36,10 +36,10 @@ the Radar and every existing screen and endpoint working unchanged.
 |---|---|---|---|
 | D1 | Each strategy publishes its ranked top five | Store **every** evaluation of every share per run, with its diagnostics (persistence matrix, section 4.5); "top five" is a read-time view (default 5, configurable) | Same lesson as ADR 0071: storing everything cost little and made "rank yesterday", any cut-off and later studies free. A stored top five can never be re-cut, and failure analysis needs the rejected rows. |
 | D2 | Probability or confidence with calibration | Ship the field as `probability: null`, `calibration: "UNCALIBRATED"` for every strategy now. Show the strategy version's **measured** hit rate and expectancy with sample size and Wilson interval instead | No strategy has passed its gate (`CLAUDE.md`, current state). There are no out-of-sample outcomes to calibrate against. Building calibration machinery now would produce numbers that look like probabilities and are not. |
-| D3 | Swing and intraday strategies together | **Design** both contracts now (section 3.3 defines intraday cadence, freshness, lifecycle, deduplication, material change and expiry); **implement** swing first, in line with ADR 0084's slice order | Intraday has no backtest or gate evidence yet (ADR 0084 slice 5); its detectors live in `marketdata` and use approximate VWAP (ADR 0059, 0066). Designing it now stops the shared contract from baking in EOD assumptions. |
+| D3 | Swing and intraday strategies together | Architect recommended swing first. **Owner decision (Q5, ADR 0086): build both together** as two tracks (section 9). Intraday picks stay research-only until an intraday strategy passes its own gate | Intraday has no backtest or gate evidence yet (ADR 0084 slice 5); its detectors live in `marketdata` and use approximate VWAP (ADR 0059, 0066). Designing it now stops the shared contract from baking in EOD assumptions. |
 | D4 | One strategy interface for all styles | One **descriptor and recommendation contract** for all styles, but two evaluation interfaces: the existing daily `Strategy` and a new event-driven `IntradayStrategy` | A daily strategy is a pure function of a series. An intraday one keeps per-instrument state across minute events. Forcing both into `assess(Series, ...)` would either break the purity that the gate relies on or make intraday recompute the whole session each minute. |
 | D5 | Strategy weightage view | Reuse `selection.ScoringProfile` (ADR 0047) for the consensus view, and keep its rule that only approved strategies count. Today that view is therefore empty | Changing the rule would let unvalidated strategies drive a "consensus" score. |
-| D6 | (implicit) Build the engine now | Build slices 1 to 4 (section 9: descriptor, regime, stored runs, recommendation lifecycle), then stop for a review of real output. Slices that create paper proposals from strategies wait until a strategy passes its gate | ADR 0069's implementation already waits on that (PROJECT_STATUS 2026-12-03). The early value of this work is reproducible research, not trading. |
+| D6 | (implicit) Build the engine now | Build slices 1 to 6 and I1 to I3 (section 9), then stop for the formal review (owner decision Q12, ADR 0086; the architect had proposed after slice 4). Slice 4 attaches a one-week sample as early evidence. Slices that create paper proposals from strategies wait until a strategy passes its gate | ADR 0069's implementation already waits on that (PROJECT_STATUS 2026-12-03). The early value of this work is reproducible research, not trading. |
 | D7 | (review, point 2) A new TradeProposal entity before the paper order | Keep `paper_order` in status PROPOSED as the proposal; add an approval-time recheck and keep the fill-time no-chase check (section 2.6) | `paper_order` already has PROPOSED, APPROVED, REJECTED, EXPIRED, FILLED, UNFILLED and a decide-by deadline (V9, V10, `PaperTradingService.decide`). The Decision Desk, autonomy (ADR 0076), reset (ADR 0085) and audit build on it. A second proposal entity would duplicate that lifecycle. Open to a separate entity if the owner prefers (Q15). |
 | D8 | (review, point 1) Accounts combine several strategies | The platform supports several strategies per account (operating mode `MULTI_STRATEGY`, with priorities and per-strategy risk budgets). The default and initial mode is `SINGLE_STRATEGY`. `MULTI_STRATEGY` needs its own evidence: every member APPROVED on its own, **and** the combination forward-tested as a portfolio | Shared cash and slots make each strategy's results depend on the others (ADR 0069, alternatives), so a combination is a new hypothesis, not the sum of validated parts. Exact ADR changes are in 2.9 (Q14). |
 
@@ -321,7 +321,7 @@ allocation SELECTED
    -> paper_order PROPOSED (links: recommendation_revision_id, eligibility_decision_id,
                             allocation_decision_id; decide_by = 09:15 IST on the fill date)
    -> approval (human, or paper autonomy under ADR 0076)
-        at the moment of approval, recheck in Java, in the same transaction:
+        in one transaction that first locks the account row (section 2.6.2), recheck in Java:
           - recommendation revision is still the current one and its state is PUBLISHED
             (not WITHDRAWN, INVALIDATED, EXPIRED or STALE)
           - strategy version still APPROVED or PAPER_TRADING; account ACTIVE; switches allow it
@@ -336,8 +336,29 @@ allocation SELECTED
 
 This uses the existing statuses (V9) and the existing approve-with-edits rules (V10). The only
 schema additions are the link columns. No proposal is created from a FAILED_CLOSED run. A PARTIAL
-run may create proposals (owner decision Q6, ADR 0086); each carries the run's coverage and a
-`PARTIAL_RUN` warning, and paper autonomy does not auto-approve it (proposed safeguard).
+run may create proposals only under the rules in 2.6.1 (owner decision Q6, ADR 0086).
+
+#### 2.6.1 Proposals from a PARTIAL run (owner decision Q6)
+
+- **Coverage.** Denominator: the instruments in the run's universe snapshot for session D (the
+  strategy's universe, for example the NIFTY 500 members in the latest `index_constituent`
+  snapshot, before any guard). Numerator: those with a daily candle dated D from the run's candle
+  source, after `price_adjustments` for D. Excluded from both: instruments suspended or delisted
+  per the instrument master on D. The run is COMPLETED at 90% or more, PARTIAL below 90%. The
+  threshold matches the EOD job's own coverage rule and is configurable. Because the EOD job itself
+  fails under 90% of all shares, a PARTIAL strategy run usually means a gap in that strategy's
+  universe or a required source (for example the benchmark), which the run reports.
+- **Shown with every proposal and on the run.** Coverage as a percentage with numerator and
+  denominator, the missing instruments (stored on `strategy_run`), and each missing data source
+  by `DataRequirement`.
+- **The candidate itself must be complete.** Only a PASSED evaluation can become a proposal, and
+  PASSED already requires a candle dated D, the full lookback and no UNKNOWN required condition
+  (`StrategyEvaluator`). In addition the regime snapshot must be fresh for D under the strategy's
+  policy, and the candidate must not be SKIPPED_BY_GUARD. A globally PARTIAL run never lets a
+  candidate with missing or stale own data through.
+- **Never auto-approved.** The proposal carries the warning `PARTIAL_RUN`. Paper autonomy
+  (ADR 0076) skips it, so a person always decides.
+- FAILED_CLOSED runs create nothing (unchanged).
 
 **Invariant: PROPOSED is not executable.** Verified in today's code: the fill step reads only
 APPROVED orders for the session (`PaperTradingService`, step 2, `repo.ordersToFill(accountId, d,
@@ -352,6 +373,31 @@ before the open", step 1). The design keeps this and makes it explicit:
 - Tests: F9 (a PROPOSED order on its fill date is EXPIRED and never filled), F10 (an approval
   whose recheck fails leaves no APPROVED row), and an ArchUnit rule that only `paperbroker` writes
   `paper_order` status.
+
+#### 2.6.2 Approval is serialised per account (race safety)
+
+A recheck inside one transaction is not enough: two approvals for the same account could each read
+the same remaining cash and risk budget and both succeed. Design:
+
+- **One account lock.** Every operation that changes an account's committed budget starts its
+  transaction by locking that account's row: `PaperRepository.lockStatus(accountId)`
+  (`select status from paper_account where id = :id for update`), the pattern already used by
+  `AccountLifecycle` and `AccountReset`. That covers: approval (human, bulk and autonomous),
+  proposal creation and allocation in the paper job, manual paper buys (ADR 0081), status changes,
+  reset and settings changes.
+- **Recheck after the lock.** With the lock held: re-read the account status, the switches and
+  the order (compare-and-set PROPOSED to APPROVED, as `repo.decide` does today), then recompute
+  cash, slots, aggregate open risk, gross exposure and per-strategy budgets counting all APPROVED
+  but unfilled orders as committed. Any breach refuses the approval with its reason.
+- **One account per transaction.** A bulk decision handles one account's orders in order inside a
+  single locked transaction, so lock order cannot deadlock across accounts.
+- **Pre-existing gap found.** Today `PaperTradingService.decide` reads the account status before
+  its transaction and without a lock, so an approval can race a Pause (ADR 0079 slice 4). It is a
+  small, separate fix (backlog B-053), independent of this design.
+- Tests: F14 (two concurrent approvals that each fit alone but not together: exactly one APPROVED,
+  the other refused with the budget reason), F15 (approval racing a Pause: either the order is
+  approved before the pause and then withdrawn by it, or refused; never APPROVED on a PAUSED
+  account).
 
 ### 2.7 Anchoring stops, targets and sizing to executable prices
 
@@ -502,7 +548,8 @@ ingest journal exists (ADR 0059, 0060 limits stand).
 
 ### 3.3 Intraday contract, designed now (review point 4)
 
-Implementation waits (D3), but the contract is fixed now so it does not inherit EOD assumptions.
+Built alongside swing (owner decision Q5, ADR 0086; tracks in section 9). Intraday output is
+research-only until an intraday strategy passes its own pre-registered gate (ADR 0084 slice 5).
 
 | Concern | Swing (EOD) | Intraday |
 |---|---|---|
@@ -513,7 +560,7 @@ Implementation waits (D3), but the contract is fixed now so it does not inherit 
 | `setup_key` (deduplication) | strategy version + instrument + signal session | strategy version + instrument + signal type + session; at most one open recommendation per key (ADR 0059's "one candidate per type per instrument per session") |
 | Lifecycle | PUBLISHED, TRIGGERED, EXPIRED, WITHDRAWN, INVALIDATED, STALE | CANDIDATE, CONFIRMED, TRIGGERED, INVALIDATED, EXPIRED, WITHDRAWN, STALE (ADR 0060 states mapped) |
 | Material change | Next run only; state, levels by 0.25 R, top-N crossing, new warning | Same rules, evaluated per candle, plus a minimum interval between revisions of one recommendation (proposal 5 minutes) except for state changes |
-| Expiry | Entry validity in sessions (`TradePlan.Entry.validSessions`) | Validity in minutes from the plan, a time stop, and a hard session cut-off before the square-off time (time not verified, ADR 0084; must be verified at the source before slice 11) |
+| Expiry | Entry validity in sessions (`TradePlan.Entry.validSessions`) | Validity in minutes from the plan, a time stop, and a hard session cut-off before the square-off time (time not verified, ADR 0084; must be verified at the source before the intraday paper account slice) |
 | Data quality | Coverage of the universe per run | Per instrument: `volumeComplete`, observed VWAP labelled approximate (ADR 0059, 0066) |
 | Alerts | NEW, WITHDRAWN per recommendation | NEW once per instrument, strategy and session; TRIGGERED, INVALIDATED; per-user hourly cap with digest |
 | Prices | `BigDecimal` from stored candles | Observations may be `double` (ADR 0066); every level written into a recommendation is converted to `BigDecimal` at the boundary |
@@ -783,7 +830,7 @@ approved strategy, so no consensus score").
 | Strategy id missing from registry, parameters invalid, hash mismatch | Run FAILED_CLOSED for that strategy; others continue; job PARTIAL; alert to owner |
 | Calendar does not cover the session | No run (`TradingCalendar` throws, as today) |
 | EOD not completed for the session | Not owed yet; job waits (as ADR 0071, 0083) |
-| Coverage below threshold (proposal: 90%, as the EOD job) | Run PARTIAL; recommendations carry a warning; proposals allowed with a `PARTIAL_RUN` warning and never auto-approved (Q6, ADR 0086) |
+| Coverage below 90% of the universe snapshot (2.6.1) | Run PARTIAL; coverage and missing instruments shown; proposals only for complete PASSED candidates, flagged `PARTIAL_RUN`, never auto-approved (Q6, ADR 0086) |
 | Regime unknown or stale | Per strategy `RegimePolicy`; default BLOCK |
 | Required data source missing (sector, fundamentals) | Conditions UNKNOWN, never PASS (existing evaluator rule) |
 | Recommendation older than its validity | EXPIRED at next run or session end; STALE when inputs stopped updating |
@@ -822,19 +869,30 @@ slice 10 creates a paper order.
 | 1 | Strategy descriptor | `StrategyDescriptor`, `RegimePolicy` in `strategy`; defaults for the five built-ins that reproduce current behaviour | Unit: descriptor validation; golden test: `StockSelectionService` output and one stored gate report unchanged for a fixed fixture; ArchUnit rule for `strategy` purity | 0 |
 | 2 | Regime snapshots | `regime` module; wrap ADR 0048 classifier as `nifty-trend@1.0.0` and ADR 0023 rule as `nifty-above-sma200@1.0.0`; V35 `regime_snapshot`; job `regime-snapshot`; `GET /api/v1/regime` | Parity unit tests against `MarketRegimeClassifier`, `strategy.MarketRegime`, `overview.MarketOverviewCalculator` and `PortfolioSimulator.benchmarkAboveAverage` (section 2.8); F8; IT: idempotent insert, fail closed on short history; no consumer switched yet | 0 |
 | 3 | Stored runs and evaluations | `intelligence` module; V36 `strategy_version`, `strategy_run`, `strategy_evaluation` (append-only triggers); job `strategy-runs` for enabled built-ins; measured runtime recorded in the PR | IT: same inputs give one run (idempotency); superseding run keeps the old; results equal `StockSelectionService` for the session; trigger refuses UPDATE; one failing strategy gives PARTIAL; one row per share for every outcome in the matrix (4.5); F7 | 1, 2 |
-| 4 | Recommendations | V37 `recommendation`, `recommendation_revision`; publication with material-change rule; read APIs | Unit: lifecycle transitions and material-change thresholds (pure); IT: no revision on unchanged rerun; EXPIRED after validity | 3 |
+| 4 | Recommendations | V37 `recommendation`, `recommendation_revision` with both time keys and `setup_key` (3.3); publication with material-change rule; read APIs. **Early evidence artifact:** the PR attaches a one-week sample of stored recommendations (not a formal checkpoint) | Unit: lifecycle transitions and material-change thresholds (pure); IT: no revision on unchanged rerun; EXPIRED after validity | 3 |
 | 5 | Catalogue and config | V38 `strategy_config` (versioned, effective next session), status events; owner endpoints audited | IT: non-owner 403; change audited; effective-date rule; disabled strategy not run | 3 |
-| — | **Review point** (moved from after slice 6) | Owner and ChatGPT review a week of stored runs and recommendations through the read APIs | | 4 |
-| 6 | UI: Strategy Studio and per-strategy Radar | V2 routes in section 7; Vitest + MSW | UI tests for empty states, "not a probability" text, status chips; `npm --prefix ui run check` | 4, 5, review |
+| 6 | UI: Strategy Studio and per-strategy Radar, swing and intraday | V2 routes in section 7, intraday picks labelled research-only and approximate; Vitest + MSW | UI tests for empty states, "not a probability" text, status chips, STALE intraday cards; `npm --prefix ui run check` | 4, 5, I3 |
+| — | **Formal review checkpoint** (owner decision Q12, ADR 0086) | Owner and ChatGPT review real stored runs, recommendations (both styles) and the screens | | 6 |
 | 7 | Comparison and consensus | Read model and UI; stored, versioned scoring profiles | Unit: combined score equals ADR 0047 rules; zero when nothing approved | 6 |
 | 8 | Account suitability (read-only) | `paperbroker.AccountSuitability` (pure) + V39 `eligibility_decision`; Decision Desk panel. No proposals | Unit: each check; same recommendation ELIGIBLE for one account and REJECTED for another; recommendation unchanged; unapproved version is NOT_APPLICABLE | 4, ADR 0084 slice 1 (style) |
 | 8b | Account allocation (read-only) | `paperbroker.AccountAllocator` (pure, section 2.5), policy fields including `strategy_mode` on `paper_account_settings`, V40 `allocation_run`, `allocation_decision`; "what would be taken" panel. No proposals. Multi-strategy logic is built and tested but only `SINGLE_STRATEGY` can be selected | F1, F2, F4, F11, F12 | 8 |
 | 9 | RGPR v1 | Only after Q8 and Q9: plan and simulator gaps (section 6.2), explicit plan anchor (2.7), methodology `nifty-trend-vol@1.0.0`, strategy class, gate grid, exploratory report, shadow account | Pre-registration tests (each rule on synthetic candles), report contains every RGPR section 12 item | 1–3, Q8, Q9 |
-| 10 | Strategy proposals | ADR 0069 engine as amended (2.9); binding table replacing the V20 index; `paper_order` link columns; approval-time recheck (2.6); fill re-anchoring and actual R (2.7) | IT: no proposal for unapproved versions; human approval still required; attribution present on order and trade; F3, F5, F9, F10, F12 | 8b, ADR 0086, and a strategy reaching APPROVED |
-| 11+ | Intraday on the contract | `IntradayStrategy`; move detection out of `marketdata`; map ADR 0060 states; throttled alerts | Replay parity: same signals as `IntradaySignalEngine` on recorded minutes; no write without material change | ADR 0084 slices 3–5 |
+| 10 | Strategy proposals | ADR 0069 engine as amended (2.9); binding table replacing the V20 index; `paper_order` link columns; approval-time recheck (2.6); fill re-anchoring and actual R (2.7) | IT: no proposal for unapproved versions; human approval still required; attribution present on order and trade; F3, F5, F9, F10, F12, F13, F14, F15 | 8b, ADR 0086, and a strategy reaching APPROVED |
 | later | Tidy-ups | Derive approved list from `strategy_lifecycle`; move `platform.lifecycle`; extend ArchUnit platform rule to all feature modules | Parity tests | 5 |
 
 ---
+
+**Intraday track (built alongside, owner decision Q5).** What is delivered with the shared slices,
+and what stays later:
+
+| # | Slice | Changes | Acceptance tests | Depends on |
+|---|---|---|---|---|
+| I1 | `IntradayStrategy` and host | Interface (3.3) and an in-memory host in `intelligence`; ADR 0059 detectors (ORB, VWAP reclaim, failed breakout) moved out of `marketdata` behind it, behaviour unchanged | Replay parity: identical signals to `IntradaySignalEngine` on recorded minute candles; ArchUnit: `marketdata` no longer decides setups | 1 |
+| I2 | Intraday runs and evaluations | Same tables as slice 3 with `window_end` and `candle_time`; written only on material change, through the bounded writer (ADR 0060) | IT: no row per candle without a change; restart rebuilds state from stored minute candles | I1, 3 |
+| I3 | Intraday recommendations and alerts | Lifecycle CANDIDATE to EXPIRED (3.3, ADR 0060 mapped), freshness and STALE, 5-minute revision interval, alert caps (Q10) | F6; dedup on `setup_key`; session-end EXPIRE; no alert storm under a synthetic burst | I2, 4 |
+| I4 | Intraday context and ranking | Volume profile by time of day from minute history and an intraday ranking (ADR 0084 slice 3) | Unit on synthetic minute data; ranking deterministic | I3 |
+| later | Intraday paper account | ADR 0084 slice 4: same-day positions, one-minute fills, forced square-off, intraday costs. **Blocked** until square-off time and Zerodha intraday charges are verified at the source | | I3 |
+| later | Intraday evidence | ADR 0084 slice 5: one-minute replay backtest and a pre-registered gate. Until it passes, intraday picks are research-only and never account-eligible | | I3 |
 
 ### Failure-path tests (review request)
 
@@ -845,12 +903,15 @@ slice 10 creates a paper order.
 | F3 | Recommendation WITHDRAWN (or version demoted) between proposal at 20:15 and approval at 08:30 | Approval refused with the reason; order stays PROPOSED until EXPIRED at 09:15; audit row | `PaperApprovalRecheckIT` |
 | F4 | Kill switch: platform autonomy off, or account PAUSED, during the paper job | All candidates HALTED; no proposals; unfilled autonomous approvals return to PROPOSED (existing ADR 0079 rule) | `AccountAllocatorTest`, existing autonomy IT extended |
 | F5 | Gap open above `maxPrice`, or fill-anchored stop makes risk exceed the cap | UNFILLED with the reason; no resizing | `PlanExecutorTest`, `PaperFillIT` |
-| F6 | Intraday: no completed candle for an instrument beyond the max gap; feed disconnect | Open recommendations STALE; no new revisions; nothing inferred; alert once | `IntradayStrategyHostTest` (slice 11) |
+| F6 | Intraday: no completed candle for an instrument beyond the max gap; feed disconnect | Open recommendations STALE; no new revisions; nothing inferred; alert once | `IntradayStrategyHostTest` (slice I3) |
 | F7 | Same EOD run triggered twice; then a price re-sync changes inputs | First: one run (idempotent). Second: new run superseding the first; earlier recommendations untouched unless the material-change rule fires | `StrategyRunServiceIT` |
 | F8 | Regime methodology lacks history, or snapshot session differs from run session | UNKNOWN or STALE; strategy policy applied (default BLOCK); evaluations SKIPPED_BY_REGIME with reason | `RegimePolicyTest` |
 | F9 | A PROPOSED order reaches its fill date undecided | EXPIRED with "not decided before the open"; never filled (pins today's behaviour) | `PaperTradingServiceIT` |
 | F10 | Approval whose recheck fails (stale run, demoted version, budget gone) | No APPROVED row is written; reason returned; audit row | `PaperApprovalRecheckIT` |
 | F11 | `MULTI_STRATEGY` account: strategy A's budget is used up, B still has room | A's later candidates STRATEGY_BUDGET_EXHAUSTED; B's continue; account-wide caps still apply | `AccountAllocatorTest` |
+| F13 | PARTIAL run (coverage 80%): one candidate PASSED with complete data, one share in the run missing its candle | Proposal only for the complete candidate, flagged `PARTIAL_RUN` with 80% and the missing list; autonomy leaves it PROPOSED | `PartialRunProposalIT` |
+| F14 | Two approvals at the same moment for one account; each fits alone, together they exceed cash or open risk | Exactly one APPROVED; the other refused with the budget reason | `ConcurrentApprovalIT` (two threads, `CountDownLatch`) |
+| F15 | Approval racing a Pause of the same account | Never an APPROVED BUY on a PAUSED account | `ConcurrentApprovalIT` |
 | F12 | Second binding on a `SINGLE_STRATEGY` account; switching to `MULTI_STRATEGY` while a member is not APPROVED or the combination has no forward evidence | Refused by the database (binding) and by the settings service (mode), with the reason | `AccountBindingIT` |
 
 ## 10. Open questions and decisions for the product owner
@@ -886,7 +947,8 @@ together), Q6 (PARTIAL runs may propose, with a warning) and Q12 (review after s
   section 3, ADR 0068).
 
 ### Risks
-- Over-building ahead of any validated strategy (mitigation: review point after slice 4).
+- Over-building ahead of any validated strategy (mitigation: formal review after slice 6, with the
+  slice 4 one-week sample as early evidence).
 - Users reading score as probability (mitigation: contract and UI text, section 5).
 - Four regime definitions drift further before slice 2 (mitigation: slice 2 early, parity tests).
 - Nightly job window crowding between 20:00 and 20:30 IST (mitigation: measure in slice 3; runs
@@ -908,7 +970,7 @@ together), Q6 (PARTIAL runs may propose, with a warning) and Q12 (review after s
 | 6. Validation eligibility | Agreed; made it an invariant checked at suitability, allocation, approval and fill; transitions need an evidence reference | 2.4, 6.1 |
 | 7. Anchor to executable prices | Partly already true: sizing uses the worst case at `maxPrice`, and fills never exceed it. Targets are anchored to the trigger by design, and existing gate results depend on that. So the anchor becomes an explicit, versioned plan field; every fill records actual against planned R; over-cap risk at fill is UNFILLED, never resized | 2.7, Q9 |
 | Failure-path tests | Added F1 to F8 | Section 9 |
-| Review after first vertical slice | Agreed; review point moved to after slice 4 | 9, Q12 |
+| Review after first vertical slice | Agreed in revision 2; the owner then chose after slice 6 (ADR 0086), with the slice 4 sample as early evidence | 9, Q12 |
 | Scope | Unchanged: documentation only, no schema, API, UI or paper wiring in this PR; not for merge until the owner decides section 10 | |
 
 ### Revision 3: second ChatGPT review (2026-12-04)
@@ -922,4 +984,13 @@ together), Q6 (PARTIAL runs may propose, with a warning) and Q12 (review after s
 | Consistency: review point | The remaining "after slice 6" in Risks now says slice 4 | Risks |
 | Consistency: single vs multi-strategy | ADR changes, account policy, allocator, plan slices 8b and 10, Q14 and tests all now say: multi-strategy capable, single-strategy default and only selectable mode until the evidence rule is met | as listed |
 | Profitability reminder | Agreed and already the design's rule: architecture establishes nothing about returns; every strategy passes its own gate and forward test before it is account-eligible | 2.4, 6.1 |
+
+### Revision 4: final review (2026-12-04)
+
+| Point | Response | Where |
+|---|---|---|
+| 1. Q5 not in the plan | Fixed: intraday track I1 to I4 built alongside slices 1, 3, 4, 6; intraday paper account and intraday evidence stay later and gated (ADR 0084 slices 4 and 5); F6 now points to I3 | 3.3, 9, D3 |
+| 2. Q12 not in the plan | Fixed: one formal checkpoint after slice 6; the slice 4 one-week sample is an early evidence artifact | 9, D6, Risks |
+| 3. Q6 safeguard not decided | The owner confirmed all three rules on 2026-12-04. Coverage denominator and threshold defined; candidate-level completeness required; never auto-approved | 2.6.1, 8, F13 |
+| 4. Concurrent approvals | Account row lock (existing `lockStatus` pattern) on every budget-changing operation; recheck after the lock; one account per transaction. Found and noted a pre-existing race between approval and Pause | 2.6.2, F14, F15 |
 
