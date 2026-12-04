@@ -1,6 +1,7 @@
 # Research pre-registration: Regime-Gated Pullback Reclaim (RGPR) v1
 
 - Status: **Draft research proposal — not approved, not implemented, not a live trading strategy.**
+- Amendments: [amendment 1](2026-12-04-regime-gated-pullback-reclaim-amendment-1.md) (definitions and validation protocol).
 - Proposed strategy ID: `regime-gated-pullback-reclaim`
 - Proposed version: `1.0.0`
 - Date: 2026-12-04
