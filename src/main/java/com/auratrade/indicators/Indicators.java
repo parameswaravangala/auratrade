@@ -3,6 +3,7 @@ package com.auratrade.indicators;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.math.RoundingMode;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -183,6 +184,68 @@ public final class Indicators {
       return Optional.empty();
     }
     return Optional.of(values.get(values.size() - 1).divide(then, MC).subtract(BigDecimal.ONE));
+  }
+
+  /**
+   * Simple one-period returns, oldest first: element {@code i} is {@code values[i + 1] / values[i]
+   * - 1}. Empty when there are fewer than two values or any divisor is not positive (fail closed).
+   */
+  public static Optional<List<BigDecimal>> simpleReturns(List<BigDecimal> values) {
+    if (values.size() < 2) {
+      return Optional.empty();
+    }
+    List<BigDecimal> out = new ArrayList<>(values.size() - 1);
+    for (int i = 1; i < values.size(); i++) {
+      BigDecimal prev = values.get(i - 1);
+      if (prev.signum() <= 0) {
+        return Optional.empty();
+      }
+      out.add(values.get(i).divide(prev, MC).subtract(BigDecimal.ONE));
+    }
+    return Optional.of(List.copyOf(out));
+  }
+
+  /**
+   * Sample variance (divisor {@code n - 1}) of every run of {@code n} consecutive values, oldest
+   * first: element {@code k} covers {@code values[k .. k + n - 1]}. Running sums are exact; each
+   * variance is {@code (n * sumSq - sum^2) / (n * (n - 1))}, so only that one division rounds.
+   * Empty when {@code n < 2} or there are fewer than {@code n} values.
+   */
+  public static Optional<List<BigDecimal>> rollingSampleVariance(List<BigDecimal> values, int n) {
+    if (n < 2 || values.size() < n) {
+      return Optional.empty();
+    }
+    BigDecimal bn = BigDecimal.valueOf(n);
+    BigDecimal denominator = BigDecimal.valueOf((long) n * (n - 1));
+    BigDecimal sum = BigDecimal.ZERO;
+    BigDecimal sumSq = BigDecimal.ZERO;
+    List<BigDecimal> out = new ArrayList<>(values.size() - n + 1);
+    for (int i = 0; i < values.size(); i++) {
+      BigDecimal v = values.get(i);
+      sum = sum.add(v);
+      sumSq = sumSq.add(v.multiply(v));
+      if (i >= n) {
+        BigDecimal old = values.get(i - n);
+        sum = sum.subtract(old);
+        sumSq = sumSq.subtract(old.multiply(old));
+      }
+      if (i >= n - 1) {
+        BigDecimal numerator = bn.multiply(sumSq).subtract(sum.multiply(sum));
+        out.add(numerator.max(BigDecimal.ZERO).divide(denominator, MC));
+      }
+    }
+    return Optional.of(List.copyOf(out));
+  }
+
+  /** How many of {@code values} are strictly below {@code x}. */
+  public static int countBelow(List<BigDecimal> values, BigDecimal x) {
+    int count = 0;
+    for (BigDecimal v : values) {
+      if (v.compareTo(x) < 0) {
+        count++;
+      }
+    }
+    return count;
   }
 
   /** Largest absolute one-period fractional change within the last {@code n} periods. */
