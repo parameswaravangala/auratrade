@@ -2,7 +2,7 @@
 
 - Status: **Proposal for review** (Issue #155). Documentation only. Nothing here is implemented,
   approved or scheduled until the product owner decides the questions in section 10.
-- Date: 2026-12-04 (revision 2 the same day, after the ChatGPT review on PR #156; see section 11)
+- Date: 2026-12-04 (revisions 2 and 3 the same day, after two ChatGPT reviews on PR #156; see section 11)
 - Author: Claude (architect role, per `CLAUDE.md`), for review by ChatGPT and decision by the owner
 - Related: ADR 0005, 0020, 0023, 0024, 0038, 0042, 0044, 0045, 0047, 0048, 0049, 0051, 0053, 0054,
   0059, 0060, 0063, 0067, 0069, 0071, 0074, 0079, 0083, 0084; research
@@ -40,7 +40,7 @@ the Radar and every existing screen and endpoint working unchanged.
 | D5 | Strategy weightage view | Reuse `selection.ScoringProfile` (ADR 0047) for the consensus view, and keep its rule that only approved strategies count. Today that view is therefore empty | Changing the rule would let unvalidated strategies drive a "consensus" score. |
 | D6 | (implicit) Build the engine now | Build slices 1 to 4 (section 9: descriptor, regime, stored runs, recommendation lifecycle), then stop for a review of real output. Slices that create paper proposals from strategies wait until a strategy passes its gate | ADR 0069's implementation already waits on that (PROJECT_STATUS 2026-12-03). The early value of this work is reproducible research, not trading. |
 | D7 | (review, point 2) A new TradeProposal entity before the paper order | Keep `paper_order` in status PROPOSED as the proposal; add an approval-time recheck and keep the fill-time no-chase check (section 2.6) | `paper_order` already has PROPOSED, APPROVED, REJECTED, EXPIRED, FILLED, UNFILLED and a decide-by deadline (V9, V10, `PaperTradingService.decide`). The Decision Desk, autonomy (ADR 0076), reset (ADR 0085) and audit build on it. A second proposal entity would duplicate that lifecycle. Open to a separate entity if the owner prefers (Q15). |
-| D8 | (review, point 1) Accounts combine several strategies | Design the allocator for N strategies per account; launch with one strategy per account, as ADR 0069 decided | One strategy per account keeps attribution and go-live criteria per strategy clean. Multi-strategy accounts change an accepted ADR, so it is an owner decision (Q14). |
+| D8 | (review, point 1) Accounts combine several strategies | The platform supports several strategies per account (operating mode `MULTI_STRATEGY`, with priorities and per-strategy risk budgets). The default and initial mode is `SINGLE_STRATEGY`. `MULTI_STRATEGY` needs its own evidence: every member APPROVED on its own, **and** the combination forward-tested as a portfolio | Shared cash and slots make each strategy's results depend on the others (ADR 0069, alternatives), so a combination is a new hypothesis, not the sum of validated parts. Exact ADR changes are in 2.9 (Q14). |
 
 **Risk I want reviewers to push on:** over-building. This is a solo project with no validated
 strategy. Every slice below must be useful on its own (research, audit or UI) even if no strategy
@@ -202,9 +202,9 @@ as IST `LocalDate` (`CLAUDE.md`).
 | `strategy_evaluation` (table) | One share in one run | `run_id`, `instrument_id`, `symbol`, `status`, `score`, `rank_in_run` (among PASSED), `conditions` JSONB, `explanation`, `plan` JSONB, `warnings` | Append-only. One row for **every** share in the run's universe, whatever its status; what each status carries is in the persistence matrix (section 4.5) |
 | `recommendation` (table) | A published research recommendation | stable identity `(strategy_version_id, instrument_id, setup_key)` where `setup_key` = signal session for swing, signal type + session for intraday; `first_published_at`, `current_revision`, `lifecycle_state` | Header row; state changes only through revisions |
 | `recommendation_revision` (table) | What was said, when | `recommendation_id`, `revision`, `evaluation_id`, `state`, contract fields (section 4.1), `change_reason` (NEW, MATERIAL_CHANGE, TRIGGERED, INVALIDATED, EXPIRED, WITHDRAWN, STALE), `published_at` | Append-only; trigger refuses UPDATE, DELETE, TRUNCATE (pattern of `audit_event`, V30) |
-| Account policy (part of `paper_account_settings`, V32) | What an account may take | `style` (ADR 0084), `engine` (ADR 0069), eligible strategy versions with a priority order (one version while Q14 is open), optional weights only from a stored, versioned `ScoringProfile`, `max_positions`, `risk_per_trade`, new `max_open_risk` (aggregate), `max_position`, new `max_gross_exposure`, new `max_per_sector` (inactive until a point-in-time sector source exists), new daily and weekly loss halts, slippage | Versioned, effective next session, reason required, audited (existing ADR 0079 slice 5 rules) |
+| Account policy (part of `paper_account_settings`, V32) | What an account may take | `style` (ADR 0084), `engine` (ADR 0069), `strategy_mode` (`SINGLE_STRATEGY` default, `MULTI_STRATEGY`), bound strategy versions with a priority order and an optional per-strategy risk budget (share of `max_open_risk`), optional weights only from a stored, versioned `ScoringProfile`, `max_positions`, `risk_per_trade`, new `max_open_risk` (aggregate), `max_position`, new `max_gross_exposure`, new `max_per_sector` (inactive until a point-in-time sector source exists), new daily and weekly loss halts, slippage | Versioned, effective next session, reason required, audited (existing ADR 0079 slice 5 rules) |
 | `allocation_run` (table) | One account's allocation for one session (section 2.5) | `account_id`, `settings_version`, `session_date`, inputs hash (eligible revisions, holdings, open orders, cash, equity), budget before and after, `status`, `computed_at` | Append-only |
-| `allocation_decision` (table) | One candidate in an allocation run | `allocation_run_id`, `instrument_id`, attributed `recommendation_revision_id`s (all strategies that named it), chosen revision, `verdict` (SELECTED, DUPLICATE, CONFLICT_HELD, BUDGET_EXHAUSTED, SLOT_LIMIT, CASH, CONCENTRATION, HALTED), quantity, risk added, reason | Append-only |
+| `allocation_decision` (table) | One candidate in an allocation run | `allocation_run_id`, `instrument_id`, attributed `recommendation_revision_id`s (all strategies that named it), chosen revision, `verdict` (SELECTED, DUPLICATE, CONFLICT_HELD, BUDGET_EXHAUSTED, STRATEGY_BUDGET_EXHAUSTED, SLOT_LIMIT, CASH, CONCENTRATION, HALTED), quantity, risk added, reason | Append-only |
 | `eligibility_decision` (table) | One recommendation against one account | `recommendation_revision_id`, `account_id`, `settings_version`, `verdict` (ELIGIBLE, REJECTED, NOT_APPLICABLE), `checks` JSONB (each check, value, limit, pass/fail), `decided_at` | Append-only |
 | `paper_order` (existing) | The proposed action | new nullable `recommendation_revision_id`, `eligibility_decision_id` | Existing rules; human approval unchanged |
 
@@ -298,14 +298,16 @@ Steps, in this order, each recorded on `allocation_decision`:
 5. **Budget walk.** For each candidate in order, size by the smallest of risk per trade (using
    worst-case risk per share, `TradePlan.maxRiskPerShare()`), position cap and uncommitted cash
    after costs (`backtest.CostModel`); then check, cumulatively for the batch: free slots
-   (SLOT_LIMIT), aggregate open risk including existing holdings' risk to their current stops
-   (BUDGET_EXHAUSTED), gross exposure, and per-sector count (CONCENTRATION, only once a
+   (SLOT_LIMIT), the attributed strategy's own risk budget in `MULTI_STRATEGY` mode
+   (STRATEGY_BUDGET_EXHAUSTED), aggregate open risk including existing holdings' risk to their
+   current stops (BUDGET_EXHAUSTED), gross exposure, and per-sector count (CONCENTRATION, only once a
    point-in-time sector mapping exists; until then the sector is reported as "not measured" and
    never invented). A candidate that fails is skipped; the walk continues, so a smaller later
    candidate may still fit.
 6. **Correlation.** Not measured in this design. A correlation cap needs a defined estimator and
    window and its own pre-registration. The allocation result says "correlation not measured";
-   this is a known gap, not a silent pass.
+   it is never counted as a passed diversification check, and the UI never shows the account as
+   "diversified" on that basis.
 
 The output is a list of SELECTED candidates with quantities. Only those become proposals
 (section 2.6). The engine of a screen or Radar account (ADR 0024, 0083) is unchanged; the allocator
@@ -333,6 +335,20 @@ allocation SELECTED
 
 This uses the existing statuses (V9) and the existing approve-with-edits rules (V10). The only
 schema additions are the link columns. No proposal is created from a PARTIAL or FAILED_CLOSED run.
+
+**Invariant: PROPOSED is not executable.** Verified in today's code: the fill step reads only
+APPROVED orders for the session (`PaperTradingService`, step 2, `repo.ordersToFill(accountId, d,
+"APPROVED")`) and turns every still-PROPOSED order for that session into EXPIRED ("not decided
+before the open", step 1). The design keeps this and makes it explicit:
+
+- Only the paper fill step consumes orders, and only APPROVED ones. No broker-facing component
+  exists or is added (ADR 0005).
+- An order becomes APPROVED only through `PaperTradingService.decide` (human) or the paper
+  autonomy path (ADR 0076, both switches on), and in both cases only after the approval-time
+  recheck above succeeds.
+- Tests: F9 (a PROPOSED order on its fill date is EXPIRED and never filled), F10 (an approval
+  whose recheck fails leaves no APPROVED row), and an ArchUnit rule that only `paperbroker` writes
+  `paper_order` status.
 
 ### 2.7 Anchoring stops, targets and sizing to executable prices
 
@@ -397,6 +413,16 @@ public interface RegimeMethodology {
   `overview.MarketOverviewCalculator`) and require identical states. After consumers move to the
   `regime` module, an ArchUnit rule allows `MarketRegimeClassifier` to be called only from
   `regime`, so a fifth definition cannot appear unnoticed.
+
+### 2.9 ADR changes this design requires (nothing is overridden silently)
+
+| ADR | Today | Change, recorded in ADR 0086 |
+|---|---|---|
+| 0069 section 1 ("One account runs one frozen strategy version") | Accepted. Section "Alternatives" defers several strategies per account | **Amend**: an account binds a set of frozen versions with priorities and optional per-strategy risk budgets; `strategy_mode` `SINGLE_STRATEGY` (set of one, the default and the only mode allowed until Q14's evidence rule is met) or `MULTI_STRATEGY`. Every other rule in section 1 (freeze at deployment, fail closed on hash or schema mismatch, account settings the plan owns) applies to each member. Per-trade attribution (ADR 0069 section 5) becomes a precondition, because it is what keeps per-strategy results separable |
+| 0063 and V20 (`uq_strategy_lifecycle_paper_account`: one lifecycle row per account) | Proposed; the unique index enforces one binding | **Supersede the binding part**: a binding table (account, lifecycle id, priority, risk budget, `bound_from_session`), existing bindings copied in a forward migration, then the index dropped. A CHECK or trigger keeps one active binding while the account's mode is `SINGLE_STRATEGY`, so the default stays enforced by the database, not only by code |
+| 0024 (paper trading) | Accepted | **Amend** to state the PROPOSED-not-executable invariant and the approval-time recheck (2.6) |
+| 0047 (scoring profiles) | Accepted; profiles are code | **Amend**: profiles stored and versioned before they order candidates for any account |
+| 0051, 0059, 0060 | Proposed | Accept or amend as part of ADR 0086 (Q13) |
 
 ## 3. Flows
 
@@ -799,9 +825,9 @@ slice 10 creates a paper order.
 | 6 | UI: Strategy Studio and per-strategy Radar | V2 routes in section 7; Vitest + MSW | UI tests for empty states, "not a probability" text, status chips; `npm --prefix ui run check` | 4, 5, review |
 | 7 | Comparison and consensus | Read model and UI; stored, versioned scoring profiles | Unit: combined score equals ADR 0047 rules; zero when nothing approved | 6 |
 | 8 | Account suitability (read-only) | `paperbroker.AccountSuitability` (pure) + V39 `eligibility_decision`; Decision Desk panel. No proposals | Unit: each check; same recommendation ELIGIBLE for one account and REJECTED for another; recommendation unchanged; unapproved version is NOT_APPLICABLE | 4, ADR 0084 slice 1 (style) |
-| 8b | Account allocation (read-only) | `paperbroker.AccountAllocator` (pure, section 2.5), policy fields on `paper_account_settings`, V40 `allocation_run`, `allocation_decision`; "what would be taken" panel. No proposals | Failure-path unit tests below (F1, F2, F4) | 8 |
+| 8b | Account allocation (read-only) | `paperbroker.AccountAllocator` (pure, section 2.5), policy fields including `strategy_mode` on `paper_account_settings`, V40 `allocation_run`, `allocation_decision`; "what would be taken" panel. No proposals. Multi-strategy logic is built and tested but only `SINGLE_STRATEGY` can be selected | F1, F2, F4, F11, F12 | 8 |
 | 9 | RGPR v1 | Only after Q8 and Q9: plan and simulator gaps (section 6.2), explicit plan anchor (2.7), methodology `nifty-trend-vol@1.0.0`, strategy class, gate grid, exploratory report, shadow account | Pre-registration tests (each rule on synthetic candles), report contains every RGPR section 12 item | 1–3, Q8, Q9 |
-| 10 | Strategy proposals | ADR 0069 engine; `paper_order` link columns; approval-time recheck (2.6); fill re-anchoring and actual R (2.7) | IT: no proposal for unapproved versions; human approval still required; attribution present on order and trade; F3, F5 below | 8b and a strategy reaching APPROVED |
+| 10 | Strategy proposals | ADR 0069 engine as amended (2.9); binding table replacing the V20 index; `paper_order` link columns; approval-time recheck (2.6); fill re-anchoring and actual R (2.7) | IT: no proposal for unapproved versions; human approval still required; attribution present on order and trade; F3, F5, F9, F10, F12 | 8b, ADR 0086, and a strategy reaching APPROVED |
 | 11+ | Intraday on the contract | `IntradayStrategy`; move detection out of `marketdata`; map ADR 0060 states; throttled alerts | Replay parity: same signals as `IntradaySignalEngine` on recorded minutes; no write without material change | ADR 0084 slices 3–5 |
 | later | Tidy-ups | Derive approved list from `strategy_lifecycle`; move `platform.lifecycle`; extend ArchUnit platform rule to all feature modules | Parity tests | 5 |
 
@@ -819,6 +845,10 @@ slice 10 creates a paper order.
 | F6 | Intraday: no completed candle for an instrument beyond the max gap; feed disconnect | Open recommendations STALE; no new revisions; nothing inferred; alert once | `IntradayStrategyHostTest` (slice 11) |
 | F7 | Same EOD run triggered twice; then a price re-sync changes inputs | First: one run (idempotent). Second: new run superseding the first; earlier recommendations untouched unless the material-change rule fires | `StrategyRunServiceIT` |
 | F8 | Regime methodology lacks history, or snapshot session differs from run session | UNKNOWN or STALE; strategy policy applied (default BLOCK); evaluations SKIPPED_BY_REGIME with reason | `RegimePolicyTest` |
+| F9 | A PROPOSED order reaches its fill date undecided | EXPIRED with "not decided before the open"; never filled (pins today's behaviour) | `PaperTradingServiceIT` |
+| F10 | Approval whose recheck fails (stale run, demoted version, budget gone) | No APPROVED row is written; reason returned; audit row | `PaperApprovalRecheckIT` |
+| F11 | `MULTI_STRATEGY` account: strategy A's budget is used up, B still has room | A's later candidates STRATEGY_BUDGET_EXHAUSTED; B's continue; account-wide caps still apply | `AccountAllocatorTest` |
+| F12 | Second binding on a `SINGLE_STRATEGY` account; switching to `MULTI_STRATEGY` while a member is not APPROVED or the combination has no forward evidence | Refused by the database (binding) and by the settings service (mode), with the reason | `AccountBindingIT` |
 
 ## 10. Open questions and decisions for the product owner
 
@@ -837,9 +867,9 @@ slice 10 creates a paper order.
 | Q11 | Should screens and the Radar appear in the strategy catalogue? | Yes as "baselines" / No | No in the catalogue; yes as baselines in Comparison (ChatGPT agrees) |
 | Q12 | Where is the first review point? | After slice 4 / after slice 6 | After slice 4, the first vertical slice through the recommendation lifecycle (ChatGPT's suggestion; D6 updated) |
 | Q13 | ADRs 0049, 0051, 0059, 0060, 0063, 0064, 0067 are still "Proposed". Accept or supersede as part of ADR 0086? | Accept / supersede / leave | Decide 0051, 0059, 0060, 0063 explicitly in ADR 0086, stating for each whether it is accepted, amended or superseded |
-| Q14 | May one paper account take several strategies? ADR 0069 (accepted) says one account runs one frozen strategy version | One per account / several with priorities | One per account for now; the allocator is built for several so this can change later by a new ADR (D8) |
-| Q15 | Separate `trade_proposal` entity, or `paper_order` PROPOSED as the proposal? | Separate / existing | Existing `paper_order` with approval-time recheck (D7). Choose separate if you want proposals that never become orders to live apart from the order book |
-| Q16 | Correlation limit | Not measured for now / define an estimator | Not measured for now, stated in every allocation (2.5 step 6) |
+| Q14 | May one paper account take several strategies? ADR 0069 (accepted) says one account runs one frozen strategy version | One per account / several with priorities | The platform supports both; `SINGLE_STRATEGY` is the default and the only selectable mode until a combination has its own forward evidence (D8). Exact ADR changes in 2.9 (ChatGPT agrees on supporting both with a single-strategy default) |
+| Q15 | Separate `trade_proposal` entity, or `paper_order` PROPOSED as the proposal? | Separate / existing | Existing `paper_order`, with the PROPOSED-not-executable invariant made explicit and tested (2.6, F9, F10; ChatGPT accepts) |
+| Q16 | Correlation limit | Not measured for now / define an estimator | Not measured for now, stated in every allocation and never counted as a passed check (2.5 step 6; ChatGPT agrees) |
 
 ### Assumptions
 - Volumes stay at one owner, a few accounts, about 3,600 EQ shares and five to ten strategies in
@@ -849,7 +879,7 @@ slice 10 creates a paper order.
   section 3, ADR 0068).
 
 ### Risks
-- Over-building ahead of any validated strategy (mitigation: review point after slice 6).
+- Over-building ahead of any validated strategy (mitigation: review point after slice 4).
 - Users reading score as probability (mitigation: contract and UI text, section 5).
 - Four regime definitions drift further before slice 2 (mitigation: slice 2 early, parity tests).
 - Nightly job window crowding between 20:00 and 20:30 IST (mitigation: measure in slice 3; runs
@@ -873,4 +903,16 @@ slice 10 creates a paper order.
 | Failure-path tests | Added F1 to F8 | Section 9 |
 | Review after first vertical slice | Agreed; review point moved to after slice 4 | 9, Q12 |
 | Scope | Unchanged: documentation only, no schema, API, UI or paper wiring in this PR; not for merge until the owner decides section 10 | |
+
+### Revision 3: second ChatGPT review (2026-12-04)
+
+| Point | Response | Where |
+|---|---|---|
+| Q7, Q8, Q9, Q16 recommendations | Same as mine; recorded in section 10 | 10 |
+| Q14: do not make one strategy per account a permanent limit | Agreed, with one addition: a combination of strategies is itself a hypothesis, so `MULTI_STRATEGY` needs every member APPROVED **and** forward evidence for the combination. `SINGLE_STRATEGY` is the default and enforced by the database | D8, 2.2, 2.5, 2.9, F11, F12 |
+| Q14: name the exact ADR changes | ADR 0069 section 1 amended; ADR 0063 binding and the V20 unique index superseded by a binding table; ADR 0024 and 0047 amended | 2.9 |
+| Q15: make PROPOSED non-executable explicit and tested | Verified that today's fill step reads only APPROVED orders and expires undecided PROPOSED ones; stated as an invariant with tests and an ArchUnit rule | 2.6, F9, F10 |
+| Consistency: review point | The remaining "after slice 6" in Risks now says slice 4 | Risks |
+| Consistency: single vs multi-strategy | ADR changes, account policy, allocator, plan slices 8b and 10, Q14 and tests all now say: multi-strategy capable, single-strategy default and only selectable mode until the evidence rule is met | as listed |
+| Profitability reminder | Agreed and already the design's rule: architecture establishes nothing about returns; every strategy passes its own gate and forward test before it is account-eligible | 2.4, 6.1 |
 
