@@ -1,23 +1,32 @@
 import { useNavigate } from "@tanstack/react-router";
 import { Command } from "cmdk";
 import { LineChart, Play, Search } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { NAV } from "@/app/nav";
 import { JOBS, useRunJob, type JobName } from "@/api/queries";
+import { V2_NAVIGATION } from "@/features/v2/navigation";
 
-type Props = { open: boolean; onOpenChange: (open: boolean) => void };
+type Props = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  variant?: "v1" | "v2";
+  initialQuery?: string;
+};
 
 const itemClass =
   "flex cursor-pointer items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-tx2 data-[selected=true]:bg-a/10 data-[selected=true]:text-tx data-[selected=true]:shadow-[inset_2px_0_0_var(--a)]";
 const groupClass =
   "px-2 pt-2 [&_[cmdk-group-heading]]:mx-2.5 [&_[cmdk-group-heading]]:my-1.5 [&_[cmdk-group-heading]]:text-[10.5px] [&_[cmdk-group-heading]]:tracking-[.1em] [&_[cmdk-group-heading]]:text-tx3 [&_[cmdk-group-heading]]:uppercase";
 
-/** Ctrl K: jump to a screen, run a dev job, open a dossier or resolve a name. */
-export function CommandPalette({ open, onOpenChange }: Props) {
+/** Ctrl K: navigate and look up symbols, with V1-only development job shortcuts. */
+export function CommandPalette({ open, onOpenChange, variant = "v1", initialQuery = "" }: Props) {
   const [q, setQ] = useState("");
   const navigate = useNavigate();
   const runJob = useRunJob();
+  useEffect(() => {
+    if (open) setQ(initialQuery);
+  }, [initialQuery, open]);
   const close = () => {
     onOpenChange(false);
     setQ("");
@@ -47,7 +56,11 @@ export function CommandPalette({ open, onOpenChange }: Props) {
         <Command.Input
           value={q}
           onValueChange={setQ}
-          placeholder="Type a screen, a job, a symbol or a company name"
+          placeholder={
+            variant === "v2"
+              ? "Search V2 screens, a symbol or a company name"
+              : "Type a screen, a job, a symbol or a company name"
+          }
           className="flex-1 border-0 bg-transparent text-base text-tx outline-none placeholder:text-tx3"
         />
         <span className="tag">Esc</span>
@@ -56,60 +69,99 @@ export function CommandPalette({ open, onOpenChange }: Props) {
         {/* With a term the look-up items always show, so "nothing matches" would be wrong. */}
         {!term && <Command.Empty className="p-4 text-tx3">Nothing matches.</Command.Empty>}
         <Command.Group heading="Go to" className={groupClass}>
-          {NAV.map((n) => (
-            <Command.Item
-              key={n.to}
-              value={`go ${n.label}`}
-              className={itemClass}
-              onSelect={() => {
-                close();
-                void navigate({ to: n.to });
-              }}
-            >
-              <n.icon size={16} /> {n.label}
-              {!n.live && <span className="tag ml-auto">designed</span>}
-            </Command.Item>
-          ))}
+          {variant === "v2"
+            ? V2_NAVIGATION.map((n) => {
+                if (!n.to) return null;
+                return (
+                  <Command.Item
+                    key={n.to}
+                    value={`go ${n.label}`}
+                    className={itemClass}
+                    onSelect={() => {
+                      close();
+                      void navigate({ to: n.to });
+                    }}
+                  >
+                    <n.icon size={16} /> {n.label}
+                  </Command.Item>
+                );
+              })
+            : NAV.map((n) => (
+                <Command.Item
+                  key={n.to}
+                  value={`go ${n.label}`}
+                  className={itemClass}
+                  onSelect={() => {
+                    close();
+                    if (n.to === "/") {
+                      void navigate({ to: "/legacy" });
+                    } else {
+                      void navigate({ to: n.to });
+                    }
+                  }}
+                >
+                  <n.icon size={16} /> {n.label}
+                  {!n.live && <span className="tag ml-auto">designed</span>}
+                </Command.Item>
+              ))}
         </Command.Group>
-        <Command.Group heading="Run (dev)" className={groupClass}>
-          {JOBS.map((j) => (
-            <Command.Item
-              key={j}
-              value={`run ${j}`}
-              className={itemClass}
-              onSelect={() => {
-                run(j);
-              }}
-            >
-              <Play size={16} /> Run {j} now<span className="tag ml-auto">dev</span>
-            </Command.Item>
-          ))}
-        </Command.Group>
+        {variant === "v1" && (
+          <Command.Group heading="Run (dev)" className={groupClass}>
+            {JOBS.map((j) => (
+              <Command.Item
+                key={j}
+                value={`run ${j}`}
+                className={itemClass}
+                onSelect={() => {
+                  run(j);
+                }}
+              >
+                <Play size={16} /> Run {j} now<span className="tag ml-auto">dev</span>
+              </Command.Item>
+            ))}
+          </Command.Group>
+        )}
         {term && (
           <Command.Group heading="Look up" forceMount className={groupClass}>
-            <Command.Item
-              value="lookup-dossier"
-              forceMount
-              className={itemClass}
-              onSelect={() => {
-                close();
-                void navigate({ to: "/dossier", search: { symbol: term.toUpperCase() } });
-              }}
-            >
-              <LineChart size={16} /> Open dossier for{" "}
-              <span className="num text-tx">{term.toUpperCase()}</span>
-            </Command.Item>
-            <Command.Item
-              value="lookup-resolve"
-              forceMount
-              className={itemClass}
-              onSelect={() => {
-                close();
-                void navigate({ to: "/", search: { q: term } });
-              }}
-            >
-              <Search size={16} /> Resolve “{term}”
-            </Command.Item>
+            {variant === "v2" ? (
+              <Command.Item
+                value="lookup-stock-intelligence"
+                forceMount
+                className={itemClass}
+                onSelect={() => {
+                  close();
+                  void navigate({ to: "/v2/resolve", search: { q: term } });
+                }}
+              >
+                <LineChart size={16} /> Resolve name or symbol <span className="num text-tx">{term}</span>
+              </Command.Item>
+            ) : (
+              <Command.Item
+                value="lookup-dossier"
+                forceMount
+                className={itemClass}
+                onSelect={() => {
+                  close();
+                  void navigate({ to: "/dossier", search: { symbol: term.toUpperCase() } });
+                }}
+              >
+                <LineChart size={16} /> Open dossier for{" "}
+                <span className="num text-tx">{term.toUpperCase()}</span>
+              </Command.Item>
+            )}
+            {variant === "v1" && (
+              <Command.Item
+                value="lookup-resolve"
+                forceMount
+                className={itemClass}
+                onSelect={() => {
+                  close();
+                  void navigate({ to: "/legacy", search: { q: term } });
+                }}
+              >
+                <Search size={16} /> Resolve “{term}”
+              </Command.Item>
+            )}
           </Command.Group>
         )}
       </Command.List>

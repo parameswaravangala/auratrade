@@ -20,6 +20,7 @@ export function Shell() {
   const current = NAV.find((n) => n.to === path) ?? (path === "/about" ? null : NAV[0]);
 
   useEffect(() => {
+    if (isV2) return;
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -30,7 +31,7 @@ export function Shell() {
     return () => {
       removeEventListener("keydown", onKey);
     };
-  }, []);
+  }, [isV2]);
 
   if (isV2) return <Outlet />;
 
@@ -46,7 +47,7 @@ export function Shell() {
           {NAV.map((n) => (
             <Link
               key={n.to}
-              to={n.to}
+              to={n.to === "/" ? "/legacy" : n.to}
               title={n.live ? n.label : `${n.label} (designed, not built yet)`}
               aria-label={n.label}
               className="group relative grid size-11 place-items-center rounded-xl text-tx3 transition hover:bg-s2 hover:text-tx"

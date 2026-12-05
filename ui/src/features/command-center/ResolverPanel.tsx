@@ -1,16 +1,26 @@
 import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
 import { Search } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useResolve } from "@/api/queries";
 import { ErrorState, Loading } from "@/components/States";
 import { STAGE_HINT, trace } from "@/lib/resolution";
 
 /** Resolves a company name and shows how the resolver decided (alias, symbol, name, fuzzy). */
-export function ResolverPanel({ initial = "" }: { initial?: string }) {
+export function ResolverPanel({
+  initial = "",
+  stockPage = "v1",
+}: {
+  initial?: string;
+  stockPage?: "v1" | "v2";
+}) {
   const [draft, setDraft] = useState(initial);
   const [name, setName] = useState(initial);
   const q = useResolve(name);
+  useEffect(() => {
+    setDraft(initial);
+    setName(initial);
+  }, [initial]);
 
   return (
     <div className="flex flex-col">
@@ -73,14 +83,20 @@ export function ResolverPanel({ initial = "" }: { initial?: string }) {
               </li>
             ))}
           </ol>
-          <Verdict r={q.data} />
+          <Verdict r={q.data} stockPage={stockPage} />
         </>
       )}
     </div>
   );
 }
 
-function Verdict({ r }: { r: NonNullable<ReturnType<typeof useResolve>["data"]> }) {
+function Verdict({
+  r,
+  stockPage,
+}: {
+  r: NonNullable<ReturnType<typeof useResolve>["data"]>;
+  stockPage: "v1" | "v2";
+}) {
   const box = "mx-4 mt-2.5 mb-4 rounded-xl border border-line2 p-3.5";
   if (r.type === "RESOLVED") {
     return (
@@ -101,9 +117,19 @@ function Verdict({ r }: { r: NonNullable<ReturnType<typeof useResolve>["data"]> 
         <div className="mt-0.5 text-tx2">
           {r.share.name} · instrument #{r.share.instrumentId}
         </div>
-        <Link to="/dossier" search={{ symbol: r.share.tradingSymbol }} className="btn mt-3 no-underline">
-          Open dossier
-        </Link>
+        {stockPage === "v2" ? (
+          <Link
+            to="/v2/stocks/$symbol"
+            params={{ symbol: r.share.tradingSymbol }}
+            className="btn mt-3 no-underline"
+          >
+            Open stock intelligence
+          </Link>
+        ) : (
+          <Link to="/dossier" search={{ symbol: r.share.tradingSymbol }} className="btn mt-3 no-underline">
+            Open dossier
+          </Link>
+        )}
       </div>
     );
   }
@@ -119,9 +145,19 @@ function Verdict({ r }: { r: NonNullable<ReturnType<typeof useResolve>["data"]> 
         <ul className="m-0 grid list-none gap-1.5 p-0">
           {r.candidates.map((c) => (
             <li key={c.instrumentId} className="flex items-center gap-2">
-              <Link to="/dossier" search={{ symbol: c.tradingSymbol }} className="num text-a no-underline">
-                {c.tradingSymbol}
-              </Link>
+              {stockPage === "v2" ? (
+                <Link
+                  to="/v2/stocks/$symbol"
+                  params={{ symbol: c.tradingSymbol }}
+                  className="num text-a no-underline"
+                >
+                  {c.tradingSymbol}
+                </Link>
+              ) : (
+                <Link to="/dossier" search={{ symbol: c.tradingSymbol }} className="num text-a no-underline">
+                  {c.tradingSymbol}
+                </Link>
+              )}
               <span className="truncate text-tx2">{c.name}</span>
               <span className="tag ml-auto">{c.series}</span>
             </li>

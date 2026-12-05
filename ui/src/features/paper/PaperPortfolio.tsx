@@ -18,7 +18,6 @@ import type {
   PaperAccountView,
   PaperLiveValuation,
   PaperOrder,
-  PaperSignalSnapshot,
   PaperTrade,
 } from "@/api/schemas";
 import { Panel } from "@/components/Panel";
@@ -29,6 +28,7 @@ import { ORDER_REASON, riskToStop, summarise } from "@/lib/paper";
 import { label, screenTitle } from "@/lib/playbook";
 import { pickAccount } from "./account";
 import { AccountPicker } from "./AccountPicker";
+import { PaperSignalEvidence } from "./PaperSignalEvidence";
 
 const route = getRouteApi("/portfolio");
 const tone = (n: number) => (n > 0 ? "text-up" : n < 0 ? "text-dn" : "");
@@ -248,7 +248,7 @@ export function PaperPortfolio() {
           ) : snapshots.isError ? (
             <ErrorState error={snapshots.error} onRetry={() => void snapshots.refetch()} />
           ) : (
-            <SignalEvidence snapshots={snapshots.data} />
+            <PaperSignalEvidence snapshots={snapshots.data} />
           )}
         </Panel>
       )}
@@ -827,77 +827,6 @@ function Journal({ trades }: { trades: PaperTrade[] }) {
           ))}
         </tbody>
       </table>
-    </div>
-  );
-}
-
-type SnapshotFeatures = Record<string, string | number | null>;
-
-function snapshotFeatures(snapshot: PaperSignalSnapshot): SnapshotFeatures {
-  try {
-    const value: unknown = JSON.parse(snapshot.payload);
-    return value && typeof value === "object" && !Array.isArray(value) ? (value as SnapshotFeatures) : {};
-  } catch {
-    return {};
-  }
-}
-
-function SignalEvidence({ snapshots }: { snapshots: PaperSignalSnapshot[] }) {
-  if (snapshots.length === 0) {
-    return (
-      <Empty title="No signal snapshots yet">
-        <p className="m-0 text-xs">New paper BUY proposals will capture entry-time features here.</p>
-      </Empty>
-    );
-  }
-  return (
-    <div className="overflow-x-auto px-4 pt-2 pb-4">
-      <table className="w-full border-collapse text-xs" aria-label="Signal-time evidence">
-        <thead>
-          <tr className="text-left text-[11px] text-tx3">
-            <Th>Signal</Th>
-            <Th>Schema</Th>
-            <Th right>RSI(14)</Th>
-            <Th right>Volume ×</Th>
-            <Th right>Rel. strength</Th>
-            <Th>Market regime</Th>
-            <Th>Trade link</Th>
-          </tr>
-        </thead>
-        <tbody>
-          {snapshots.map((snapshot) => {
-            const f = snapshotFeatures(snapshot);
-            return (
-              <tr key={snapshot.orderId} className="border-t border-line">
-                <td className="py-1.5">
-                  <div className="font-semibold text-tx">{snapshot.orderId}</div>
-                  <div className="num text-[10px] text-tx3">
-                    {snapshot.signalDate} → {snapshot.fillDate}
-                  </div>
-                </td>
-                <td className="num text-tx2">{snapshot.schemaVersion}</td>
-                <Td>{typeof f.rsi14 === "number" ? f.rsi14.toFixed(1) : "—"}</Td>
-                <Td>{typeof f.volumeRatio20 === "number" ? f.volumeRatio20.toFixed(2) : "—"}</Td>
-                <Td>
-                  {typeof f.relativeStrength20 === "number"
-                    ? `${(f.relativeStrength20 * 100).toFixed(2)}%`
-                    : "—"}
-                </Td>
-                <td className="text-tx2">
-                  {typeof f.marketRegime === "string" ? f.marketRegime : "UNKNOWN"}
-                </td>
-                <td className="text-tx2">
-                  {snapshot.tradeId === null ? "Not closed" : `Trade #${String(snapshot.tradeId)}`}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      <p className="mt-2 mb-0 text-[11px] text-tx3">
-        Captured at signal close and retained unchanged. Rejected, expired and unfilled proposals remain
-        evidence records without a closed-trade link.
-      </p>
     </div>
   );
 }

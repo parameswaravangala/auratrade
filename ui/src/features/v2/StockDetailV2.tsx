@@ -1,4 +1,5 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import {
   Activity,
@@ -16,7 +17,6 @@ import {
   Info,
   LineChart,
   Mountain,
-  Radar,
   Send,
   ShieldAlert,
   Sparkles,
@@ -26,7 +26,14 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useAsk, useCandles, useDiscovery, useIntradayOpportunities, useStockOverview } from "@/api/queries";
+import {
+  useAsk,
+  useCandles,
+  useDiscovery,
+  useIntradayOpportunities,
+  useLoadCandles,
+  useStockOverview,
+} from "@/api/queries";
 import type { DiscoveryView, StockOverview } from "@/api/schemas";
 import { rangeDates, RANGES, toChartBars, type RangeKey } from "@/lib/candles";
 import { istHm } from "@/lib/time";
@@ -86,8 +93,10 @@ const inr = (v: number) =>
 
 export function StockDetailV2() {
   const { symbol } = route.useParams();
+  const { range } = route.useSearch();
   const overview = useStockOverview(symbol);
   const [tab, setTab] = useState<Tab>("Overview");
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   return (
     <div className="sd-root">
@@ -104,13 +113,47 @@ export function StockDetailV2() {
       {overview.data && (
         <>
           <Header o={overview.data} />
-          <nav className="sd-tabs" aria-label="Stock detail sections">
-            {TABS.map((t) => (
+          <nav
+            className="sd-tabs"
+            role="tablist"
+            aria-label="Stock detail sections"
+            onKeyDown={(e) => {
+              if (
+                e.key !== "ArrowRight" &&
+                e.key !== "ArrowLeft" &&
+                e.key !== "Home" &&
+                e.key !== "End"
+              ) {
+                return;
+              }
+              const enabled = TABS.map((t, index) => ({ t, index })).filter(({ t }) => t.ready);
+              const currentIndex = enabled.findIndex(({ t }) => t.label === tab);
+              const nextIndex =
+                e.key === "Home"
+                  ? 0
+                  : e.key === "End"
+                    ? enabled.length - 1
+                    : (currentIndex + (e.key === "ArrowRight" ? 1 : enabled.length - 1)) % enabled.length;
+              const next = enabled[nextIndex];
+              if (!next) return;
+              e.preventDefault();
+              setTab(next.t.label);
+              tabRefs.current[next.index]?.focus();
+            }}
+          >
+            {TABS.map((t, index) => (
               <button
                 key={t.label}
+                ref={(el) => {
+                  tabRefs.current[index] = el;
+                }}
                 type="button"
+                role="tab"
+                id={`stock-tab-${t.label.toLowerCase().replaceAll(" ", "-")}`}
+                aria-controls="stock-detail-panel"
                 className={t.label === tab ? "active" : ""}
-                aria-pressed={t.label === tab}
+                aria-selected={t.label === tab}
+                tabIndex={t.label === tab ? 0 : -1}
                 disabled={!t.ready}
                 title={t.ready ? undefined : "No data source connected yet"}
                 onClick={() => {
@@ -121,11 +164,18 @@ export function StockDetailV2() {
               </button>
             ))}
           </nav>
-          {tab === "Strategy Signals" ? (
-            <StrategySignals o={overview.data} />
-          ) : (
-            <Overview o={overview.data} />
-          )}
+          <div
+            id="stock-detail-panel"
+            role="tabpanel"
+            aria-labelledby={`stock-tab-${tab.toLowerCase().replaceAll(" ", "-")}`}
+            tabIndex={0}
+          >
+            {tab === "Strategy Signals" ? (
+              <StrategySignals o={overview.data} />
+            ) : (
+              <Overview o={overview.data} initialRange={range ?? "6M"} />
+            )}
+          </div>
         </>
       )}
     </div>
@@ -166,23 +216,18 @@ function Header({ o }: { o: StockOverview }) {
             {change.abs.toFixed(2)} ({pct(change.pct)})
           </strong>
         )}
+        <small className="sd-price-meta">
+          {o.source} · Stored EOD candle · {o.lastBar.date}
+        </small>
       </div>
       <div className="sd-actions">
         <WatchlistToggle symbol={o.symbol} from="STOCK_PAGE" /> <PaperBuyButton symbol={o.symbol} />
-        <button type="button" className="primary" disabled title="Tracking is not built yet">
-          <Radar size={14} /> Track
-        </button>
       </div>
-      <p className="sd-quote">
-        “Great companies,
-        <br />
-        Systematically discovered.”
-      </p>
     </header>
   );
 }
 
-function Overview({ o }: { o: StockOverview }) {
+function Overview({ o, initialRange }: { o: StockOverview; initialRange: ChartRange }) {
   const discovery = useDiscovery(DISCOVERY_LIMIT);
   const rank = discoveryRank(discovery.data, o.symbol);
   const factors = useMemo(() => factorRows(o), [o]);
@@ -196,7 +241,7 @@ function Overview({ o }: { o: StockOverview }) {
       <ChangedCard o={o} rank={rank} />
       <SummaryCard o={o} rank={rank} />
       <AuraCard o={o} rank={rank} peer={similar(discovery.data, o, 1)[0]?.symbol} />
-      <PriceCard o={o} />
+      <PriceCard o={o} initialRange={initialRange} />
       <MetricsCard o={o} />
       <RiskCard o={o} />
       <AgreementCard o={o} />
@@ -219,7 +264,7 @@ function ScoreCard({
   discovery: DiscoveryView | undefined;
   pending: boolean;
 }) {
-  const ring = o.combinedScore ?? o.discovery?.score ?? 0;
+  const ring = o.combinedScore ?? 0;
   return (
     <section className="sd-card sd-a-score" aria-label="Rank and scores">
       <div className="sd-stat">
@@ -368,15 +413,13 @@ function ChangedCard({ o, rank }: { o: StockOverview; rank: number | null }) {
   return (
     <Card className="sd-a-changed" title="What Changed Today?">
       <div className="sd-ranks">
-        <div title="Daily rank history is not stored yet">
-          <small>Yesterday</small>
-          <b>—</b>
-        </div>
-        <ArrowRight size={16} />
         <div className="today">
-          <small>Today</small>
+          <small>Current discovery rank</small>
           <b>{rank == null ? "—" : `#${rank}`}</b>
         </div>
+        <small className="sd-rank-note">
+          {rank == null ? "Rank unavailable for this discovery run." : "Daily rank history is not stored yet."}
+        </small>
       </div>
       <ul className="sd-changes">
         {changes.map((c) => (
@@ -562,12 +605,13 @@ function AuraCard({ o, rank, peer }: { o: StockOverview; rank: number | null; pe
 const CHART_RANGES = [...(Object.keys(RANGES) as RangeKey[]), "ALL"] as const;
 type ChartRange = (typeof CHART_RANGES)[number];
 
-function PriceCard({ o }: { o: StockOverview }) {
-  const [range, setRange] = useState<ChartRange>("6M");
+function PriceCard({ o, initialRange }: { o: StockOverview; initialRange: ChartRange }) {
+  const [range, setRange] = useState<ChartRange>(initialRange);
   const [now] = useState(() => new Date());
   const { from, to } =
     range === "ALL" ? { from: "2000-01-01", to: rangeDates("1M", now).to } : rangeDates(range, now);
   const q = useCandles(o.symbol, from, to);
+  const loadCandles = useLoadCandles();
   const bars = useMemo(() => toChartBars(q.data ?? []), [q.data]);
   const first = bars[0];
   const last = bars.at(-1);
@@ -604,8 +648,39 @@ function PriceCard({ o }: { o: StockOverview }) {
       <div className="sd-chart">
         {q.isPending ? (
           <p className="sd-note">Loading candles…</p>
+        ) : q.isError ? (
+          <p className="sd-note" role="alert">
+            Candles could not be loaded: {q.error.message}{" "}
+            <button type="button" className="sd-load-candles" onClick={() => void q.refetch()}>
+              Retry
+            </button>
+          </p>
         ) : bars.length === 0 ? (
-          <p className="sd-note">No stored candles in this range.</p>
+          <div className="sd-note">
+            <p>No stored end-of-day candles in this range.</p>
+            <p>Request the configured provider history; missing sessions will remain missing.</p>
+            {import.meta.env.DEV ? (
+              <button
+                type="button"
+                className="sd-load-candles"
+                disabled={loadCandles.isPending}
+                onClick={() => {
+                  void toast.promise(loadCandles.mutateAsync({ symbol: o.symbol, from, to }), {
+                    loading: `Requesting ${o.symbol} candles from the provider…`,
+                    success: (result) =>
+                      `${result.symbol}: stored ${result.stored} of ${result.fetched} bars from ${result.source}` +
+                      (result.issues.length ? ` (${result.issues.length} issues)` : ""),
+                    error: (error) =>
+                      `Could not load candles: ${error instanceof Error ? error.message : "request failed"}`,
+                  });
+                }}
+              >
+                {loadCandles.isPending ? "Loading provider data…" : "Load EOD candles"}
+              </button>
+            ) : (
+              <p>Provider history loading is unavailable in this environment.</p>
+            )}
+          </div>
         ) : (
           <PriceAreaChart bars={bars} />
         )}
@@ -664,6 +739,11 @@ function RiskCard({ o }: { o: StockOverview }) {
           <b>{rr == null ? "—" : `1 : ${num(rr, 1)}`}</b>
         </div>
       </div>
+      {rr == null && (
+        <p className="sd-risk-note">
+          No approved strategy provides complete target and stop levels. This research view is not a trade setup.
+        </p>
+      )}
       <small className="sd-label">Risk Factors</small>
       <ul className="sd-risks">
         {risks.length === 0 ? (

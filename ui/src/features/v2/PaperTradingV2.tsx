@@ -13,6 +13,7 @@ import {
   usePaperAccounts,
   usePaperLiveValuation,
   usePaperOrders,
+  usePaperSignalSnapshots,
   usePaperPerformance,
   usePaperTrades,
   useRemoveFromWatchlist,
@@ -25,6 +26,7 @@ import { label, screenTitle } from "@/lib/playbook";
 import { istDayMonth, istHm } from "@/lib/time";
 import { pickAccount } from "@/features/paper/account";
 import { AccountPicker } from "@/features/paper/AccountPicker";
+import { PaperSignalEvidence } from "@/features/paper/PaperSignalEvidence";
 import { EquityVsNiftyChart } from "./EquityVsNiftyChart";
 import { PaperBuyButton } from "./PaperBuyButton";
 import "./decision-desk-v2.css";
@@ -49,7 +51,7 @@ const STATUS_LABEL: Record<PaperPerformance["criteria"][number]["status"], strin
   NOT_MEASURED: "not measured",
 };
 
-const TABS = ["Holdings", "Watchlist", "Closed trades", "Orders", "Rules"] as const;
+const TABS = ["Holdings", "Watchlist", "Closed trades", "Orders", "Signal evidence", "Rules"] as const;
 type Tab = (typeof TABS)[number];
 
 /**
@@ -171,6 +173,7 @@ export function PaperTradingV2() {
           {tab === "Watchlist" && <WatchlistTab accountId={account.id} />}
           {tab === "Closed trades" && <ClosedTrades accountId={account.id} perf={p} />}
           {tab === "Orders" && <Orders accountId={account.id} />}
+          {tab === "Signal evidence" && <SignalEvidenceTab accountId={account.id} />}
           {tab === "Rules" && (
             <>
               <Rules account={account} />
@@ -181,6 +184,24 @@ export function PaperTradingV2() {
       </section>
       <AccountHistory accountId={account.id} />
     </div>
+  );
+}
+
+function SignalEvidenceTab({ accountId }: { accountId: number }) {
+  const snapshots = usePaperSignalSnapshots(accountId);
+  return (
+    <section className="dd-card" aria-label="Signal-time evidence">
+      <h2 className="dd-h2">Immutable signal-time evidence</h2>
+      {snapshots.isPending ? (
+        <p className="dd-note">Loading signal evidence…</p>
+      ) : snapshots.isError ? (
+        <p className="dd-error" role="alert">
+          Signal evidence could not be loaded: {snapshots.error.message}
+        </p>
+      ) : (
+        <PaperSignalEvidence snapshots={snapshots.data ?? []} />
+      )}
+    </section>
   );
 }
 

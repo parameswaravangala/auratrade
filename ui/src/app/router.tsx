@@ -4,6 +4,7 @@ import {
   createRoute,
   createRouter,
   redirect,
+  useSearch,
   type RouterHistory,
 } from "@tanstack/react-router";
 import { z } from "zod";
@@ -33,6 +34,8 @@ import { RANGES, type RangeKey } from "@/lib/candles";
 import { IntelligenceCenter as IntelligenceCenterV2 } from "@/features/v2/IntelligenceCenterV2";
 import { V2Dashboard } from "@/features/v2/V2Dashboard";
 import { V2Layout } from "@/features/v2/V2Layout";
+import { V2FeatureFrame } from "@/features/v2/V2FeatureFrame";
+import { ResolverPanel } from "@/features/command-center/ResolverPanel";
 
 const rootRoute = createRootRoute({
   component: () => (
@@ -50,6 +53,7 @@ const indexRoute = createRoute({
 });
 
 const rangeKeys = Object.keys(RANGES) as [RangeKey, ...RangeKey[]];
+const stockRanges = ["1M", "3M", "6M", "1Y", "3Y", "ALL"] as const;
 const DossierSearch = z.object({
   symbol: z
     .string()
@@ -161,6 +165,7 @@ const v2PaperRoute = createRoute({
 const v2StockRoute = createRoute({
   getParentRoute: () => v2LayoutRoute,
   path: "/v2/stocks/$symbol",
+  validateSearch: (s) => z.object({ range: z.enum(stockRanges).optional().catch(undefined) }).parse(s),
   component: StockDetailV2,
 });
 
@@ -169,7 +174,11 @@ const scannerRoute = createRoute({
   path: "/scanner",
   component: StockScanner,
 });
-const gatesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/gates", component: StrategyGate });
+const gatesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/gates",
+  component: StrategyGate,
+});
 const strategyLabRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/strategy-lab",
@@ -192,6 +201,78 @@ const calendarRoute = createRoute({
   component: DataCalendar,
 });
 
+const v2ScannerRoute = createRoute({
+  getParentRoute: () => v2LayoutRoute,
+  path: "/v2/scanner",
+  component: () => (
+    <V2FeatureFrame
+      title="Approved strategy shortlist"
+      description="Research names selected only by strategies that have passed their registered gate. This is not a trade approval."
+    >
+      <StockScanner />
+    </V2FeatureFrame>
+  ),
+});
+const v2StrategyStudioRoute = createRoute({
+  getParentRoute: () => v2LayoutRoute,
+  path: "/v2/strategy-studio",
+  component: () => (
+    <V2FeatureFrame title="Strategy Studio" showHeading={false}>
+      <StrategyIntelligenceLab />
+    </V2FeatureFrame>
+  ),
+});
+const v2BacktestsRoute = createRoute({
+  getParentRoute: () => v2LayoutRoute,
+  path: "/v2/backtests",
+  validateSearch: (s) => PlaybookSearch.parse(s),
+  component: () => (
+    <V2FeatureFrame title="Backtest Studio" showHeading={false}>
+      <BacktestStudio />
+    </V2FeatureFrame>
+  ),
+});
+const v2StrategyBuilderRoute = createRoute({
+  getParentRoute: () => v2LayoutRoute,
+  path: "/v2/strategy-builder",
+  component: () => (
+    <V2FeatureFrame title="Strategy Builder" showHeading={false}>
+      <StrategyCreationStudio />
+    </V2FeatureFrame>
+  ),
+});
+const v2CalendarRoute = createRoute({
+  getParentRoute: () => v2LayoutRoute,
+  path: "/v2/calendar",
+  component: () => (
+    <V2FeatureFrame
+      title="Data & calendar"
+      description="Inspect market-data freshness and the calendar coverage the platform can safely rely on."
+    >
+      <DataCalendar />
+    </V2FeatureFrame>
+  ),
+});
+
+function V2ResolvePage() {
+  const { q = "" } = useSearch({ from: "/v2/resolve" });
+  return (
+    <V2FeatureFrame
+      title="Company and symbol lookup"
+      description="Resolve a company name to an instrument with an explicit match result. Ambiguous matches remain unselected."
+    >
+      <ResolverPanel initial={q} stockPage="v2" />
+    </V2FeatureFrame>
+  );
+}
+
+const v2ResolveRoute = createRoute({
+  getParentRoute: () => v2LayoutRoute,
+  path: "/v2/resolve",
+  validateSearch: (s) => z.object({ q: z.string().trim().max(100).optional().catch(undefined) }).parse(s),
+  component: V2ResolvePage,
+});
+
 const coming = (path: "/research" | "/agents") =>
   createRoute({ getParentRoute: () => rootRoute, path, component: () => <ComingSoon path={path} /> });
 
@@ -209,6 +290,12 @@ const routeTree = rootRoute.addChildren([
     v2AccountsRoute,
     v2DecisionDeskRoute,
     v2StockRoute,
+    v2ScannerRoute,
+    v2StrategyStudioRoute,
+    v2BacktestsRoute,
+    v2StrategyBuilderRoute,
+    v2CalendarRoute,
+    v2ResolveRoute,
   ]),
   legacyHomeRoute,
   opportunitiesRoute,
