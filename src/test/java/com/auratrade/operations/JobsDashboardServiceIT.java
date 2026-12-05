@@ -133,6 +133,7 @@ class JobsDashboardServiceIT extends PostgresIntegrationTest {
             "instrument-master",
             "paper-trading",
             "price-adjustments",
+            "regime-snapshot",
             "shadow-paper",
             "watchlist-auto");
     assertThat(d.jobs()).allSatisfy(j -> assertThat(j.purpose()).isNotBlank());

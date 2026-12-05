@@ -6,6 +6,7 @@ import com.auratrade.marketdata.UpstoxMarketDataFeedClient;
 import com.auratrade.platform.jobs.ExecutionJobService;
 import com.auratrade.platform.jobs.JobRunner;
 import com.auratrade.platform.jobs.ScheduledJob;
+import com.auratrade.regime.RegimeSnapshotService;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import java.util.List;
@@ -49,6 +50,7 @@ class OperationsConfig {
       JobsDashboardService jobsDashboardService,
       JdbcClient jdbc,
       TradingCalendar calendar,
+      RegimeSnapshotService regimes,
       UpstoxMarketDataFeedClient liveFeed,
       ResourceSampler sampler,
       Environment environment,
@@ -58,6 +60,7 @@ class OperationsConfig {
         new JobsDashboardRepository(jdbc),
         jdbc,
         calendar,
+        regimes,
         liveFeed,
         sampler,
         environment.getProperty("spring.ai.ollama.base-url", "http://localhost:11434"),

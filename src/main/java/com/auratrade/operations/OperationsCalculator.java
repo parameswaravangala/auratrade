@@ -42,6 +42,7 @@ final class OperationsCalculator {
           "instrument-master",
           "eod-candles",
           "price-adjustments",
+          "regime-snapshot",
           "discovery-ranking",
           "paper-trading",
           "shadow-paper",
@@ -337,6 +338,11 @@ final class OperationsCalculator {
     if (in.calendarWarning() != null) {
       out.add(new Alert(Level.WARN, "Trading calendar", in.calendarWarning(), "calendar", null));
     }
+    in.serviceChecks().stream()
+        .filter(c ->
+            c.name().equals("Regime snapshots") && c.level() != Level.OK && c.level() != Level.OFF)
+        .forEach(c ->
+            out.add(new Alert(c.level(), "Regime snapshots", c.detail(), "regime-snapshot", null)));
     if (!failedExecutions.isEmpty()) {
       ExecutionJobView latest = failedExecutions.getFirst();
       out.add(

@@ -4,6 +4,7 @@ import com.auratrade.platform.time.MarketZones;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -22,6 +23,17 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  * adjusted.
  */
 public class CandleSeriesReader {
+
+  /** A stored daily bar with its ingestion lineage, for reproducible regime reads. */
+  public record RegimeBar(Candle candle, Instant ingestedAt) {}
+
+  /** Stable identity and source-specific raw history for a NIFTY index. */
+  public record IndexHistory(
+      long instrumentId, String segment, String symbol, LocalDate firstDate, List<RegimeBar> bars) {
+    public IndexHistory {
+      bars = List.copyOf(bars);
+    }
+  }
 
   /** One instrument's candles, oldest first, ending on or before the as-of date. */
   public record Series(long instrumentId, String symbol, String name, List<Candle> candles) {
@@ -223,6 +235,65 @@ public class CandleSeriesReader {
         .query(collector::accept);
     collector.finish();
     return found.stream().findFirst();
+  }
+
+  /**
+   * Reads raw index bars and their ingestion timestamps from one caller-managed database snapshot.
+   * Indexes are intentionally never adjusted; the source remains an explicit key component.
+   */
+  public Optional<IndexHistory> regimeIndex(
+      String source, String indexSymbol, LocalDate from, LocalDate to) {
+    record Identity(long id, String segment, String symbol, LocalDate firstDate) {}
+    List<Identity> identities =
+        jdbc.sql(
+                """
+                select i.id, i.segment, i.trading_symbol,
+                       (select min((c.ts at time zone 'Asia/Kolkata')::date)
+                          from candle c where c.instrument_id=i.id and c.source=:source
+                            and c.bar_interval='DAY')
+                from instrument i
+                where i.exchange='NSE' and i.segment='INDEX' and i.trading_symbol=:symbol
+                """)
+            .param("source", source)
+            .param("symbol", indexSymbol)
+            .query((rs, n) ->
+                new Identity(
+                    rs.getLong(1),
+                    rs.getString(2),
+                    rs.getString(3),
+                    rs.getObject(4, LocalDate.class)))
+            .list();
+    if (identities.isEmpty()) return Optional.empty();
+    if (identities.size() != 1)
+      throw new IllegalStateException("index identity is not unique: " + indexSymbol);
+    Identity identity = identities.getFirst();
+    List<RegimeBar> bars =
+        jdbc.sql(
+                """
+                select ts, open, high, low, close, volume, ingested_at
+                from candle
+                where instrument_id=:id and source=:source and bar_interval='DAY'
+                  and (ts at time zone 'Asia/Kolkata')::date between :from and :to
+                order by ts
+                """)
+            .param("id", identity.id())
+            .param("source", source)
+            .param("from", from)
+            .param("to", to)
+            .query((rs, n) ->
+                new RegimeBar(
+                    new Candle(
+                        rs.getTimestamp(1).toInstant(),
+                        rs.getBigDecimal(2),
+                        rs.getBigDecimal(3),
+                        rs.getBigDecimal(4),
+                        rs.getBigDecimal(5),
+                        rs.getLong(6)),
+                    rs.getTimestamp(7).toInstant()))
+            .list();
+    return Optional.of(
+        new IndexHistory(
+            identity.id(), identity.segment(), identity.symbol(), identity.firstDate(), bars));
   }
 
   private static Timestamp until(LocalDate asOf) {
