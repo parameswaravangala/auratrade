@@ -35,7 +35,7 @@ class StrategyRunPersistenceIT extends PostgresIntegrationTest {
 
   @Test
   @Transactional
-  void runAndVersionRowsRejectMutationAndDeletion() {
+  void runRowsRejectMutation() {
     insertVersion();
     long runId = insertRun(HASH);
 
@@ -45,6 +45,12 @@ class StrategyRunPersistenceIT extends PostgresIntegrationTest {
                 .update())
         .rootCause()
         .hasMessageContaining("strategy_run is append-only");
+  }
+
+  @Test
+  @Transactional
+  void versionRowsRejectDeletion() {
+    insertVersion();
     assertThatThrownBy(
             () -> jdbc.sql("delete from strategy_version where strategy_id='test-run'").update())
         .rootCause()
@@ -52,7 +58,6 @@ class StrategyRunPersistenceIT extends PostgresIntegrationTest {
   }
 
   @Test
-  @Transactional
   void evaluationsRejectTruncate() {
     jdbc.sql("ALTER TABLE strategy_evaluation ENABLE TRIGGER strategy_evaluation_no_truncate")
         .update();
