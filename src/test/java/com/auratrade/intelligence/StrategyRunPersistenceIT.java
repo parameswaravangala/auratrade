@@ -13,7 +13,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
@@ -25,7 +24,6 @@ class StrategyRunPersistenceIT extends PostgresIntegrationTest {
   @Autowired PlatformTransactionManager transactions;
 
   @Test
-  @Transactional
   void exactIdempotencyKeyCannotCreateDuplicateRun() {
     insertVersion();
     insertRun(HASH);
@@ -34,7 +32,6 @@ class StrategyRunPersistenceIT extends PostgresIntegrationTest {
   }
 
   @Test
-  @Transactional
   void runRowsRejectMutation() {
     insertVersion();
     long runId = insertRun(HASH);
@@ -48,7 +45,6 @@ class StrategyRunPersistenceIT extends PostgresIntegrationTest {
   }
 
   @Test
-  @Transactional
   void versionRowsRejectDeletion() {
     insertVersion();
     assertThatThrownBy(
