@@ -116,6 +116,8 @@ class SecurityConfig {
                   // are the owner's, like the /dev job tools (ADR 0080, 0082).
                   .requestMatchers("/api/v1/jobs/**", "/api/v1/operations/**")
                   .hasRole(OWNER)
+                  .requestMatchers("/api/v1/regime/fills/**")
+                  .hasRole(OWNER)
                   // Market research reads are for every signed-in user ...
                   .requestMatchers(HttpMethod.GET, RESEARCH_READS)
                   .authenticated()

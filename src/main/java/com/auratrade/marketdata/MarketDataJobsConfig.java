@@ -187,6 +187,7 @@ class MarketDataJobsConfig {
               nifty500.refresh();
               runner.run(eod, Trigger.STARTUP);
               runner.run(adjustments, Trigger.STARTUP);
+              events.publishEvent(new RegimeSnapshotRequested(Trigger.STARTUP));
             } finally {
               // Paper trading catches up next, even if a step above failed: it processes only
               // sessions whose EOD run completed, so it never acts on missing data.

@@ -77,7 +77,12 @@ class OperationsServiceIT extends PostgresIntegrationTest {
     assertThat(o.counts().completedToday()).isEqualTo(2);
     assertThat(o.pipeline())
         .extracting(OperationsOverview.PipelineStep::job)
-        .startsWith("instrument-master", "eod-candles", "price-adjustments", "discovery-ranking");
+        .startsWith(
+            "instrument-master",
+            "eod-candles",
+            "price-adjustments",
+            "regime-snapshot",
+            "discovery-ranking");
     assertThat(o.alerts())
         .extracting(OperationsOverview.Alert::title)
         .contains("eod-candles failed earlier today, then succeeded");

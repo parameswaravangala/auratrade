@@ -6,6 +6,7 @@ import com.auratrade.marketdata.UpstoxMarketDataFeedClient;
 import com.auratrade.operations.OperationsOverview.Check;
 import com.auratrade.operations.OperationsOverview.Level;
 import com.auratrade.operations.OperationsOverview.Service;
+import com.auratrade.regime.RegimeSnapshotService;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -32,6 +33,7 @@ public class OperationsService {
   private final JobsDashboardRepository repository;
   private final JdbcClient jdbc;
   private final TradingCalendar calendar;
+  private final RegimeSnapshotService regimes;
   private final UpstoxMarketDataFeedClient liveFeed;
   private final ResourceSampler sampler;
   private final String ollamaUrl;
@@ -47,6 +49,7 @@ public class OperationsService {
       JobsDashboardRepository repository,
       JdbcClient jdbc,
       TradingCalendar calendar,
+      RegimeSnapshotService regimes,
       UpstoxMarketDataFeedClient liveFeed,
       ResourceSampler sampler,
       String ollamaUrl,
@@ -56,6 +59,7 @@ public class OperationsService {
     this.repository = repository;
     this.jdbc = jdbc;
     this.calendar = calendar;
+    this.regimes = regimes;
     this.liveFeed = liveFeed;
     this.sampler = sampler;
     this.ollamaUrl = ollamaUrl;
@@ -78,6 +82,11 @@ public class OperationsService {
     Service db = database();
     services.add(db);
     checks.add(new Check("Database", db.level(), db.state()));
+    String regimeWarning = regimes.readinessWarning();
+    checks.add(
+        regimeWarning == null
+            ? new Check("Regime snapshots", Level.OK, "latest completed EOD session is evaluated")
+            : new Check("Regime snapshots", Level.WARN, regimeWarning));
     services.add(scheduler(dashboard));
     services.add(liveFeed());
     Service llm = ollama(now);
