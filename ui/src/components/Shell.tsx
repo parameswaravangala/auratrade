@@ -15,11 +15,13 @@ import { UserMenu } from "@/features/auth/UserMenu";
 export function Shell() {
   const [theme, toggleTheme] = useTheme();
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteQuery, setPaletteQuery] = useState("");
   const path = useRouterState({ select: (s) => s.location.pathname });
   const isV2 = path.startsWith("/v2/");
   const current = NAV.find((n) => n.to === path) ?? (path === "/about" ? null : NAV[0]);
 
   useEffect(() => {
+    if (isV2) return;
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -30,7 +32,7 @@ export function Shell() {
     return () => {
       removeEventListener("keydown", onKey);
     };
-  }, []);
+  }, [isV2]);
 
   if (isV2) return <Outlet />;
 
@@ -46,7 +48,7 @@ export function Shell() {
           {NAV.map((n) => (
             <Link
               key={n.to}
-              to={n.to}
+              to={n.to === "/" ? "/legacy" : n.to}
               title={n.live ? n.label : `${n.label} (designed, not built yet)`}
               aria-label={n.label}
               className="group relative grid size-11 place-items-center rounded-xl text-tx3 transition hover:bg-s2 hover:text-tx"
@@ -109,7 +111,12 @@ export function Shell() {
           <Outlet />
         </main>
       </div>
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        query={paletteQuery}
+        onQueryChange={setPaletteQuery}
+      />
       <Toaster theme={theme} position="bottom-right" toastOptions={{ className: "glass" }} />
     </>
   );

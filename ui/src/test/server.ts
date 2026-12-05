@@ -30,6 +30,55 @@ export const handlers = [
     }),
   ),
   http.get("*/api/v1/notifications", () => HttpResponse.json({ unread: 0, items: [] })),
+  http.get("*/api/v1/market/overview", () =>
+    HttpResponse.json({
+      session: "2026-12-02",
+      market: "UNKNOWN",
+      computedAt: "2026-12-02T16:00:00Z",
+      source: "SYNTHETIC_TEST_FIXTURE",
+      indices: [],
+      volatility: null,
+      breadth: null,
+      sectors: [],
+      regime: {
+        label: "UNKNOWN",
+        evidence: "No market data in this test.",
+        conditions: [],
+        met: 0,
+        known: 0,
+        total: 0,
+      },
+      story: { headline: "", body: "", tags: [] },
+      caveats: ["Synthetic test fixture; no market data."],
+    }),
+  ),
+  http.get("*/api/v1/opportunities/intraday/:id/context", ({ params }) => {
+    const emptyContext = (type: "SECTOR" | "INSTITUTIONAL" | "FUNDAMENTAL" | "NEWS_EVENT") => ({
+      type,
+      subjectKey: "SYNTHETIC_TEST_FIXTURE",
+      decisionAt: "2026-12-02T04:05:00Z",
+      availability: "UNAVAILABLE",
+      evidence: [],
+      unavailableReason: "No context data in this test.",
+    });
+    return HttpResponse.json({
+      opportunityId: Number(params.id),
+      symbol: "ACME",
+      decisionTime: "2026-12-02T04:05:00Z",
+      sector: emptyContext("SECTOR"),
+      institutional: emptyContext("INSTITUTIONAL"),
+      fundamental: emptyContext("FUNDAMENTAL"),
+      news: emptyContext("NEWS_EVENT"),
+      marketRegime: {
+        status: "UNKNOWN",
+        regime: null,
+        score: null,
+        evidence: "No regime data in this test.",
+        source: null,
+        asOf: "2026-12-02",
+      },
+    });
+  }),
   http.get("*/api/v1/paper/accounts/:id/autonomy", () =>
     HttpResponse.json({ platformEnabled: false, accountEnabled: false, autonomous: false }),
   ),

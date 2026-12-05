@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "@tanstack/react-router";
 import type { SelectionCandidate, SelectionEvaluation, SelectionView } from "@/api/schemas";
 import { useSelection } from "@/api/queries";
 import { Panel } from "@/components/Panel";
@@ -160,6 +161,15 @@ function Detail({ data, picked }: { data: SelectionView; picked: string | null }
       <div className="grid gap-3 p-4">
         {!candidate && (
           <p className="m-0 text-sm text-tx3">Select a share to see each strategy's conditions and values.</p>
+        )}
+        {candidate && (
+          <Link
+            to="/v2/stocks/$symbol"
+            params={{ symbol: candidate.symbol }}
+            className="w-fit text-xs font-medium text-a hover:underline"
+          >
+            Open stock intelligence for {candidate.symbol} →
+          </Link>
         )}
         {candidate?.evaluations.map((e) => (
           <EvaluationView key={e.strategy} evaluation={e} />

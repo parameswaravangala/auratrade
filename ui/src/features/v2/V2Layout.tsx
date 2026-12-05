@@ -1,54 +1,15 @@
 import { NotificationBell } from "@/features/auth/NotificationBell";
 import { UserMenu } from "@/features/auth/UserMenu";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
-import {
-  Activity,
-  Bell,
-  Bot,
-  BrainCircuit,
-  CalendarDays,
-  CandlestickChart,
-  ClipboardCheck,
-  Command,
-  Compass,
-  Gauge,
-  Layers3,
-  Lightbulb,
-  Search,
-  Server,
-  ShieldCheck,
-  SlidersHorizontal,
-  Sun,
-  TrendingUp,
-  Users,
-  Wallet,
-} from "lucide-react";
+import { Search, Sun } from "lucide-react";
+import { Toaster } from "sonner";
 import { useMarketOverview } from "@/api/queries";
 import type { IndexQuote } from "@/api/schemas";
 import { formatIndex, signedPct } from "./market-format";
+import { V2_NAVIGATION } from "./navigation";
+import { CommandPalette } from "@/components/CommandPalette";
 import "./intelligence-center-v2.css";
-
-const navigation = [
-  { icon: BrainCircuit, label: "Intelligence Center", to: "/v2/intelligence-center" as const },
-  { icon: Compass, label: "Opportunity Radar", to: "/v2/opportunities" as const },
-  { icon: ClipboardCheck, label: "Decision Desk", to: "/v2/decision-desk" as const },
-  { icon: Gauge, label: "Data Health", to: "/v2/dashboard" as const },
-  { icon: Server, label: "Operations Center", to: "/v2/operations" as const },
-  { icon: Activity, label: "Market Intelligence", to: undefined },
-  { icon: CandlestickChart, label: "Stock Matrix", to: undefined },
-  { icon: Layers3, label: "Strategy Studio", to: undefined },
-  { icon: Lightbulb, label: "Research Lab", to: undefined },
-  { icon: SlidersHorizontal, label: "Scoring Profiles", to: undefined },
-  { icon: Wallet, label: "Paper Trading", to: "/v2/paper" as const },
-  { icon: Users, label: "Accounts", to: "/v2/accounts" as const },
-  { icon: TrendingUp, label: "Portfolio Intelligence", to: undefined },
-  { icon: ShieldCheck, label: "Risk Cockpit", to: undefined },
-  { icon: CalendarDays, label: "Event Intelligence", to: undefined },
-  { icon: Bell, label: "Alerts Center", to: undefined },
-  { icon: Command, label: "Trade Journal", to: undefined },
-  { icon: Bot, label: "Aura AI", to: undefined },
-] as const;
 
 /** End-of-day closes from the market overview (ADR 0070); never a live quote. */
 function TickerStrip() {
@@ -99,7 +60,27 @@ function TickerStrip() {
 export function V2Layout() {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const [query, setQuery] = useState("");
+  const [paletteQuery, setPaletteQuery] = useState("");
   const [light, setLight] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (!paletteOpen) setPaletteQuery(query);
+        setPaletteOpen(!paletteOpen);
+      }
+    };
+    addEventListener("keydown", onKey);
+    return () => {
+      removeEventListener("keydown", onKey);
+    };
+  }, [paletteOpen, query]);
+  const openPalette = () => {
+    setPaletteQuery(query);
+    setPaletteOpen(true);
+  };
   return (
     <div className={"v2-app" + (light ? " ic-light" : "")}>
       <aside className="ic-sidebar">
@@ -111,7 +92,7 @@ export function V2Layout() {
           </div>
         </div>
         <nav className="ic-nav" aria-label="AuraTrade navigation">
-          {navigation.map(({ icon: Icon, label, to }) =>
+          {V2_NAVIGATION.map(({ icon: Icon, label, to }) =>
             to ? (
               <Link
                 key={label}
@@ -153,16 +134,16 @@ export function V2Layout() {
           <Search size={17} />
           <input
             aria-label="Global search"
-            placeholder="Ask Aura anything..."
+            placeholder="Search screens, symbols, or company names"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
             }}
             onKeyDown={(e) => {
-              if (e.key === "Enter") setQuery("");
+              if (e.key === "Enter") openPalette();
             }}
           />
-          <kbd>⌘ K</kbd>
+          <kbd>Ctrl K</kbd>
         </div>
         <TickerStrip />
         <NotificationBell className="ic-topicon" />
@@ -180,6 +161,14 @@ export function V2Layout() {
       <div className="v2-route-content">
         <Outlet />
       </div>
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        query={paletteQuery}
+        onQueryChange={setPaletteQuery}
+        variant="v2"
+      />
+      <Toaster theme={light ? "light" : "dark"} position="bottom-right" />
     </div>
   );
 }

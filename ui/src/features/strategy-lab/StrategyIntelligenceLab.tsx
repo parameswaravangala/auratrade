@@ -212,7 +212,7 @@ export function StrategyIntelligenceLab() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Link to="/playbooks" className="btn btn-sec inline-flex items-center gap-2">
+            <Link to="/v2/backtests" className="btn btn-sec inline-flex items-center gap-2">
               <FlaskConical size={15} /> Open backtest studio <ArrowUpRight size={14} />
             </Link>
             <button
@@ -321,7 +321,7 @@ export function StrategyIntelligenceLab() {
             <p className="mt-1 mb-2 text-[11px] leading-relaxed text-tx3">
               Define a strategy's behavior, DNA, constraints and validation plan.
             </p>
-            <Link to="/strategy-create" className="text-xs font-medium text-a hover:underline">
+            <Link to="/v2/strategy-builder" className="text-xs font-medium text-a hover:underline">
               Start in Strategy Creation Studio →
             </Link>
           </div>

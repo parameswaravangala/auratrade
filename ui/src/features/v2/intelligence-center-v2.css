@@ -77,6 +77,10 @@
 .ic-nav {
   display: grid;
   gap: 3px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
   padding-top: 11px;
   z-index: 1;
 }

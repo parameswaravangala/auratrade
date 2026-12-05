@@ -81,7 +81,9 @@ describe("V2 opportunity radar", () => {
 
     const summary = await screen.findByRole("region", { name: "Discovery summary" });
     expect(await within(summary).findByText("480")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Validation status" })).toHaveTextContent(/Not validated/);
+    const researchStatus = screen.getByRole("region", { name: "Research status" });
+    expect(researchStatus).toHaveTextContent("Research ranking only");
+    expect(researchStatus).toHaveTextContent("Not a validated strategy or trade approval");
     expect(within(summary).getByText("UNAVAILABLE")).toBeInTheDocument();
     expect(screen.getByLabelText("Data source")).toHaveTextContent("as of 2026-12-01");
 
@@ -99,6 +101,7 @@ describe("V2 opportunity radar", () => {
     const user = userEvent.setup();
     server.use(
       http.get("*/dev/discovery", () => HttpResponse.json(DISCOVERY)),
+      http.get("*/dev/selection", () => HttpResponse.json({ message: "down" }, { status: 503 })),
       http.get("*/api/v1/opportunities/intraday", () => HttpResponse.json([])),
     );
     renderApp("/v2/opportunities");

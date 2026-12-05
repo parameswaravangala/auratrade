@@ -1,8 +1,13 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { Activity, ChevronRight, Filter, Radar, RefreshCw, Target, Zap } from "lucide-react";
-import { useDiscovery, useIntradayOpportunities, useSelection } from "@/api/queries";
-import type { DiscoveryView, IntradayOpportunity } from "@/api/schemas";
+import { Activity, ChevronRight, Filter, Radar, RefreshCw, ShieldAlert, Target, Zap } from "lucide-react";
+import {
+  useDiscovery,
+  useIntradayOpportunities,
+  useIntradayOpportunityContext,
+  useSelection,
+} from "@/api/queries";
+import type { DiscoveryView, IntradayOpportunity, OpportunityContextBundle } from "@/api/schemas";
 import { istHm } from "@/lib/time";
 import { PaperBuyButton } from "./PaperBuyButton";
 import { ScreenVsRadarPanel } from "./ScreenVsRadarPanel";
@@ -89,6 +94,8 @@ export function OpportunityRadar() {
   const [pattern, setPattern] = useState<string | null>(null);
   const [minScore, setMinScore] = useState(0);
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
+  const [selectedSignalId, setSelectedSignalId] = useState<number | null>(null);
+  const [signalFilter, setSignalFilter] = useState<IntradayOpportunity["state"] | "ALL">("ALL");
   const [view, setView] = useState<"map" | "list">("map");
   const [mapCount, setMapCount] = useState<MapSize>(50);
   const [mapRef, mapPx] = useElementSize<HTMLDivElement>();
@@ -184,8 +191,16 @@ export function OpportunityRadar() {
     [intraday.data],
   );
   const activeSignals = signals.filter((s) => ACTIVE_STATES.has(s.state));
-  const selected = candidates.find((c) => c.symbol === selectedSymbol) ?? visible[0] ?? null;
-  const selectedSignals = selected ? signals.filter((s) => s.symbol === selected.symbol) : [];
+  const selectedCandidate = candidates.find((c) => c.symbol === selectedSymbol) ?? null;
+  const selected = selectedSymbol ? selectedCandidate : (visible[0] ?? null);
+  const selectedSignals = selectedSymbol
+    ? signals.filter((s) => s.symbol === selectedSymbol)
+    : selected
+      ? signals.filter((s) => s.symbol === selected.symbol)
+      : [];
+  const selectedSignal = selectedSignals.find((s) => s.id === selectedSignalId) ?? selectedSignals[0] ?? null;
+  const context = useIntradayOpportunityContext(selectedSignal?.id ?? null);
+  const visibleSignals = signalFilter === "ALL" ? signals : signals.filter((s) => s.state === signalFilter);
   const regime = selection.data?.regime;
   const skipped = Object.entries(discovery.data?.skipped ?? {}).filter(([, n]) => n > 0);
 
@@ -236,19 +251,29 @@ export function OpportunityRadar() {
           </p>
         )}
 
-        <section className="or-validation" aria-label="Validation status">
-          <b>Not validated.</b> Discovery scores every liquid share on momentum, trend, volume and
-          52-week-high factors and shows only shares that qualify: a score of at least{" "}
-          {discovery.data ? num(discovery.data.minScore, 0) : "—"} and at least one pattern tag. The tags are
-          rules on the latest session (hover a tag for its rule), not backtested strategies.{" "}
-          {selection.data ? (
-            <span>
-              Validated selection: <b>{selection.data.approvedStrategies.length}</b> strategies approved by
-              the gate, <b>{selection.data.passing}</b> shares passing today.
-            </span>
-          ) : selection.isError ? (
-            <span>Validated selection is unavailable.</span>
-          ) : null}
+        <section className="or-validation" aria-label="Research status">
+          <div className="or-validation-icon" aria-hidden="true">
+            <ShieldAlert size={17} />
+          </div>
+          <div className="or-validation-copy">
+            <div className="or-validation-title">
+              <b>Research ranking only</b>
+              <span>Not a validated strategy or trade approval</span>
+            </div>
+            <p>
+              End-of-day discovery qualifies shares at score ≥{" "}
+              {discovery.data ? num(discovery.data.minScore, 0) : "—"} with at least one latest-session
+              pattern rule. Rules are not backtests.
+            </p>
+            {selection.data ? (
+              <small>
+                Gate-approved selection: {selection.data.approvedStrategies.length} strategies ·{" "}
+                {selection.data.passing} shares passing
+              </small>
+            ) : selection.isError ? (
+              <small>Gate-approved selection unavailable.</small>
+            ) : null}
+          </div>
         </section>
 
         <section className="or-kpis" aria-label="Discovery summary">
@@ -277,9 +302,11 @@ export function OpportunityRadar() {
             tone="purple"
           />
           <div className="or-regime" title={regime?.evidence}>
-            <span className="or-live-dot"></span>
+            <span className="or-regime-mark" aria-hidden="true">
+              <Activity size={15} />
+            </span>
             <div>
-              <small>Market regime (NIFTY 50):</small>
+              <small>Market regime · NIFTY 50 · EOD</small>
               <b>{regime?.regime ?? (selection.isError ? "UNAVAILABLE" : "…")}</b>
               {regime && <small>Score {num(regime.score, 1)}</small>}
             </div>
@@ -497,15 +524,18 @@ export function OpportunityRadar() {
                   </thead>
                   <tbody>
                     {visible.map((c) => (
-                      <tr
-                        key={c.symbol}
-                        className={selected?.symbol === c.symbol ? "focused" : ""}
-                        onClick={() => {
-                          setSelectedSymbol(c.symbol);
-                        }}
-                      >
+                      <tr key={c.symbol} className={selected?.symbol === c.symbol ? "focused" : ""}>
                         <td>
-                          <b>{c.symbol}</b>
+                          <button
+                            type="button"
+                            className="or-row-symbol"
+                            aria-label={`Show evidence for ${c.symbol}`}
+                            onClick={() => {
+                              setSelectedSymbol(c.symbol);
+                            }}
+                          >
+                            {c.symbol}
+                          </button>
                         </td>
                         <td>{num(c.discoveryScore, 1)}</td>
                         <td>{pct(c.return20d)}</td>
@@ -530,19 +560,47 @@ export function OpportunityRadar() {
                   ) : undefined
                 }
               >
+                <div className="or-signal-filters" aria-label="Filter intraday signals by state">
+                  {(["ALL", "DISCOVERED", "QUALIFIED", "CONFIRMED", "INVALIDATED", "EXPIRED"] as const).map(
+                    (state) => (
+                      <button
+                        key={state}
+                        type="button"
+                        aria-pressed={signalFilter === state}
+                        onClick={() => {
+                          setSignalFilter(state);
+                        }}
+                      >
+                        {state === "ALL" ? "All states" : state.toLowerCase().replaceAll("_", " ")}
+                      </button>
+                    ),
+                  )}
+                </div>
                 <div className="or-signals" aria-label="Intraday signals">
                   {intraday.isError && <p>Intraday signals unavailable.</p>}
-                  {intraday.data && signals.length === 0 && <p>No intraday signals this session.</p>}
-                  {signals.slice(0, 6).map((s) => (
+                  {intraday.data && visibleSignals.length === 0 && (
+                    <p>
+                      {signals.length === 0
+                        ? "No intraday signals this session."
+                        : "No signals in this state."}
+                    </p>
+                  )}
+                  {visibleSignals.slice(0, 6).map((s) => (
                     <div
                       key={s.id}
                       role="button"
                       tabIndex={0}
+                      aria-pressed={selectedSignal?.id === s.id}
                       onClick={() => {
                         setSelectedSymbol(s.symbol);
+                        setSelectedSignalId(s.id);
                       }}
                       onKeyDown={(e) => {
-                        if (e.key === "Enter") setSelectedSymbol(s.symbol);
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setSelectedSymbol(s.symbol);
+                          setSelectedSignalId(s.id);
+                        }
                       }}
                     >
                       <i className={SIGNAL_TONE[s.state]}>
@@ -602,7 +660,21 @@ export function OpportunityRadar() {
 
           <aside className="or-detail" aria-label="Candidate detail">
             {selected ? (
-              <CandidateDetail candidate={selected} signals={selectedSignals} />
+              <CandidateDetail
+                candidate={selected}
+                signals={selectedSignals}
+                focusSignal={selectedSignal}
+                context={context.data}
+                contextLoading={context.isPending}
+                contextError={context.error?.message}
+              />
+            ) : selectedSignal ? (
+              <IntradaySignalDetail
+                signal={selectedSignal}
+                context={context.data}
+                contextLoading={context.isPending}
+                contextError={context.error?.message}
+              />
             ) : (
               <p className="or-tab-content">Select a candidate to see its evidence.</p>
             )}
@@ -616,11 +688,19 @@ export function OpportunityRadar() {
 function CandidateDetail({
   candidate: c,
   signals,
+  focusSignal,
+  context,
+  contextLoading,
+  contextError,
 }: {
   candidate: Candidate;
   signals: IntradayOpportunity[];
+  focusSignal: IntradayOpportunity | null;
+  context: OpportunityContextBundle | undefined;
+  contextLoading: boolean;
+  contextError: string | undefined;
 }) {
-  const latest = signals[0];
+  const latest = focusSignal ?? signals[0];
   return (
     <>
       <div className="or-stock-head">
@@ -639,11 +719,12 @@ function CandidateDetail({
           </strong>
         </div>
       )}
+      {latest && selectedSignalContext({ context, contextLoading, contextError })}
       <div className="or-score-card">
         <div>
           <b>{num(c.discoveryScore, 1)}</b>
           <span>Discovery score</span>
-          <small>(out of 100)</small>
+          <small>Ranking score · not confidence</small>
         </div>
       </div>
       <div className="or-trigger">
@@ -707,6 +788,113 @@ function CandidateDetail({
       </Link>
     </>
   );
+}
+
+function IntradaySignalDetail({
+  signal,
+  context,
+  contextLoading,
+  contextError,
+}: {
+  signal: IntradayOpportunity;
+  context: OpportunityContextBundle | undefined;
+  contextLoading: boolean;
+  contextError: string | undefined;
+}) {
+  return (
+    <>
+      <div className="or-stock-head">
+        <div className="or-stock-logo">{signal.symbol.slice(0, 1)}</div>
+        <div>
+          <h2>{signal.symbol}</h2>
+          <p>{signal.name}</p>
+        </div>
+        <span>NSE</span>
+      </div>
+      <div className="or-price" title="Close of the signal candle, not a live quote">
+        <b>₹{signal.close.toFixed(2)}</b>
+        <strong>
+          {SIGNAL_LABEL[signal.signalType]} · {istHm(new Date(signal.candleTime))} IST
+        </strong>
+      </div>
+      <div className="or-why">
+        <b>Intraday evidence</b>
+        <span>
+          {signal.state.toLowerCase()} · score {num(signal.score, 1)}
+        </span>
+        <span>{signal.rationale}</span>
+      </div>
+      {selectedSignalContext({ context, contextLoading, contextError })}
+      <Link className="or-analysis" to="/v2/stocks/$symbol" params={{ symbol: signal.symbol }}>
+        Open stock detail <span>→</span>
+      </Link>
+    </>
+  );
+}
+
+function selectedSignalContext({
+  context,
+  contextLoading,
+  contextError,
+}: {
+  context: OpportunityContextBundle | undefined;
+  contextLoading: boolean;
+  contextError: string | undefined;
+}) {
+  if (contextLoading) return <p className="or-panel-note">Loading signal-time context…</p>;
+  if (contextError) return <p className="or-panel-note">Signal-time context unavailable: {contextError}</p>;
+  if (!context) return null;
+
+  const groups = [
+    ["Sector", context.sector],
+    ["Institutional", context.institutional],
+    ["Fundamental", context.fundamental],
+    ["News & events", context.news],
+  ] as const;
+  return (
+    <section className="or-signal-context" aria-label="Signal-time context">
+      <h3>Signal-time context</h3>
+      <div className="or-signal-regime">
+        <b>Market regime · {context.marketRegime.status}</b>
+        <span>
+          {context.marketRegime.regime ?? "Unavailable"} · as of {context.marketRegime.asOf}
+        </span>
+        <small>{context.marketRegime.evidence}</small>
+      </div>
+      {groups.map(([title, result]) => (
+        <details key={title}>
+          <summary>
+            {title} · {result.availability} · {result.evidence.length} evidence item(s)
+          </summary>
+          {result.evidence.length === 0 ? (
+            <p>{result.unavailableReason ?? "No eligible evidence at signal time."}</p>
+          ) : (
+            result.evidence.map((item) => (
+              <article key={`${item.source}:${item.sourceRecordId}:${item.revision}`}>
+                <b>{item.source}</b>
+                <span>
+                  {item.timestampQuality} · {item.qualityStatus} · revision {item.revision}
+                </span>
+                <small>
+                  Available{" "}
+                  {new Date(item.sourceAvailableAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}
+                </small>
+                <pre>{prettyPayload(item.payloadJson)}</pre>
+              </article>
+            ))
+          )}
+        </details>
+      ))}
+    </section>
+  );
+}
+
+function prettyPayload(payload: string) {
+  try {
+    return JSON.stringify(JSON.parse(payload), null, 2);
+  } catch {
+    return payload;
+  }
 }
 
 function Kpi({
