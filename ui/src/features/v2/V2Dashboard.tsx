@@ -233,8 +233,9 @@ export function V2Dashboard() {
           <RefreshCw />
           <h3>More V2 modules</h3>
           <p style={{ color: "#9db0c8", fontSize: 13 }}>
-            Market Intelligence, Portfolio Intelligence, Strategy Studio and Risk Cockpit are not yet
-            migrated. They are intentionally not linked to V1 screens.
+            Research Lab, scoring profiles, a standalone risk cockpit, and a dedicated event-intelligence
+            workspace are not yet available. These links stay unavailable until their data and controls are
+            ready.
           </p>
         </article>
       </section>

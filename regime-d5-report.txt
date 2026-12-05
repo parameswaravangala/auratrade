@@ -1,0 +1,94 @@
+﻿BEGIN
+CREATE VIEW
+== Report settings
+ assess_from | assess_to  |               cutoff_source               | symbol | candle_source |            run_at
+-------------+------------+-------------------------------------------+--------+---------------+-------------------------------
+ 2019-01-01  | 2026-12-04 | last SUCCEEDED/PARTIAL eod-candles window | NIFTY  | UPSTOX        | 2026-12-04 21:07:05.114653+00
+(1 row)
+
+== 1. Instrument identity (index rows for the symbol, plus "NIFTY 50" for backlog B-054)
+  id   | exchange | segment | trading_symbol |   name   | day_bars | day_sources
+-------+----------+---------+----------------+----------+----------+-------------
+ 30878 | NSE      | INDEX   | NIFTY          | Nifty 50 |     2212 | UPSTOX
+(1 row)
+
+CREATE VIEW
+CREATE VIEW
+== 2. Stored history span, calendar coverage of the assessed range, bars on unexpected days
+ first_bar  |  last_bar  | stored_bars | assess_to  | uncovered_years_in_range | bars_on_unexpected_days
+------------+------------+-------------+------------+--------------------------+-------------------------
+ 2018-01-01 | 2026-12-04 |        2212 | 2026-12-04 |                          |                       0
+(1 row)
+
+== 3. Completeness of the assessed range (covered years only; see section 2 for uncovered)
+ expected_sessions | present_bars | missing_bars | missing_leading | missing_interior | missing_trailing | coverage_pct | special_sessions | special_missing
+-------------------+--------------+--------------+-----------------+------------------+------------------+--------------+------------------+-----------------
+              1966 |         1966 |            0 |               0 |                0 |                0 |      100.000 |               14 |               0
+(1 row)
+
+== 4. Every missing expected bar in the assessed range and the history before it
+ missing_date | weekday | special | gap_kind
+--------------+---------+---------+----------
+(0 rows)
+
+== 5. Bars stored on days the calendar does not expect (first 50)
+ bar_date
+----------
+(0 rows)
+
+CREATE VIEW
+== 6. D5 impact per methodology, as-of sessions from the assessment start
+       methodology        |  status   | sessions
+--------------------------+-----------+----------
+ nifty-above-sma200@1.0.0 | EVALUABLE |     1966
+ nifty-trend@1.0.0        | EVALUABLE |     1966
+(2 rows)
+
+== 7. UNKNOWN date ranges per methodology (consecutive expected sessions with the same status)
+ methodology | status | from_session | to_session | sessions
+-------------+--------+--------------+------------+----------
+(0 rows)
+
+== 8. The latest 10 sessions (is the current reading affected?)
+     d      | trend_status | trend_window | trend_missing | sma_status | sma_missing
+------------+--------------+--------------+---------------+------------+-------------
+ 2026-12-04 | EVALUABLE    |         1000 |             0 | EVALUABLE  |           0
+ 2026-12-03 | EVALUABLE    |         1000 |             0 | EVALUABLE  |           0
+ 2026-12-02 | EVALUABLE    |         1000 |             0 | EVALUABLE  |           0
+ 2026-12-01 | EVALUABLE    |         1000 |             0 | EVALUABLE  |           0
+ 2026-11-30 | EVALUABLE    |         1000 |             0 | EVALUABLE  |           0
+ 2026-11-27 | EVALUABLE    |         1000 |             0 | EVALUABLE  |           0
+ 2026-11-26 | EVALUABLE    |         1000 |             0 | EVALUABLE  |           0
+ 2026-11-25 | EVALUABLE    |         1000 |             0 | EVALUABLE  |           0
+ 2026-11-23 | EVALUABLE    |         1000 |             0 | EVALUABLE  |           0
+ 2026-11-20 | EVALUABLE    |         1000 |             0 | EVALUABLE  |           0
+(10 rows)
+
+== 9. Price adjustments recorded for the index (adjustment identity input)
+ ex_date | status | factor | source | candle_source
+---------+--------+--------+--------+---------------
+(0 rows)
+
+== 10. Backfill items for the index that failed or are pending (repair history)
+ request_id | status | attempts | candles_stored | last_error | updated_at
+------------+--------+----------+----------------+------------+------------
+(0 rows)
+
+== 11. Latest EOD job runs (current-session readiness)
+ id  |     job_name      |  status   | window_from | window_to  |          finished_at
+-----+-------------------+-----------+-------------+------------+-------------------------------
+ 167 | eod-candles       | SUCCEEDED | 2026-12-04  | 2026-12-04 | 2026-12-04 14:01:46.922726+00
+ 134 | price-adjustments | SUCCEEDED | 2026-12-04  | 2026-12-04 | 2026-12-04 01:44:07.031862+00
+  93 | eod-candles       | SUCCEEDED | 2026-12-03  | 2026-12-03 | 2026-12-03 14:00:08.709067+00
+  80 | price-adjustments | SUCCEEDED | 2026-12-03  | 2026-12-03 | 2026-12-03 08:37:42.450875+00
+  71 | eod-candles       | SUCCEEDED | 2026-12-02  | 2026-12-02 | 2026-12-02 14:00:07.134229+00
+  60 | eod-candles       | SUCCEEDED | 2026-12-01  | 2026-12-01 | 2026-12-01 13:59:57.679071+00
+(6 rows)
+
+== 12. Verdict
+                                 verdict
+--------------------------------------------------------------------------
+ COMPLETE: every expected session from 2019-01-01 to 2026-12-04 has a bar
+(1 row)
+
+ROLLBACK

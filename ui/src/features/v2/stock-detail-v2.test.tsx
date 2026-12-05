@@ -211,9 +211,9 @@ describe("V2 stock detail", () => {
 
     const similarPanel = screen.getByRole("region", { name: "Similar Opportunities" });
     expect(within(similarPanel).getByText("ZETA")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Fundamentals" })).toBeDisabled();
+    expect(screen.getByRole("tab", { name: "Fundamentals" })).toBeDisabled();
     expect(await screen.findByRole("button", { name: /Add to watchlist/ })).toBeInTheDocument();
-    expect(screen.getByText("No stored candles in this range.")).toBeInTheDocument();
+    expect(screen.getByText("No stored end-of-day candles in this range.")).toBeInTheDocument();
   });
 
   it("lists strategy conditions on the signals tab", async () => {
@@ -226,7 +226,7 @@ describe("V2 stock detail", () => {
     );
     renderApp("/v2/stocks/ACME");
 
-    await user.click(await screen.findByRole("button", { name: "Strategy Signals" }));
+    await user.click(await screen.findByRole("tab", { name: "Strategy Signals" }));
     const rs = screen.getByRole("region", { name: "Relative Strength" });
     expect(within(rs).getByText("Beats NIFTY")).toBeInTheDocument();
     expect(within(rs).getByText("PASS")).toBeInTheDocument();
