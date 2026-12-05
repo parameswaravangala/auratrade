@@ -1,6 +1,6 @@
 # Slice 3 implementation plan: stored strategy runs and evaluations
 
-- **Status:** Draft for owner review; this document does not authorize implementation.
+- **Status:** Owner approved revision 5 for implementation on 2026-12-05.
 - **Roadmap:** [Issue #157](https://github.com/parameswaravangala/auratrade/issues/157), Slice 3.
 - **Accepted decisions:** [ADR 0086](../adr/0086-multi-strategy-intelligence.md) and [accepted design](multi-strategy-intelligence-design.md).
 - **Baseline:** Slice 2 merged in PR #160. The repository has the pure strategy domain and StrategyEvaluator, the regime module, V35, and existing EOD/job infrastructure.
