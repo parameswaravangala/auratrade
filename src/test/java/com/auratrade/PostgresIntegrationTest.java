@@ -30,17 +30,27 @@ public abstract class PostgresIntegrationTest {
   }
 
   /**
-   * Most legacy integration fixtures truncate the instrument table. Keep regime facts append-only
-   * in production while isolating those fixtures from this independent, append-only snapshot data.
+   * Legacy integration fixtures truncate the instrument table. Temporarily isolate append-only
+   * regime and strategy history from those resets; tests that verify append-only behavior
+   * explicitly re-enable the relevant triggers.
    */
   @BeforeEach
-  protected void clearRegimeFixturesBeforeLegacyInstrumentReset() {
+  protected void clearAppendOnlyFixturesBeforeLegacyInstrumentReset() {
     jdbc.sql("ALTER TABLE regime_snapshot DISABLE TRIGGER regime_snapshot_no_truncate").update();
     jdbc.sql("ALTER TABLE regime_fill_preview DISABLE TRIGGER regime_fill_preview_no_truncate")
         .update();
     jdbc.sql("ALTER TABLE regime_snapshot DROP CONSTRAINT regime_snapshot_index_instrument_id_fkey")
         .update();
+    jdbc.sql("ALTER TABLE strategy_version DISABLE TRIGGER strategy_version_no_truncate").update();
+    jdbc.sql("ALTER TABLE strategy_run DISABLE TRIGGER strategy_run_no_truncate").update();
+    jdbc.sql("ALTER TABLE strategy_evaluation DISABLE TRIGGER strategy_evaluation_no_truncate")
+        .update();
+    jdbc.sql(
+            "ALTER TABLE strategy_evaluation DROP CONSTRAINT strategy_evaluation_instrument_id_fkey")
+        .update();
     jdbc.sql("TRUNCATE regime_snapshot, regime_fill_preview RESTART IDENTITY").update();
+    jdbc.sql("TRUNCATE strategy_evaluation, strategy_run, strategy_version RESTART IDENTITY")
+        .update();
   }
 
   @AfterEach
@@ -49,12 +59,26 @@ public abstract class PostgresIntegrationTest {
     jdbc.sql("ALTER TABLE regime_fill_preview DISABLE TRIGGER regime_fill_preview_no_truncate")
         .update();
     jdbc.sql("TRUNCATE regime_snapshot, regime_fill_preview RESTART IDENTITY").update();
+    jdbc.sql("ALTER TABLE strategy_version DISABLE TRIGGER strategy_version_no_truncate").update();
+    jdbc.sql("ALTER TABLE strategy_run DISABLE TRIGGER strategy_run_no_truncate").update();
+    jdbc.sql("ALTER TABLE strategy_evaluation DISABLE TRIGGER strategy_evaluation_no_truncate")
+        .update();
+    jdbc.sql("TRUNCATE strategy_evaluation, strategy_run, strategy_version RESTART IDENTITY")
+        .update();
+    jdbc.sql(
+            "ALTER TABLE strategy_evaluation ADD CONSTRAINT strategy_evaluation_instrument_id_fkey "
+                + "FOREIGN KEY (instrument_id) REFERENCES instrument(id) ON DELETE RESTRICT")
+        .update();
     jdbc.sql(
             "ALTER TABLE regime_snapshot ADD CONSTRAINT regime_snapshot_index_instrument_id_fkey "
                 + "FOREIGN KEY (index_instrument_id) REFERENCES instrument(id) ON DELETE RESTRICT")
         .update();
     jdbc.sql("ALTER TABLE regime_snapshot ENABLE TRIGGER regime_snapshot_no_truncate").update();
     jdbc.sql("ALTER TABLE regime_fill_preview ENABLE TRIGGER regime_fill_preview_no_truncate")
+        .update();
+    jdbc.sql("ALTER TABLE strategy_version ENABLE TRIGGER strategy_version_no_truncate").update();
+    jdbc.sql("ALTER TABLE strategy_run ENABLE TRIGGER strategy_run_no_truncate").update();
+    jdbc.sql("ALTER TABLE strategy_evaluation ENABLE TRIGGER strategy_evaluation_no_truncate")
         .update();
   }
 }
