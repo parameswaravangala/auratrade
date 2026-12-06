@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.slf4j.MDC;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
@@ -16,6 +17,8 @@ import tools.jackson.databind.json.JsonMapper;
  * change and its audit row commit together. Time comes from the injected clock.
  */
 public class AuditLog {
+
+  public static final String CORRELATION_ID = "correlationId";
 
   /** One audit row. {@code details} is a small JSON object written by code. */
   public record Entry(
@@ -55,6 +58,14 @@ public class AuditLog {
     if (who.length() > 100) {
       who = who.substring(0, 100);
     }
+    Map<String, Object> recorded = new LinkedHashMap<>();
+    if (details != null) {
+      recorded.putAll(details);
+    }
+    String correlationId = MDC.get(CORRELATION_ID);
+    if (correlationId != null) {
+      recorded.put(CORRELATION_ID, correlationId);
+    }
     jdbc.sql(
             """
             insert into audit_event (at, actor, action, target_type, target_id, account_id, details)
@@ -66,7 +77,7 @@ public class AuditLog {
         .param("tt", targetType)
         .param("tid", targetId == null ? null : targetId.toString())
         .param("acc", accountId)
-        .param("d", JSON.writeValueAsString(details == null ? Map.of() : details))
+        .param("d", JSON.writeValueAsString(recorded))
         .update();
   }
 
