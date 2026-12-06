@@ -21,6 +21,36 @@ class JdbcPointInTimeContextRepositoryIT extends PostgresIntegrationTest {
 
   @Autowired JdbcClient jdbc;
   @Autowired JdbcNewsEventContextProvider news;
+  @Autowired JdbcExposureContextProvider exposure;
+
+  @Test
+  void exposurePreservesProvenanceAndExpiresAtItsEffectiveBoundary() {
+    jdbc.sql(
+            """
+            insert into market_context_observation
+              (context_type, subject_type, subject_key, context_key, effective_from, effective_to,
+               source_available_at, timestamp_quality, source_name, source_record_id,
+               payload_schema_version, payload, provenance)
+            values ('EXPOSURE', 'INSTRUMENT', 'NSE:TESTCO-EXPOSURE', 'SUPPLIER',
+                    :availableAt, :expiresAt, :availableAt, 'VERIFIED', 'PIT_TEST', 'edge-1',
+                    'exposure-v1', '{"target":"NSE:TEST-SUPPLIER"}'::jsonb,
+                    '{"record":"fixture-1"}'::jsonb)
+            """)
+        .param("availableAt", Timestamp.from(AVAILABLE))
+        .param("expiresAt", Timestamp.from(DECISION.plusSeconds(60)))
+        .update();
+
+    assertThat(exposure.asOf("NSE:TESTCO-EXPOSURE", AVAILABLE.minusSeconds(1)).evidence())
+        .isEmpty();
+    assertThat(exposure.asOf("NSE:TESTCO-EXPOSURE", DECISION).evidence())
+        .singleElement()
+        .satisfies(evidence -> {
+          assertThat(evidence.sourceRecordId()).isEqualTo("edge-1");
+          assertThat(evidence.provenanceJson()).contains("fixture-1");
+          assertThat(evidence.payloadJson()).contains("NSE:TEST-SUPPLIER");
+        });
+    assertThat(exposure.asOf("NSE:TESTCO-EXPOSURE", DECISION.plusSeconds(60)).evidence()).isEmpty();
+  }
 
   private void observation(
       String subjectKey,

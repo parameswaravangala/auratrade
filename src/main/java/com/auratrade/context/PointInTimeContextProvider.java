@@ -25,7 +25,8 @@ public interface PointInTimeContextProvider {
     SECTOR,
     INSTITUTIONAL,
     FUNDAMENTAL,
-    NEWS_EVENT
+    NEWS_EVENT,
+    EXPOSURE
   }
 
   enum TimestampQuality {

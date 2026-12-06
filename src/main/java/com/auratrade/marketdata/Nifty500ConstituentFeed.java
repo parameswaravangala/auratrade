@@ -18,7 +18,7 @@ final class Nifty500ConstituentFeed {
   static final String DEFAULT_URL =
       "https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv";
 
-  record Constituent(String symbol, String companyName, String isin) {}
+  record Constituent(String symbol, String companyName, String isin, String industry) {}
 
   private final RestClient http;
   private final URI url;
@@ -54,6 +54,10 @@ final class Nifty500ConstituentFeed {
     return parse(csv);
   }
 
+  URI sourceUrl() {
+    return url;
+  }
+
   static List<Constituent> parse(String csv) throws IOException {
     List<List<String>> rows = parseRows(csv);
     if (rows.size() < 2) throw new IOException("NIFTY 500 CSV contains no constituent rows");
@@ -64,6 +68,7 @@ final class Nifty500ConstituentFeed {
     int symbol = required(columns, "symbol", "tradingsymbol");
     int company = required(columns, "companyname", "company");
     int isin = required(columns, "isincode", "isin");
+    Integer industry = columns.get("industry");
     List<Constituent> out = new ArrayList<>();
     java.util.Set<String> seenIsins = new java.util.HashSet<>();
     for (int i = 1; i < rows.size(); i++) {
@@ -78,7 +83,8 @@ final class Nifty500ConstituentFeed {
       if (!seenIsins.add(id)) {
         throw new IOException("duplicate ISIN in NIFTY 500 CSV: " + id);
       }
-      out.add(new Constituent(s, n, id));
+      String classification = industry == null ? "" : cell(row, industry);
+      out.add(new Constituent(s, n, id, classification.isBlank() ? null : classification));
     }
     // NSE files have occasionally contained more than 500 rows; tolerate small variation but
     // reject HTML/error pages and truncated downloads before replacing the persisted snapshot.
