@@ -110,6 +110,44 @@ function backend(data: OperationsOverview = OVERVIEW) {
 }
 
 describe("Operations Center", () => {
+  it("labels provisional previews and hides them again when strict mode is restored", async () => {
+    backend();
+    let mode = "STRICT";
+    const path = "*/api/v1/operations/intelligence/publication";
+    server.use(
+      http.get(path, () => HttpResponse.json({ mode })),
+      http.post(path, async ({ request }) => {
+        const payload = (await request.json()) as { mode: string };
+        mode = payload.mode;
+        return HttpResponse.json({ mode });
+      }),
+      http.get(`${path}/previews`, () =>
+        HttpResponse.json([
+          {
+            traceId: "b2df5954-30e5-4748-ac79-b5f80276ad01",
+            source: "Fixture source",
+            sourceUrl: "https://example.test/announcement",
+            eventType: "MACRO_OR_POLICY",
+            publishedAt: null,
+            sourceAvailableAt: "2026-12-03T17:00:00Z",
+          },
+        ]),
+      ),
+    );
+    renderApp("/v2/operations");
+    const user = userEvent.setup();
+    const control = await screen.findByRole("checkbox", { name: "Allow provisional event previews" });
+    expect(control).not.toBeChecked();
+    await user.click(control);
+    expect(await screen.findByRole("link", { name: "Fixture source" })).toBeVisible();
+    expect(screen.getByText("Provisional — specialist validation pending.")).toBeVisible();
+    await waitFor(() => expect(control).toBeEnabled());
+    await user.click(control);
+    await waitFor(() =>
+      expect(screen.queryByRole("link", { name: "Fixture source" })).not.toBeInTheDocument(),
+    );
+  });
+
   it("shows the status as a count of checks, the counts, the chain and the failing step's facts", async () => {
     backend();
     renderApp("/v2/operations");

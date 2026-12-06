@@ -1214,3 +1214,45 @@ export function useIntelligenceLatency() {
     refetchInterval: 30_000,
   });
 }
+
+const publicationPath = "/api/v1/operations/intelligence/publication";
+const publicationMode = z.object({ mode: z.enum(["STRICT", "PROVISIONAL"]) });
+const publicationPreviews = z.array(
+  z.object({
+    traceId: z.string(),
+    source: z.string(),
+    sourceUrl: z.url({ protocol: /^https?$/ }),
+    eventType: z.string(),
+    publishedAt: z.string().nullable(),
+    sourceAvailableAt: z.string(),
+  }),
+);
+const publicationKey = ["operations", "intelligence-publication"] as const;
+
+export function useIntelligencePublication() {
+  const client = useQueryClient();
+  const mode = useQuery({
+    queryKey: publicationKey,
+    queryFn: ({ signal }) => getJson(publicationPath, publicationMode, { signal }),
+    refetchInterval: 30_000,
+  });
+  const previews = useQuery({
+    queryKey: [...publicationKey, "previews"],
+    queryFn: ({ signal }) => getJson(`${publicationPath}/previews`, publicationPreviews, { signal }),
+    enabled: mode.data?.mode === "PROVISIONAL",
+    refetchInterval: 30_000,
+  });
+  const update = useMutation({
+    mutationFn: (next: z.infer<typeof publicationMode>["mode"]) =>
+      getJson(publicationPath, publicationMode, {
+        method: "POST",
+        contentType: "application/json",
+        body: JSON.stringify({ mode: next }),
+      }),
+    onSuccess: async (saved) => {
+      client.setQueryData(publicationKey, saved);
+      await client.invalidateQueries({ queryKey: publicationKey });
+    },
+  });
+  return { mode, previews, update };
+}

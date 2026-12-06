@@ -18,10 +18,18 @@ public class OfficialRssCollector {
   private static final int TIMEOUT_MILLIS = 10_000;
 
   private final MarketIntelligenceIngestionService ingestion;
+  private final MarketIntelligenceAssessmentService assessments;
+  private final IntelligencePublication publication;
   private final Clock clock;
 
-  public OfficialRssCollector(MarketIntelligenceIngestionService ingestion, Clock clock) {
+  public OfficialRssCollector(
+      MarketIntelligenceIngestionService ingestion,
+      MarketIntelligenceAssessmentService assessments,
+      IntelligencePublication publication,
+      Clock clock) {
     this.ingestion = ingestion;
+    this.assessments = assessments;
+    this.publication = publication;
     this.clock = clock;
   }
 
@@ -48,10 +56,20 @@ public class OfficialRssCollector {
         if (payload.length > MAX_BYTES) {
           throw new IOException(publisher + " RSS exceeds the supported payload size");
         }
-        return OfficialRssAdapter.parse(
-                publisher, new String(payload, StandardCharsets.UTF_8), clock.instant(), null)
-            .stream()
-            .map(ingestion::ingest)
+        var deliveries =
+            OfficialRssAdapter.parse(
+                publisher, new String(payload, StandardCharsets.UTF_8), clock.instant(), null);
+        boolean screen =
+            !deliveries.isEmpty()
+                && publication.canScreenForPreview(deliveries.getFirst().source().sourceName());
+        return deliveries.stream()
+            .map(delivery -> {
+              IngestResult result = ingestion.ingest(delivery);
+              if (screen) {
+                assessments.screen(result.traceId());
+              }
+              return result;
+            })
             .toList();
       }
     } finally {

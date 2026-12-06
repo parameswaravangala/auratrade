@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.auratrade.PostgresIntegrationTest;
+import com.auratrade.news.IntelligencePublication.Mode;
 import com.auratrade.news.MarketIntelligenceAssessmentService.Specialist;
 import com.auratrade.news.MarketIntelligenceAssessmentService.Stage;
 import com.auratrade.news.MarketIntelligenceIngestionService.EventInput;
@@ -17,13 +18,63 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.annotation.Transactional;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@SpringBootTest(
+    webEnvironment = SpringBootTest.WebEnvironment.NONE,
+    properties = "auratrade.news.publication.approved-sources=Assessment fixture")
 class MarketIntelligenceAssessmentServiceIT extends PostgresIntegrationTest {
 
   @Autowired MarketIntelligenceIngestionService ingestion;
   @Autowired MarketIntelligenceAssessmentService assessments;
   @Autowired JdbcClient jdbc;
+  @Autowired IntelligencePublication publication;
+
+  @Test
+  @Transactional
+  void provisionalModeShowsOnlyApprovedScreenedSourceFactsAndCanBeReversed() {
+    var known = persist(EventType.MACRO_OR_POLICY, Instant.now().minusSeconds(120));
+    var unknown = persist(EventType.MACRO_OR_POLICY, null);
+    var other =
+        persist(EventType.MACRO_OR_POLICY, Instant.now().minusSeconds(120), "Other fixture");
+    var privateDraft = persist(EventType.MACRO_OR_POLICY, Instant.now().minusSeconds(120));
+    for (var input : java.util.List.of(known, unknown, other, privateDraft)) {
+      assessments.screen(input.traceId());
+    }
+    jdbc.sql(
+            """
+            insert into market_intelligence_shadow_review
+              (event_id, lease_token, attempts, state, started_at, lease_until)
+            values (:event, gen_random_uuid(), 1, 'QUARANTINED', now(), now())
+            """)
+        .param("event", privateDraft.eventId())
+        .update();
+
+    assertThat(publication.mode()).isEqualTo(Mode.STRICT);
+    assertThat(publication.canScreenForPreview("Assessment fixture")).isFalse();
+    assertThat(publication.previews()).isEmpty();
+    assertThat(publication.setMode(Mode.PROVISIONAL, "publication-fixture"))
+        .isEqualTo(Mode.PROVISIONAL);
+    publication.setMode(Mode.PROVISIONAL, "publication-fixture");
+    assertThat(publication.canScreenForPreview("Assessment fixture")).isTrue();
+    assertThat(publication.canScreenForPreview("Other fixture")).isFalse();
+    assertThat(publication.previews())
+        .extracting(IntelligencePublication.Preview::traceId)
+        .contains(known.traceId())
+        .doesNotContain(unknown.traceId(), other.traceId(), privateDraft.traceId());
+
+    publication.setMode(Mode.STRICT, "publication-fixture");
+    assertThat(publication.previews()).isEmpty();
+    assertThat(
+            jdbc.sql(
+                    """
+                    select count(*) from audit_event
+                    where actor = 'publication-fixture' and action = 'INTELLIGENCE_PUBLICATION_MODE_CHANGED'
+                    """)
+                .query(Long.class)
+                .single())
+        .isEqualTo(2);
+  }
 
   @Test
   void knownMacroEvidenceProducesOneStablePreliminaryAssessment() {
@@ -58,10 +109,15 @@ class MarketIntelligenceAssessmentServiceIT extends PostgresIntegrationTest {
 
   private MarketIntelligenceIngestionService.IngestResult persist(
       EventType type, Instant available) {
+    return persist(type, available, "Assessment fixture");
+  }
+
+  private MarketIntelligenceIngestionService.IngestResult persist(
+      EventType type, Instant available, String sourceName) {
     String id = UUID.randomUUID().toString();
     var source =
         new SourceDocument(
-            "Assessment fixture",
+            sourceName,
             id,
             "https://example.test/" + id,
             "Synthetic release",
