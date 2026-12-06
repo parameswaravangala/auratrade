@@ -3,6 +3,7 @@ package com.auratrade.platform.diagnostics;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.auratrade.PostgresIntegrationTest;
+import com.auratrade.news.FeedMonitoring;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -14,6 +15,24 @@ import org.springframework.boot.test.context.SpringBootTest;
 class DatabaseDiagnosticsServiceIT extends PostgresIntegrationTest {
 
   @Autowired DatabaseDiagnosticsService diagnostics;
+  @Autowired FeedMonitoring feeds;
+
+  @Test
+  void feedInventoryIncludesKnownSourcesWithoutRecordedActivity() {
+    var inventory = feeds.inventory();
+    assertThat(inventory)
+        .anySatisfy(feed -> {
+          assertThat(feed.id()).isEqualTo("BSE_ANNOUNCEMENTS");
+          assertThat(feed.health()).isEqualTo("NEVER_RUN");
+          assertThat(feed.lastSuccess()).isNull();
+        });
+    assertThat(inventory)
+        .anySatisfy(feed -> {
+          assertThat(feed.id()).isEqualTo("GDELT");
+          assertThat(feed.readiness()).isEqualTo("PENDING");
+          assertThat(feed.enabled()).isNull();
+        });
+  }
 
   @Test
   void reportsDatabaseMigrationsAndMarketDataCoverageWithoutRequiringMarketRows() {
@@ -23,7 +42,7 @@ class DatabaseDiagnosticsServiceIT extends PostgresIntegrationTest {
     assertThat(report.database().database()).isEqualTo("test");
     assertThat(report.database().user()).isEqualTo("test");
     assertThat(report.migrations().appliedMigrations()).isGreaterThanOrEqualTo(19);
-    assertThat(report.migrations().latestVersion()).isEqualTo("43");
+    assertThat(report.migrations().latestVersion()).isEqualTo("44");
     assertThat(report.candleCoverage()).isNotNull();
     assertThat(report.indexCoverage()).isNotNull();
     assertThat(report.tableCounts())

@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import {
   useIntelligenceLatency,
+  useIntelligenceFeeds,
   useIndiaCpi,
   useIntelligencePublication,
   useOperatorReviewQueue,
@@ -305,6 +306,55 @@ function IntelligenceLatencyPanel() {
   );
 }
 
+function IntelligenceFeedsPanel() {
+  const feeds = useIntelligenceFeeds();
+  const label = (value: string) => value.toLowerCase().replaceAll("_", " ");
+  return (
+    <Panel title="Intelligence feeds" className="oc-span-12">
+      {feeds.isPending && <p>Loading feeds…</p>}
+      {feeds.isError && <p role="alert">The feed inventory is unavailable.</p>}
+      {feeds.data && (
+        <table className="oc-table" aria-label="Intelligence feeds">
+          <thead>
+            <tr>
+              <th>Source</th>
+              <th>Readiness</th>
+              <th>Health</th>
+              <th>Last attempt</th>
+              <th>Last success</th>
+              <th>Last event seen</th>
+              <th>Stored</th>
+              <th>Quarantined</th>
+            </tr>
+          </thead>
+          <tbody>
+            {feeds.data.map((feed) => (
+              <tr key={feed.id}>
+                <td>
+                  <a href={feed.sourceReference} target="_blank" rel="noreferrer">
+                    {feed.name}
+                  </a>
+                  <span className="oc-muted">
+                    {" "}
+                    · {feed.type} · {feed.region}
+                  </span>
+                </td>
+                <td>{label(feed.readiness)}</td>
+                <td>{label(feed.health)}</td>
+                <td>{feed.lastAttempt ? istWhen(feed.lastAttempt) : "—"}</td>
+                <td>{feed.lastSuccess ? istWhen(feed.lastSuccess) : "—"}</td>
+                <td>{feed.lastEventSeen ? istWhen(feed.lastEventSeen) : "—"}</td>
+                <td>{feed.enabled === null ? "—" : feed.storedCount}</td>
+                <td>{feed.enabled === null ? "—" : feed.quarantinedCount}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Panel>
+  );
+}
+
 function IndiaCpiPanel() {
   const [period, setPeriod] = useState("");
   const cpi = useIndiaCpi();
@@ -583,6 +633,7 @@ export function OperationsCenterV2() {
           <StatusBlock o={o} />
           <Kpis o={o} />
           <IntelligenceLatencyPanel />
+          <IntelligenceFeedsPanel />
           <IntelligencePublicationPanel />
           <IndiaCpiPanel />
           <SpecialistReviewPanel />

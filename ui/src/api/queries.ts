@@ -1216,6 +1216,36 @@ export function useIntelligenceLatency() {
 }
 
 const publicationPath = "/api/v1/operations/intelligence/publication";
+const feedInventory = z.array(
+  z.object({
+    id: z.string(),
+    name: z.string(),
+    type: z.string(),
+    region: z.string(),
+    readiness: z.string(),
+    health: z.string(),
+    enabled: z.boolean().nullable(),
+    intervalMinutes: z.number().nullable(),
+    lastAttempt: z.string().nullable(),
+    lastSuccess: z.string().nullable(),
+    retryAt: z.string().nullable(),
+    lastEventSeen: z.string().nullable(),
+    latestAvailableAt: z.string().nullable(),
+    observedCount: z.number().nullable(),
+    newCount: z.number().nullable(),
+    storedCount: z.number(),
+    quarantinedCount: z.number(),
+    sourceReference: z.url({ protocol: /^https$/ }),
+  }),
+);
+
+export function useIntelligenceFeeds() {
+  return useQuery({
+    queryKey: ["operations", "intelligence-feeds"],
+    queryFn: ({ signal }) => getJson("/api/v1/operations/intelligence/feeds", feedInventory, { signal }),
+    refetchInterval: 30_000,
+  });
+}
 const indiaCpi = z.object({
   period: z.string(),
   index: z.number(),
