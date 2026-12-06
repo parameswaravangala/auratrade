@@ -87,6 +87,12 @@ public class MarketIntelligenceIngestionService {
   }
 
   @Transactional
+  public IngestResult ingest(MarketIntelligenceSourceAdapter.DeliveryV1 delivery) {
+    Objects.requireNonNull(delivery, "delivery");
+    return ingest(delivery.source(), delivery.event());
+  }
+
+  @Transactional
   public IngestResult ingest(SourceDocument source, EventInput event) {
     validate(source, event);
     String hash = sha256(source.rawPayloadJson());

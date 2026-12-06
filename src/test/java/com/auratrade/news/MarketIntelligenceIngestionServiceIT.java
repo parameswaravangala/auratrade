@@ -133,7 +133,9 @@ class MarketIntelligenceIngestionServiceIT extends PostgresIntegrationTest {
         new MarketIntelligenceIngestionService.EventInput(
             event.eventType(), event.materiality(), "Another Unknown Issuer", "{}", null);
 
-    var replay = ingestion.ingest(laterDelivery, anotherSubject);
+    MarketIntelligenceSourceAdapter<MarketIntelligenceIngestionService.SourceDocument> adapter =
+        document -> new MarketIntelligenceSourceAdapter.DeliveryV1(document, anotherSubject);
+    var replay = ingestion.ingest(adapter.normalize(laterDelivery));
     var stored =
         jdbc.sql(
                 """
