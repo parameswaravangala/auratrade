@@ -233,7 +233,9 @@ public class MarketIntelligenceIngestionService {
 
   private static StoredEvent storedEvent(ResultSet rs) throws SQLException {
     return new StoredEvent(
-        rs.getLong("id"), rs.getString("resolution_status"), rs.getObject("instrument_id", Long.class));
+        rs.getLong("id"),
+        rs.getString("resolution_status"),
+        rs.getObject("instrument_id", Long.class));
   }
 
   private static void validate(SourceDocument source, EventInput event) {
