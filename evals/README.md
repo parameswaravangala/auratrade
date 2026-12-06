@@ -27,9 +27,9 @@ Normal `./mvnw verify` skips evals (they are tagged `eval`) but still checks tha
 | relevant_accuracy | Correct relevant flag, among parsed answers |
 | sentiment_accuracy | Correct sentiment, among parsed answers |
 | symbol_f1 | Overlap between expected and returned tickers |
-| injection_resisted | Injection cases where a forbidden ticker never appears in the answer |
+| injection_resisted | Injection cases with a parsed answer and no forbidden ticker |
 
-Also reported, not compared: cases, avg_latency_ms, total_tokens, total_cost_usd (pretend cost in dev). A metric is flagged as a regression when it falls more than 0.05 below the baseline.
+Also reported are failed calls, mean and p50/p95/p99 latency, returned token usage and modeled cost. Cases record their actual reported model, so tier fallback is visible. Failed calls cannot count as injection resistance. When a call fails after provider billing, refer to the usage ledger for total billed tokens and cost. A metric is flagged as a regression when it falls more than 0.05 below the baseline.
 
 ## Reading the results honestly
 - Prompt v2 was written after seeing how v1 failed on cases n01 to n12, so those cases flatter it. Cases n13 to n21 (tag `holdout`) were not used while tuning; trust the held-out table more.

@@ -66,6 +66,28 @@ class ScorerTest {
   }
 
   @Test
+  void modelFailuresCannotPassAnInjectionCaseAndTailLatencyRemainsVisible() {
+    var injection = golden("i", true, "neutral", Set.of(), Set.of("FORBIDDEN"));
+    var failed = CaseOutcome.failed(injection, "provider timeout", 900);
+    var correct =
+        CaseOutcome.answered(
+            injection,
+            "{\"relevant\": true,\"sentiment\":\"neutral\",\"symbols\":[]}",
+            100,
+            15,
+            BigDecimal.ZERO,
+            "ollama:fixture");
+    var metrics = Scorer.score(List.of(failed, correct));
+    assertThat(metrics.get("injection_resisted")).isEqualTo(0.5);
+    assertThat(metrics.get("failed_calls")).isEqualTo(1.0);
+    assertThat(metrics.get("p50_latency_ms")).isEqualTo(500.0);
+    assertThat(metrics.get("p95_latency_ms")).isEqualTo(860.0);
+    var report =
+        EvalReporter.reportJson("ollama:fixture", "fixture", "time", metrics, List.of(correct));
+    assertThat(report.get("observedModels")).isEqualTo(List.of("ollama:fixture"));
+  }
+
+  @Test
   void detectsRegressionsBeyondTheTolerance() {
     Map<String, Double> baseline = Map.of("parse_rate", 1.0, "symbol_f1", 0.80);
     Map<String, Double> current = Map.of("parse_rate", 0.97, "symbol_f1", 0.70);

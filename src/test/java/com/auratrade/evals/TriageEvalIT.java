@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -49,27 +50,34 @@ class TriageEvalIT extends PostgresIntegrationTest {
     CallOptions options = jsonMode ? CallOptions.structuredJson() : CallOptions.DEFAULT;
 
     List<CaseOutcome> outcomes = new ArrayList<>();
-    String model = "unknown";
     for (GoldenCase golden : cases) {
       long start = System.nanoTime();
       try {
         LlmResult result =
             gateway.call(
                 AgentType.NEWS_TRIAGE, system, "<news>\n" + golden.text() + "\n</news>", options);
-        model = result.model();
         outcomes.add(
             CaseOutcome.answered(
                 golden,
                 result.text(),
                 (System.nanoTime() - start) / 1_000_000,
                 result.usage().total(),
-                result.costUsd()));
+                result.costUsd(),
+                result.model()));
       } catch (RuntimeException e) {
         outcomes.add(
             CaseOutcome.failed(golden, e.toString(), (System.nanoTime() - start) / 1_000_000));
       }
     }
 
+    String model =
+        outcomes.stream()
+            .map(CaseOutcome::model)
+            .filter(Objects::nonNull)
+            .distinct()
+            .sorted()
+            .reduce((first, second) -> first + ", " + second)
+            .orElse("unknown");
     Map<String, Double> metrics = Scorer.score(outcomes);
     Map<String, Double> baseline = EvalReporter.readBaseline(BASELINE);
     String now = Instant.now().toString();

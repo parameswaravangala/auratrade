@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /** Baseline comparison and report output. */
 final class EvalReporter {
@@ -52,6 +53,14 @@ final class EvalReporter {
     Map<String, Object> report = new LinkedHashMap<>();
     report.put("recordedAt", recordedAt);
     report.put("model", model);
+    report.put(
+        "observedModels",
+        outcomes.stream()
+            .map(CaseOutcome::model)
+            .filter(Objects::nonNull)
+            .distinct()
+            .sorted()
+            .toList());
     report.put("promptVersion", promptVersion);
     report.put("metrics", metrics);
     List<Object> cases = new ArrayList<>();
@@ -64,6 +73,9 @@ final class EvalReporter {
       c.put("expectedSymbols", List.copyOf(o.golden().symbols()));
       c.put("actualSymbols", o.parsed().map(p -> List.copyOf(p.symbols())).orElse(List.of()));
       c.put("latencyMs", o.latencyMs());
+      c.put("model", o.model());
+      c.put("returnedTokens", o.tokens());
+      c.put("returnedCostUsd", o.costUsd());
       c.put("error", o.error());
       c.put("rawText", o.rawText());
       cases.add(c);
