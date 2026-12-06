@@ -6,11 +6,14 @@ import com.auratrade.marketdata.SymbolResolverService;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -73,6 +76,8 @@ public class MarketIntelligenceIngestionService {
       boolean eventCreated,
       String contentHash) {}
 
+  private record StoredEvent(long id, String resolutionStatus, Long instrumentId) {}
+
   private final JdbcClient jdbc;
   private final SymbolResolverService resolver;
 
@@ -127,7 +132,21 @@ public class MarketIntelligenceIngestionService {
                 .query(Long.class)
                 .single());
 
-    Resolution resolution = resolver.resolve(event.subjectName());
+    String subject = event.subjectName().trim();
+    var existing = findEvent(sourceId, subject);
+    if (existing.isPresent()) {
+      StoredEvent stored = existing.get();
+      return new IngestResult(
+          sourceId,
+          stored.id(),
+          stored.resolutionStatus(),
+          stored.instrumentId(),
+          sourceCreated,
+          false,
+          hash);
+    }
+
+    Resolution resolution = resolver.resolve(subject);
     String resolutionStatus;
     Long instrumentId = null;
     String outcome;
@@ -159,17 +178,19 @@ public class MarketIntelligenceIngestionService {
                   (source_document_id, event_type, materiality, subject_name, resolution_status,
                    instrument_id, resolution_evidence, facts, event_at, published_at, source_available_at,
                    interpretation_status)
-                values (:sourceId, :eventType, :materiality, :subject, :resolution, :instrument,
-                        jsonb_build_object('outcome',:outcome,'detail',:detail),
-                        cast(:facts as jsonb), :eventAt, :published, :available,
-                        case when cast(:available as timestamptz) is null then 'QUARANTINED' else 'NOT_REQUESTED' end)
+                select id, :eventType, :materiality, :subject, :resolution, :instrument,
+                       jsonb_build_object('outcome',:outcome,'detail',:detail),
+                       cast(:facts as jsonb), :eventAt, published_at, source_available_at,
+                       case when source_available_at is null then 'QUARANTINED' else 'NOT_REQUESTED' end
+                from market_intelligence_source_document
+                where id = :sourceId
                 on conflict (source_document_id, subject_name) do nothing
-                returning id
+                returning id, resolution_status, instrument_id
                 """)
             .param("sourceId", sourceId)
             .param("eventType", event.eventType().name())
             .param("materiality", event.materiality().name())
-            .param("subject", event.subjectName().trim())
+            .param("subject", subject)
             .param("resolution", resolutionStatus)
             .param("instrument", instrumentId)
             .param("outcome", outcome)
@@ -178,22 +199,35 @@ public class MarketIntelligenceIngestionService {
                 "facts",
                 event.factsJson() == null || event.factsJson().isBlank() ? "{}" : event.factsJson())
             .param("eventAt", timestamp(event.eventAt()))
-            .param("published", timestamp(source.publishedAt()))
-            .param("available", timestamp(source.sourceAvailableAt()))
-            .query(Long.class)
+            .query((rs, rowNum) -> storedEvent(rs))
             .optional();
-    boolean eventCreated = eventInserted.isPresent();
-    long eventId =
-        eventInserted.orElseGet(() ->
-            jdbc.sql(
-                    "select id from market_intelligence_event where source_document_id=:sourceId and subject_name=:subject")
-                .param("sourceId", sourceId)
-                .param("subject", event.subjectName().trim())
-                .query(Long.class)
-                .single());
-
+    StoredEvent stored = eventInserted.orElseGet(() -> findEvent(sourceId, subject).orElseThrow());
     return new IngestResult(
-        sourceId, eventId, resolutionStatus, instrumentId, sourceCreated, eventCreated, hash);
+        sourceId,
+        stored.id(),
+        stored.resolutionStatus(),
+        stored.instrumentId(),
+        sourceCreated,
+        eventInserted.isPresent(),
+        hash);
+  }
+
+  private Optional<StoredEvent> findEvent(long sourceId, String subject) {
+    return jdbc.sql(
+            """
+            select id, resolution_status, instrument_id
+            from market_intelligence_event
+            where source_document_id = :sourceId and subject_name = :subject
+            """)
+        .param("sourceId", sourceId)
+        .param("subject", subject)
+        .query((rs, rowNum) -> storedEvent(rs))
+        .optional();
+  }
+
+  private static StoredEvent storedEvent(ResultSet rs) throws SQLException {
+    return new StoredEvent(
+        rs.getLong("id"), rs.getString("resolution_status"), rs.getObject("instrument_id", Long.class));
   }
 
   private static void validate(SourceDocument source, EventInput event) {
