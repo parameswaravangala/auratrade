@@ -1,5 +1,7 @@
 package com.auratrade.marketdata;
 
+import java.net.URI;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -156,7 +158,19 @@ public class InstrumentRepository {
   void replaceNifty500Constituents(
       List<Nifty500ConstituentFeed.Constituent> constituents,
       LocalDate sourceAsOf,
-      java.time.Instant loadedAt) {
+      Instant loadedAt,
+      URI sourceUrl) {
+    long observationId =
+        jdbc.sql(
+                """
+                insert into nifty500_observation (observed_at, source_url)
+                values (:observedAt, :sourceUrl)
+                returning id
+                """)
+            .param("observedAt", OffsetDateTime.ofInstant(loadedAt, ZoneOffset.UTC))
+            .param("sourceUrl", sourceUrl.toString())
+            .query(Long.class)
+            .single();
     jdbc.sql("delete from index_constituent where index_code = 'NIFTY500'").update();
     SqlParameterSource[] rows =
         constituents.stream()
@@ -166,6 +180,8 @@ public class InstrumentRepository {
                     .addValue("isin", c.isin())
                     .addValue("symbol", c.symbol())
                     .addValue("company", c.companyName())
+                    .addValue("industry", c.industry(), java.sql.Types.VARCHAR)
+                    .addValue("observationId", observationId)
                     .addValue("snapshotDate", sourceAsOf)
                     .addValue(
                         "loadedAt",
@@ -179,6 +195,46 @@ public class InstrumentRepository {
         values (:indexCode, :isin, :symbol, :company, :snapshotDate, :loadedAt)
         """,
         rows);
+    batch.batchUpdate(
+        """
+        insert into nifty500_observation_member
+          (observation_id, isin, trading_symbol, company_name, industry)
+        values (:observationId, :isin, :symbol, :company, :industry)
+        """,
+        rows);
+  }
+
+  public record Nifty500CompanyObservation(
+      String isin,
+      String symbol,
+      String companyName,
+      String industry,
+      Instant observedAt,
+      String sourceUrl) {}
+
+  /** Searches the latest complete snapshot observed by the decision time. */
+  public Optional<Nifty500CompanyObservation> nifty500CompanyAsOf(String isin, Instant decisionAt) {
+    return jdbc.sql(
+            """
+            select m.isin, m.trading_symbol, m.company_name, m.industry, o.observed_at, o.source_url
+            from (
+              select id, observed_at, source_url from nifty500_observation
+              where observed_at <= :decisionAt order by observed_at desc, id desc limit 1
+            ) o
+            join nifty500_observation_member m on m.observation_id = o.id
+            where m.isin = :isin
+            """)
+        .param("decisionAt", OffsetDateTime.ofInstant(decisionAt, ZoneOffset.UTC))
+        .param("isin", isin)
+        .query((rs, row) ->
+            new Nifty500CompanyObservation(
+                rs.getString("isin"),
+                rs.getString("trading_symbol"),
+                rs.getString("company_name"),
+                rs.getString("industry"),
+                rs.getObject("observed_at", OffsetDateTime.class).toInstant(),
+                rs.getString("source_url")))
+        .optional();
   }
 
   /** Current NIFTY 500 members mapped to active NSE cash EQ instruments with Upstox keys. */

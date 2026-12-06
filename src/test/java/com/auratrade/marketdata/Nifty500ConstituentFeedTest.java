@@ -29,6 +29,7 @@ class Nifty500ConstituentFeedTest {
 
     assertThat(constituents).hasSize(450);
     assertThat(constituents.getFirst().companyName()).isEqualTo("Acme, 0");
+    assertThat(constituents.getFirst().industry()).isEqualTo("Industry");
     assertThat(constituents.getFirst().isin()).isEqualTo("INE00000A014");
   }
 

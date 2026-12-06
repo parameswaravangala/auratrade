@@ -45,9 +45,11 @@ public final class Nifty500SubscriptionManager {
     List<Nifty500ConstituentFeed.Constituent> members;
     try {
       members = feed.fetch();
-      LocalDate snapshotDate = LocalDate.now(clock.withZone(MarketZones.IST));
+      var observedAt = clock.instant();
+      LocalDate snapshotDate = LocalDate.ofInstant(observedAt, MarketZones.IST);
       transactions.executeWithoutResult(status ->
-          instruments.replaceNifty500Constituents(members, snapshotDate, clock.instant()));
+          instruments.replaceNifty500Constituents(
+              members, snapshotDate, observedAt, feed.sourceUrl()));
     } catch (IOException error) {
       sourceStale = true;
       log.warn(

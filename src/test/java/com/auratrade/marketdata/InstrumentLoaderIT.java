@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.auratrade.PostgresIntegrationTest;
 import java.math.BigDecimal;
+import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -121,12 +122,15 @@ class InstrumentLoaderIT extends PostgresIntegrationTest {
   @Test
   void nifty500SnapshotPreservesLoadedAtInstantInTimestamptz() {
     Instant loadedAt = Instant.parse("2026-12-01T10:15:30Z");
-    var constituent = new Nifty500ConstituentFeed.Constituent("ALPHA", "Alpha Limited", isin(1));
+    var constituent =
+        new Nifty500ConstituentFeed.Constituent(
+            "ALPHA", "Alpha Limited", isin(1), "Financial Services");
+    URI source = URI.create(Nifty500ConstituentFeed.DEFAULT_URL);
 
     new TransactionTemplate(transactions)
         .executeWithoutResult(status ->
             repository.replaceNifty500Constituents(
-                List.of(constituent), LocalDate.parse("2026-12-01"), loadedAt));
+                List.of(constituent), LocalDate.parse("2026-12-01"), loadedAt, source));
 
     OffsetDateTime persisted =
         jdbc.sql("select loaded_at from index_constituent where index_code = 'NIFTY500'")
@@ -134,6 +138,26 @@ class InstrumentLoaderIT extends PostgresIntegrationTest {
             .single();
     assertThat(persisted.toInstant()).isEqualTo(loadedAt);
     assertThat(persisted.getOffset()).isEqualTo(ZoneOffset.UTC);
+    assertThat(repository.nifty500CompanyAsOf(isin(1), loadedAt.minusSeconds(1))).isEmpty();
+    assertThat(repository.nifty500CompanyAsOf(isin(1), loadedAt))
+        .hasValue(
+            new InstrumentRepository.Nifty500CompanyObservation(
+                isin(1),
+                "ALPHA",
+                "Alpha Limited",
+                "Financial Services",
+                loadedAt,
+                source.toString()));
+
+    var replacement =
+        new Nifty500ConstituentFeed.Constituent("BETA", "Beta Limited", isin(2), null);
+    Instant replacementTime = loadedAt.plusSeconds(60);
+    new TransactionTemplate(transactions)
+        .executeWithoutResult(status ->
+            repository.replaceNifty500Constituents(
+                List.of(replacement), LocalDate.parse("2026-12-01"), replacementTime, source));
+    assertThat(repository.nifty500CompanyAsOf(isin(1), replacementTime)).isEmpty();
+    assertThat(repository.nifty500CompanyAsOf(isin(1), loadedAt)).isPresent();
   }
 
   @Test
