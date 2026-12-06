@@ -17,6 +17,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
 
 /**
  * Sign-in for every profile (ADR 0079): form login at {@code POST /api/v1/auth/login}, a server
@@ -159,6 +160,7 @@ class SecurityConfig {
                           "Forbidden",
                           "Not allowed, or the security token is missing or stale. Reload and try again.",
                           "FORBIDDEN")))
+          .addFilterBefore(new RequestCorrelationFilter(), SecurityContextHolderFilter.class)
           .addFilterBefore(new ActiveUserFilter(users), AuthorizationFilter.class);
       return http.build();
     }

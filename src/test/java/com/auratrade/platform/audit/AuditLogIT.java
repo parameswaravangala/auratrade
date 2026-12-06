@@ -7,6 +7,7 @@ import com.auratrade.PostgresIntegrationTest;
 import com.auratrade.platform.security.AppUserRepository;
 import com.auratrade.platform.security.Role;
 import com.auratrade.platform.security.TestSessions;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -66,10 +67,31 @@ class AuditLogIT extends PostgresIntegrationTest {
             .query(Long.class)
             .single();
     var owner = new TestSessions.Browser(port);
-    owner.signIn("ao" + tag, PASSWORD);
-    new TestSessions.Browser(port).signIn("ao" + tag, "wrong password!!");
+    var login = owner.signIn("ao" + tag, PASSWORD);
+    var failedLogin = new TestSessions.Browser(port).signIn("ao" + tag, "wrong password!!");
+    var holderChange =
+        owner.postJson(
+            "/api/v1/owner/accounts/" + account + "/holder", "{\"userId\":" + holder + "}");
 
-    owner.postJson("/api/v1/owner/accounts/" + account + "/holder", "{\"userId\":" + holder + "}");
+    String loginId = login.headers().firstValue("X-Correlation-ID").orElseThrow();
+    String failedId = failedLogin.headers().firstValue("X-Correlation-ID").orElseThrow();
+    String changeId = holderChange.headers().firstValue("X-Correlation-ID").orElseThrow();
+    assertThat(List.of(loginId, failedId, changeId)).doesNotHaveDuplicates();
+
+    var events = audit.recent(10, null, "ao" + tag);
+    assertThat(events)
+        .anySatisfy(row -> {
+          assertThat(row.action()).isEqualTo("SIGN_IN");
+          assertThat(row.details()).containsEntry(AuditLog.CORRELATION_ID, loginId);
+        })
+        .anySatisfy(row -> {
+          assertThat(row.action()).isEqualTo("SIGN_IN_FAILED");
+          assertThat(row.details()).containsEntry(AuditLog.CORRELATION_ID, failedId);
+        })
+        .anySatisfy(row -> {
+          assertThat(row.action()).isEqualTo("ACCOUNT_HOLDER_SET");
+          assertThat(row.details()).containsEntry(AuditLog.CORRELATION_ID, changeId);
+        });
 
     var log = owner.get("/api/v1/owner/audit?actor=ao" + tag);
     assertThat(log.statusCode()).isEqualTo(200);
