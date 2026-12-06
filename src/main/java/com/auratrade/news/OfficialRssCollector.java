@@ -1,0 +1,61 @@
+package com.auratrade.news;
+
+import com.auratrade.news.MarketIntelligenceIngestionService.IngestResult;
+import com.auratrade.news.OfficialRssAdapter.Publisher;
+import java.io.IOException;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.util.List;
+import javax.net.ssl.HttpsURLConnection;
+import org.springframework.stereotype.Service;
+
+/** On-demand collection from fixed official feeds. Scheduling and entitlements are separate. */
+@Service
+public class OfficialRssCollector {
+
+  private static final int MAX_BYTES = 1_000_000;
+  private static final int TIMEOUT_MILLIS = 10_000;
+
+  private final MarketIntelligenceIngestionService ingestion;
+  private final Clock clock;
+
+  public OfficialRssCollector(MarketIntelligenceIngestionService ingestion, Clock clock) {
+    this.ingestion = ingestion;
+    this.clock = clock;
+  }
+
+  /** Stores a snapshot without treating the time of collection as source availability. */
+  public List<IngestResult> collect(Publisher publisher) throws IOException {
+    String endpoint =
+        switch (publisher) {
+          case RBI -> "https://www.rbi.org.in/pressreleases_rss.xml";
+          case SEBI -> "https://www.sebi.gov.in/sebirss.xml";
+          case PIB -> "https://www.pib.gov.in/RssMain.aspx?ModId=6&Lang=2&Regid=1&reg=48";
+        };
+    var connection = (HttpsURLConnection) URI.create(endpoint).toURL().openConnection();
+    connection.setInstanceFollowRedirects(false);
+    connection.setConnectTimeout(TIMEOUT_MILLIS);
+    connection.setReadTimeout(TIMEOUT_MILLIS);
+    connection.setRequestProperty("Accept", "application/rss+xml, application/xml, text/xml");
+    try {
+      int status = connection.getResponseCode();
+      if (status != 200) {
+        throw new IOException(publisher + " RSS returned HTTP " + status);
+      }
+      try (var input = connection.getInputStream()) {
+        byte[] payload = input.readNBytes(MAX_BYTES + 1);
+        if (payload.length > MAX_BYTES) {
+          throw new IOException(publisher + " RSS exceeds the supported payload size");
+        }
+        return OfficialRssAdapter.parse(
+                publisher, new String(payload, StandardCharsets.UTF_8), clock.instant(), null)
+            .stream()
+            .map(ingestion::ingest)
+            .toList();
+      }
+    } finally {
+      connection.disconnect();
+    }
+  }
+}
