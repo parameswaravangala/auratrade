@@ -6,6 +6,7 @@ import com.auratrade.news.OfficialSourceCoverageAudit.Outcome;
 import com.auratrade.news.OfficialSourceCoverageAudit.Reference;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class OfficialSourceCoverageAuditTest {
@@ -39,5 +40,20 @@ class OfficialSourceCoverageAuditTest {
     assertThat(notDue.outcome()).isEqualTo(Outcome.NOT_DUE);
     assertThat(unknown.outcome()).isEqualTo(Outcome.TIMING_UNKNOWN);
     assertThat(inverted.delayMs()).isNull();
+
+    var coverage =
+        OfficialSourceCoverageAudit.summarizeSource(
+            "Fixture", List.of(onTime, late, missing, notDue, unknown));
+    assertThat(coverage.references()).isEqualTo(5);
+    assertThat(coverage.detected()).isEqualTo(3);
+    assertThat(coverage.measuredDelays()).isEqualTo(2);
+    assertThat(coverage.p50DelayMs()).isEqualTo(60_000L);
+    assertThat(coverage.p95DelayMs()).isEqualTo(90_000L);
+    assertThat(coverage.outcomes())
+        .containsEntry(Outcome.MISSING, 1L)
+        .containsEntry(Outcome.TIMING_UNKNOWN, 1L);
+    var unavailable =
+        OfficialSourceCoverageAudit.summarizeSource("Fixture", List.of(missing, notDue));
+    assertThat(unavailable.p95DelayMs()).isNull();
   }
 }
