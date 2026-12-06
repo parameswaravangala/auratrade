@@ -1,6 +1,6 @@
 # MIA golden sets (R3 draft)
 
-Status: **datasets only**. Nothing in the build reads these files yet. Harness wiring waits for Phase 0 approval (ADR 0033, `docs/architecture/ai-agent-architecture.md` section 3.6 on branch `docs/phase-0-reset`).
+Status: **structural evidence checks wired**. The standard build runs all 30 fact-slot and citation fixtures against the evidence text validator. Entity resolution, classification, advice and full stage-by-stage agent tests await integration into the validated publication path.
 
 These sets test the Market Intelligence Agent (MIA) stages that ADR 0033 gates at R3: entity resolution, classification, injection resistance and stage 8 validation. In Spring terms each file is a parameterised test's `@MethodSource`: one JSON object per line, the same JSONL style as `evals/triage/golden.jsonl`.
 
