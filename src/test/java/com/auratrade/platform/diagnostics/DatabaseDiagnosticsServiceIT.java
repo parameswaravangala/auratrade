@@ -23,7 +23,7 @@ class DatabaseDiagnosticsServiceIT extends PostgresIntegrationTest {
     assertThat(report.database().database()).isEqualTo("test");
     assertThat(report.database().user()).isEqualTo("test");
     assertThat(report.migrations().appliedMigrations()).isGreaterThanOrEqualTo(19);
-    assertThat(report.migrations().latestVersion()).isEqualTo("37");
+    assertThat(report.migrations().latestVersion()).isEqualTo("39");
     assertThat(report.candleCoverage()).isNotNull();
     assertThat(report.indexCoverage()).isNotNull();
     assertThat(report.tableCounts())
