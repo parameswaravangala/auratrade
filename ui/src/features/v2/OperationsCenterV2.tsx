@@ -1,5 +1,11 @@
 import { useRef, useState } from "react";
-import { useIntelligenceLatency, useOperationsOverview, useOpsExplain, useRunJobNow } from "@/api/queries";
+import {
+  useIntelligenceLatency,
+  useIntelligencePublication,
+  useOperationsOverview,
+  useOpsExplain,
+  useRunJobNow,
+} from "@/api/queries";
 import type { OperationsOverview, OpsLevel } from "@/api/schemas";
 import { duration, fmt, istWhen, relative } from "./jobs-format";
 import { AnswerView, OpsCopilotPanel } from "./OpsCopilotPanel";
@@ -295,6 +301,58 @@ function IntelligenceLatencyPanel() {
   );
 }
 
+function IntelligencePublicationPanel() {
+  const { mode, previews, update } = useIntelligencePublication();
+  const provisional = mode.data?.mode === "PROVISIONAL";
+  return (
+    <Panel title="Market intelligence publication" className="oc-span-12">
+      {mode.isPending && <p>Loading publication mode…</p>}
+      {mode.isError && <p role="alert">Publication mode is unavailable.</p>}
+      {mode.data && (
+        <>
+          <label>
+            <input
+              type="checkbox"
+              checked={provisional}
+              disabled={update.isPending}
+              onChange={(event) => {
+                update.mutate(event.target.checked ? "PROVISIONAL" : "STRICT");
+              }}
+            />{" "}
+            Allow provisional event previews
+          </label>
+          <p>Mode {provisional ? "Provisional" : "Strict"}</p>
+        </>
+      )}
+      {update.isError && <p role="alert">Could not save the publication mode.</p>}
+      {provisional && (
+        <>
+          <p className="oc-text-warn">Provisional — specialist validation pending.</p>
+          {previews.isError && <p role="alert">Provisional events are unavailable.</p>}
+          {previews.data?.length === 0 && <p>No eligible events from approved sources.</p>}
+          {!!previews.data?.length && (
+            <ul>
+              {previews.data.map((item) => (
+                <li key={item.traceId}>
+                  <strong>{item.eventType}</strong>
+                  {" · "}
+                  <a href={item.sourceUrl} target="_blank" rel="noreferrer">
+                    {item.source}
+                  </a>
+                  {" · "}
+                  {istWhen(item.sourceAvailableAt)}
+                  {" · "}
+                  <span className="oc-text-warn">Specialist validation pending</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </Panel>
+  );
+}
+
 export function OperationsCenterV2() {
   const q = useOperationsOverview();
   const [selected, setSelected] = useState<string | null>(null);
@@ -334,6 +392,7 @@ export function OperationsCenterV2() {
           <StatusBlock o={o} />
           <Kpis o={o} />
           <IntelligenceLatencyPanel />
+          <IntelligencePublicationPanel />
 
           <Panel
             title="Nightly pipeline"
