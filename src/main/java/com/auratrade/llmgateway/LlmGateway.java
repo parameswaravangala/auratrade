@@ -6,6 +6,8 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The only door to LLMs. Resolves the tier from budget state, calls the provider, falls back one
@@ -17,6 +19,8 @@ public class LlmGateway {
 
   private static final Logger log = LoggerFactory.getLogger(LlmGateway.class);
   private static final int CRITICAL_ATTEMPTS = 2;
+  private static final JsonMapper JSON =
+      JsonMapper.builder().enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
 
   private final TierResolver tiers;
   private final ModelInvoker invoker;
@@ -52,13 +56,9 @@ public class LlmGateway {
     while (true) {
       TierConfig config = properties.tier(tier);
       attemptsOnTier++;
+      InvocationResult result;
       try {
-        InvocationResult result = invoker.invoke(config.model(), system, user, options);
-        BigDecimal cost = CostCalculator.cost(config.price(), result.usage());
-        usage.record(
-            new UsageEntry(
-                clock.instant(), agent, tier, config.model(), result.usage(), cost, runId));
-        return new LlmResult(result.text(), tier, config.model(), result.usage(), cost, runId);
+        result = invoker.invoke(config.model(), system, user, options);
       } catch (BudgetExceededException e) {
         throw e;
       } catch (RuntimeException e) {
@@ -66,17 +66,44 @@ public class LlmGateway {
           if (attemptsOnTier >= CRITICAL_ATTEMPTS) {
             throw new LlmCallFailedException(agent, tier, e);
           }
-          log.warn("{} on {} failed, retrying same tier: {}", agent, tier, e.toString());
+          log.warn(
+              "{} on {} failed, retrying same tier: {}", agent, tier, e.getClass().getSimpleName());
           continue;
         }
         Tier next = tier.oneDown(policy.floor());
         if (next == tier) {
           throw new LlmCallFailedException(agent, tier, e);
         }
-        log.warn("{} on {} failed, falling back to {}: {}", agent, tier, next, e.toString());
+        log.warn(
+            "{} on {} failed, falling back to {}: {}",
+            agent,
+            tier,
+            next,
+            e.getClass().getSimpleName());
         tier = next;
         attemptsOnTier = 0;
+        continue;
       }
+
+      String model = result.resolvedModel() == null ? config.model() : result.resolvedModel();
+      BigDecimal cost = CostCalculator.cost(config.price(), result.usage());
+      usage.record(
+          new UsageEntry(clock.instant(), agent, tier, model, result.usage(), cost, runId));
+      if (result.text() == null
+          || result.text().isBlank()
+          || (options.jsonOutput() && !isObject(result.text()))) {
+        throw new LlmCallFailedException(
+            agent, tier, new IllegalStateException("Invalid model output"));
+      }
+      return new LlmResult(result.text(), tier, model, result.usage(), cost, runId);
+    }
+  }
+
+  private static boolean isObject(String text) {
+    try {
+      return JSON.readTree(text).isObject();
+    } catch (RuntimeException invalidOutput) {
+      return false;
     }
   }
 }
