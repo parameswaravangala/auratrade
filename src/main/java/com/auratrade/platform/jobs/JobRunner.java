@@ -121,7 +121,7 @@ public class JobRunner implements AutoCloseable {
       }
       Optional<JobWindow> window;
       try {
-        window = job.plan(runs.lastCompletedWindowEnd(job.name()));
+        window = job.plan(runs.lastCompletedWindowEnd(job.name()), trigger);
       } catch (RuntimeException e) {
         alerts.warn("{} could not work out what is due: {}", job.name(), e.getMessage());
         remember(job, trigger, Result.FAILED, at, "could not work out what is due: " + describe(e));

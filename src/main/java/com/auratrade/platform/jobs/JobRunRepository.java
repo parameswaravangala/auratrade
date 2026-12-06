@@ -83,6 +83,24 @@ public class JobRunRepository {
   }
 
   /**
+   * Locks and verifies the active lease row inside a caller's transaction. The row lock fences a
+   * replacement owner until the strategy's atomic run/evaluation commit has finished.
+   */
+  public void fence(String job, String owner, Instant now) {
+    boolean held =
+        jdbc.sql(
+                "select locked_until > :now from job_lock "
+                    + "where job_name = :job and locked_by = :owner for update")
+            .param("now", Timestamp.from(now))
+            .param("job", job)
+            .param("owner", owner)
+            .query(Boolean.class)
+            .optional()
+            .orElse(false);
+    if (!held) throw new IllegalStateException("job lease is no longer held: " + job);
+  }
+
+  /**
    * Closes runs of {@code job} still marked RUNNING as FAILED. Call only while holding the job's
    * lease: then no live process is running the job, so such rows belong to a process that stopped
    * (killed, crashed, restarted) before it could record an outcome. Returns how many were closed.
@@ -163,6 +181,31 @@ public class JobRunRepository {
             """)
         .param("job", job)
         .query(LocalDate.class)
+        .optional();
+  }
+
+  /** Most recently recorded execution, including failures that must block downstream jobs. */
+  public Optional<JobRun> latest(String job) {
+    return jdbc.sql(
+            """
+            select id, job_name, trigger_type, window_from, window_to, status, items_ok,
+                   items_failed, detail, started_at, finished_at
+            from job_run where job_name = :job order by id desc limit 1
+            """)
+        .param("job", job)
+        .query((rs, n) ->
+            new JobRun(
+                rs.getLong(1),
+                rs.getString(2),
+                Trigger.valueOf(rs.getString(3)),
+                rs.getObject(4, LocalDate.class),
+                rs.getObject(5, LocalDate.class),
+                Status.valueOf(rs.getString(6)),
+                rs.getInt(7),
+                rs.getInt(8),
+                rs.getString(9),
+                rs.getTimestamp(10).toInstant(),
+                rs.getTimestamp(11) == null ? null : rs.getTimestamp(11).toInstant()))
         .optional();
   }
 

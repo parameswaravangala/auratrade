@@ -21,6 +21,12 @@ public interface ScheduledJob {
    */
   Optional<JobWindow> plan(Optional<LocalDate> lastSucceeded);
 
+  /** Plan with the trigger context; existing jobs keep their ordinary catch-up behavior. */
+  default Optional<JobWindow> plan(
+      Optional<LocalDate> lastSucceeded, JobRunRepository.Trigger trigger) {
+    return plan(lastSucceeded);
+  }
+
   /** What the job is for, in plain language, for the jobs dashboard (ADR 0080); null if none. */
   default String purpose() {
     return null;
