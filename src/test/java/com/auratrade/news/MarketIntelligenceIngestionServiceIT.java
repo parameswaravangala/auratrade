@@ -72,6 +72,8 @@ class MarketIntelligenceIngestionServiceIT extends PostgresIntegrationTest {
     assertThat(duplicate.eventCreated()).isFalse();
     assertThat(duplicate.sourceDocumentId()).isEqualTo(first.sourceDocumentId());
     assertThat(duplicate.eventId()).isEqualTo(first.eventId());
+    assertThat(duplicate.resolutionStatus()).isEqualTo(first.resolutionStatus());
+    assertThat(duplicate.instrumentId()).isEqualTo(first.instrumentId());
   }
 
   @Test
@@ -113,5 +115,44 @@ class MarketIntelligenceIngestionServiceIT extends PostgresIntegrationTest {
     assertThat(documentStatus).isEqualTo("QUARANTINED");
     assertThat(interpretationStatus).isEqualTo("QUARANTINED");
     assertThat(result.resolutionStatus()).isEqualTo("UNRESOLVED");
+
+    var laterDelivery =
+        new MarketIntelligenceIngestionService.SourceDocument(
+            source.sourceName(),
+            source.externalId(),
+            source.canonicalUrl(),
+            source.title(),
+            source.sourceSeenAt(),
+            source.sourceSeenAt().plusSeconds(60),
+            source.sourceSeenAt(),
+            source.licenceName(),
+            source.licenceUrl(),
+            source.rawPayloadJson(),
+            source.normalizedText());
+    var anotherSubject =
+        new MarketIntelligenceIngestionService.EventInput(
+            event.eventType(), event.materiality(), "Another Unknown Issuer", "{}", null);
+
+    MarketIntelligenceSourceAdapter<MarketIntelligenceIngestionService.SourceDocument> adapter =
+        document -> new MarketIntelligenceSourceAdapter.DeliveryV1(document, anotherSubject);
+    var replay = ingestion.ingest(adapter.normalize(laterDelivery));
+    var stored =
+        jdbc.sql(
+                """
+                select published_at, source_available_at, interpretation_status
+                from market_intelligence_event where id = :id
+                """)
+            .param("id", replay.eventId())
+            .query((rs, rowNum) -> {
+              assertThat(rs.getTimestamp("published_at")).isNull();
+              assertThat(rs.getTimestamp("source_available_at")).isNull();
+              return rs.getString("interpretation_status");
+            })
+            .single();
+
+    assertThat(replay.sourceDocumentId()).isEqualTo(result.sourceDocumentId());
+    assertThat(replay.sourceDocumentCreated()).isFalse();
+    assertThat(replay.eventCreated()).isTrue();
+    assertThat(stored).isEqualTo("QUARANTINED");
   }
 }
