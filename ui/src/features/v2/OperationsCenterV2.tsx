@@ -2,9 +2,12 @@ import { useRef, useState } from "react";
 import {
   useIntelligenceLatency,
   useIntelligencePublication,
+  useOperatorReviewQueue,
   useOperationsOverview,
   useOpsExplain,
   useRunJobNow,
+  type OperatorReviewDecision,
+  type OperatorReviewDraft,
 } from "@/api/queries";
 import type { OperationsOverview, OpsLevel } from "@/api/schemas";
 import { duration, fmt, istWhen, relative } from "./jobs-format";
@@ -363,6 +366,131 @@ function IntelligencePublicationPanel() {
   );
 }
 
+function SpecialistReviewPanel() {
+  const { queue, action, reprocess } = useOperatorReviewQueue();
+  const decisionLabel = { APPROVED: "Approved", REJECTED: "Rejected", RETURNED: "Returned" };
+  return (
+    <Panel title="Specialist review queue" className="oc-span-12">
+      {queue.isPending && <p>Loading specialist drafts…</p>}
+      {queue.isError && <p role="alert">The specialist review queue is unavailable.</p>}
+      {queue.data?.drafts.length === 0 && <p>No specialist drafts to review.</p>}
+      {action.isError && <p role="alert">Could not save the review action. Refresh and retry.</p>}
+      {reprocess.isError && (
+        <p role="alert">Could not reprocess the draft. Check whether specialist shadow review is enabled.</p>
+      )}
+      {queue.data?.drafts.map((draft) => (
+        <details key={draft.draftVersion}>
+          <summary>
+            {draft.source} · {draft.decision ? decisionLabel[draft.decision] : "Review required"}
+            {" · "}
+            {draft.reviewer ?? "Unassigned"}
+            {draft.completedAt && ` · ${relative(draft.completedAt)}`}
+          </summary>
+          <p>{draft.summary}</p>
+          <dl>
+            <dt>Flag</dt>
+            <dd>{draft.flag ?? "Specialist validation pending"}</dd>
+            <dt>Source evidence</dt>
+            <dd>
+              <a href={draft.sourceUrl} target="_blank" rel="noreferrer">
+                [E1] {draft.source}
+              </a>
+            </dd>
+            <dt>Published by source</dt>
+            <dd>{draft.publishedAt ? istWhen(draft.publishedAt) : "Unknown"}</dd>
+            <dt>Source availability</dt>
+            <dd>{draft.availableAt ? istWhen(draft.availableAt) : "Unknown"}</dd>
+            <dt>Event trace</dt>
+            <dd>{draft.traceId}</dd>
+            {draft.decision && (
+              <>
+                <dt>Decision reason</dt>
+                <dd>{draft.decisionReason}</dd>
+                <dt>Decision time</dt>
+                <dd>{draft.decidedAt ? istWhen(draft.decidedAt) : "Unknown"}</dd>
+              </>
+            )}
+          </dl>
+          {!draft.reviewer && (
+            <button
+              type="button"
+              disabled={action.isPending}
+              onClick={() => {
+                action.mutate({ draft });
+              }}
+            >
+              Claim draft
+            </button>
+          )}
+          {draft.reviewer === queue.data.viewer && !draft.decision && (
+            <ReviewDecisionForm draft={draft} pending={action.isPending} save={action.mutate} />
+          )}
+          {draft.decision === "RETURNED" && draft.canReturn && (
+            <button
+              type="button"
+              disabled={reprocess.isPending}
+              onClick={() => {
+                reprocess.mutate(draft.traceId);
+              }}
+            >
+              Reprocess draft
+            </button>
+          )}
+        </details>
+      ))}
+    </Panel>
+  );
+}
+
+function ReviewDecisionForm({
+  draft,
+  pending,
+  save,
+}: {
+  draft: OperatorReviewDraft;
+  pending: boolean;
+  save: (review: { draft: OperatorReviewDraft; decision: OperatorReviewDecision; reason: string }) => void;
+}) {
+  const [decision, setDecision] = useState<OperatorReviewDecision>("APPROVED");
+  const [reason, setReason] = useState("");
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        save({ draft, decision, reason });
+      }}
+    >
+      <label>
+        Decision{" "}
+        <select
+          value={decision}
+          onChange={(event) => {
+            setDecision(event.target.value as OperatorReviewDecision);
+          }}
+        >
+          <option value="APPROVED">Approve for validation</option>
+          <option value="REJECTED">Reject</option>
+          {draft.canReturn && <option value="RETURNED">Return for reprocessing</option>}
+        </select>
+      </label>
+      <label>
+        Reason{" "}
+        <textarea
+          required
+          maxLength={1000}
+          value={reason}
+          onChange={(event) => {
+            setReason(event.target.value);
+          }}
+        />
+      </label>
+      <button type="submit" disabled={pending || !reason.trim()}>
+        Record decision
+      </button>
+    </form>
+  );
+}
+
 export function OperationsCenterV2() {
   const q = useOperationsOverview();
   const [selected, setSelected] = useState<string | null>(null);
@@ -403,6 +531,7 @@ export function OperationsCenterV2() {
           <Kpis o={o} />
           <IntelligenceLatencyPanel />
           <IntelligencePublicationPanel />
+          <SpecialistReviewPanel />
 
           <Panel
             title="Nightly pipeline"

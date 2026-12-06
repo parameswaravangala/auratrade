@@ -1216,6 +1216,75 @@ export function useIntelligenceLatency() {
 }
 
 const publicationPath = "/api/v1/operations/intelligence/publication";
+const operatorReviewPath = "/api/v1/operations/intelligence/operator-reviews";
+const operatorReviewDecision = z.enum(["APPROVED", "REJECTED", "RETURNED"]);
+const operatorReviewDraft = z.object({
+  traceId: z.string(),
+  draftVersion: z.string(),
+  reviewer: z.string().nullable(),
+  decision: operatorReviewDecision.nullable(),
+  decisionReason: z.string().nullable(),
+  completedAt: z.string().nullable(),
+  decidedAt: z.string().nullable(),
+  canReturn: z.boolean(),
+  flag: z.string().nullable(),
+  summary: z.string().nullable(),
+  source: z.string(),
+  sourceUrl: z.url({ protocol: /^https?$/ }),
+  publishedAt: z.string().nullable(),
+  availableAt: z.string().nullable(),
+});
+export type OperatorReviewDraft = z.infer<typeof operatorReviewDraft>;
+export type OperatorReviewDecision = z.infer<typeof operatorReviewDecision>;
+const operatorReviewKey = ["operations", "specialist-review"] as const;
+
+export function useOperatorReviewQueue() {
+  const client = useQueryClient();
+  const queue = useQuery({
+    queryKey: operatorReviewKey,
+    queryFn: ({ signal }) =>
+      getJson(
+        operatorReviewPath,
+        z.object({
+          viewer: z.string(),
+          drafts: z.array(operatorReviewDraft),
+        }),
+        { signal },
+      ),
+    refetchInterval: 30_000,
+  });
+  const action = useMutation({
+    mutationFn: ({
+      draft,
+      decision,
+      reason,
+    }: {
+      draft: OperatorReviewDraft;
+      decision?: OperatorReviewDecision;
+      reason?: string;
+    }) =>
+      getJson(
+        `${operatorReviewPath}/${encodeURIComponent(draft.traceId)}/${decision ? "decision" : "claim"}`,
+        operatorReviewDraft,
+        {
+          method: "POST",
+          contentType: "application/json",
+          body: JSON.stringify({ draftVersion: draft.draftVersion, decision, reason }),
+        },
+      ),
+    onSettled: () => client.invalidateQueries({ queryKey: operatorReviewKey }),
+  });
+  const reprocess = useMutation({
+    mutationFn: (traceId: string) =>
+      getJson(
+        `/api/v1/operations/intelligence/assessments/${encodeURIComponent(traceId)}/shadow`,
+        z.object({ state: z.string() }),
+        { method: "POST" },
+      ),
+    onSettled: () => client.invalidateQueries({ queryKey: operatorReviewKey }),
+  });
+  return { queue, action, reprocess };
+}
 const publicationMode = z.object({ mode: z.enum(["STRICT", "PROVISIONAL"]) });
 const publicationPreviews = z.array(
   z.object({

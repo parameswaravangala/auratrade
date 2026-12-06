@@ -1,6 +1,7 @@
 package com.auratrade.news;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.times;
@@ -35,6 +36,7 @@ class MarketIntelligenceShadowReviewIT extends PostgresIntegrationTest {
   @Autowired MarketIntelligenceIngestionService ingestion;
   @Autowired MarketIntelligenceAssessmentService assessments;
   @Autowired MarketIntelligenceShadowReview reviews;
+  @Autowired SpecialistOperatorReview operators;
   @Autowired JdbcClient jdbc;
   @MockitoBean LlmGateway gateway;
 
@@ -50,6 +52,79 @@ class MarketIntelligenceShadowReviewIT extends PostgresIntegrationTest {
     assertThat(result.finishedAt()).isNotNull();
     assertThat(reviews.review(input.traceId())).isEqualTo(result);
     verify(gateway, times(1)).call(any(), anyString(), anyString(), any(CallOptions.class));
+    assertThat(interpretation(input.eventId())).isEqualTo("NOT_REQUESTED");
+  }
+
+  @Test
+  void claimAndDecisionAreVersionedIdempotentAndRemainPrivate() {
+    var input = persist();
+    when(gateway.call(any(), anyString(), anyString(), any(CallOptions.class)))
+        .thenReturn(answer("{\"summary\":\"A synthetic policy release was observed [E1].\"}"));
+    assertThat(reviews.review(input.traceId()).state()).isEqualTo(State.REVIEW_REQUIRED);
+    var draft =
+        operators.queue().stream()
+            .filter(item -> item.traceId().equals(input.traceId()))
+            .findFirst()
+            .orElseThrow();
+    assertThat(draft.reviewer()).isNull();
+    assertThatThrownBy(() -> operators.claim(input.traceId(), UUID.randomUUID(), "reviewer"))
+        .isInstanceOf(IllegalStateException.class);
+
+    var claimed = operators.claim(input.traceId(), draft.draftVersion(), "reviewer");
+    assertThat(operators.claim(input.traceId(), draft.draftVersion(), "reviewer"))
+        .isEqualTo(claimed);
+    var approval = SpecialistOperatorReview.Decision.APPROVED;
+    assertThatThrownBy(() ->
+            operators.decide(
+                input.traceId(), draft.draftVersion(), "different", approval, "Checked"))
+        .isInstanceOf(IllegalStateException.class);
+    var decision =
+        operators.decide(input.traceId(), draft.draftVersion(), "reviewer", approval, "Checked");
+    assertThat(decision.decision()).isEqualTo(approval);
+    assertThat(
+            operators.decide(
+                input.traceId(), draft.draftVersion(), "reviewer", approval, "Checked"))
+        .isEqualTo(decision);
+    assertThat(interpretation(input.eventId())).isEqualTo("NOT_REQUESTED");
+    assertThat(
+            jdbc.sql("select count(*) from audit_event where target_id = :trace")
+                .param("trace", input.traceId().toString())
+                .query(Long.class)
+                .single())
+        .isEqualTo(2);
+  }
+
+  @Test
+  void returnedDraftCanBeReprocessedOnceWithASeparateReviewVersion() {
+    var input = persist();
+    when(gateway.call(any(), anyString(), anyString(), any(CallOptions.class)))
+        .thenReturn(answer("{\"summary\":\"A synthetic policy release was observed [E1].\"}"));
+    reviews.review(input.traceId());
+    var original =
+        operators.queue().stream()
+            .filter(draft -> draft.traceId().equals(input.traceId()))
+            .findFirst()
+            .orElseThrow();
+    operators.claim(input.traceId(), original.draftVersion(), "reviewer");
+    operators.decide(
+        input.traceId(),
+        original.draftVersion(),
+        "reviewer",
+        SpecialistOperatorReview.Decision.RETURNED,
+        "Recheck source");
+
+    assertThat(reviews.review(input.traceId()).state()).isEqualTo(State.REVIEW_REQUIRED);
+    var revised =
+        operators.queue().stream()
+            .filter(draft -> draft.traceId().equals(input.traceId()))
+            .findFirst()
+            .orElseThrow();
+    assertThat(revised.draftVersion()).isNotEqualTo(original.draftVersion());
+    assertThat(revised.reviewer()).isNull();
+    assertThat(revised.canReturn()).isFalse();
+    assertThatThrownBy(() -> operators.claim(input.traceId(), original.draftVersion(), "reviewer"))
+        .isInstanceOf(IllegalStateException.class);
+    verify(gateway, times(2)).call(any(), anyString(), anyString(), any(CallOptions.class));
     assertThat(interpretation(input.eventId())).isEqualTo("NOT_REQUESTED");
   }
 
