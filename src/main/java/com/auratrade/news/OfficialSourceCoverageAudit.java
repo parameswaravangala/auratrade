@@ -6,8 +6,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.stream.Collectors;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
@@ -36,6 +39,15 @@ public class OfficialSourceCoverageAudit {
   public record Observation(
       Reference reference, Instant firstSeenAt, Outcome outcome, Long delayMs) {}
 
+  public record SourceCoverage(
+      String source,
+      int references,
+      long detected,
+      Map<Outcome, Long> outcomes,
+      int measuredDelays,
+      Long p50DelayMs,
+      Long p95DelayMs) {}
+
   private record Identity(String source, String externalId) {}
 
   private final JdbcClient jdbc;
@@ -63,6 +75,36 @@ public class OfficialSourceCoverageAudit {
     }
     Instant asOf = clock.instant();
     return references.stream().map(reference -> observe(reference, allowedDelay, asOf)).toList();
+  }
+
+  public List<SourceCoverage> summarize(List<Reference> references, Duration allowedDelay) {
+    return audit(references, allowedDelay).stream()
+        .collect(
+            Collectors.groupingBy(
+                row -> row.reference().source(), TreeMap::new, Collectors.toList()))
+        .entrySet()
+        .stream()
+        .map(entry -> summarizeSource(entry.getKey(), entry.getValue()))
+        .toList();
+  }
+
+  static SourceCoverage summarizeSource(String source, List<Observation> rows) {
+    var outcomes =
+        rows.stream().collect(Collectors.groupingBy(Observation::outcome, Collectors.counting()));
+    var delays = rows.stream().map(Observation::delayMs).filter(Objects::nonNull).sorted().toList();
+    long detected = rows.stream().filter(row -> row.firstSeenAt() != null).count();
+    return new SourceCoverage(
+        source,
+        rows.size(),
+        detected,
+        Map.copyOf(outcomes),
+        delays.size(),
+        nearestRank(delays, 50),
+        nearestRank(delays, 95));
+  }
+
+  private static Long nearestRank(List<Long> ordered, int percentile) {
+    return ordered.isEmpty() ? null : ordered.get((ordered.size() * percentile + 99) / 100 - 1);
   }
 
   private Observation observe(Reference reference, Duration allowedDelay, Instant asOf) {

@@ -51,6 +51,13 @@ class IntelligenceReactionController {
     return coverage.audit(request.references(), Duration.ofSeconds(request.allowedDelaySeconds()));
   }
 
+  @PostMapping(path = "/coverage/summary", consumes = MediaType.APPLICATION_JSON_VALUE)
+  List<OfficialSourceCoverageAudit.SourceCoverage> summarize(
+      @Valid @RequestBody CoverageRequest request) {
+    return coverage.summarize(
+        request.references(), Duration.ofSeconds(request.allowedDelaySeconds()));
+  }
+
   @PostMapping(path = "/reaction/benchmark", consumes = MediaType.APPLICATION_JSON_VALUE)
   MarketReactionBenchmark.Result benchmark(@Valid @RequestBody ReactionRequest request) {
     return MarketReactionBenchmark.evaluate(
