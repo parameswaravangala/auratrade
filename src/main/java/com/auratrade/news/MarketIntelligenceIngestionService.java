@@ -9,11 +9,13 @@ import java.security.NoSuchAlgorithmException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -74,16 +76,20 @@ public class MarketIntelligenceIngestionService {
       Long instrumentId,
       boolean sourceDocumentCreated,
       boolean eventCreated,
-      String contentHash) {}
+      String contentHash,
+      UUID traceId) {}
 
-  private record StoredEvent(long id, String resolutionStatus, Long instrumentId) {}
+  private record StoredEvent(long id, String resolutionStatus, Long instrumentId, UUID traceId) {}
 
   private final JdbcClient jdbc;
   private final SymbolResolverService resolver;
+  private final Clock clock;
 
-  public MarketIntelligenceIngestionService(JdbcClient jdbc, SymbolResolverService resolver) {
+  public MarketIntelligenceIngestionService(
+      JdbcClient jdbc, SymbolResolverService resolver, Clock clock) {
     this.jdbc = jdbc;
     this.resolver = resolver;
+    this.clock = clock;
   }
 
   @Transactional
@@ -94,6 +100,7 @@ public class MarketIntelligenceIngestionService {
 
   @Transactional
   public IngestResult ingest(SourceDocument source, EventInput event) {
+    Instant ingestionStartedAt = clock.instant();
     validate(source, event);
     String hash = sha256(source.rawPayloadJson());
     var inserted =
@@ -149,7 +156,8 @@ public class MarketIntelligenceIngestionService {
           stored.instrumentId(),
           sourceCreated,
           false,
-          hash);
+          hash,
+          stored.traceId());
     }
 
     Resolution resolution = resolver.resolve(subject);
@@ -183,15 +191,16 @@ public class MarketIntelligenceIngestionService {
                 insert into market_intelligence_event
                   (source_document_id, event_type, materiality, subject_name, resolution_status,
                    instrument_id, resolution_evidence, facts, event_at, published_at, source_available_at,
-                   interpretation_status)
+                   interpretation_status, ingestion_started_at, ingestion_recorded_at)
                 select id, :eventType, :materiality, :subject, :resolution, :instrument,
                        jsonb_build_object('outcome',:outcome,'detail',:detail),
                        cast(:facts as jsonb), :eventAt, published_at, source_available_at,
-                       case when source_available_at is null then 'QUARANTINED' else 'NOT_REQUESTED' end
+                       case when source_available_at is null then 'QUARANTINED' else 'NOT_REQUESTED' end,
+                       :ingestionStarted, clock_timestamp()
                 from market_intelligence_source_document
                 where id = :sourceId
                 on conflict (source_document_id, subject_name) do nothing
-                returning id, resolution_status, instrument_id
+                returning id, resolution_status, instrument_id, trace_id
                 """)
             .param("sourceId", sourceId)
             .param("eventType", event.eventType().name())
@@ -205,6 +214,7 @@ public class MarketIntelligenceIngestionService {
                 "facts",
                 event.factsJson() == null || event.factsJson().isBlank() ? "{}" : event.factsJson())
             .param("eventAt", timestamp(event.eventAt()))
+            .param("ingestionStarted", Timestamp.from(ingestionStartedAt))
             .query((rs, rowNum) -> storedEvent(rs))
             .optional();
     StoredEvent stored = eventInserted.orElseGet(() -> findEvent(sourceId, subject).orElseThrow());
@@ -215,13 +225,14 @@ public class MarketIntelligenceIngestionService {
         stored.instrumentId(),
         sourceCreated,
         eventInserted.isPresent(),
-        hash);
+        hash,
+        stored.traceId());
   }
 
   private Optional<StoredEvent> findEvent(long sourceId, String subject) {
     return jdbc.sql(
             """
-            select id, resolution_status, instrument_id
+            select id, resolution_status, instrument_id, trace_id
             from market_intelligence_event
             where source_document_id = :sourceId and subject_name = :subject
             """)
@@ -235,7 +246,8 @@ public class MarketIntelligenceIngestionService {
     return new StoredEvent(
         rs.getLong("id"),
         rs.getString("resolution_status"),
-        rs.getObject("instrument_id", Long.class));
+        rs.getObject("instrument_id", Long.class),
+        rs.getObject("trace_id", UUID.class));
   }
 
   private static void validate(SourceDocument source, EventInput event) {

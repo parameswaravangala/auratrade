@@ -1945,3 +1945,18 @@ export const ScreenRadarComparison = z.object({
   radarTop: z.array(ScreenRadarRadarPick),
 });
 export type ScreenRadarComparison = z.infer<typeof ScreenRadarComparison>;
+
+/** Recent event-latency samples and data gaps from the Market Intelligence trace service. */
+export const IntelligenceLatency = z.array(
+  z.object({
+    source: z.string(),
+    eventType: z.string(),
+    stage: z.string(),
+    samples: z.number(),
+    missing: z.number(),
+    invalid: z.number(),
+    p50Ms: z.number().nullable(),
+    p95Ms: z.number().nullable(),
+    p99Ms: z.number().nullable(),
+  }),
+);
