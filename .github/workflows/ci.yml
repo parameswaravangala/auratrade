@@ -62,6 +62,16 @@ jobs:
           cache-dependency-path: ui/package-lock.json
       - name: Install
         run: npm ci
+      - name: Audit production npm dependencies
+        run: npm audit --omit=dev --audit-level=high
+      - name: Generate frontend SBOM
+        run: npm sbom --omit=dev --sbom-format=cyclonedx > "$RUNNER_TEMP/frontend-sbom.cdx.json"
+      - name: Upload frontend SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-sbom
+          path: ${{ runner.temp }}/frontend-sbom.cdx.json
+          if-no-files-found: error
       - name: Format, lint, type-check, test, build
         run: npm run check
       # Prettier --check only names files. On failure, print the exact patch so the fix can be
@@ -84,6 +94,28 @@ jobs:
           persist-credentials: false
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
 
+  static-security-analysis:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Semgrep
+        run: |
+          python3 -m venv "$RUNNER_TEMP/auratrade-semgrep"
+          "$RUNNER_TEMP/auratrade-semgrep/bin/pip" --disable-pip-version-check install semgrep==1.188.0
+      - name: Scan application source
+        run: |
+          "$RUNNER_TEMP/auratrade-semgrep/bin/semgrep" scan --config p/default \
+            --metrics off --severity ERROR --error --json --output "$RUNNER_TEMP/semgrep.json" \
+            src/main/java ui/src
+      - name: Upload Semgrep findings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: semgrep-findings
+          path: ${{ runner.temp }}/semgrep.json
+
   docker-build:
     runs-on: ubuntu-latest
     steps:
@@ -92,5 +124,30 @@ jobs:
           persist-credentials: false
       - name: Build image (no push)
         run: docker build -t auratrade:ci .
+      - name: Export container SBOM
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: auratrade:ci
+          format: cyclonedx
+          output: container-sbom.cdx.json
+      - name: Scan the built image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: auratrade:ci
+          skip-setup-trivy: true
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          format: json
+          output: trivy-image.json
+      - name: Upload container security evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: container-security-evidence
+          path: |
+            container-sbom.cdx.json
+            trivy-image.json
 
-# Actions are pinned to full commit SHAs (tag in the comment). TODO (hardening): add image scan (Trivy), SBOM, and deploy-to-paper job with manual approval.
+# Actions are pinned to full commit SHAs. Deployment approval is tracked separately.
