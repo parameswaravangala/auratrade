@@ -95,6 +95,40 @@ class MarketIntelligenceShadowReviewIT extends PostgresIntegrationTest {
   }
 
   @Test
+  void returnedDraftCanBeReprocessedOnceWithASeparateReviewVersion() {
+    var input = persist();
+    when(gateway.call(any(), anyString(), anyString(), any(CallOptions.class)))
+        .thenReturn(answer("{\"summary\":\"A synthetic policy release was observed [E1].\"}"));
+    reviews.review(input.traceId());
+    var original =
+        operators.queue().stream()
+            .filter(draft -> draft.traceId().equals(input.traceId()))
+            .findFirst()
+            .orElseThrow();
+    operators.claim(input.traceId(), original.draftVersion(), "reviewer");
+    operators.decide(
+        input.traceId(),
+        original.draftVersion(),
+        "reviewer",
+        SpecialistOperatorReview.Decision.RETURNED,
+        "Recheck source");
+
+    assertThat(reviews.review(input.traceId()).state()).isEqualTo(State.REVIEW_REQUIRED);
+    var revised =
+        operators.queue().stream()
+            .filter(draft -> draft.traceId().equals(input.traceId()))
+            .findFirst()
+            .orElseThrow();
+    assertThat(revised.draftVersion()).isNotEqualTo(original.draftVersion());
+    assertThat(revised.reviewer()).isNull();
+    assertThat(revised.canReturn()).isFalse();
+    assertThatThrownBy(() -> operators.claim(input.traceId(), original.draftVersion(), "reviewer"))
+        .isInstanceOf(IllegalStateException.class);
+    verify(gateway, times(2)).call(any(), anyString(), anyString(), any(CallOptions.class));
+    assertThat(interpretation(input.eventId())).isEqualTo("NOT_REQUESTED");
+  }
+
+  @Test
   void quarantinesUnsupportedCitationsAndDoesNotPublishThem() {
     var input = persist();
     when(gateway.call(any(), anyString(), anyString(), any(CallOptions.class)))

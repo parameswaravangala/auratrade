@@ -110,6 +110,47 @@ function backend(data: OperationsOverview = OVERVIEW) {
 }
 
 describe("Operations Center", () => {
+  it("claims a specialist draft and records an operator decision", async () => {
+    backend();
+    const traceId = "b2df5954-30e5-4748-ac79-b5f80276ad01";
+    const draftVersion = "b2df5954-30e5-4748-ac79-b5f80276ad02";
+    const path = "*/api/v1/operations/intelligence/operator-reviews";
+    let draft = {
+      traceId,
+      draftVersion,
+      reviewer: null as string | null,
+      decision: null as string | null,
+      decisionReason: null as string | null,
+      completedAt: null,
+      decidedAt: null,
+      canReturn: true,
+      flag: "SEMANTIC_VALIDATION_REQUIRED",
+      summary: "A synthetic release [E1].",
+      source: "Fixture source",
+      sourceUrl: "https://example.test/evidence",
+      publishedAt: null,
+      availableAt: null,
+    };
+    server.use(
+      http.get(path, () => HttpResponse.json({ viewer: "operator", drafts: [draft] })),
+      http.post(`${path}/${traceId}/claim`, () => {
+        draft = { ...draft, reviewer: "operator" };
+        return HttpResponse.json(draft);
+      }),
+      http.post(`${path}/${traceId}/decision`, async ({ request }) => {
+        const body = (await request.json()) as { decision: string; reason: string };
+        draft = { ...draft, decision: body.decision, decisionReason: body.reason };
+        return HttpResponse.json(draft);
+      }),
+    );
+    renderApp("/v2/operations");
+    const user = userEvent.setup();
+    await user.click(await screen.findByText(/Fixture source · Review required/));
+    await user.click(screen.getByRole("button", { name: "Claim draft" }));
+    await user.type(await screen.findByRole("textbox", { name: "Reason" }), "Evidence checked");
+    await user.click(screen.getByRole("button", { name: "Record decision" }));
+    expect(await screen.findByText("Evidence checked")).toBeVisible();
+  });
   it("labels provisional previews and hides them again when strict mode is restored", async () => {
     backend();
     let mode = "STRICT";

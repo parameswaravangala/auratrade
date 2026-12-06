@@ -28,6 +28,7 @@ public class SpecialistOperatorReview {
       String decisionReason,
       OffsetDateTime completedAt,
       OffsetDateTime decidedAt,
+      boolean canReturn,
       String flag,
       String summary,
       String source,
@@ -38,7 +39,7 @@ public class SpecialistOperatorReview {
   private static final String DRAFTS =
       """
       select r.event_id, e.trace_id, r.lease_token, o.reviewer, o.decision, o.reason decision_reason,
-             r.finished_at, o.decided_at, r.reason, r.summary, s.source_name, s.canonical_url,
+             r.finished_at, o.decided_at, r.attempts, r.reason, r.summary, s.source_name, s.canonical_url,
              e.published_at, e.source_available_at
       from market_intelligence_shadow_review r
       join market_intelligence_event e on e.id = r.event_id
@@ -107,6 +108,9 @@ public class SpecialistOperatorReview {
       }
       throw new IllegalStateException("This draft already has a decision");
     }
+    if (decision == Decision.RETURNED && !current.canReturn()) {
+      throw new IllegalStateException("This event has no reprocessing attempt remaining");
+    }
     jdbc.sql(
             """
             update specialist_operator_review
@@ -164,6 +168,7 @@ public class SpecialistOperatorReview {
               rs.getString("decision_reason"),
               rs.getObject("finished_at", OffsetDateTime.class),
               rs.getObject("decided_at", OffsetDateTime.class),
+              rs.getInt("attempts") < 2,
               rs.getString("reason"),
               rs.getString("summary"),
               rs.getString("source_name"),

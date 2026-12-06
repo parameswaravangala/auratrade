@@ -1226,6 +1226,7 @@ const operatorReviewDraft = z.object({
   decisionReason: z.string().nullable(),
   completedAt: z.string().nullable(),
   decidedAt: z.string().nullable(),
+  canReturn: z.boolean(),
   flag: z.string().nullable(),
   summary: z.string().nullable(),
   source: z.string(),
@@ -1273,7 +1274,16 @@ export function useOperatorReviewQueue() {
       ),
     onSettled: () => client.invalidateQueries({ queryKey: operatorReviewKey }),
   });
-  return { queue, action };
+  const reprocess = useMutation({
+    mutationFn: (traceId: string) =>
+      getJson(
+        `/api/v1/operations/intelligence/assessments/${encodeURIComponent(traceId)}/shadow`,
+        z.object({ state: z.string() }),
+        { method: "POST" },
+      ),
+    onSettled: () => client.invalidateQueries({ queryKey: operatorReviewKey }),
+  });
+  return { queue, action, reprocess };
 }
 const publicationMode = z.object({ mode: z.enum(["STRICT", "PROVISIONAL"]) });
 const publicationPreviews = z.array(

@@ -367,7 +367,7 @@ function IntelligencePublicationPanel() {
 }
 
 function SpecialistReviewPanel() {
-  const { queue, action } = useOperatorReviewQueue();
+  const { queue, action, reprocess } = useOperatorReviewQueue();
   const decisionLabel = { APPROVED: "Approved", REJECTED: "Rejected", RETURNED: "Returned" };
   return (
     <Panel title="Specialist review queue" className="oc-span-12">
@@ -375,6 +375,9 @@ function SpecialistReviewPanel() {
       {queue.isError && <p role="alert">The specialist review queue is unavailable.</p>}
       {queue.data?.drafts.length === 0 && <p>No specialist drafts to review.</p>}
       {action.isError && <p role="alert">Could not save the review action. Refresh and retry.</p>}
+      {reprocess.isError && (
+        <p role="alert">Could not reprocess the draft. Check whether specialist shadow review is enabled.</p>
+      )}
       {queue.data?.drafts.map((draft) => (
         <details key={draft.draftVersion}>
           <summary>
@@ -419,8 +422,19 @@ function SpecialistReviewPanel() {
               Claim draft
             </button>
           )}
-          {draft.reviewer === queue.data?.viewer && !draft.decision && (
+          {draft.reviewer === queue.data.viewer && !draft.decision && (
             <ReviewDecisionForm draft={draft} pending={action.isPending} save={action.mutate} />
+          )}
+          {draft.decision === "RETURNED" && draft.canReturn && (
+            <button
+              type="button"
+              disabled={reprocess.isPending}
+              onClick={() => {
+                reprocess.mutate(draft.traceId);
+              }}
+            >
+              Reprocess draft
+            </button>
           )}
         </details>
       ))}
@@ -456,7 +470,7 @@ function ReviewDecisionForm({
         >
           <option value="APPROVED">Approve for validation</option>
           <option value="REJECTED">Reject</option>
-          <option value="RETURNED">Return for reprocessing</option>
+          {draft.canReturn && <option value="RETURNED">Return for reprocessing</option>}
         </select>
       </label>
       <label>

@@ -100,11 +100,18 @@ public class MarketIntelligenceShadowReview {
                 on conflict (event_id) do update
                    set lease_token = excluded.lease_token, attempts = market_intelligence_shadow_review.attempts + 1,
                        state = 'RUNNING', started_at = excluded.started_at, lease_until = excluded.lease_until,
-                       finished_at = null, reason = null
+                       finished_at = null, reason = null, summary = null, model = null, model_run_id = null
                  where market_intelligence_shadow_review.attempts < 2
                    and (market_intelligence_shadow_review.state = 'RETRYABLE'
                      or (market_intelligence_shadow_review.state = 'RUNNING'
-                         and market_intelligence_shadow_review.lease_until < :now))
+                         and market_intelligence_shadow_review.lease_until < :now)
+                     or (market_intelligence_shadow_review.state = 'REVIEW_REQUIRED'
+                         and exists (
+                           select 1 from specialist_operator_review o
+                           where o.event_id = market_intelligence_shadow_review.event_id
+                             and o.draft_version = market_intelligence_shadow_review.lease_token
+                             and o.decision = 'RETURNED'
+                         )))
                 """)
             .param("eventId", input.eventId())
             .param("lease", lease)
