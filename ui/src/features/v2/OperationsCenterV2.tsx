@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { useOperationsOverview, useOpsExplain, useRunJobNow } from "@/api/queries";
+import { useIntelligenceLatency, useOperationsOverview, useOpsExplain, useRunJobNow } from "@/api/queries";
 import type { OperationsOverview, OpsLevel } from "@/api/schemas";
 import { duration, fmt, istWhen, relative } from "./jobs-format";
 import { AnswerView, OpsCopilotPanel } from "./OpsCopilotPanel";
@@ -240,6 +240,61 @@ function resourceValue(r: Resource): string {
 
 const ALERT_FILTERS = ["ALL", "FAIL", "WARN", "INFO"] as const;
 
+const LATENCY_STAGE: Record<string, string> = {
+  PUBLICATION_TO_DETECTION: "Publication to detection",
+  AVAILABILITY_TO_DETECTION: "Availability to detection",
+  DETECTION_TO_RECORDED: "Detection to evidence recorded",
+  INGESTION_TO_RECORDED: "Ingestion to evidence recorded",
+};
+
+function IntelligenceLatencyPanel() {
+  const latency = useIntelligenceLatency();
+  const rows = latency.data ?? [];
+  const lag = (value: number | null) => (value === null ? "—" : `${value.toFixed(1)} ms`);
+
+  return (
+    <Panel title="Market intelligence latency" meta="Past 24 hours" className="oc-span-12">
+      {latency.isPending && <p className="oc-muted">Loading latency observations…</p>}
+      {latency.isError && <p className="oc-text-fail">Latency observations unavailable.</p>}
+      {latency.isSuccess && rows.length === 0 && (
+        <p className="oc-muted">No market intelligence events were recorded in this window.</p>
+      )}
+      {rows.length > 0 && (
+        <table className="oc-table" aria-label="Market intelligence latency">
+          <thead>
+            <tr>
+              <th>Source</th>
+              <th>Event type</th>
+              <th>Stage</th>
+              <th>Samples</th>
+              <th>Missing</th>
+              <th>Invalid</th>
+              <th>P50</th>
+              <th>P95</th>
+              <th>P99</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={JSON.stringify([row.source, row.eventType, row.stage])}>
+                <td>{row.source}</td>
+                <td>{row.eventType.replaceAll("_", " ")}</td>
+                <td>{LATENCY_STAGE[row.stage] ?? row.stage}</td>
+                <td>{row.samples}</td>
+                <td>{row.missing}</td>
+                <td>{row.invalid}</td>
+                <td>{lag(row.p50Ms)}</td>
+                <td>{lag(row.p95Ms)}</td>
+                <td>{lag(row.p99Ms)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Panel>
+  );
+}
+
 export function OperationsCenterV2() {
   const q = useOperationsOverview();
   const [selected, setSelected] = useState<string | null>(null);
@@ -278,6 +333,7 @@ export function OperationsCenterV2() {
         <div className="oc-grid">
           <StatusBlock o={o} />
           <Kpis o={o} />
+          <IntelligenceLatencyPanel />
 
           <Panel
             title="Nightly pipeline"

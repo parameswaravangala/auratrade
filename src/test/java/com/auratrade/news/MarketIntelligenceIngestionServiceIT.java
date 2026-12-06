@@ -17,6 +17,7 @@ class MarketIntelligenceIngestionServiceIT extends PostgresIntegrationTest {
   @Autowired MarketIntelligenceIngestionService ingestion;
   @Autowired SymbolResolverService resolver;
   @Autowired JdbcClient jdbc;
+  @Autowired MarketIntelligenceTraceService traces;
 
   @Test
   void persistsSourceEvidenceDeduplicatesDeliveryAndResolvesOnlyCanonicalShares() {
@@ -74,6 +75,15 @@ class MarketIntelligenceIngestionServiceIT extends PostgresIntegrationTest {
     assertThat(duplicate.eventId()).isEqualTo(first.eventId());
     assertThat(duplicate.resolutionStatus()).isEqualTo(first.resolutionStatus());
     assertThat(duplicate.instrumentId()).isEqualTo(first.instrumentId());
+    assertThat(first.traceId()).isNotNull().isEqualTo(duplicate.traceId());
+    assertThat(traces.recentLatency())
+        .anySatisfy(row -> {
+          assertThat(row.source()).isEqualTo("test-source");
+          assertThat(row.eventType()).isEqualTo("CORPORATE_ANNOUNCEMENT");
+          assertThat(row.stage()).isEqualTo("PUBLICATION_TO_DETECTION");
+          assertThat(row.samples()).isPositive();
+          assertThat(row.p50Ms()).isEqualTo(60_000.0);
+        });
   }
 
   @Test
@@ -154,5 +164,15 @@ class MarketIntelligenceIngestionServiceIT extends PostgresIntegrationTest {
     assertThat(replay.sourceDocumentCreated()).isFalse();
     assertThat(replay.eventCreated()).isTrue();
     assertThat(stored).isEqualTo("QUARANTINED");
+    assertThat(replay.traceId()).isNotEqualTo(result.traceId());
+    assertThat(traces.recentLatency())
+        .anySatisfy(row -> {
+          assertThat(row.source()).isEqualTo("test-source");
+          assertThat(row.eventType()).isEqualTo("OTHER");
+          assertThat(row.stage()).isEqualTo("AVAILABILITY_TO_DETECTION");
+          assertThat(row.samples()).isZero();
+          assertThat(row.missing()).isPositive();
+          assertThat(row.p95Ms()).isNull();
+        });
   }
 }

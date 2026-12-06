@@ -14,6 +14,7 @@ import { z } from "zod";
 import { getJson, signIn } from "./client";
 import {
   ScreenRadarComparison,
+  IntelligenceLatency,
   AccountResetResult,
   AccountAutonomy,
   AccountStatus,
@@ -1202,5 +1203,14 @@ export function useScreenVsRadar(screen: string) {
       }),
     staleTime: 300_000,
     retry: false,
+  });
+}
+
+export function useIntelligenceLatency() {
+  return useQuery({
+    queryKey: ["operations", "intelligence-latency"],
+    queryFn: ({ signal }) =>
+      getJson("/api/v1/operations/intelligence/latency", IntelligenceLatency, { signal }),
+    refetchInterval: 30_000,
   });
 }
