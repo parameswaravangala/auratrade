@@ -1216,6 +1216,24 @@ export function useIntelligenceLatency() {
 }
 
 const publicationPath = "/api/v1/operations/intelligence/publication";
+const indiaCpi = z.object({
+  period: z.string(),
+  index: z.number(),
+  inflationPercent: z.number().nullable(),
+  observedAt: z.string(),
+  attribution: z.string(),
+  sourceUrl: z.url({ protocol: /^https$/ }),
+});
+
+export function useIndiaCpi() {
+  return useMutation({
+    mutationFn: (period: string) =>
+      getJson(
+        `/api/v1/operations/intelligence/macro/india-cpi?period=${encodeURIComponent(period)}`,
+        indiaCpi,
+      ),
+  });
+}
 const operatorReviewPath = "/api/v1/operations/intelligence/operator-reviews";
 const operatorReviewDecision = z.enum(["APPROVED", "REJECTED", "RETURNED"]);
 const operatorReviewDraft = z.object({

@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import {
   useIntelligenceLatency,
+  useIndiaCpi,
   useIntelligencePublication,
   useOperatorReviewQueue,
   useOperationsOverview,
@@ -304,6 +305,58 @@ function IntelligenceLatencyPanel() {
   );
 }
 
+function IndiaCpiPanel() {
+  const [period, setPeriod] = useState("");
+  const cpi = useIndiaCpi();
+  return (
+    <Panel title="India headline CPI" className="oc-span-12">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          cpi.mutate(period);
+        }}
+      >
+        <label>
+          Reference month{" "}
+          <input
+            type="month"
+            required
+            min="2024-01"
+            value={period}
+            onChange={(event) => {
+              setPeriod(event.target.value);
+            }}
+          />
+        </label>
+        <button type="submit" disabled={cpi.isPending || !period}>
+          {cpi.isPending ? "Loading…" : "Fetch CPI"}
+        </button>
+      </form>
+      {cpi.isError && <p role="alert">{cpi.error.message}</p>}
+      {cpi.data && (
+        <dl>
+          <dt>Period</dt>
+          <dd>{cpi.data.period}</dd>
+          <dt>CPI index (2024 = 100)</dt>
+          <dd>{cpi.data.index.toFixed(2)}</dd>
+          <dt>Annual inflation</dt>
+          <dd>
+            {cpi.data.inflationPercent === null ? "Unavailable" : `${cpi.data.inflationPercent.toFixed(2)}%`}
+          </dd>
+          <dt>Observed by AuraTrade</dt>
+          <dd>{istWhen(cpi.data.observedAt)}</dd>
+          <dt>Source</dt>
+          <dd>
+            <a href={cpi.data.sourceUrl} target="_blank" rel="noreferrer">
+              {cpi.data.attribution}
+            </a>
+          </dd>
+        </dl>
+      )}
+    </Panel>
+  );
+}
+
 function IntelligencePublicationPanel() {
   const { mode, previews, update } = useIntelligencePublication();
   const provisional = mode.data?.mode === "PROVISIONAL";
@@ -531,6 +584,7 @@ export function OperationsCenterV2() {
           <Kpis o={o} />
           <IntelligenceLatencyPanel />
           <IntelligencePublicationPanel />
+          <IndiaCpiPanel />
           <SpecialistReviewPanel />
 
           <Panel

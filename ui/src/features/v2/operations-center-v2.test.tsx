@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -110,6 +110,28 @@ function backend(data: OperationsOverview = OVERVIEW) {
 }
 
 describe("Operations Center", () => {
+  it("loads a selected CPI month with its source and observation time", async () => {
+    backend();
+    server.use(
+      http.get("*/api/v1/operations/intelligence/macro/india-cpi", ({ request }) => {
+        expect(new URL(request.url).searchParams.get("period")).toBe("2026-10");
+        return HttpResponse.json({
+          period: "2026-10",
+          index: 110.25,
+          inflationPercent: 5.4,
+          observedAt: "2026-12-01T12:00:00Z",
+          attribution: "Synthetic CPI source",
+          sourceUrl: "https://example.test/cpi",
+        });
+      }),
+    );
+    renderApp("/v2/operations");
+    const panel = await screen.findByRole("region", { name: "India headline CPI" });
+    fireEvent.change(within(panel).getByLabelText("Reference month"), { target: { value: "2026-10" } });
+    await userEvent.click(within(panel).getByRole("button", { name: "Fetch CPI" }));
+    expect(await within(panel).findByText("5.40%")).toBeVisible();
+    expect(within(panel).getByRole("link", { name: "Synthetic CPI source" })).toBeVisible();
+  });
   it("claims a specialist draft and records an operator decision", async () => {
     backend();
     const traceId = "b2df5954-30e5-4748-ac79-b5f80276ad01";
