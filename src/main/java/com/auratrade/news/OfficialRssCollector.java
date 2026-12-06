@@ -40,6 +40,11 @@ public class OfficialRssCollector {
           case RBI -> "https://www.rbi.org.in/pressreleases_rss.xml";
           case SEBI -> "https://www.sebi.gov.in/sebirss.xml";
           case PIB -> "https://www.pib.gov.in/RssMain.aspx?ModId=6&Lang=2&Regid=1&reg=48";
+          case NSE_ANNOUNCEMENTS ->
+              "https://nsearchives.nseindia.com/content/RSS/Online_announcements.xml";
+          case NSE_RESULTS -> "https://nsearchives.nseindia.com/content/RSS/Financial_Results.xml";
+          case NSE_ACTIONS -> "https://nsearchives.nseindia.com/content/RSS/Corporate_action.xml";
+          case BSE_ANNOUNCEMENTS -> "https://www.bseindia.com/data/xml/announcements.aspx";
         };
     var connection = (HttpsURLConnection) URI.create(endpoint).toURL().openConnection();
     connection.setInstanceFollowRedirects(false);

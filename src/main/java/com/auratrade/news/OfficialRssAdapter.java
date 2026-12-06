@@ -45,7 +45,27 @@ public final class OfficialRssAdapter {
         "Press Information Bureau",
         "pib.gov.in",
         "https://www.pib.gov.in/content/693_2_Privacy.aspx?lang=1&reg=3",
-        EventType.MACRO_OR_POLICY);
+        EventType.MACRO_OR_POLICY),
+    NSE_ANNOUNCEMENTS(
+        "NSE Corporate Announcements",
+        "nseindia.com",
+        "https://www.nseindia.in/static/rss-feed",
+        EventType.CORPORATE_ANNOUNCEMENT),
+    NSE_RESULTS(
+        "NSE Financial Results",
+        "nseindia.com",
+        "https://www.nseindia.in/static/rss-feed",
+        EventType.FINANCIAL_RESULTS),
+    NSE_ACTIONS(
+        "NSE Corporate Actions",
+        "nseindia.com",
+        "https://www.nseindia.in/static/rss-feed",
+        EventType.CORPORATE_ANNOUNCEMENT),
+    BSE_ANNOUNCEMENTS(
+        "BSE Corporate Announcements",
+        "bseindia.com",
+        "https://www.bseindia.com/corporates/ann.html",
+        EventType.CORPORATE_ANNOUNCEMENT);
 
     private final String name;
     private final String domain;
@@ -57,6 +77,13 @@ public final class OfficialRssAdapter {
       this.domain = domain;
       this.terms = terms;
       this.eventType = eventType;
+    }
+
+    boolean exchange() {
+      return this == NSE_ANNOUNCEMENTS
+          || this == NSE_RESULTS
+          || this == NSE_ACTIONS
+          || this == BSE_ANNOUNCEMENTS;
     }
   }
 
@@ -101,7 +128,7 @@ public final class OfficialRssAdapter {
       for (int i = 0; i < items.getLength(); i++) {
         var item = (Element) items.item(i);
         String title = childText(item, "title");
-        String link = officialLink(childText(item, "link"), publisher.domain);
+        String link = officialLink(childText(item, "link"), publisher);
         if (title.isBlank()) {
           throw new IllegalArgumentException("Official RSS item has no title");
         }
@@ -120,7 +147,7 @@ public final class OfficialRssAdapter {
         var source =
             new SourceDocument(
                 publisher.name,
-                guid.isBlank() ? link : guid,
+                externalId(publisher, guid, link, title, date),
                 link,
                 title,
                 publishedAt,
@@ -132,7 +159,11 @@ public final class OfficialRssAdapter {
                 title);
         var event =
             new EventInput(
-                publisher.eventType, Materiality.UNKNOWN, publisher.name, "{}", publishedAt);
+                publisher.eventType,
+                Materiality.UNKNOWN,
+                subject(publisher, title),
+                "{}",
+                publishedAt);
         deliveries.add(new DeliveryV1(source, event));
       }
       return List.copyOf(deliveries);
@@ -150,12 +181,43 @@ public final class OfficialRssAdapter {
     return "";
   }
 
-  private static String officialLink(String text, String domain) {
+  private static String externalId(
+      Publisher publisher, String guid, String link, String title, String date) {
+    if (!guid.isBlank()) {
+      return guid;
+    }
+    if (!publisher.exchange()) {
+      return link;
+    }
+    return java.util
+        .UUID
+        .nameUUIDFromBytes(
+            (link + "\n" + title + "\n" + date).getBytes(java.nio.charset.StandardCharsets.UTF_8))
+        .toString();
+  }
+
+  private static String subject(Publisher publisher, String title) {
+    return switch (publisher) {
+      case NSE_RESULTS -> title;
+      case NSE_ACTIONS -> title.split(" - Ex-Date:", 2)[0].strip();
+      default -> publisher.name;
+    };
+  }
+
+  private static String officialLink(String text, Publisher publisher) {
     URI link = URI.create(text);
     String host = link.getHost();
+    String domain = publisher.domain;
+    boolean nseArchive =
+        "nseindia.com".equals(domain)
+            && ("nsearchives.nseindia.com".equalsIgnoreCase(host)
+                || "archives.nseindia.com".equalsIgnoreCase(host)
+                || "www.nseindia.in".equalsIgnoreCase(host));
     if ((!"https".equalsIgnoreCase(link.getScheme()) && !"http".equalsIgnoreCase(link.getScheme()))
         || host == null
-        || !(domain.equalsIgnoreCase(host) || ("www." + domain).equalsIgnoreCase(host))
+        || !(nseArchive
+            || domain.equalsIgnoreCase(host)
+            || ("www." + domain).equalsIgnoreCase(host))
         || link.getUserInfo() != null) {
       throw new IllegalArgumentException("RSS item link is outside the official publisher domain");
     }

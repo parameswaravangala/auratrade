@@ -20,6 +20,9 @@ class OfficialRssAdapterTest {
             case RBI -> "rbi.org.in";
             case SEBI -> "www.sebi.gov.in";
             case PIB -> "pib.gov.in";
+            case NSE_ANNOUNCEMENTS -> "nsearchives.nseindia.com";
+            case NSE_RESULTS, NSE_ACTIONS -> "www.nseindia.com";
+            case BSE_ANNOUNCEMENTS -> "www.bseindia.com";
           };
       var item =
           OfficialRssAdapter.parse(
@@ -44,10 +47,50 @@ class OfficialRssAdapterTest {
       assertThat(item.source().rawPayloadJson()).contains("Fixture summary");
       assertThat(item.event().eventType())
           .isEqualTo(
-              publisher == Publisher.SEBI
-                  ? EventType.REGULATORY_ACTION
-                  : EventType.MACRO_OR_POLICY);
+              switch (publisher) {
+                case SEBI -> EventType.REGULATORY_ACTION;
+                case RBI, PIB -> EventType.MACRO_OR_POLICY;
+                case NSE_RESULTS -> EventType.FINANCIAL_RESULTS;
+                case NSE_ANNOUNCEMENTS, NSE_ACTIONS, BSE_ANNOUNCEMENTS ->
+                    EventType.CORPORATE_ANNOUNCEMENT;
+              });
     }
+  }
+
+  @Test
+  void exchangeItemsSharingAListingLinkHaveDistinctReplayableIdentities() {
+    String feed =
+        """
+        <rss><channel>
+          <item><title>Fixture One - Ex-Date: 09-Dec-2026</title>
+            <link>https://www.nseindia.com/actions</link><pubDate>06-Dec-2026 14:00:04</pubDate></item>
+          <item><title>Fixture Two - Ex-Date: 09-Dec-2026</title>
+            <link>https://www.nseindia.com/actions</link><pubDate>06-Dec-2026 14:00:04</pubDate></item>
+        </channel></rss>
+        """;
+    var first = OfficialRssAdapter.parse(Publisher.NSE_ACTIONS, feed, RECEIVED, null);
+    var replay =
+        OfficialRssAdapter.parse(Publisher.NSE_ACTIONS, feed, RECEIVED.plusSeconds(10), null);
+    assertThat(first)
+        .extracting(item -> item.event().subjectName())
+        .containsExactly("Fixture One", "Fixture Two");
+    assertThat(first)
+        .extracting(item -> item.source().externalId())
+        .doesNotHaveDuplicates()
+        .containsExactlyElementsOf(
+            replay.stream().map(item -> item.source().externalId()).toList());
+    assertThat(first)
+        .allSatisfy(item -> {
+          assertThat(item.source().publishedAt()).isNull();
+          assertThat(item.source().sourceAvailableAt()).isNull();
+        });
+    assertThat(
+            OfficialRssAdapter.parse(
+                Publisher.BSE_ANNOUNCEMENTS,
+                "\uFEFF<rss><channel><title>BSE fixture</title></channel></rss>",
+                RECEIVED,
+                null))
+        .isEmpty();
   }
 
   @Test
