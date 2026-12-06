@@ -16,7 +16,7 @@ abstract class AbstractJdbcPointInTimeContextProvider implements PointInTimeCont
     if (subjectKey == null || subjectKey.isBlank() || decisionAt == null) {
       throw new IllegalArgumentException("subjectKey and decisionAt are required");
     }
-    List<Evidence> eligible = repository.asOf(type(), subjectKey, decisionAt);
+    List<Evidence> eligible = eligibleEvidence(subjectKey, decisionAt);
     List<Evidence> active = eligible.stream().filter(e -> !e.retraction()).toList();
     if (active.isEmpty()) {
       return new ContextResult(
@@ -34,5 +34,9 @@ abstract class AbstractJdbcPointInTimeContextProvider implements PointInTimeCont
                 ? Availability.PARTIAL
                 : Availability.AVAILABLE;
     return new ContextResult(type(), subjectKey, decisionAt, availability, active, null);
+  }
+
+  protected List<Evidence> eligibleEvidence(String subjectKey, Instant decisionAt) {
+    return repository.asOf(type(), subjectKey, decisionAt);
   }
 }

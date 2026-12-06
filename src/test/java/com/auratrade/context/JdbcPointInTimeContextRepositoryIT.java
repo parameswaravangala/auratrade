@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Regression tests for historical context eligibility and immutable revisions. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
@@ -22,6 +23,56 @@ class JdbcPointInTimeContextRepositoryIT extends PostgresIntegrationTest {
   @Autowired JdbcClient jdbc;
   @Autowired JdbcNewsEventContextProvider news;
   @Autowired JdbcExposureContextProvider exposure;
+
+  @Test
+  @Transactional
+  void eventLedgerUsesStableIdentityAndExcludesEventsRecordedAfterTheDecision() {
+    long instrument =
+        jdbc.sql(
+                """
+                insert into instrument
+                  (exchange, trading_symbol, isin, series, segment, instrument_type, tick_size,
+                   lot_size, first_seen_on, last_seen_on)
+                values ('NSE', 'MEMORYFIXTURE', 'INE00000A014', 'EQ', 'EQ', 'EQ', 0.05,
+                        1, '2026-11-27', '2026-11-27')
+                returning id
+                """)
+            .query(Long.class)
+            .single();
+    String trace =
+        jdbc.sql(
+                """
+                with document as (
+                  insert into market_intelligence_source_document
+                    (source_name, external_id, canonical_url, title, source_seen_at, source_available_at,
+                     licence_name, content_hash, raw_payload, ingestion_status, ingested_at)
+                  values ('PIT_TEST', 'memory-1', 'https://example.test/memory', 'Memory', :available,
+                          :available, 'fixture', repeat('a', 64), '{}', 'NORMALIZED', :available)
+                  returning id
+                )
+                insert into market_intelligence_event
+                  (source_document_id, event_type, materiality, subject_name, resolution_status,
+                   instrument_id, source_available_at, created_at, interpretation)
+                select id, 'CORPORATE', 'HIGH', 'Memory', 'RESOLVED', :instrument, :available,
+                       :recorded, '{"private":"draft"}'::jsonb
+                from document
+                returning trace_id::text
+                """)
+            .param("instrument", instrument)
+            .param("available", Timestamp.from(AVAILABLE))
+            .param("recorded", Timestamp.from(DECISION))
+            .query(String.class)
+            .single();
+
+    assertThat(news.asOf("NSE:INE00000A014", DECISION.minusSeconds(1)).evidence()).isEmpty();
+    assertThat(news.asOf("NSE:INE00000A014", DECISION).evidence())
+        .singleElement()
+        .satisfies(evidence -> {
+          assertThat(evidence.sourceRecordId()).isEqualTo(trace);
+          assertThat(evidence.provenanceJson()).contains("https://example.test/memory");
+          assertThat(evidence.payloadJson()).contains("CORPORATE").doesNotContain("draft");
+        });
+  }
 
   @Test
   void exposurePreservesProvenanceAndExpiresAtItsEffectiveBoundary() {

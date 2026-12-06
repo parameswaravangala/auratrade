@@ -54,6 +54,42 @@ public class JdbcPointInTimeContextRepository {
         .list();
   }
 
+  public List<PointInTimeContextProvider.Evidence> recordedNewsEventsAsOf(
+      String subjectKey, Instant decisionAt) {
+    return jdbc.sql(
+            """
+            select s.source_name, e.trace_id::text as source_record_id, 1 as revision,
+                   e.event_at, e.published_at,
+                   greatest(e.source_available_at, s.source_available_at) as source_available_at,
+                   null::timestamptz as effective_from, null::timestamptz as effective_to,
+                   e.created_at as ingested_at, 'PROVIDER_ASSERTED' as timestamp_quality,
+                   'event-ledger-v1' as payload_schema_version,
+                   jsonb_build_object('eventType', e.event_type, 'materiality', e.materiality,
+                                      'facts', e.facts)::text as payload,
+                   jsonb_build_object('canonicalUrl', s.canonical_url,
+                                      'sourceDocumentId', s.id,
+                                      'traceId', e.trace_id,
+                                      'contentHash', s.content_hash)::text as provenance,
+                   false as is_retraction, 'VALID' as quality_status
+            from market_intelligence_event e
+            join market_intelligence_source_document s on s.id = e.source_document_id
+            join instrument i on i.id = e.instrument_id
+            where concat(i.exchange, ':', i.isin) = :subjectKey
+              and e.resolution_status = 'RESOLVED'
+              and s.ingestion_status = 'NORMALIZED'
+              and s.source_available_at <= s.source_seen_at
+              and e.source_available_at <= s.source_seen_at
+              and greatest(e.created_at, s.ingested_at, s.source_seen_at) <= :decisionAt
+              and (e.event_at is null or e.event_at <= :decisionAt)
+              and (e.published_at is null or e.published_at <= :decisionAt)
+            order by source_available_at desc, e.id desc
+            """)
+        .param("subjectKey", subjectKey)
+        .param("decisionAt", Timestamp.from(decisionAt))
+        .query(this::mapEvidence)
+        .list();
+  }
+
   private PointInTimeContextProvider.Evidence mapEvidence(ResultSet rs, int row)
       throws SQLException {
     return new PointInTimeContextProvider.Evidence(
