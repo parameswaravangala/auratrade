@@ -47,6 +47,10 @@ public class IntelligencePublication {
     return readMode("");
   }
 
+  boolean canScreenForPreview(String source) {
+    return approvedSources.contains(source) && mode() == Mode.PROVISIONAL;
+  }
+
   @Transactional
   public Mode setMode(Mode desired, String actor) {
     Mode prior = readMode(" for update");

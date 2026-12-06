@@ -51,10 +51,13 @@ class MarketIntelligenceAssessmentServiceIT extends PostgresIntegrationTest {
         .update();
 
     assertThat(publication.mode()).isEqualTo(Mode.STRICT);
+    assertThat(publication.canScreenForPreview("Assessment fixture")).isFalse();
     assertThat(publication.previews()).isEmpty();
     assertThat(publication.setMode(Mode.PROVISIONAL, "publication-fixture"))
         .isEqualTo(Mode.PROVISIONAL);
     publication.setMode(Mode.PROVISIONAL, "publication-fixture");
+    assertThat(publication.canScreenForPreview("Assessment fixture")).isTrue();
+    assertThat(publication.canScreenForPreview("Other fixture")).isFalse();
     assertThat(publication.previews())
         .extracting(IntelligencePublication.Preview::traceId)
         .contains(known.traceId())

@@ -343,6 +343,16 @@ function IntelligencePublicationPanel() {
                   {istWhen(item.sourceAvailableAt)}
                   {" · "}
                   <span className="oc-text-warn">Specialist validation pending</span>
+                  <details>
+                    <summary>Event evidence</summary>
+                    <p className="oc-text-warn">Provisional event. Specialist validation pending.</p>
+                    <dl>
+                      <dt>Source availability</dt>
+                      <dd>{istWhen(item.sourceAvailableAt)}</dd>
+                      <dt>Source publication</dt>
+                      <dd>{item.publishedAt ? istWhen(item.publishedAt) : "Unknown"}</dd>
+                    </dl>
+                  </details>
                 </li>
               ))}
             </ul>
