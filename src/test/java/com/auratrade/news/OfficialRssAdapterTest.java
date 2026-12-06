@@ -67,6 +67,29 @@ class OfficialRssAdapterTest {
   }
 
   @Test
+  void acceptsBomAndOffsetDatesWithoutInventingMissingPrecision() {
+    String template =
+        """
+        <rss><channel><item><title>Timestamp fixture</title>
+        <link>https://www.sebi.gov.in/example</link><pubDate>%s</pubDate></item></channel></rss>
+        """;
+    var exact =
+        OfficialRssAdapter.parse(
+                Publisher.SEBI,
+                "\uFEFF" + template.formatted("6 Dec 2026 14:00:04 +0530"),
+                RECEIVED,
+                null)
+            .getFirst();
+    var dateOnly =
+        OfficialRssAdapter.parse(
+                Publisher.SEBI, template.formatted("04 Dec, 2026 +0530"), RECEIVED, null)
+            .getFirst();
+    assertThat(exact.source().publishedAt()).isEqualTo(Instant.parse("2026-12-06T08:30:04Z"));
+    assertThat(dateOnly.source().publishedAt()).isNull();
+    assertThat(dateOnly.source().rawPayloadJson()).contains("04 Dec, 2026 +0530");
+  }
+
+  @Test
   void rejectsDoctypeAndOffDomainLinks() {
     assertThatThrownBy(() ->
             OfficialRssAdapter.parse(

@@ -9,12 +9,15 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.net.URI;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -58,6 +61,9 @@ public final class OfficialRssAdapter {
   }
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
+  private static final DateTimeFormatter OFFSET_DATE =
+      DateTimeFormatter.ofPattern("d MMM uuuu HH:mm:ss xx", Locale.ENGLISH)
+          .withResolverStyle(ResolverStyle.STRICT);
   private static final int MAX_XML_LENGTH = 1_000_000;
   private static final int MAX_ITEMS = 500;
 
@@ -81,7 +87,8 @@ public final class OfficialRssAdapter {
       factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
       factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
       factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
-      var document = factory.newDocumentBuilder().parse(new InputSource(new StringReader(xml)));
+      String content = xml.charAt(0) == '\uFEFF' ? xml.substring(1) : xml;
+      var document = factory.newDocumentBuilder().parse(new InputSource(new StringReader(content)));
       String root = document.getDocumentElement().getLocalName();
       if (!"rss".equals(root) && !"RDF".equals(root)) {
         throw new IllegalArgumentException("Expected an RSS document");
@@ -164,8 +171,12 @@ public final class OfficialRssAdapter {
     } catch (DateTimeParseException ignored) {
       try {
         return ZonedDateTime.parse(date, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
-      } catch (DateTimeParseException unknown) {
-        return null;
+      } catch (DateTimeParseException notRfc1123) {
+        try {
+          return OffsetDateTime.parse(date, OFFSET_DATE).toInstant();
+        } catch (DateTimeParseException unknown) {
+          return null;
+        }
       }
     }
   }
