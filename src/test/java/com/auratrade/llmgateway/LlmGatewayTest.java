@@ -64,6 +64,29 @@ class LlmGatewayTest {
   }
 
   @Test
+  void recordsReportedModelAndBilledUsageWhenStructuredOutputIsRejected() {
+    var gateway =
+        gateway(
+            agent -> Tier.HEAVY,
+            (model, system, user) -> {
+              modelsCalled.add(model);
+              return new InvocationResult(
+                  "{} trailing content", new TokenUsage(10, 4, 0, 0), "openai:fixture-version");
+            });
+
+    assertThatThrownBy(() ->
+            gateway.call(AgentType.STOCK_ANALYSIS, "sys", "user", CallOptions.structuredJson()))
+        .isInstanceOf(LlmCallFailedException.class);
+    assertThat(modelsCalled).containsExactly("heavy-model");
+    assertThat(recorded)
+        .singleElement()
+        .satisfies(entry -> {
+          assertThat(entry.model()).isEqualTo("openai:fixture-version");
+          assertThat(entry.usage()).isEqualTo(new TokenUsage(10, 4, 0, 0));
+        });
+  }
+
+  @Test
   void usesTheTierTheBudgetServiceSelected() {
     var gateway = gateway(agent -> Tier.LIGHT, working());
 
