@@ -35,6 +35,9 @@ class MarketIntelligenceAssessmentServiceIT extends PostgresIntegrationTest {
   @Transactional
   void verifiesAvailabilityOnAnAuditedRevisionWhileTheOriginalRemainsQuarantined() {
     var input = persist(EventType.MACRO_OR_POLICY, null);
+    assertThat(sourceVerification.pending())
+        .extracting(SourceAvailabilityVerification.Candidate::traceId)
+        .contains(input.traceId());
     assertThat(assessments.screen(input.traceId()).stage()).isEqualTo(Stage.QUARANTINED);
     Instant release = Instant.now().minusSeconds(120);
     var result =
@@ -46,6 +49,9 @@ class MarketIntelligenceAssessmentServiceIT extends PostgresIntegrationTest {
             "fixture-reviewer");
     assertThat(result.revisedTraceId()).isNotEqualTo(input.traceId());
     assertThat(result.assessment().stage()).isEqualTo(Stage.PRELIMINARY);
+    assertThat(sourceVerification.pending())
+        .extracting(SourceAvailabilityVerification.Candidate::traceId)
+        .doesNotContain(input.traceId());
     assertThat(assessments.find(input.traceId()).orElseThrow().stage())
         .isEqualTo(Stage.QUARANTINED);
     assertThat(

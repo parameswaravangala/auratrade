@@ -9,6 +9,7 @@ import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Locale;
 import java.util.NoSuchElementException;
 import java.util.UUID;
@@ -35,6 +36,43 @@ public class SourceAvailabilityVerification {
   private final MarketIntelligenceAssessmentService assessment;
   private final AuditLog audit;
   private final Clock clock;
+
+  public record Candidate(
+      UUID traceId,
+      String title,
+      String source,
+      String sourceUrl,
+      OffsetDateTime reportedPublication,
+      OffsetDateTime firstSeen,
+      String rawPublicationTime) {}
+
+  public List<Candidate> pending() {
+    return jdbc.sql(
+            """
+            select e.trace_id, s.title, s.source_name, s.canonical_url, s.published_at,
+                   s.source_seen_at, s.raw_payload ->> 'publicationDate' as raw_publication
+            from market_intelligence_event e
+            join market_intelligence_source_document s on s.id = e.source_document_id
+            where e.interpretation_status = 'QUARANTINED'
+              and s.quarantine_reason = 'Source availability timestamp is unknown'
+              and not exists (
+                select 1 from market_intelligence_source_document newer
+                where newer.raw_payload #>> '{availabilityVerification,originalTraceId}' = e.trace_id::text
+              )
+            order by s.source_seen_at desc, e.id desc
+            limit 30
+            """)
+        .query((rs, row) ->
+            new Candidate(
+                rs.getObject("trace_id", UUID.class),
+                rs.getString("title"),
+                rs.getString("source_name"),
+                rs.getString("canonical_url"),
+                rs.getObject("published_at", OffsetDateTime.class),
+                rs.getObject("source_seen_at", OffsetDateTime.class),
+                rs.getString("raw_publication")))
+        .list();
+  }
 
   SourceAvailabilityVerification(
       JdbcClient jdbc,

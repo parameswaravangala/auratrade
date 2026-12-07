@@ -3,6 +3,7 @@ import {
   useIntelligenceLatency,
   useIntelligenceFeeds,
   useInstrumentNews,
+  useSourceAvailability,
   useIndiaCpi,
   useIntelligencePublication,
   useOperatorReviewQueue,
@@ -560,6 +561,70 @@ function IntelligencePublicationPanel() {
   );
 }
 
+function SourceAvailabilityPanel() {
+  const { pending, verify } = useSourceAvailability();
+  return (
+    <Panel title="Source availability review" className="oc-span-12">
+      {pending.isPending && <p>Loading source evidence…</p>}
+      {pending.isError && <p role="alert">Source availability review is unavailable.</p>}
+      {pending.data?.length === 0 && <p>No events awaiting release-time evidence.</p>}
+      {verify.isError && <p role="alert">{verify.error.message}</p>}
+      {verify.data && (
+        <p role="status">
+          Evidence recorded. Revised trace {verify.data.revisedTraceId} · {verify.data.assessment.stage}
+        </p>
+      )}
+      {pending.data?.map((item) => (
+        <details key={item.traceId}>
+          <summary>
+            {item.source} · {item.title}
+          </summary>
+          <p>
+            <a href={item.sourceUrl} target="_blank" rel="noreferrer">
+              Open publisher source
+            </a>
+          </p>
+          <p>
+            Source-reported publication{" "}
+            {item.reportedPublication
+              ? istWhen(item.reportedPublication)
+              : (item.rawPublicationTime ?? "Unknown")}{" "}
+            · First seen {istWhen(item.firstSeen)}
+          </p>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              const form = new FormData(event.currentTarget);
+              const reported = String(form.get("released"));
+              verify.mutate({
+                traceId: item.traceId,
+                availableAt: reported.length === 16 ? `${reported}:00+05:30` : `${reported}+05:30`,
+                evidenceUrl: String(form.get("evidence")),
+                reason: String(form.get("reason")),
+              });
+            }}
+          >
+            <label>
+              Documented public release (IST){" "}
+              <input name="released" type="datetime-local" required step={1} />
+            </label>
+            <label>
+              Publisher evidence URL{" "}
+              <input name="evidence" type="url" required defaultValue={item.sourceUrl} />
+            </label>
+            <label>
+              How the source confirms this release time <textarea name="reason" required maxLength={1000} />
+            </label>
+            <button type="submit" disabled={verify.isPending}>
+              Record evidence and re-screen
+            </button>
+          </form>
+        </details>
+      ))}
+    </Panel>
+  );
+}
+
 function SpecialistReviewPanel() {
   const { queue, action, reprocess } = useOperatorReviewQueue();
   const decisionLabel = { APPROVED: "Approved", REJECTED: "Rejected", RETURNED: "Returned" };
@@ -729,6 +794,7 @@ export function OperationsCenterV2() {
           <IntelligencePublicationPanel />
           <IndiaCpiPanel />
           <SpecialistReviewPanel />
+          <SourceAvailabilityPanel />
 
           <Panel
             title="Nightly pipeline"

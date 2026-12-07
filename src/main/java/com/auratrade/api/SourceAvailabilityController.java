@@ -3,11 +3,13 @@ package com.auratrade.api;
 import com.auratrade.news.SourceAvailabilityVerification;
 import java.security.Principal;
 import java.time.Instant;
+import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -23,6 +25,11 @@ class SourceAvailabilityController {
 
   SourceAvailabilityController(SourceAvailabilityVerification verification) {
     this.verification = verification;
+  }
+
+  @GetMapping("/pending")
+  List<SourceAvailabilityVerification.Candidate> pending() {
+    return verification.pending();
   }
 
   @PostMapping("/{traceId}/verify")
