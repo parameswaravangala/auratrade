@@ -3,8 +3,8 @@ import json
 from evidence import digest
 from queue_runtime import Queue
 
-def reconcile(db,evaluation,publication):
-    if evaluation is None:
+def reconcile(db,evaluation,publication,planning=None):
+    if evaluation is None and planning is None:
         return 0
     q=Queue(db)
     count=0
@@ -14,7 +14,13 @@ def reconcile(db,evaluation,publication):
                 continue
             spec=json.loads(row["description"])
             result=json.loads(row["evidence"])
-            if spec.get("kind")=="code_proposal" and result.get("state")=="CHANGE_PROPOSAL_ONLY":
+            if spec.get("kind")=="engineering_plan" and result.get("state")=="PROPOSAL_ONLY" and planning is not None:
+                plan=result["plan"]
+                entry=planning.get(spec["issue"])
+                if not isinstance(entry,dict) or entry.get("commit")!=spec["commit"] or entry.get("requirement")!=spec["requirement"] or plan.get("decision")!="propose" or plan.get("issue")!=spec["issue"] or plan.get("commit")!=spec["commit"]:
+                    continue
+                next_spec={"kind":"code_proposal","commit":spec["commit"],"requirement":spec["requirement"]+"\nAdvisory plan: "+json.dumps(plan,sort_keys=True),"paths":entry["paths"]}
+            elif evaluation is not None and spec.get("kind")=="code_proposal" and result.get("state")=="CHANGE_PROPOSAL_ONLY":
                 key=result["sha256"]
                 approval=evaluation["approvals"].get(key)
                 if not isinstance(approval,dict) or approval.get("commit")!=spec["commit"] or not {"profile","root","image","allowed"}<=approval.keys():
