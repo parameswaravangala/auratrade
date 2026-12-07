@@ -164,6 +164,7 @@ def main():
     p.add_argument("--sandbox-image")
     p.add_argument("--reviewer-model")
     p.add_argument("--reviewer-port", type=int, default=11434)
+    p.add_argument("--publication-approvals", type=Path)
     p.add_argument("--poll-seconds", type=float, default=5)
     a = p.parse_args()
     if a.poll_seconds <= 0:
@@ -182,11 +183,24 @@ def main():
             p.error("invalid approval registry")
         evaluation={"approvals":approvals,"image":a.sandbox_image,
                     "reviewer":LocalOllama(a.reviewer_model,a.reviewer_port)}
+    publication = None
+    if a.publication_approvals:
+        from github_backend import GitHubBackend
+        if evaluation is None or not os.environ.get("AURA_GITHUB_TOKEN"):
+            p.error("publication requires evaluation configuration and scoped GitHub token")
+        if a.publication_approvals.stat().st_size > 1000000:
+            p.error("publication registry too large")
+        from planner import unique_object
+        registry=json.loads(a.publication_approvals.read_text(encoding="utf-8"),object_pairs_hook=unique_object)
+        if not isinstance(registry,dict):
+            p.error("invalid publication registry")
+        publication={"backend":GitHubBackend(a.repo.resolve(),os.environ["AURA_GITHUB_TOKEN"]),
+                     "proposals":evaluation["approvals"],"approvals":registry}
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
     while not stop.is_set():
-        worked = run_once(a.db, a.repo.resolve(),provider=provider,evaluation=evaluation)
+        worked = run_once(a.db, a.repo.resolve(),provider=provider,evaluation=evaluation,publication=publication)
         if a.once:
             break
         if not worked:
