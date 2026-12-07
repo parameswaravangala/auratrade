@@ -83,3 +83,24 @@ class GitHubBackend:
         if pr["state"]!="open" or not pr["draft"] or pr["head"]["sha"]!=head or pr["head"]["repo"]["full_name"]!=REPO or pr["base"]["ref"]!=base or marker not in (pr["body"] or ""):
             raise ValueError("PR readback mismatch")
         return {"draft":True,"branch":branch,"evidence_sha256":evidence_sha256,"number":pr["number"],"head":head,"url":pr["html_url"]}
+
+    def inspect(self,*,repository,number):
+        if repository!=REPO or type(number) is not int or number<1:
+            raise ValueError("invalid PR identity")
+        pr=self.api("GET","/pulls/"+str(number))
+        head=pr["head"]["sha"]
+        checks=self.api("GET","/commits/"+head+"/check-runs?per_page=100")
+        reviews=self.api("GET","/pulls/"+str(number)+"/reviews?per_page=100")
+        # Observations only. REST responses do not establish effective rulesets,
+        # required check identities, unresolved threads or independent acceptance.
+        return {"head":head,"base":pr["base"]["ref"],"draft":pr["draft"],"state":pr["state"],
+                "mergeable":pr["mergeable"] is True and pr["head"]["repo"]["full_name"]==REPO,
+                "observed_checks":[{"name":c["name"],"status":c["status"],"conclusion":c["conclusion"]} for c in checks["check_runs"]],
+                "observed_reviews":[{"login":v["user"]["login"],"state":v["state"],"commit":v.get("commit_id")} for v in reviews],
+                "required_checks_passed":False,"independent_review_passed":False,
+                "acceptance_passed":False,"no_blocking_threads":False,"branch_protection_enforced":False}
+
+    def squash_merge(self,*,repository,number,expected_head):
+        # Deliberately fail closed until effective protection and independent
+        # acceptance can be verified. No direct bypass of merge_gate.
+        raise ValueError("merge backend not authorized")
