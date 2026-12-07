@@ -85,6 +85,14 @@ public final class OfficialRssAdapter {
           || this == NSE_ACTIONS
           || this == BSE_ANNOUNCEMENTS;
     }
+
+    String sourceName() {
+      return name;
+    }
+
+    String sourceReference() {
+      return terms;
+    }
   }
 
   private static final JsonMapper JSON = JsonMapper.builder().build();

@@ -1216,6 +1216,54 @@ export function useIntelligenceLatency() {
 }
 
 const publicationPath = "/api/v1/operations/intelligence/publication";
+const feedInventory = z.array(
+  z.object({
+    id: z.string(),
+    name: z.string(),
+    type: z.string(),
+    region: z.string(),
+    readiness: z.string(),
+    health: z.string(),
+    controllable: z.boolean(),
+    enabled: z.boolean().nullable(),
+    intervalMinutes: z.number().nullable(),
+    lastAttempt: z.string().nullable(),
+    lastSuccess: z.string().nullable(),
+    retryAt: z.string().nullable(),
+    lastEventSeen: z.string().nullable(),
+    latestAvailableAt: z.string().nullable(),
+    observedCount: z.number().nullable(),
+    newCount: z.number().nullable(),
+    storedCount: z.number(),
+    quarantinedCount: z.number(),
+    sourceReference: z.url({ protocol: /^https$/ }),
+  }),
+);
+
+const feedPath = "/api/v1/operations/intelligence/feeds";
+const feedsKey = ["operations", "intelligence-feeds"] as const;
+type FeedAction = { id: string; settings?: { enabled: boolean; intervalMinutes: number } };
+export function useIntelligenceFeeds() {
+  const client = useQueryClient();
+  const inventory = useQuery({
+    queryKey: feedsKey,
+    queryFn: ({ signal }) => getJson(feedPath, feedInventory, { signal }),
+    refetchInterval: 30_000,
+  });
+  const action = useMutation({
+    mutationFn: ({ id, settings }: FeedAction) =>
+      getJson(
+        `${feedPath}/${encodeURIComponent(id)}/${settings ? "settings" : "poll"}`,
+        feedInventory.element,
+        {
+          method: "POST",
+          ...(settings ? { contentType: "application/json", body: JSON.stringify(settings) } : {}),
+        },
+      ),
+    onSettled: () => client.invalidateQueries({ queryKey: feedsKey }),
+  });
+  return { inventory, action };
+}
 const indiaCpi = z.object({
   period: z.string(),
   index: z.number(),
