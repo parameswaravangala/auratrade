@@ -160,6 +160,7 @@ def main():
     p.add_argument("--once", action="store_true")
     p.add_argument("--enable-local-planning", action="store_true")
     p.add_argument("--model", default=os.environ.get("OLLAMA_MODEL","llama3.2:3b"))
+    p.add_argument("--inference-timeout", type=int, default=180)
     p.add_argument("--ollama-port", type=int, default=11434)
     p.add_argument("--evaluation-approvals", type=Path)
     p.add_argument("--sandbox-image")
@@ -172,7 +173,7 @@ def main():
     a = p.parse_args()
     if a.poll_seconds <= 0:
         p.error("poll interval must be positive")
-    provider = LocalOllama(a.model,a.ollama_port) if a.enable_local_planning else None
+    provider = LocalOllama(a.model,a.ollama_port,timeout=a.inference_timeout) if a.enable_local_planning else None
     evaluation = None
     if any((a.evaluation_approvals,a.sandbox_image,a.reviewer_model)):
         if not all((a.evaluation_approvals,a.sandbox_image,a.reviewer_model)):
@@ -185,7 +186,7 @@ def main():
         if not isinstance(approvals,dict):
             p.error("invalid approval registry")
         evaluation={"approvals":approvals,"image":a.sandbox_image,
-                    "reviewer":LocalOllama(a.reviewer_model,a.reviewer_port)}
+                    "reviewer":LocalOllama(a.reviewer_model,a.reviewer_port,timeout=a.inference_timeout)}
     publication = None
     if a.publication_approvals:
         from github_backend import GitHubBackend
