@@ -95,9 +95,9 @@ public final class PaperLiveValuationService {
               boolean live = "LIVE".equals(freshness) && review == null;
               BigDecimal entry = position.entryPrice();
               BigDecimal quantity = BigDecimal.valueOf(position.quantity());
-              BigDecimal invested = entry.multiply(quantity).add(position.entryCosts());
+              BigDecimal invested = notional(entry, quantity).add(position.entryCosts());
               BigDecimal ltp = quote == null ? null : BigDecimal.valueOf(quote.lastPrice());
-              BigDecimal marketValue = live ? ltp.multiply(quantity) : null;
+              BigDecimal marketValue = live ? notional(ltp, quantity) : null;
               BigDecimal pnl = marketValue == null ? null : marketValue.subtract(invested);
               List<Candle> history = closeBars.getOrDefault(position.instrumentId(), List.of());
               Candle close = history.isEmpty() ? null : history.getLast();
@@ -112,7 +112,7 @@ public final class PaperLiveValuationService {
                   review != null
                       ? "CORPORATE_ACTION_REVIEW"
                       : live ? "LIVE" : close != null ? "LAST_CLOSE" : "UNAVAILABLE";
-              BigDecimal currentValue = mark == null ? null : mark.multiply(quantity);
+              BigDecimal currentValue = mark == null ? null : notional(mark, quantity);
               BigDecimal totalPnl = currentValue == null ? null : currentValue.subtract(invested);
               LocalDate markSession =
                   live ? today : review == null && close != null ? close.tradingDate() : null;
@@ -125,7 +125,7 @@ public final class PaperLiveValuationService {
                           .filter(bar -> bar.tradingDate().equals(session.previous()))
                           .map(Candle::close)
                           .findFirst()
-                          .map(price -> price.multiply(quantity))
+                          .map(price -> notional(price, quantity))
                           .orElse(null);
               BigDecimal dayPnl =
                   dayBasis == null
@@ -231,6 +231,10 @@ public final class PaperLiveValuationService {
         && calendar.isWithinSession(quote.eventTime());
   }
 
+  private static BigDecimal notional(BigDecimal price, BigDecimal quantity) {
+    return price.multiply(quantity).setScale(2, RoundingMode.HALF_UP);
+  }
+
   private static BigDecimal percent(BigDecimal pnl, BigDecimal basis) {
     return pnl == null || basis == null || basis.signum() <= 0
         ? null
@@ -255,7 +259,7 @@ public final class PaperLiveValuationService {
     BigDecimal quantity = BigDecimal.valueOf(trade.quantity());
     BigDecimal entryCosts = evidence == null ? null : evidence.entryCosts();
     BigDecimal entryBasis =
-        entryCosts == null ? null : trade.entryPrice().multiply(quantity).add(entryCosts);
+        entryCosts == null ? null : notional(trade.entryPrice(), quantity).add(entryCosts);
     BigDecimal dayPnl = null;
     BigDecimal dayBasis = null;
     if (trade.entryDate().equals(trade.exitDate())) {
@@ -265,9 +269,9 @@ public final class PaperLiveValuationService {
         && evidence.lastClose() != null
         && evidence.exitCosts() != null
         && isPriorSession(evidence.lastCloseSession(), trade.exitDate())) {
-      dayBasis = evidence.lastClose().multiply(quantity);
+      dayBasis = notional(evidence.lastClose(), quantity);
       dayPnl =
-          trade.exitPrice().multiply(quantity).subtract(dayBasis).subtract(evidence.exitCosts());
+          notional(trade.exitPrice(), quantity).subtract(dayBasis).subtract(evidence.exitCosts());
     }
     return new ClosedTradeValuation(
         trade.id(),
