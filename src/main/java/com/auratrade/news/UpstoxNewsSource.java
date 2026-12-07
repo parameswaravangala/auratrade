@@ -10,6 +10,9 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -89,7 +92,8 @@ public class UpstoxNewsSource {
             HttpResponse.BodyHandlers.limiting(
                 HttpResponse.BodyHandlers.ofByteArray(), RESPONSE_LIMIT));
     if (response.statusCode() == 429) {
-      nextAttempt = now.plus(Duration.ofMinutes(2));
+      nextAttempt =
+          retryAt(clock.instant(), response.headers().firstValue("Retry-After").orElse(""));
       throw new IOException("Upstox news rate limit reached");
     }
     if (response.statusCode() != 200) {
@@ -97,6 +101,21 @@ public class UpstoxNewsSource {
     }
     cached = parse(response.body(), keys, clock.instant());
     return cached;
+  }
+
+  static Instant retryAt(Instant now, String header) {
+    try {
+      long seconds = Long.parseLong(header.strip());
+      return now.plusSeconds(Math.max(30, seconds));
+    } catch (NumberFormatException | java.time.DateTimeException | ArithmeticException ignored) {
+      try {
+        Instant scheduled =
+            ZonedDateTime.parse(header, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
+        return scheduled.isAfter(now.plusSeconds(30)) ? scheduled : now.plusSeconds(30);
+      } catch (DateTimeParseException invalidDate) {
+        return now.plus(Duration.ofMinutes(2));
+      }
+    }
   }
 
   static Snapshot parse(byte[] body, List<String> keys, Instant observedAt) throws IOException {

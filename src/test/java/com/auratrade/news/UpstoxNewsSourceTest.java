@@ -10,6 +10,15 @@ import org.junit.jupiter.api.Test;
 
 class UpstoxNewsSourceTest {
   @Test
+  void respectsRetryAfterWithABoundedDefaultWhenTheHeaderIsMissing() {
+    var now = Instant.parse("2026-12-07T05:00:00Z");
+    assertThat(UpstoxNewsSource.retryAt(now, "180")).isEqualTo(now.plusSeconds(180));
+    assertThat(UpstoxNewsSource.retryAt(now, "Mon, 7 Dec 2026 05:04:00 GMT"))
+        .isEqualTo(now.plusSeconds(240));
+    assertThat(UpstoxNewsSource.retryAt(now, "")).isEqualTo(now.plusSeconds(120));
+  }
+
+  @Test
   void keepsPublisherTimeSeparateAndGroupsSharedArticlesByUrl() throws IOException {
     var observed = Instant.parse("2026-12-07T05:00:00Z");
     String body =
