@@ -11,6 +11,7 @@ import com.auratrade.backtest.CostModel;
 import com.auratrade.marketdata.Candle;
 import com.auratrade.marketdata.CandleSeriesReader;
 import com.auratrade.marketdata.LiveMarketTick;
+import com.auratrade.marketdata.LiveQuoteCache;
 import com.auratrade.marketdata.MarketDataProvider;
 import com.auratrade.marketdata.SessionBarProvider;
 import com.auratrade.marketdata.TradingCalendar;
@@ -404,6 +405,13 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     assertThat(booked.filledAt()).isEqualTo(now);
     assertThat(booked.fillBasis()).isEqualTo("SESSION_OPEN_SNAPSHOT");
     assertThat(repo.positions(buy.accountId())).hasSize(1);
+    assertThat(repo.positionPlans(buy.accountId()))
+        .singleElement()
+        .satisfies(plan -> {
+          assertThat(plan.entryReference()).isEqualByComparingTo(buy.referencePrice());
+          assertThat(plan.entryFilledAt()).isEqualTo(now);
+          assertThat(plan.exitStatus()).isNull();
+        });
     BigDecimal cash = repo.account(buy.accountId()).orElseThrow().cash();
     assertThat(at(ist(n1, 20, 15)).process(buy.accountId(), n1).filled()).isZero();
     assertThat(repo.account(buy.accountId()).orElseThrow().cash()).isEqualByComparingTo(cash);
@@ -412,6 +420,13 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     var sell = repo.orders(buy.accountId(), "PROPOSED", 10).getFirst();
     assertThat(sell.side()).isEqualTo("SELL");
     at(ist(n3, 8, 0)).decide(sell.id(), true, "tester", null, null, new BigDecimal("94"));
+    assertThat(repo.positionPlans(buy.accountId()))
+        .singleElement()
+        .satisfies(plan -> {
+          assertThat(plan.exitReference()).isEqualByComparingTo(sell.referencePrice());
+          assertThat(plan.exitLimit()).isEqualByComparingTo("94");
+          assertThat(plan.exitStatus()).isEqualTo("APPROVED");
+        });
     Instant exitAt = ist(n3, 9, 17);
     Instant observed = exitAt.minusSeconds(1);
     var quote =
@@ -429,6 +444,21 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     assertThat(repo.trades(buy.accountId()))
         .singleElement()
         .satisfies(trade -> assertThat(trade.exitPrice()).isEqualByComparingTo("95.9520"));
+    Clock valuationClock = Clock.fixed(exitAt, ZoneOffset.UTC);
+    var valuation =
+        new PaperLiveValuationService(
+            repo, new LiveQuoteCache(valuationClock), valuationClock, reader, provider, calendar);
+    assertThat(valuation.history(buy.accountId()))
+        .singleElement()
+        .satisfies(trade -> {
+          assertThat(trade.proposedEntryReference()).isEqualByComparingTo(buy.referencePrice());
+          assertThat(trade.approvedExitLimit()).isEqualByComparingTo("94");
+          assertThat(trade.entryFilledAt()).isEqualTo(now);
+          assertThat(trade.exitFilledAt()).isEqualTo(exitAt);
+          assertThat(trade.exitDayPnl()).isPositive();
+          assertThat(trade.exitDayReturnPct()).isPositive();
+          assertThat(trade.totalReturnPct()).isNegative();
+        });
     assertThat(at(ist(n3, 20, 15)).process(buy.accountId(), n3).filled()).isZero();
   }
 

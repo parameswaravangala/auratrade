@@ -356,10 +356,7 @@ function Holdings({ account }: { account: PaperAccount }) {
   const brief = useDecisionBrief(account.id);
   const live = usePaperLiveValuation(account.id);
   const liveBySymbol = useMemo(
-    () =>
-      new Map(
-        (live.data?.holdings ?? []).filter((h) => h.freshness === "LIVE").map((h) => [h.symbol, h] as const),
-      ),
+    () => new Map((live.data?.holdings ?? []).map((h) => [h.symbol, h] as const)),
     [live.data],
   );
   if (brief.isPending) return <p className="dd-note">Loading holdings…</p>;
@@ -374,18 +371,40 @@ function Holdings({ account }: { account: PaperAccount }) {
             <th scope="col">Share</th>
             <th scope="col">Qty</th>
             <th scope="col">Entry</th>
-            <th scope="col">Price</th>
-            <th scope="col">Value</th>
-            <th scope="col">P&amp;L</th>
-            <th scope="col">Stop</th>
+            <th scope="col">Current price</th>
+            <th scope="col">Current value</th>
+            <th scope="col">Day P&amp;L</th>
+            <th scope="col">Total P&amp;L</th>
+            <th scope="col">Exit plan</th>
             <th scope="col">To stop</th>
             <th scope="col">Held</th>
           </tr>
         </thead>
         <tbody>
           {positions.map((p) => {
-            const tick = liveBySymbol.get(p.symbol);
-            const price = tick?.lastPrice ?? p.lastClose;
+            const mark = liveBySymbol.get(p.symbol);
+            const isLive = (mark?.markBasis ?? mark?.freshness) === "LIVE";
+            const price =
+              mark?.markPrice === undefined
+                ? ((isLive ? mark?.lastPrice : null) ?? p.lastClose)
+                : mark.markPrice;
+            const value =
+              mark?.currentValue === undefined
+                ? ((isLive ? mark?.marketValue : null) ?? p.marketValue)
+                : mark.currentValue;
+            const total =
+              mark?.totalPnl === undefined
+                ? ((isLive ? mark?.unrealisedPnl : null) ?? p.unrealisedPnl)
+                : mark.totalPnl;
+            const time = mark?.exchangeTime && new Date(mark.exchangeTime);
+            const priceBasis =
+              mark?.markBasis === "CORPORATE_ACTION_REVIEW"
+                ? "Corporate action review"
+                : isLive
+                  ? "Live"
+                  : price === null
+                    ? "Unavailable"
+                    : "Last close";
             return (
               <tr key={p.symbol}>
                 <th scope="row">
@@ -395,16 +414,57 @@ function Holdings({ account }: { account: PaperAccount }) {
                   {p.exitProposed && <span className="dd-pill">exit proposed</span>}
                 </th>
                 <td>{formatInt(p.quantity)}</td>
-                <td>{formatPrice(p.entryPrice)}</td>
+                <td>
+                  <div>Filled {formatPrice(p.entryPrice)}</div>
+                  <div className="dd-muted">
+                    {p.entryDate}
+                    {mark?.entryFilledAt && ` · ${istHm(new Date(mark.entryFilledAt))} IST`}
+                  </div>
+                  {mark?.proposedEntryReference != null && (
+                    <div className="dd-muted">Proposed ref. {formatPrice(mark.proposedEntryReference)}</div>
+                  )}
+                  {mark?.approvedEntryLimit != null && (
+                    <div className="dd-muted">Limit {formatPrice(mark.approvedEntryLimit)}</div>
+                  )}
+                </td>
                 <td>
                   {price === null ? "—" : formatPrice(price)}
-                  {tick && <span className="pt-live">live</span>}
+                  <div className={isLive ? "pt-live" : "dd-muted"}>
+                    {priceBasis}
+                    {isLive && time && ` · ${istHm(time)} IST`}
+                    {priceBasis === "Last close" &&
+                      ` · ${mark?.markSession ?? p.lastSession ?? "date unavailable"}`}
+                  </div>
+                  {mark?.freshness === "STALE" && mark.markBasis !== "CORPORATE_ACTION_REVIEW" && (
+                    <div className="dd-muted">
+                      Quote stale{time && ` · ${istDayMonth(time)} ${istHm(time)} IST`}
+                    </div>
+                  )}
+                  {mark?.freshness === "UNAVAILABLE" &&
+                    price !== null &&
+                    mark.markBasis !== "CORPORATE_ACTION_REVIEW" && (
+                      <div className="dd-muted">Live quote unavailable</div>
+                    )}
                 </td>
-                <td>{rupees(tick?.marketValue ?? p.marketValue)}</td>
-                <td className={tone(tick?.unrealisedPnl ?? p.unrealisedPnl)}>
-                  {rupees(tick?.unrealisedPnl ?? p.unrealisedPnl)}
+                <td>{rupeesAndPaise(value)}</td>
+                <td className={tone(mark?.dayPnl ?? null)}>
+                  {rupeesAndPaise(mark?.dayPnl)}
+                  {mark?.dayReturnPct != null && <div>{mark.dayReturnPct.toFixed(2)}%</div>}
                 </td>
-                <td>{formatPrice(p.stopPrice)}</td>
+                <td className={tone(total)}>
+                  {rupeesAndPaise(total)}
+                  {mark?.totalReturnPct != null && <div>{mark.totalReturnPct.toFixed(2)}%</div>}
+                </td>
+                <td>
+                  <div>Stop {formatPrice(p.stopPrice)}</div>
+                  {mark?.proposedExitReference != null && (
+                    <div className="dd-muted">Proposed ref. {formatPrice(mark.proposedExitReference)}</div>
+                  )}
+                  {mark?.approvedExitLimit != null && (
+                    <div className="dd-muted">Limit {formatPrice(mark.approvedExitLimit)}</div>
+                  )}
+                  {mark?.exitStatus === "APPROVED" && <div className="dd-muted">Awaiting exit fill</div>}
+                </td>
                 <td
                   className={clsx(
                     p.distanceToStopPct !== null && p.distanceToStopPct < 3 && "dd-warn",
@@ -422,8 +482,9 @@ function Holdings({ account }: { account: PaperAccount }) {
         </tbody>
       </table>
       <p className="dd-note">
-        Prices are the last stored close ({brief.data.dataAsOf ?? "none"}) unless marked live (the optional
-        live feed). To stop uses the last close. P&amp;L is after entry costs.
+        Day P&amp;L uses the previous session close for overnight positions and the actual entry cost for
+        positions opened this session. Total P&amp;L for an open position is after entry costs. Distance to
+        stop uses the last stored close.
       </p>
     </>
   );
@@ -473,7 +534,8 @@ function ClosedTrades({ accountId, perf }: { accountId: number; perf: PaperPerfo
               <th scope="col">Reason</th>
               <th scope="col">Held</th>
               <th scope="col">Costs</th>
-              <th scope="col">Net P&amp;L</th>
+              <th scope="col">Exit day P&amp;L</th>
+              <th scope="col">Total P&amp;L</th>
             </tr>
           </thead>
           <tbody>
@@ -482,15 +544,45 @@ function ClosedTrades({ accountId, perf }: { accountId: number; perf: PaperPerfo
                 <th scope="row">{tr.symbol}</th>
                 <td>{formatInt(tr.quantity)}</td>
                 <td>
-                  {formatPrice(tr.entryPrice)} <span className="dd-muted">{tr.entryDate}</span>
+                  <div>{formatPrice(tr.entryPrice)}</div>
+                  <div className="dd-muted">
+                    {tr.entryDate}
+                    {tr.entryFilledAt && ` · ${istHm(new Date(tr.entryFilledAt))} IST`}
+                  </div>
+                  {tr.proposedEntryReference != null && (
+                    <div className="dd-muted">Proposed ref. {formatPrice(tr.proposedEntryReference)}</div>
+                  )}
+                  {tr.approvedEntryLimit != null && (
+                    <div className="dd-muted">Limit {formatPrice(tr.approvedEntryLimit)}</div>
+                  )}
                 </td>
                 <td>
-                  {formatPrice(tr.exitPrice)} <span className="dd-muted">{tr.exitDate}</span>
+                  <div>{formatPrice(tr.exitPrice)}</div>
+                  <div className="dd-muted">
+                    {tr.exitDate}
+                    {tr.exitFilledAt && ` · ${istHm(new Date(tr.exitFilledAt))} IST`}
+                  </div>
+                  {tr.proposedExitReference != null && (
+                    <div className="dd-muted">Proposed ref. {formatPrice(tr.proposedExitReference)}</div>
+                  )}
+                  {tr.approvedExitLimit != null && (
+                    <div className="dd-muted">Limit {formatPrice(tr.approvedExitLimit)}</div>
+                  )}
+                  {tr.plannedStop != null && (
+                    <div className="dd-muted">Original stop {formatPrice(tr.plannedStop)}</div>
+                  )}
                 </td>
                 <td>{label(ORDER_REASON, tr.exitReason)}</td>
                 <td>{formatInt(tr.sessionsHeld)}</td>
                 <td>{rupees(tr.costs)}</td>
-                <td className={tone(tr.netPnl)}>{rupees(tr.netPnl)}</td>
+                <td className={tone(tr.exitDayPnl ?? null)}>
+                  {rupeesAndPaise(tr.exitDayPnl)}
+                  {tr.exitDayReturnPct != null && <div>{tr.exitDayReturnPct.toFixed(2)}%</div>}
+                </td>
+                <td className={tone(tr.netPnl)}>
+                  {rupeesAndPaise(tr.netPnl)}
+                  {tr.totalReturnPct != null && <div>{tr.totalReturnPct.toFixed(2)}%</div>}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -498,6 +590,10 @@ function ClosedTrades({ accountId, perf }: { accountId: number; perf: PaperPerfo
       )}
     </div>
   );
+}
+
+function rupeesAndPaise(amount: number | null | undefined) {
+  return amount == null ? "—" : `${amount < 0 ? "-" : ""}${formatPrice(Math.abs(amount))}`;
 }
 
 function Stat({ label: name, value }: { label: string; value: string }) {
