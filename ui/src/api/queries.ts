@@ -1224,6 +1224,7 @@ const feedInventory = z.array(
     region: z.string(),
     readiness: z.string(),
     health: z.string(),
+    controllable: z.boolean(),
     enabled: z.boolean().nullable(),
     intervalMinutes: z.number().nullable(),
     lastAttempt: z.string().nullable(),
@@ -1239,12 +1240,29 @@ const feedInventory = z.array(
   }),
 );
 
+const feedPath = "/api/v1/operations/intelligence/feeds";
+const feedsKey = ["operations", "intelligence-feeds"] as const;
+type FeedAction = { id: string; settings?: { enabled: boolean; intervalMinutes: number } };
 export function useIntelligenceFeeds() {
-  return useQuery({
-    queryKey: ["operations", "intelligence-feeds"],
-    queryFn: ({ signal }) => getJson("/api/v1/operations/intelligence/feeds", feedInventory, { signal }),
+  const client = useQueryClient();
+  const inventory = useQuery({
+    queryKey: feedsKey,
+    queryFn: ({ signal }) => getJson(feedPath, feedInventory, { signal }),
     refetchInterval: 30_000,
   });
+  const action = useMutation({
+    mutationFn: ({ id, settings }: FeedAction) =>
+      getJson(
+        `${feedPath}/${encodeURIComponent(id)}/${settings ? "settings" : "poll"}`,
+        feedInventory.element,
+        {
+          method: "POST",
+          ...(settings ? { contentType: "application/json", body: JSON.stringify(settings) } : {}),
+        },
+      ),
+    onSettled: () => client.invalidateQueries({ queryKey: feedsKey }),
+  });
+  return { inventory, action };
 }
 const indiaCpi = z.object({
   period: z.string(),

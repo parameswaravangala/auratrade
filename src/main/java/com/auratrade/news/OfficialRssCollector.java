@@ -6,6 +6,8 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import javax.net.ssl.HttpsURLConnection;
 import org.springframework.stereotype.Service;
@@ -53,6 +55,9 @@ public class OfficialRssCollector {
     connection.setRequestProperty("Accept", "application/rss+xml, application/xml, text/xml");
     try {
       int status = connection.getResponseCode();
+      if (status == 429 || status == 503 && connection.getHeaderField("Retry-After") != null) {
+        throw new RateLimited(retryAt(connection.getHeaderField("Retry-After")));
+      }
       if (status != 200) {
         throw new IOException(publisher + " RSS returned HTTP " + status);
       }
@@ -79,6 +84,36 @@ public class OfficialRssCollector {
       }
     } finally {
       connection.disconnect();
+    }
+  }
+
+  private OffsetDateTime retryAt(String header) {
+    OffsetDateTime now = OffsetDateTime.now(clock);
+    if (header != null) {
+      try {
+        return now.plusSeconds(Math.max(60L, Long.parseLong(header.strip())));
+      } catch (RuntimeException invalidSeconds) {
+        try {
+          var scheduled = OffsetDateTime.parse(header, DateTimeFormatter.RFC_1123_DATE_TIME);
+          return scheduled.isAfter(now.plusMinutes(1)) ? scheduled : now.plusMinutes(1);
+        } catch (java.time.format.DateTimeParseException invalidDate) {
+          // Use the default when the provider did not supply a usable value.
+        }
+      }
+    }
+    return now.plusMinutes(15);
+  }
+
+  static final class RateLimited extends IOException {
+    private final OffsetDateTime retryAt;
+
+    RateLimited(OffsetDateTime retryAt) {
+      super("Official feed rate limited");
+      this.retryAt = retryAt;
+    }
+
+    OffsetDateTime retryAt() {
+      return retryAt;
     }
   }
 }
