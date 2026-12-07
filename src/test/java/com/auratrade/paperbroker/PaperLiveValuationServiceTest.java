@@ -64,6 +64,13 @@ class PaperLiveValuationServiceTest {
               assertThat(sameDay.dayReturnPct()).isEqualByComparingTo("4.2654");
               assertThat(sameDay.totalPnl()).isEqualByComparingTo("45");
             });
+
+    tick(1, 112, NOW.minusSeconds(2));
+    var updated = valuation.value(1).holdings().getFirst();
+    assertThat(updated.markPrice()).isEqualByComparingTo("112");
+    assertThat(updated.currentValue()).isEqualByComparingTo("1120");
+    assertThat(updated.dayPnl()).isEqualByComparingTo("120");
+    assertThat(updated.totalPnl()).isEqualByComparingTo("315");
   }
 
   @Test
