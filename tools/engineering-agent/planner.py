@@ -78,6 +78,16 @@ def validate(raw, request):
 def plan(provider: PlanningProvider, request: PlanningInput):
     context=request.serialize()
     proposal=validate(provider.propose(SYSTEM,context),request)
+    try:
+        evidence=json.loads(request.evidence)
+    except (ValueError,TypeError):
+        evidence={}
+    if isinstance(evidence,dict) and "excerpts" in evidence and proposal["decision"]=="propose":
+        paths={item["path"] for item in evidence["excerpts"]}
+        if not any(path in proposal["rationale"] for path in paths):
+            raise ValueError("planning rationale lacks inspected source reference")
+        if not all(any(path in step["action"] or path in step["acceptance"] for path in paths) for step in proposal["steps"]):
+            raise ValueError("planning step lacks inspected source reference")
     canonical=json.dumps(proposal,sort_keys=True,separators=(",",":"))
     return {"state":"PROPOSAL_ONLY","authorized":False,
             "input_sha256":hashlib.sha256(context.encode()).hexdigest(),
