@@ -74,7 +74,7 @@ describe("approval queue", () => {
     await user.click(within(card).getByRole("button", { name: "Approve…" }));
 
     const confirm = within(card).getByRole("form", { name: "Confirm approve" });
-    expect(confirm).toHaveTextContent("Approve BUY 120 ACME on paper, to fill at the 2026-11-27 open?");
+    expect(confirm).toHaveTextContent("Approve BUY 120 ACME on paper at the 2026-11-27 open?");
     expect(sent).toHaveLength(0);
     await user.type(within(confirm).getByLabelText(/Why/), "fits the plan");
     await user.click(within(confirm).getByRole("button", { name: "Approve BUY 120 ACME" }));
@@ -109,7 +109,7 @@ describe("approval queue", () => {
     await user.type(qty, "100");
     await user.type(within(form).getByLabelText(/Limit: highest price/), "455.5");
     expect(form).toHaveTextContent(
-      "Approve BUY 100 ACME on paper, to fill at the 2026-11-27 open only if the price with slippage is at or below ₹455.50?",
+      "Approve BUY 100 ACME on paper on 2026-11-27 when a live trade with simulated slippage is at or below ₹455.50?",
     );
     expect(within(form).getByLabelText("Chosen size")).toHaveTextContent(
       "value about ₹45,000.00 · risk to stop ₹3,950.00",

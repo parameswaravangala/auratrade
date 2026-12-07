@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 import type { DecisionBrief, PaperPerformance } from "@/api/schemas";
+import { PAPER_VIEW } from "@/test/fixtures";
 import { renderApp } from "@/test/render";
 import { server } from "@/test/server";
 
@@ -171,5 +172,22 @@ describe("Paper Trading (V2)", () => {
     expect(within(stats).getByText("50.0%")).toBeInTheDocument();
     expect(within(stats).getByText("3.00")).toBeInTheDocument();
     expect(screen.getByText(/Stop reached 1/)).toBeInTheDocument();
+  });
+
+  it("distinguishes an approved limit from a session fill and shows when it was recorded", async () => {
+    withData();
+    server.use(
+      http.get("*/api/v1/paper/accounts/:id/orders", () => HttpResponse.json([
+        { ...PAPER_VIEW.proposed[0], status: "APPROVED", sessionLimit: true },
+        { ...PAPER_VIEW.proposed[0], id: 99, symbol: "NOVA", status: "FILLED",
+          fillPrice: 120, filledAt: "2026-11-27T04:30:00Z", fillBasis: "SESSION_OPEN_SNAPSHOT" },
+      ])),
+    );
+    renderApp("/v2/paper");
+    await userEvent.click(await screen.findByRole("tab", { name: "Orders" }));
+    const pending = await screen.findByRole("row", { name: /ACME/ });
+    expect(within(pending).getByText("Awaiting limit price")).toBeInTheDocument();
+    const filled = screen.getByRole("row", { name: /NOVA/ });
+    expect(within(filled).getByText(/10:00 IST · Session open/)).toBeInTheDocument();
   });
 });
