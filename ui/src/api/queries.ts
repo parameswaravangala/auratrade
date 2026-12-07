@@ -328,13 +328,13 @@ export function usePaperAccounts() {
   });
 }
 
-/** One account with its positions, proposed orders and equity. Refreshes each minute. */
+/** One account with its positions, proposed orders and equity. */
 export function usePaperAccount(id: number | undefined) {
   return useQuery({
     queryKey: keys.paperAccount(id ?? 0),
     queryFn: ({ signal }) => getJson(`${PAPER}/accounts/${String(id)}`, PaperAccountView, { signal }),
     enabled: id !== undefined,
-    refetchInterval: 60_000,
+    refetchInterval: 5_000,
   });
 }
 
@@ -345,7 +345,7 @@ export function useDecisionBrief(id: number | undefined) {
     queryFn: ({ signal }) =>
       getJson(`${PAPER}/accounts/${String(id)}/decision-brief`, DecisionBrief, { signal }),
     enabled: id !== undefined,
-    refetchInterval: 60_000,
+    refetchInterval: 5_000,
   });
 }
 
@@ -379,7 +379,7 @@ export function usePaperOrders(id: number | undefined, limit = 50) {
     queryFn: ({ signal }) =>
       getJson(`${PAPER}/accounts/${String(id)}/orders?limit=${limit}`, PaperOrders, { signal }),
     enabled: id !== undefined,
-    refetchInterval: 60_000,
+    refetchInterval: 5_000,
   });
 }
 

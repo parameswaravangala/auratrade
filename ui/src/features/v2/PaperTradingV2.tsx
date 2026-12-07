@@ -538,8 +538,11 @@ function Orders({ accountId }: { accountId: number }) {
             <td>{o.fillDate}</td>
             <td>
               <span className={clsx("pt-order-status", `pt-tone-${STATUS_TONE[o.status] || "n"}`)}>
-                {o.status.toLowerCase()}
+                {o.status === "APPROVED" ? "Approved · awaiting fill" : o.status.toLowerCase()}
               </span>
+              {o.status === "UNFILLED" && o.statusNote && (
+                <div className="dd-muted">{o.statusNote}</div>
+              )}
             </td>
             <td>
               {o.decidedAt

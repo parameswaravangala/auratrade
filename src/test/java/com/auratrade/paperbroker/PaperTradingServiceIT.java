@@ -2,11 +2,17 @@ package com.auratrade.paperbroker;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
 import com.auratrade.PostgresIntegrationTest;
 import com.auratrade.backtest.CostModel;
+import com.auratrade.marketdata.Candle;
 import com.auratrade.marketdata.CandleSeriesReader;
+import com.auratrade.marketdata.LiveMarketTick;
 import com.auratrade.marketdata.MarketDataProvider;
+import com.auratrade.marketdata.SessionBarProvider;
 import com.auratrade.marketdata.TradingCalendar;
 import com.auratrade.platform.time.MarketZones;
 import com.auratrade.screener.ScreenerService;
@@ -19,6 +25,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -316,7 +323,7 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
   }
 
   @Test
-  void aBuyWhoseOpenIsAboveTheLimitIsUnfilled() {
+  void aSessionLimitWithoutAQualifiedTradeIsUnfilledAtReconciliation() {
     var buy = proposedBuy(); // the next open is 105
     at(ist(n1, 8, 0)).decide(buy.id(), true, "param", null, null, new BigDecimal("104.50"));
 
@@ -326,15 +333,83 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     assertThat(repo.positions(buy.accountId())).isEmpty();
     var o = repo.order(buy.id()).orElseThrow();
     assertThat(o.status()).isEqualTo("UNFILLED");
-    assertThat(o.statusNote()).contains("above the limit 104.5");
+    assertThat(o.statusNote()).contains("no qualifying live limit fill");
   }
 
   @Test
-  void aBuyWithinItsLimitFills() {
+  void aLiveLimitRejectsStaleAndAboveLimitPricesThenFillsOnlyOnce() {
     var buy = proposedBuy();
-    at(ist(n1, 8, 0)).decide(buy.id(), true, "param", null, null, new BigDecimal("106"));
+    at(ist(n1, 10, 0)).decide(buy.id(), true, "param", null, null, new BigDecimal("104.50"));
+    Instant now = ist(n1, 10, 1);
+    var paper = at(now);
+    var open = opening(n1);
+    var old =
+        new LiveMarketTick(
+            buy.instrumentId(),
+            "test",
+            now.minusSeconds(61),
+            now.minusSeconds(61),
+            now,
+            104.0,
+            null);
+    var above =
+        new LiveMarketTick(
+            buy.instrumentId(), "test", now.minusSeconds(2), now.minusSeconds(2), now, 105.0, null);
+    var eligible =
+        new LiveMarketTick(
+            buy.instrumentId(), "test", now.minusSeconds(1), now.minusSeconds(1), now, 104.0, null);
+    assertThat(paper.fillDuringSession(buy.id(), n1, open, old)).isFalse();
+    assertThat(paper.fillDuringSession(buy.id(), n1, open, above)).isFalse();
+    assertThat(repo.positions(buy.accountId())).isEmpty();
+    assertThat(paper.fillDuringSession(buy.id(), n1, open, eligible)).isTrue();
+    assertThat(paper.fillDuringSession(buy.id(), n1, open, eligible)).isFalse();
+    assertThat(repo.positions(buy.accountId()))
+        .singleElement()
+        .satisfies(position -> assertThat(position.entryPrice()).isEqualByComparingTo("104.0520"));
+    assertThat(at(ist(n1, 20, 15)).process(buy.accountId(), n1).filled()).isZero();
+  }
 
-    assertThat(at(ist(n1, 20, 15)).process(buy.accountId(), n1).filled()).isEqualTo(1);
+  @Test
+  void autonomousApprovalBecomesAHoldingDuringTheSessionAndReconcilesOnce() {
+    var buy = proposedBuy();
+    assertThat(at(ist(n1, 8, 0)).autoApprove(buy.accountId())).isEqualTo(1);
+    Instant now = ist(n1, 9, 16);
+    var paper = at(now);
+    assertThat(paper.fillDuringSession(buy.id(), n1, opening(d), null)).isFalse();
+    jdbc.sql(
+            """
+            insert into instrument_provider_key
+                (provider, provider_key, instrument_id, first_seen_on, last_seen_on)
+            values (:provider, 'ACME-test', :instrument, :date, :date)
+            """)
+        .param("provider", provider.name())
+        .param("instrument", buy.instrumentId())
+        .param("date", d)
+        .update();
+    var feed =
+        mock(MarketDataProvider.class, withSettings().extraInterfaces(SessionBarProvider.class));
+    when(feed.name()).thenReturn(provider.name());
+    var snapshots = (SessionBarProvider) feed;
+    when(snapshots.maxKeysPerCall()).thenReturn(20);
+    when(snapshots.latestSessionBars(List.of("ACME-test")))
+        .thenReturn(Map.of("ACME-test", opening(n1)));
+    new PaperSessionFills(repo, paper, feed, calendar, Clock.fixed(now, ZoneOffset.UTC))
+        .fillApproved();
+    assertThat(repo.order(buy.id()).orElseThrow().status()).isEqualTo("FILLED");
+    assertThat(repo.positions(buy.accountId())).hasSize(1);
+    BigDecimal cash = repo.account(buy.accountId()).orElseThrow().cash();
+    assertThat(at(ist(n1, 20, 15)).process(buy.accountId(), n1).filled()).isZero();
+    assertThat(repo.account(buy.accountId()).orElseThrow().cash()).isEqualByComparingTo(cash);
+  }
+
+  private static Candle opening(LocalDate date) {
+    return Candle.daily(
+        date,
+        new BigDecimal("105"),
+        new BigDecimal("106"),
+        new BigDecimal("104"),
+        new BigDecimal("105"),
+        10_000);
   }
 
   @Test

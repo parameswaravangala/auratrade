@@ -7,6 +7,7 @@ import com.auratrade.marketdata.Candle;
 import com.auratrade.marketdata.CandleSeriesReader;
 import com.auratrade.marketdata.CandleSeriesReader.Series;
 import com.auratrade.marketdata.Interval;
+import com.auratrade.marketdata.LiveMarketTick;
 import com.auratrade.marketdata.MarketDataProvider;
 import com.auratrade.marketdata.TradingCalendar;
 import com.auratrade.paperbroker.PaperRepository.Account;
@@ -14,11 +15,13 @@ import com.auratrade.paperbroker.PaperRepository.Order;
 import com.auratrade.paperbroker.PaperRepository.Position;
 import com.auratrade.platform.audit.AuditLog;
 import com.auratrade.platform.security.CurrentUser;
+import com.auratrade.platform.time.MarketZones;
 import com.auratrade.screener.Screen;
 import com.auratrade.screener.ScreenerService;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -174,15 +177,20 @@ public class PaperTradingService {
    * @param quantity a BUY may be approved for 1 up to the proposed quantity, never more, so the
    *     risk sizing is an upper bound; a SELL always closes the whole position; null keeps it
    * @param limitPrice the worst acceptable fill: at most this for a BUY, at least this for a SELL;
-   *     if the open with slippage is beyond it, the order is UNFILLED with the reason; null for
-   *     none
+   *     a session limit requires a qualifying live trade after slippage; null for an opening fill
    */
   public Order decide(
       long orderId, boolean approve, String by, String note, Long quantity, BigDecimal limitPrice) {
     Order o =
         repo.order(orderId).orElseThrow(() -> new IllegalArgumentException("no order " + orderId));
     Instant now = clock.instant();
-    if (!now.isBefore(o.decideBy())) {
+    boolean approvingLiveLimit =
+        approve
+            && limitPrice != null
+            && o.fillDate().equals(now.atZone(MarketZones.IST).toLocalDate())
+            && calendar.isWithinSession(now)
+            && !calendar.isSpecialSession(o.fillDate());
+    if (!now.isBefore(o.decideBy()) && !approvingLiveLimit) {
       throw new IllegalStateException(
           "decision window closed at " + o.fillDate() + " 09:15 IST; the order will expire");
     }
@@ -225,6 +233,9 @@ public class PaperTradingService {
           limitPrice)) {
         throw new IllegalStateException(
             "order " + orderId + " is " + o.status() + ", not PROPOSED");
+      }
+      if (approve && limitPrice != null) {
+        repo.armSessionLimit(orderId);
       }
       audit.record(
           by,
@@ -595,6 +606,200 @@ public class PaperTradingService {
     });
   }
 
+  private record Fill(BigDecimal cash, String problem) {}
+
+  private Fill bookFill(
+      Account a,
+      LocalDate d,
+      Order o,
+      BigDecimal price,
+      BigDecimal cash,
+      Map<Long, Position> held,
+      Map<Long, Integer> holdLimits) {
+    long accountId = a.id();
+    if (o.side().equals("SELL")) {
+      Position p = held.get(o.instrumentId());
+      if (p == null) {
+        return new Fill(cash, "no position to sell");
+      }
+      // Trade values are booked in paise, as on a contract note.
+      BigDecimal proceeds =
+          price.multiply(BigDecimal.valueOf(p.quantity())).setScale(2, RoundingMode.HALF_UP);
+      BigDecimal cost = costs.sellCost(proceeds);
+      cash = cash.add(proceeds).subtract(cost);
+      BigDecimal pnl =
+          proceeds
+              .subtract(
+                  p.entryPrice()
+                      .multiply(BigDecimal.valueOf(p.quantity()))
+                      .setScale(2, RoundingMode.HALF_UP))
+              .subtract(cost)
+              .subtract(p.entryCosts())
+              .setScale(2, RoundingMode.HALF_UP);
+      repo.insertTrade(
+          accountId,
+          p.instrumentId(),
+          new PaperRepository.Trade(
+              0,
+              p.symbol(),
+              p.quantity(),
+              p.entryDate(),
+              p.entryPrice(),
+              d,
+              price,
+              o.reason(),
+              p.sessionsHeld(),
+              cost.add(p.entryCosts()),
+              pnl),
+          clock.instant());
+      repo.deletePosition(accountId, p.instrumentId());
+      held.remove(p.instrumentId());
+      repo.markFilled(o.id(), price, cost);
+      return new Fill(cash, null);
+    }
+    if (held.containsKey(o.instrumentId())) {
+      return new Fill(cash, "already held");
+    }
+    long qty = o.quantityToTrade();
+    long affordable =
+        cash.divide(price.multiply(new BigDecimal("1.01")), 0, RoundingMode.FLOOR).longValue();
+    qty = Math.min(qty, affordable);
+    if (qty < 1) {
+      return new Fill(cash, "not enough cash");
+    }
+    BigDecimal value = price.multiply(BigDecimal.valueOf(qty)).setScale(2, RoundingMode.HALF_UP);
+    BigDecimal cost = costs.buyCost(value);
+    cash = cash.subtract(value).subtract(cost);
+    Position p =
+        new Position(
+            accountId, o.instrumentId(), o.symbol(), qty, price, d, cost, o.stopPrice(), 0);
+    repo.insertPosition(p);
+    repo.setPositionHoldLimit(accountId, o.instrumentId(), a.maxHoldSessions());
+    holdLimits.put(o.instrumentId(), a.maxHoldSessions());
+    held.put(p.instrumentId(), p);
+    repo.markFilled(o.id(), price, cost);
+    return new Fill(cash, null);
+  }
+
+  private static BigDecimal executionPrice(Order order, BigDecimal observed, int slippageBps) {
+    int signedBps = order.side().equals("BUY") ? slippageBps : -slippageBps;
+    return observed
+        .multiply(BigDecimal.ONE.add(BigDecimal.valueOf(signedBps).movePointLeft(4)))
+        .setScale(4, RoundingMode.HALF_UP);
+  }
+
+  static boolean satisfiesLimit(Order order, BigDecimal price) {
+    return order.limitPrice() == null
+        || (order.side().equals("BUY")
+            ? price.compareTo(order.limitPrice()) <= 0
+            : price.compareTo(order.limitPrice()) >= 0);
+  }
+
+  static boolean freshPaperTick(LiveMarketTick tick, Instant now) {
+    return tick.eventTime().equals(tick.providerTime())
+        && !tick.eventTime().isAfter(tick.receivedAt())
+        && !tick.receivedAt().isAfter(now)
+        && Duration.between(tick.eventTime(), now).compareTo(Duration.ofSeconds(15)) <= 0;
+  }
+
+  /** Books a provider opening snapshot or live limit with the same ledger as the EOD run. */
+  boolean fillDuringSession(long orderId, LocalDate d, Candle open, LiveMarketTick tick) {
+    Instant now = clock.instant();
+    if (!d.equals(now.atZone(MarketZones.IST).toLocalDate())
+        || !calendar.isWithinSession(now)
+        || calendar.isSpecialSession(d)
+        || !d.equals(open.tradingDate())
+        || open.open().signum() <= 0
+        || open.volume() <= 0) {
+      return false;
+    }
+    return tx.execute(status -> {
+      Order candidate = repo.order(orderId).orElse(null);
+      if (candidate == null || repo.lockStatus(candidate.accountId()).isEmpty()) {
+        return false;
+      }
+      Order o = repo.order(orderId).orElse(null);
+      if (o == null
+          || !"APPROVED".equals(o.status())
+          || !d.equals(o.fillDate())
+          || o.decidedAt() == null) {
+        return false;
+      }
+      LocalDate prior = calendar.previousTradingDay(d);
+      if (repo.lastProcessed(o.accountId()).filter(prior::equals).isEmpty()) {
+        return false;
+      }
+      if (repo.sessionLimit(o.id()) != (tick != null)
+          || (tick != null
+              && (tick.instrumentId() != o.instrumentId()
+                  || !freshPaperTick(tick, clock.instant())
+                  || !tick.eventTime().isAfter(o.decidedAt())
+                  || !calendar.isWithinSession(tick.eventTime())
+                  || !d.equals(tick.eventTime().atZone(MarketZones.IST).toLocalDate())))
+          || (tick == null && !o.decidedAt().isBefore(PaperRepository.decideBy(d)))) {
+        return false;
+      }
+
+      Account stored = repo.account(o.accountId()).orElseThrow();
+      boolean buy = o.side().equals("BUY");
+      if (!stored.active()
+          || (buy
+              ? !stored.acceptsEntries()
+              : !Set.of("ACTIVE", "CLOSING").contains(stored.status()))) {
+        return false;
+      }
+      Account a =
+          repo.settingsFor(stored.id(), d).map(v -> v.settings().applyTo(stored)).orElse(stored);
+      if (repo.openReview(a.id(), o.instrumentId()).isPresent()) {
+        return false;
+      }
+      Series history = load(provider.name(), prior, Set.of(o.instrumentId())).get(o.instrumentId());
+      Candle previous = barOn(history, prior);
+      if (previous == null
+          || previous.close().signum() <= 0
+          || CorporateActionGuard.check(previous.close(), open.open()).isPresent()) {
+        return false;
+      }
+
+      BigDecimal observed = tick == null ? open.open() : BigDecimal.valueOf(tick.lastPrice());
+      BigDecimal price = executionPrice(o, observed, a.slippageBps());
+      if (!satisfiesLimit(o, price)) {
+        return false;
+      }
+      Map<Long, Position> held = new HashMap<>();
+      repo.positions(a.id()).forEach(p -> held.put(p.instrumentId(), p));
+      if (buy && held.size() >= a.maxPositions()) {
+        return false;
+      }
+      Fill fill = bookFill(a, d, o, price, a.cash(), held, new HashMap<>());
+      if (fill.problem() != null) {
+        return false;
+      }
+      repo.updateCash(a.id(), fill.cash());
+      Instant observedAt = tick == null ? now : tick.eventTime();
+      String basis = tick == null ? "SESSION_OPEN_SNAPSHOT" : "LIVE_LIMIT_TRADE";
+      repo.recordLiveFill(o.id(), now, observedAt, basis);
+      audit.record(
+          "paper-execution",
+          "ORDER_FILLED",
+          "PAPER_ORDER",
+          o.id(),
+          a.id(),
+          AuditLog.details(
+              "symbol",
+              o.symbol(),
+              "basis",
+              basis,
+              "observedAt",
+              observedAt.toString(),
+              "observation",
+              observed,
+              "price",
+              price));
+      return true;
+    });
+  }
+
   // ---- daily processing
 
   /** Processes session {@code d} for one account, in one transaction. */
@@ -603,6 +808,7 @@ public class PaperTradingService {
   }
 
   private SessionResult processInTx(long accountId, LocalDate d) {
+    repo.lockStatus(accountId).orElseThrow();
     Account stored = repo.account(accountId).orElseThrow();
     // ADR 0079 slice 5: the settings version effective on this session, not the latest edit.
     Account a =
@@ -610,7 +816,6 @@ public class PaperTradingService {
     Map<Long, Integer> holdLimits = repo.positionHoldLimits(accountId);
     String source = provider.name();
     LocalDate next = calendar.nextTradingDay(d);
-    BigDecimal slip = BigDecimal.valueOf(a.slippageBps()).movePointLeft(4);
     BigDecimal cash = a.cash();
 
     // 1. Undecided orders for today expire.
@@ -632,6 +837,11 @@ public class PaperTradingService {
     int unfilled = 0;
     int reviews = 0;
     for (Order o : approved) {
+      if (repo.sessionLimit(o.id())) {
+        repo.markUnfilled(o.id(), "no qualifying live limit fill before session close");
+        unfilled++;
+        continue;
+      }
       Candle bar = barOn(series.get(o.instrumentId()), d);
       if (bar == null) {
         repo.markUnfilled(o.id(), "no candle on " + d + " (holiday, suspension or missing data)");
@@ -650,89 +860,17 @@ public class PaperTradingService {
         }
         continue;
       }
-      if (o.side().equals("SELL")) {
-        Position p = held.get(o.instrumentId());
-        if (p == null) {
-          repo.markUnfilled(o.id(), "no position to sell");
-          unfilled++;
-          continue;
-        }
-        BigDecimal price =
-            bar.open().multiply(BigDecimal.ONE.subtract(slip)).setScale(4, RoundingMode.HALF_UP);
-        if (o.limitPrice() != null && price.compareTo(o.limitPrice()) < 0) {
-          repo.markUnfilled(o.id(), beyondLimit(price, o));
-          unfilled++;
-          continue;
-        }
-        // Trade values are booked in paise, as on a contract note.
-        BigDecimal proceeds =
-            price.multiply(BigDecimal.valueOf(p.quantity())).setScale(2, RoundingMode.HALF_UP);
-        BigDecimal cost = costs.sellCost(proceeds);
-        cash = cash.add(proceeds).subtract(cost);
-        BigDecimal pnl =
-            proceeds
-                .subtract(
-                    p.entryPrice()
-                        .multiply(BigDecimal.valueOf(p.quantity()))
-                        .setScale(2, RoundingMode.HALF_UP))
-                .subtract(cost)
-                .subtract(p.entryCosts())
-                .setScale(2, RoundingMode.HALF_UP);
-        repo.insertTrade(
-            accountId,
-            p.instrumentId(),
-            new PaperRepository.Trade(
-                0,
-                p.symbol(),
-                p.quantity(),
-                p.entryDate(),
-                p.entryPrice(),
-                d,
-                price,
-                o.reason(),
-                p.sessionsHeld(),
-                cost.add(p.entryCosts()),
-                pnl),
-            clock.instant());
-        repo.deletePosition(accountId, p.instrumentId());
-        held.remove(p.instrumentId());
-        repo.markFilled(o.id(), price, cost);
+      BigDecimal price = executionPrice(o, bar.open(), a.slippageBps());
+      Fill result =
+          satisfiesLimit(o, price)
+              ? bookFill(a, d, o, price, cash, held, holdLimits)
+              : new Fill(cash, beyondLimit(price, o));
+      cash = result.cash();
+      if (result.problem() == null) {
         filled++;
       } else {
-        if (held.containsKey(o.instrumentId())) {
-          repo.markUnfilled(o.id(), "already held");
-          unfilled++;
-          continue;
-        }
-        BigDecimal price =
-            bar.open().multiply(BigDecimal.ONE.add(slip)).setScale(4, RoundingMode.HALF_UP);
-        if (o.limitPrice() != null && price.compareTo(o.limitPrice()) > 0) {
-          repo.markUnfilled(o.id(), beyondLimit(price, o));
-          unfilled++;
-          continue;
-        }
-        long qty = o.quantityToTrade();
-        long affordable =
-            cash.divide(price.multiply(new BigDecimal("1.01")), 0, RoundingMode.FLOOR).longValue();
-        qty = Math.min(qty, affordable);
-        if (qty < 1) {
-          repo.markUnfilled(o.id(), "not enough cash");
-          unfilled++;
-          continue;
-        }
-        BigDecimal value =
-            price.multiply(BigDecimal.valueOf(qty)).setScale(2, RoundingMode.HALF_UP);
-        BigDecimal cost = costs.buyCost(value);
-        cash = cash.subtract(value).subtract(cost);
-        Position p =
-            new Position(
-                accountId, o.instrumentId(), o.symbol(), qty, price, d, cost, o.stopPrice(), 0);
-        repo.insertPosition(p);
-        repo.setPositionHoldLimit(accountId, o.instrumentId(), a.maxHoldSessions());
-        holdLimits.put(o.instrumentId(), a.maxHoldSessions());
-        held.put(p.instrumentId(), p);
-        repo.markFilled(o.id(), price, cost);
-        filled++;
+        repo.markUnfilled(o.id(), result.problem());
+        unfilled++;
       }
     }
 
