@@ -123,7 +123,7 @@ public class JobRunner implements AutoCloseable {
       try {
         window = job.plan(runs.lastCompletedWindowEnd(job.name()), trigger);
       } catch (RuntimeException e) {
-        alerts.warn("{} could not work out what is due: {}", job.name(), e.getMessage());
+        alerts.warn("{} could not work out what is due", job.name(), e);
         remember(job, trigger, Result.FAILED, at, "could not work out what is due: " + describe(e));
         return Result.FAILED;
       }
@@ -214,7 +214,7 @@ public class JobRunner implements AutoCloseable {
       return Result.RAN;
     } catch (RuntimeException e) {
       finish(job, id, Status.FAILED, 0, 0, clip(describe(e)));
-      alerts.warn("{} {} to {} FAILED: {}", job.name(), w.from(), w.to(), e.getMessage());
+      alerts.warn("{} {} to {} FAILED", job.name(), w.from(), w.to(), e);
       return Result.FAILED;
     }
   }
