@@ -33,8 +33,10 @@ class IntradayOpportunityDevController {
 
   @GetMapping
   List<IntradayOpportunityRepository.Opportunity> list(
-      @RequestParam(required = false) String state, @RequestParam(defaultValue = "100") int limit) {
-    return service.list(state, limit);
+      @RequestParam(required = false) String state,
+      @RequestParam(defaultValue = "100") int limit,
+      @RequestParam(defaultValue = "false") boolean currentSession) {
+    return service.list(state, limit, currentSession);
   }
 
   record Transition(String expectedState, String targetState, String note) {}

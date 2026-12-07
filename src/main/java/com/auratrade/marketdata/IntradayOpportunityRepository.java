@@ -80,15 +80,17 @@ public class IntradayOpportunityRepository {
         == 1;
   }
 
-  public List<Opportunity> findAll(String state, int limit) {
+  public List<Opportunity> findAll(String state, int limit, LocalDate session) {
     return jdbc.sql(
             "select "
                 + COLUMNS
                 + " from intraday_opportunity o "
                 + "join instrument i on i.id = o.instrument_id "
                 + "where (cast(:state as text) is null or o.state = cast(:state as text)) "
+                + "and (cast(:session as date) is null or o.session_date = cast(:session as date)) "
                 + "order by o.candle_time desc, o.id desc limit :limit")
         .param("state", state)
+        .param("session", session)
         .param("limit", limit)
         .query(IntradayOpportunityRepository::map)
         .list();

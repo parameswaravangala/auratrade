@@ -1,7 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderApp } from "@/test/render";
 import { server } from "@/test/server";
 
@@ -71,10 +71,22 @@ const SIGNAL = {
 };
 
 describe("V2 opportunity radar", () => {
-  it("shows backend discovery and intraday data, never static samples", async () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-02T04:10:00Z") });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("shows swing discovery without any intraday rows or requests", async () => {
+    let intradayRequests = 0;
     server.use(
       http.get("*/dev/discovery", () => HttpResponse.json(DISCOVERY)),
-      http.get("*/api/v1/opportunities/intraday", () => HttpResponse.json([SIGNAL])),
+      http.get("*/api/v1/opportunities/intraday", () => {
+        intradayRequests++;
+        return HttpResponse.json([SIGNAL]);
+      }),
       http.get("*/dev/selection", () => HttpResponse.json({ message: "down" }, { status: 503 })),
     );
     renderApp("/v2/opportunities");
@@ -87,12 +99,14 @@ describe("V2 opportunity radar", () => {
     expect(within(summary).getByText("UNAVAILABLE")).toBeInTheDocument();
     expect(screen.getByLabelText("Data source")).toHaveTextContent("as of 2026-12-01");
 
-    // The top candidate is selected, with its evidence and the signal candle close (09:35 IST).
+    // The selected candidate shows evidence from the EOD ranking.
     const detail = screen.getByRole("complementary", { name: "Candidate detail" });
     expect(within(detail).getByRole("heading", { name: "ACME" })).toBeInTheDocument();
     expect(within(detail).getByText("Close above 50-day average")).toBeInTheDocument();
-    expect(await within(detail).findByText("₹101.25")).toBeInTheDocument();
-    expect(within(detail).getByText(/09:35 IST/)).toBeInTheDocument();
+    expect(within(detail).queryByText("₹101.25")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Swing" })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("region", { name: "Intraday opportunities" })).not.toBeInTheDocument();
+    expect(intradayRequests).toBe(0);
 
     expect(screen.queryByText("RELIANCE")).not.toBeInTheDocument();
   });
@@ -115,6 +129,97 @@ describe("V2 opportunity radar", () => {
     const list = screen.getByRole("region", { name: "Candidate list" });
     expect(within(list).getByText("ZETA")).toBeInTheDocument();
     expect(within(list).getByText("-2.00%")).toBeInTheDocument();
-    expect(screen.getByText("No intraday signals this session.")).toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: "Intraday" }));
+    expect(await screen.findByText("No intraday signals this session.")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Candidate list" })).not.toBeInTheDocument();
+  });
+
+  it("opens an Intraday deep link independently of EOD and filters expired and earlier signals", async () => {
+    const user = userEvent.setup();
+    let requestedScope: string | null = null;
+    let eodRequests = 0;
+    server.use(
+      http.get("*/dev/discovery", () => {
+        eodRequests++;
+        return HttpResponse.json({}, { status: 503 });
+      }),
+      http.get("*/api/v1/opportunities/intraday", ({ request }) => {
+        requestedScope = new URL(request.url).searchParams.get("currentSession");
+        return HttpResponse.json([
+          SIGNAL,
+          { ...SIGNAL, id: 2, symbol: "NOVA", state: "EXPIRED" },
+          { ...SIGNAL, id: 3, symbol: "PAST", sessionDate: "2026-12-01" },
+        ]);
+      }),
+      http.get("*/api/v1/marketdata/feed-status", () => HttpResponse.json({}, { status: 503 })),
+    );
+    renderApp("/v2/opportunities?horizon=intraday");
+
+    const detail = await screen.findByRole("complementary", { name: "Intraday signal detail" });
+    expect(await within(detail).findByText("₹101.25")).toBeInTheDocument();
+    expect(within(detail).getByText(/09:35 IST/)).toBeInTheDocument();
+    expect(await screen.findByText("Feed status unavailable")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Intraday" })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("region", { name: "Swing opportunities" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /NOVA|PAST/ })).not.toBeInTheDocument();
+    expect(requestedScope).toBe("true");
+    expect(eodRequests).toBe(0);
+
+    await user.selectOptions(screen.getByLabelText("Signal state"), "EXPIRED");
+    expect(screen.getByRole("button", { name: /NOVA/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /ACME|PAST/ })).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("Stock symbol"), "missing");
+    expect(screen.getByText("No signals match these filters.")).toBeInTheDocument();
+  });
+
+  it("labels the ranking stale when it predates the expected EOD session", async () => {
+    server.use(
+      http.get("*/dev/discovery", () => HttpResponse.json(DISCOVERY)),
+      http.get("*/api/v1/marketdata/freshness", () =>
+        HttpResponse.json({
+          asOf: "2026-12-03T04:10:00Z",
+          expectedSession: "2026-12-02",
+          eodCutoff: "19:00",
+          source: "EOD candles",
+          latestSession: "2026-12-02",
+          sessionsBehind: 0,
+          shares: { total: 1, current: 1, behind: {}, noData: 0, mostBehind: [] },
+          benchmarks: [],
+          otherSources: [],
+        }),
+      ),
+    );
+    renderApp("/v2/opportunities?horizon=swing");
+    expect(await screen.findByText("Stale ranking · expected 2026-12-02")).toBeInTheDocument();
+  });
+
+  it("moves an open signal out of the active view after the exchange session closes", async () => {
+    vi.setSystemTime(new Date("2026-12-02T10:05:00Z"));
+    const user = userEvent.setup();
+    server.use(
+      http.get("*/api/v1/opportunities/intraday", () => HttpResponse.json([SIGNAL])),
+      http.get("*/api/v1/calendar/coverage", () =>
+        HttpResponse.json({
+          exchange: "NSE",
+          timezone: "Asia/Kolkata",
+          coveredYears: [2026],
+          firstDate: "2026-01-01",
+          lastDate: "2026-12-31",
+          today: "2026-12-02",
+          todayCovered: true,
+          todayIsTradingDay: true,
+          lastClosedSession: "2026-12-02",
+          nextSession: "2026-12-03",
+          nextYearCovered: false,
+          coverageWarning: null,
+          years: [],
+        }),
+      ),
+    );
+    renderApp("/v2/opportunities?horizon=intraday");
+    expect(await screen.findByText("Session closed")).toBeInTheDocument();
+    expect(await screen.findByText("No signals match these filters.")).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Signal state"), "EXPIRED");
+    expect(await screen.findByText("Session expired at market close.")).toBeInTheDocument();
   });
 });

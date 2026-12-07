@@ -848,7 +848,7 @@
   color: #00e49b;
   font-size: 9px;
 }
-.or-signals > div {
+.or-signals > button {
   height: 42px;
   display: flex;
   align-items: center;
@@ -856,7 +856,7 @@
   padding: 4px 9px;
   border-bottom: 1px solid #102a43;
 }
-.or-signals > div > i {
+.or-signals > button > i {
   width: 25px;
   height: 25px;
   display: grid;
@@ -866,11 +866,11 @@
   color: #00e59c;
   flex: none;
 }
-.or-signals > div > i.orange {
+.or-signals > button > i.orange {
   background: #3b2a12;
   color: #ffad35;
 }
-.or-signals > div > i.purple {
+.or-signals > button > i.purple {
   background: #291745;
   color: #c17bff;
 }
@@ -899,7 +899,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.or-signals > div > svg {
+.or-signals > button > svg {
   color: #8fa9c8;
 }
 .or-donut-wrap {
@@ -1521,7 +1521,7 @@
   color: #fff;
 }
 .or-signal-filters button:focus-visible,
-.or-signals > div[role="button"]:focus-visible {
+.or-signals > button:focus-visible {
   outline: 2px solid #55c7ff;
   outline-offset: 2px;
 }
@@ -1575,7 +1575,7 @@
     9px/1.4 "JetBrains Mono",
     monospace;
 }
-.or-signals > div[role="button"] {
+.or-signals > button {
   cursor: pointer;
 }
 a.or-analysis {
@@ -2112,4 +2112,128 @@ a.or-analysis {
 .or-compare > .or-panel-note {
   display: block;
   padding: 6px 10px 0;
+}
+
+.or-horizons {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 14px;
+  border-bottom: 1px solid #173b5b;
+}
+.or-horizons a {
+  padding: 9px 14px;
+  color: #adc4de;
+  border-bottom: 2px solid transparent;
+  text-decoration: none;
+  font-weight: 600;
+}
+.or-horizons a[aria-current="page"] {
+  color: #e8f7ff;
+  border-color: #55b7ff;
+}
+.or-horizons a:focus-visible,
+.or-intraday-filters :is(input, select):focus-visible {
+  outline: 2px solid #55b7ff;
+  outline-offset: 2px;
+}
+.or-horizon-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0 0 12px;
+}
+.or-horizon-summary h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.or-horizon-summary p {
+  margin: 3px 0 0;
+  color: #adc4de;
+  font-size: 12px;
+}
+.or-horizon-summary a {
+  color: #72c4ff;
+  text-decoration: underline;
+}
+.or-horizon-summary .or-data-source small {
+  display: block;
+  font-size: 11px;
+}
+.or-kpis.or-swing-kpis {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+}
+.or-bottom-panels.or-swing-bottom {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr));
+}
+.or-kpis.or-intraday-kpis {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+}
+.or-intraday-kpis .or-regime {
+  height: auto;
+  min-height: 66px;
+}
+.or-intraday-kpis .or-regime > div {
+  display: grid;
+  gap: 2px;
+}
+.or-intraday-kpis .or-regime b {
+  color: inherit;
+  font-size: 15px;
+  text-transform: capitalize;
+}
+.or-intraday-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(250px, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+.or-intraday-workspace :is(.or-panel, .or-detail) {
+  height: auto;
+  min-height: 0;
+  display: block;
+}
+.or-intraday-workspace .or-signals {
+  max-height: 60vh;
+  overflow: auto;
+}
+.or-intraday-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 8px 12px;
+}
+.or-intraday-filters label {
+  display: grid;
+  gap: 3px;
+  color: #adc4de;
+  font-size: 11px;
+}
+.or-intraday-filters :is(input, select) {
+  padding: 5px 8px;
+  max-width: 100%;
+  border: 1px solid #244664;
+  border-radius: 6px;
+  background: #041222;
+  color: #e8f7ff;
+}
+.or-intraday-workspace .or-signals > button {
+  width: 100%;
+  height: auto;
+  min-height: 44px;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+}
+.or-intraday-workspace .or-signals > button:is(:hover, [aria-pressed="true"]) {
+  background: #102d49;
+}
+.or-intraday-workspace .or-signals :is(b, small) {
+  font-size: 11px;
+}
+@media (max-width: 760px) {
+  .or-intraday-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

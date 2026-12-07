@@ -48,7 +48,8 @@ public class IntradayOpportunityService {
     return repository.transitions(id);
   }
 
-  public List<IntradayOpportunityRepository.Opportunity> list(String state, int limit) {
+  public List<IntradayOpportunityRepository.Opportunity> list(
+      String state, int limit, boolean currentSession) {
     if (limit < 1 || limit > 500) {
       throw new IllegalArgumentException("limit must be between 1 and 500");
     }
@@ -56,7 +57,8 @@ public class IntradayOpportunityService {
     if (normalized != null && !TRANSITIONS.containsKey(normalized)) {
       throw new IllegalArgumentException("unknown opportunity state " + normalized);
     }
-    return repository.findAll(normalized, limit);
+    LocalDate session = currentSession ? LocalDate.now(clock.withZone(MarketZones.IST)) : null;
+    return repository.findAll(normalized, limit, session);
   }
 
   @Transactional

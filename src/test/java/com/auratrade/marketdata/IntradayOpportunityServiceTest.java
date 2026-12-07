@@ -18,6 +18,19 @@ class IntradayOpportunityServiceTest {
   private static final Instant NOW = Instant.parse("2026-12-01T04:30:00Z");
 
   @Test
+  void currentSessionUsesTheIndiaDateAndUnscopedClientsKeepHistory() {
+    var repository = mock(IntradayOpportunityRepository.class);
+    var clock = Clock.fixed(Instant.parse("2026-12-01T20:00:00Z"), ZoneOffset.UTC);
+    var service = new IntradayOpportunityService(repository, clock);
+
+    service.list(null, 200, true);
+    service.list("confirmed", 10, false);
+
+    verify(repository).findAll(null, 200, LocalDate.of(2026, 12, 2));
+    verify(repository).findAll("CONFIRMED", 10, null);
+  }
+
+  @Test
   void advancesDiscoveredOpportunityWithExpectedStateAndActorAudit() {
     IntradayOpportunityRepository repository = mock(IntradayOpportunityRepository.class);
     Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
