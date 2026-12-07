@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 import re
+from source_scope import proposal_path
 import signal
 import subprocess
 import threading
@@ -57,7 +58,7 @@ def execute_task(repo, spec, provider=None, evaluation=None):
         commit=spec["commit"]
         inspect_repo(repo,{"kind":"repo_inspect","commit":commit})
         paths=spec["paths"]
-        if not isinstance(paths,list) or not 1<=len(paths)<=5 or any(not isinstance(p,str) or not re.fullmatch(r"tools/engineering-agent/[A-Za-z0-9_-]+\.py",p) for p in paths) or len(set(paths))!=len(paths):
+        if not isinstance(paths,list) or not 1<=len(paths)<=5 or any(not isinstance(p,str) or not proposal_path(p) for p in paths) or len(set(paths))!=len(paths):
             raise ValueError("invalid source scope")
         env={"PATH":os.defpath,"GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":os.devnull,
              "GIT_NO_REPLACE_OBJECTS":"1","GIT_TERMINAL_PROMPT":"0"}
