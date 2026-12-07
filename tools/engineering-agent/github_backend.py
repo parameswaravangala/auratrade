@@ -101,6 +101,12 @@ class GitHubBackend:
                 "acceptance_passed":False,"no_blocking_threads":False,"branch_protection_enforced":False}
 
     def squash_merge(self,*,repository,number,expected_head):
-        # Deliberately fail closed until effective protection and independent
-        # acceptance can be verified. No direct bypass of merge_gate.
-        raise ValueError("merge backend not authorized")
+        if repository!=REPO or type(number) is not int or number<1 or not re.fullmatch(r"[0-9a-f]{40}",expected_head):
+            raise ValueError("invalid merge identity")
+        state=self.inspect(repository=repository,number=number)
+        if state["head"]!=expected_head or state["base"]!="main" or state["state"]!="open" or state["draft"]:
+            raise ValueError("PR changed")
+        if not all(state.get(k) is True for k in ("required_checks_passed","independent_review_passed","acceptance_passed","no_blocking_threads","branch_protection_enforced","mergeable")):
+            raise ValueError("merge gate failed")
+        return self.api("PUT","/pulls/"+str(number)+"/merge",{"sha":expected_head,"merge_method":"squash"})
+
