@@ -12,6 +12,7 @@ from queue_runtime import Queue
 from planner import PlanningInput, plan
 from local_provider import LocalOllama
 from generator import generate
+from evaluation_job import execute_evaluation
 
 MAX_FILES = 100000
 
@@ -45,7 +46,11 @@ def inspect_repo(repo, spec):
             "top_extensions": sorted(counts.items(), key=lambda x: (-x[1], x[0]))[:20],
             "scope": "tree inventory only; no build or capability validation"}
 
-def execute_task(repo, spec, provider=None):
+def execute_task(repo, spec, provider=None, evaluation=None):
+    if spec.get('kind') == 'evaluate_proposal':
+        if evaluation is None:
+            raise ValueError('evaluation disabled')
+        return execute_evaluation(repo,spec,evaluation['approvals'],evaluation['image'],evaluation['reviewer'],enabled=True)
     if spec.get("kind") == "code_proposal":
         if provider is None or set(spec)!={"kind","commit","requirement","paths"}:
             raise ValueError("code proposal disabled or invalid")
@@ -81,7 +86,7 @@ def execute_task(repo, spec, provider=None):
     request = PlanningInput(spec["issue"],spec["commit"],spec["requirement"],json.dumps(inventory,sort_keys=True))
     return plan(provider,request)
 
-def run_once(db, repo, lease=120, heartbeat=20, provider=None):
+def run_once(db, repo, lease=120, heartbeat=20, provider=None, evaluation=None):
     if not 0 < heartbeat < lease / 2:
         raise ValueError("heartbeat must be less than half the lease")
     q = Queue(db)
@@ -110,7 +115,7 @@ def run_once(db, repo, lease=120, heartbeat=20, provider=None):
             spec = json.loads(job["description"])
             if not isinstance(spec, dict):
                 raise ValueError("task must be an object")
-            result = execute_task(repo, spec, provider)
+            result = execute_task(repo, spec, provider, evaluation)
             evidence, error = json.dumps(result, sort_keys=True), None
         except Exception as exc:
             # Do not store arbitrary exception messages or leaked credentials.
