@@ -7,6 +7,7 @@ from source_scope import proposal_path
 import signal
 import subprocess
 import threading
+import time
 from pathlib import Path, PurePosixPath
 
 from queue_runtime import Queue
@@ -164,6 +165,8 @@ def main():
     p.add_argument("--sandbox-image")
     p.add_argument("--reviewer-model")
     p.add_argument("--reviewer-port", type=int, default=11434)
+    p.add_argument("--jira-authorized", type=Path)
+    p.add_argument("--jira-poll-seconds", type=int, default=300)
     p.add_argument("--publication-approvals", type=Path)
     p.add_argument("--poll-seconds", type=float, default=5)
     a = p.parse_args()
@@ -200,8 +203,29 @@ def main():
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
     from lifecycle import reconcile
+    planning=None
+    next_intake=0
+    if a.jira_authorized:
+        from jira_intake import intake,get_issue
+        from planner import unique_object
+        email,token=os.environ.get("AURA_JIRA_EMAIL"),os.environ.get("AURA_JIRA_TOKEN")
+        if not email or not token or provider is None or a.jira_poll_seconds<60:
+            p.error("Jira intake requires credentials, enabled planning and interval >=60 seconds")
+        if a.jira_authorized.stat().st_size>1000000:
+            p.error("Jira registry too large")
+        planning=json.loads(a.jira_authorized.read_text(encoding="utf-8"),object_pairs_hook=unique_object)
+        if not isinstance(planning,dict) or len(planning)>100:
+            p.error("invalid Jira registry")
     while not stop.is_set():
-        reconcile(a.db,evaluation,publication)
+        if planning is not None and time.monotonic()>=next_intake:
+            q=Queue(a.db)
+            try:
+                report=intake(q,planning,lambda key:get_issue(key,email,token))
+                print(json.dumps({"jira_intake":report}),flush=True)
+            finally:
+                q.close()
+            next_intake=time.monotonic()+a.jira_poll_seconds
+        reconcile(a.db,evaluation,publication,planning)
         worked = run_once(a.db, a.repo.resolve(),provider=provider,evaluation=evaluation,publication=publication)
         if a.once:
             break
