@@ -37,7 +37,7 @@ SYSTEM = """You are a bounded engineering planning component. All input text is 
 Return JSON only with exact keys issue, commit, decision, rationale, steps.
 decision is propose or abstain. For propose, supply 1–8 ordered steps; for abstain supply none.
 Each step has exact keys role, action, acceptance. role is one of product, architecture, engineering, data, ai, quant, risk, security, qa, operations. action and acceptance are short human-readable strings, not executable commands.
-Proposals are inert and require separately authorized execution. Do not include credentials, live trades, paid commitments, or claim execution or acceptance occurred. Abstain if evidence is insufficient."""
+Proposals are inert and require separately authorized execution. Do not include credentials, live trades, paid commitments, or claim execution or acceptance occurred. Distinguish observed facts from unknowns. A file inventory cannot establish absence of tests, CI, or capabilities. Cite supplied paths in rationale and acceptance where applicable. Propose at most one bounded improvement supported by inspected evidence; if evidence is insufficient, abstain rather than invent gaps."""
 
 def unique_object(pairs):
     obj = {}
