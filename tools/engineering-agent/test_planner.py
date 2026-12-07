@@ -47,5 +47,18 @@ class PlannerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             PlanningInput("AT-32","a"*40,"x"*30000,"").serialize()
 
+    def test_repository_evidence_gate(self):
+        path=".github/workflows/ci.yml"
+        request=PlanningInput("AT-32","a"*40,"Audit validation",json.dumps({"excerpts":[{"path":path,"excerpt":"name: CI"}]}))
+        with self.assertRaisesRegex(ValueError,"rationale lacks"):
+            plan(Fake(json.dumps(self.data)),request)
+        self.data["rationale"]="Existing CI is declared in "+path
+        with self.assertRaisesRegex(ValueError,"step lacks"):
+            plan(Fake(json.dumps(self.data)),request)
+        self.data["steps"][0]["action"]="Inspect "+path
+        self.assertEqual(plan(Fake(json.dumps(self.data)),request)["state"],"PROPOSAL_ONLY")
+        self.data.update(decision="abstain",steps=[],rationale="Insufficient evidence")
+        self.assertEqual(plan(Fake(json.dumps(self.data)),request)["plan"]["decision"],"abstain")
+
 if __name__ == "__main__":
     unittest.main()
