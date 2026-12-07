@@ -1216,6 +1216,45 @@ export function useIntelligenceLatency() {
 }
 
 const publicationPath = "/api/v1/operations/intelligence/publication";
+const availabilityPath = "/api/v1/operations/intelligence/availability";
+const availabilityKey = ["operations", "source-availability"] as const;
+const availabilityCandidates = z.array(
+  z.object({
+    traceId: z.string(),
+    title: z.string(),
+    source: z.string(),
+    sourceUrl: z.url({ protocol: /^https?$/ }),
+    reportedPublication: z.string().nullable(),
+    firstSeen: z.string(),
+    rawPublicationTime: z.string().nullable(),
+  }),
+);
+
+export function useSourceAvailability() {
+  const client = useQueryClient();
+  const pending = useQuery({
+    queryKey: availabilityKey,
+    queryFn: ({ signal }) => getJson(`${availabilityPath}/pending`, availabilityCandidates, { signal }),
+  });
+  const verify = useMutation({
+    mutationFn: ({
+      traceId,
+      ...body
+    }: {
+      traceId: string;
+      availableAt: string;
+      evidenceUrl: string;
+      reason: string;
+    }) =>
+      getJson(
+        `${availabilityPath}/${encodeURIComponent(traceId)}/verify`,
+        z.object({ revisedTraceId: z.string(), assessment: z.object({ stage: z.string() }) }),
+        { method: "POST", contentType: "application/json", body: JSON.stringify(body) },
+      ),
+    onSuccess: () => client.invalidateQueries({ queryKey: availabilityKey }),
+  });
+  return { pending, verify };
+}
 const instrumentNews = z.object({
   configured: z.boolean(),
   observedAt: z.string().nullable(),
@@ -1291,7 +1330,7 @@ const indiaCpi = z.object({
   inflationPercent: z.number().nullable(),
   observedAt: z.string(),
   attribution: z.string(),
-  sourceUrl: z.url({ protocol: /^https$/ }),
+  sourceUrl: z.url({ protocol: /^https?$/ }),
 });
 
 export function useIndiaCpi() {

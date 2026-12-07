@@ -110,6 +110,53 @@ function backend(data: OperationsOverview = OVERVIEW) {
 }
 
 describe("Operations Center", () => {
+  it("records a documented IST release on a revised source trace", async () => {
+    backend();
+    const path = "*/api/v1/operations/intelligence/availability";
+    const traceId = "b2df5954-30e5-4748-ac79-b5f80276ad01";
+    let saved = false;
+    server.use(
+      http.get(`${path}/pending`, () =>
+        HttpResponse.json(
+          saved
+            ? []
+            : [
+                {
+                  traceId,
+                  title: "Synthetic release",
+                  source: "Fixture publisher",
+                  sourceUrl: "https://example.test/release",
+                  reportedPublication: null,
+                  firstSeen: "2026-12-07T06:32:00Z",
+                  rawPublicationTime: "7 Dec 2026 12:00:00",
+                },
+              ],
+        ),
+      ),
+      http.post(`${path}/${traceId}/verify`, async ({ request }) => {
+        expect(await request.json()).toMatchObject({
+          availableAt: "2026-12-07T12:00:00+05:30",
+          evidenceUrl: "https://example.test/release",
+          reason: "Publisher confirms public release time",
+        });
+        saved = true;
+        return HttpResponse.json({ revisedTraceId: "fixture-revised", assessment: { stage: "PRELIMINARY" } });
+      }),
+    );
+    renderApp("/v2/operations");
+    const panel = await screen.findByRole("region", { name: "Source availability review" });
+    const user = userEvent.setup();
+    await user.click(await within(panel).findByText("Fixture publisher · Synthetic release"));
+    fireEvent.change(within(panel).getByLabelText("Documented public release (IST)"), {
+      target: { value: "2026-12-07T12:00" },
+    });
+    await user.type(
+      within(panel).getByLabelText("How the source confirms this release time"),
+      "Publisher confirms public release time",
+    );
+    await user.click(within(panel).getByRole("button", { name: "Record evidence and re-screen" }));
+    expect(await within(panel).findByText(/Evidence recorded.*fixture-revised/)).toBeVisible();
+  });
   it("shows linked instrument news with separate source and observation times", async () => {
     backend();
     server.use(

@@ -5,10 +5,12 @@ import com.auratrade.news.MarketIntelligenceIngestionService.EventType;
 import com.auratrade.news.MarketIntelligenceIngestionService.Materiality;
 import com.auratrade.news.MarketIntelligenceIngestionService.SourceDocument;
 import com.auratrade.news.MarketIntelligenceSourceAdapter.DeliveryV1;
+import com.auratrade.platform.time.MarketZones;
 import java.io.IOException;
 import java.io.StringReader;
 import java.net.URI;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
@@ -99,6 +101,17 @@ public final class OfficialRssAdapter {
   private static final DateTimeFormatter OFFSET_DATE =
       DateTimeFormatter.ofPattern("d MMM uuuu HH:mm:ss xx", Locale.ENGLISH)
           .withResolverStyle(ResolverStyle.STRICT);
+  private static final List<DateTimeFormatter> INDIAN_LOCAL_TIMES =
+      List.of(
+              "EEE, d MMM uuuu HH:mm:ss",
+              "d MMM uuuu HH:mm:ss",
+              "d-MMM-uuuu HH:mm:ss",
+              "uuuu-MM-dd'T'HH:mm:ss")
+          .stream()
+          .map(pattern ->
+              DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH)
+                  .withResolverStyle(ResolverStyle.STRICT))
+          .toList();
   private static final int MAX_XML_LENGTH = 1_000_000;
   private static final int MAX_ITEMS = 500;
 
@@ -152,6 +165,12 @@ public final class OfficialRssAdapter {
         raw.put("publicationDate", date);
         raw.put("description", childText(item, "description"));
         Instant publishedAt = publicationTime(date);
+        if (publishedAt == null) {
+          publishedAt = indianPublicationTime(date);
+          if (publishedAt != null) {
+            raw.put("publicationTimezoneAssumed", MarketZones.IST.getId());
+          }
+        }
         var source =
             new SourceDocument(
                 publisher.name,
@@ -249,5 +268,16 @@ public final class OfficialRssAdapter {
         }
       }
     }
+  }
+
+  private static Instant indianPublicationTime(String date) {
+    for (DateTimeFormatter format : INDIAN_LOCAL_TIMES) {
+      try {
+        return LocalDateTime.parse(date, format).atZone(MarketZones.IST).toInstant();
+      } catch (DateTimeParseException unmatched) {
+        // Try the next known Indian exchange or official feed format.
+      }
+    }
+    return null;
   }
 }
