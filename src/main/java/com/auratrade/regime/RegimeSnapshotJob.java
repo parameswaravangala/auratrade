@@ -18,7 +18,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 /** EOD-only regime snapshot job, ordered after candles/adjustments and before discovery ranking. */
 public class RegimeSnapshotJob implements ScheduledJob {
   public static final String NAME = RegimeSnapshotService.JOB_NAME;
-  public static final String CRON = "${auratrade.jobs.regime-snapshot.cron:0 5 20 * * *}";
+  public static final String CRON = "${auratrade.jobs.regime-snapshot.cron:0 5/5 20-23 * * *}";
   private static final Logger alerts =
       LoggerFactory.getLogger("com.auratrade.platform.jobs.JobAlerts");
   private final RegimeSnapshotService service;
