@@ -13,6 +13,7 @@ from conflict_resolver import propose
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--execute",action="store_true")
+    parser.add_argument("--model",default=os.environ.get("AURA_CONFLICT_MODEL","qwen2.5-coder:7b"))
     args=parser.parse_args()
     if not args.execute:
         parser.error("explicit --execute required")
@@ -47,12 +48,12 @@ def main():
         result=git("-c","user.name=Smoke","-c","user.email=smoke@example.invalid","merge","--no-commit","--no-ff",target,check=False)
         if result.returncode==0 or not git("ls-files","-u").stdout:
             raise RuntimeError("expected real conflict")
-    proposal=propose(LocalOllama("llama3.2:3b"),ancestor,head,target,{path:{"base":original,"head":left,"target":right}})
+    proposal=propose(LocalOllama(args.model),ancestor,head,target,{path:{"base":original,"head":left,"target":right}})
     if proposal.get("state")!="RESOLUTION_PROPOSAL_ONLY":
         raise RuntimeError("model abstained")
     resolved=proposal["proposal"]["files"][path]
     if resolved!="alpha=1; beta=2\n":
-        raise RuntimeError("resolution failed deterministic acceptance")
+        raise RuntimeError("resolution failed deterministic acceptance: "+repr(resolved))
     candidate=commit(head,resolved,[head,target])
     ref="/git/refs/heads/"+prefix+"-head"
     if backend.api("GET","/git/ref/heads/"+prefix+"-head")["object"]["sha"]!=head:
