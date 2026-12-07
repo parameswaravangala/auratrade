@@ -39,3 +39,31 @@ class LifecycleTests(unittest.TestCase):
                 self.assertEqual(json.loads(job["description"])["kind"],"publish_application")
             finally:
                 q.close()
+
+    def test_jira_to_planning_to_generation(self):
+        from jira_intake import intake
+        with tempfile.TemporaryDirectory() as tmp:
+            db=Path(tmp)/"queue.db"
+            commit="a"*40
+            authorized={"AT-32":{"commit":commit,"requirement":"Improve validation","paths":["ui/src/api/client.test.ts"]}}
+            def fetch(key):
+                return {"key":key,"fields":{"status":{"statusCategory":{"key":"new"}},"labels":["engineering-agent-planning"],"priority":{"name":"High"}}}
+            q=Queue(db)
+            try:
+                self.assertEqual(intake(q,authorized,fetch)["enqueued"],["AT-32"])
+                self.assertEqual(intake(q,authorized,fetch)["existing"],["AT-32"])
+                job=q.claim()
+                self.assertEqual(json.loads(job["description"])["kind"],"engineering_plan")
+                q.finish(job["id"],job["lease_token"],evidence=json.dumps({"state":"PROPOSAL_ONLY","plan":{"issue":"AT-32","commit":commit,"decision":"propose","steps":[]}}))
+            finally:
+                q.close()
+            self.assertEqual(reconcile(db,None,None,{}),0)
+            self.assertEqual(reconcile(db,None,None,authorized),1)
+            self.assertEqual(reconcile(db,None,None,authorized),0)
+            q=Queue(db)
+            try:
+                spec=json.loads(q.claim()["description"])
+                self.assertEqual(spec["kind"],"code_proposal")
+                self.assertEqual(spec["paths"],authorized["AT-32"]["paths"])
+            finally:
+                q.close()
