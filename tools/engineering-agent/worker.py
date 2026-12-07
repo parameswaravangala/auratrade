@@ -11,6 +11,7 @@ from pathlib import Path, PurePosixPath
 from queue_runtime import Queue
 from planner import PlanningInput, plan
 from local_provider import LocalOllama
+from generator import generate
 
 MAX_FILES = 100000
 
@@ -45,6 +46,31 @@ def inspect_repo(repo, spec):
             "scope": "tree inventory only; no build or capability validation"}
 
 def execute_task(repo, spec, provider=None):
+    if spec.get("kind") == "code_proposal":
+        if provider is None or set(spec)!={"kind","commit","requirement","paths"}:
+            raise ValueError("code proposal disabled or invalid")
+        commit=spec["commit"]
+        inspect_repo(repo,{"kind":"repo_inspect","commit":commit})
+        paths=spec["paths"]
+        if not isinstance(paths,list) or not 1<=len(paths)<=5 or any(not isinstance(p,str) or not re.fullmatch(r"tools/engineering-agent/[A-Za-z0-9_-]+\.py",p) for p in paths) or len(set(paths))!=len(paths):
+            raise ValueError("invalid source scope")
+        env={"PATH":os.defpath,"GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":os.devnull,
+             "GIT_NO_REPLACE_OBJECTS":"1","GIT_TERMINAL_PROMPT":"0"}
+        if os.name=="nt" and "SystemRoot" in os.environ:
+            env["SystemRoot"]=os.environ["SystemRoot"]
+        sources={}
+        for path in paths:
+            def git(*args):
+                return subprocess.run(["git","-C",str(repo),*args],env=env,check=True,
+                                      stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=15).stdout
+            tree=git("ls-tree",commit,"--",path).decode().strip()
+            if not tree.startswith("100644 blob ") or tree.split("\t",1)[-1]!=path:
+                raise ValueError("invalid source mode")
+            data=git("show",commit+":"+path)
+            if len(data)>20000:
+                raise ValueError("source size limit")
+            sources[path]=data.decode("utf-8")
+        return generate(provider,commit,spec["requirement"],sources)
     if spec.get("kind") == "repo_inspect":
         return inspect_repo(repo, spec)
     if spec.get("kind") != "engineering_plan" or set(spec) != {"kind","issue","commit","requirement"}:
