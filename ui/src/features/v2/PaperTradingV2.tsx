@@ -538,7 +538,9 @@ function Orders({ accountId }: { accountId: number }) {
             <td>{o.fillDate}</td>
             <td>
               <span className={clsx("pt-order-status", `pt-tone-${STATUS_TONE[o.status] || "n"}`)}>
-                {o.status === "APPROVED" ? "Approved · awaiting fill" : o.status.toLowerCase()}
+                {o.status === "APPROVED"
+                  ? o.sessionLimit ? "Awaiting limit price" : "Awaiting opening price"
+                  : o.status.toLowerCase()}
               </span>
               {o.status === "UNFILLED" && o.statusNote && (
                 <div className="dd-muted">{o.statusNote}</div>
@@ -549,7 +551,15 @@ function Orders({ accountId }: { accountId: number }) {
                 ? `${o.decidedBy ?? ""} ${istDayMonth(new Date(o.decidedAt))} ${istHm(new Date(o.decidedAt))}`
                 : "—"}
             </td>
-            <td>{o.fillPrice === null ? "—" : formatPrice(o.fillPrice)}</td>
+            <td>
+              {o.fillPrice === null ? "—" : formatPrice(o.fillPrice)}
+              {o.filledAt && (
+                <div className="dd-muted">
+                  {istDayMonth(new Date(o.filledAt))} {istHm(new Date(o.filledAt))} IST
+                  {o.fillBasis === "LIVE_LIMIT_TRADE" ? " · Live limit" : " · Session open"}
+                </div>
+              )}
+            </td>
           </tr>
         ))}
       </tbody>

@@ -59,7 +59,10 @@ public class PaperRepository {
       BigDecimal referencePrice,
       Long approvedQuantity,
       BigDecimal limitPrice,
-      Instant decideBy) {
+      Instant decideBy,
+      boolean sessionLimit,
+      Instant filledAt,
+      String fillBasis) {
 
     /** Shares to trade if approved: the approved quantity, or the proposed one. */
     public long quantityToTrade() {
@@ -284,10 +287,12 @@ public class PaperRepository {
   private static final String ORDER_COLUMNS =
       "id, account_id, instrument_id, symbol, side, quantity, reason, signal_date, fill_date,"
           + " stop_price, score, detail, status, decided_at, decided_by, fill_price, fill_costs,"
-          + " status_note, reference_price, approved_quantity, limit_price";
+          + " status_note, reference_price, approved_quantity, limit_price,"
+          + " session_limit, filled_at, fill_basis";
 
   private static Order order(ResultSet rs, int n) throws SQLException {
     Timestamp decided = rs.getTimestamp(14);
+    Timestamp filled = rs.getTimestamp("filled_at");
     return new Order(
         rs.getLong(1),
         rs.getLong(2),
@@ -310,7 +315,10 @@ public class PaperRepository {
         rs.getBigDecimal(19),
         rs.getObject(20, Long.class),
         rs.getBigDecimal(21),
-        decideBy(rs.getObject(9, LocalDate.class)));
+        decideBy(rs.getObject(9, LocalDate.class)),
+        rs.getBoolean("session_limit"),
+        filled == null ? null : filled.toInstant(),
+        rs.getString("fill_basis"));
   }
 
   /** Decisions are accepted until 09:15 IST on the fill date (ADR 0024). */
@@ -405,13 +413,6 @@ public class PaperRepository {
 
   void armSessionLimit(long id) {
     jdbc.sql("update paper_order set session_limit = true where id = :id").param("id", id).update();
-  }
-
-  boolean sessionLimit(long id) {
-    return jdbc.sql("select session_limit from paper_order where id = :id")
-        .param("id", id)
-        .query(Boolean.class)
-        .single();
   }
 
   void recordLiveFill(long id, Instant filledAt, Instant observedAt, String basis) {

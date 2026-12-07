@@ -729,7 +729,7 @@ public class PaperTradingService {
       if (repo.lastProcessed(o.accountId()).filter(prior::equals).isEmpty()) {
         return false;
       }
-      if (repo.sessionLimit(o.id()) != (tick != null)
+      if (o.sessionLimit() != (tick != null)
           || (tick != null
               && (tick.instrumentId() != o.instrumentId()
                   || !freshPaperTick(tick, clock.instant())
@@ -837,7 +837,7 @@ public class PaperTradingService {
     int unfilled = 0;
     int reviews = 0;
     for (Order o : approved) {
-      if (repo.sessionLimit(o.id())) {
+      if (o.sessionLimit()) {
         repo.markUnfilled(o.id(), "no qualifying live limit fill before session close");
         unfilled++;
         continue;

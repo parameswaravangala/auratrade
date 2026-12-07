@@ -65,7 +65,10 @@ class DecisionBriefTest {
         ref == null ? null : new BigDecimal(ref),
         null,
         null,
-        DEADLINE);
+        DEADLINE,
+        false,
+        null,
+        null);
   }
 
   private static Position position(long instrument, long qty, String entry, String stop) {
@@ -139,7 +142,10 @@ class DecisionBriefTest {
         o.referencePrice(),
         qty - 10,
         null,
-        Instant.parse("2026-12-03T03:00:00Z"));
+        Instant.parse("2026-12-03T03:00:00Z"),
+        false,
+        null,
+        null);
   }
 
   @Test

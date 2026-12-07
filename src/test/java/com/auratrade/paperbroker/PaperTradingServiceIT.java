@@ -363,6 +363,10 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     assertThat(repo.positions(buy.accountId())).isEmpty();
     assertThat(paper.fillDuringSession(buy.id(), n1, open, eligible)).isTrue();
     assertThat(paper.fillDuringSession(buy.id(), n1, open, eligible)).isFalse();
+    var booked = repo.order(buy.id()).orElseThrow();
+    assertThat(booked.sessionLimit()).isTrue();
+    assertThat(booked.filledAt()).isEqualTo(now);
+    assertThat(booked.fillBasis()).isEqualTo("LIVE_LIMIT_TRADE");
     assertThat(repo.positions(buy.accountId()))
         .singleElement()
         .satisfies(position -> assertThat(position.entryPrice()).isEqualByComparingTo("104.0520"));
@@ -395,7 +399,10 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
         .thenReturn(Map.of("ACME-test", opening(n1)));
     new PaperSessionFills(repo, paper, feed, calendar, Clock.fixed(now, ZoneOffset.UTC))
         .fillApproved();
-    assertThat(repo.order(buy.id()).orElseThrow().status()).isEqualTo("FILLED");
+    var booked = repo.order(buy.id()).orElseThrow();
+    assertThat(booked.status()).isEqualTo("FILLED");
+    assertThat(booked.filledAt()).isEqualTo(now);
+    assertThat(booked.fillBasis()).isEqualTo("SESSION_OPEN_SNAPSHOT");
     assertThat(repo.positions(buy.accountId())).hasSize(1);
     BigDecimal cash = repo.account(buy.accountId()).orElseThrow().cash();
     assertThat(at(ist(n1, 20, 15)).process(buy.accountId(), n1).filled()).isZero();
