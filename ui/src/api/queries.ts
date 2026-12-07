@@ -1216,6 +1216,27 @@ export function useIntelligenceLatency() {
 }
 
 const publicationPath = "/api/v1/operations/intelligence/publication";
+const instrumentNews = z.object({
+  configured: z.boolean(),
+  observedAt: z.string().nullable(),
+  stories: z.array(
+    z.object({
+      headline: z.string(),
+      sourceUrl: z.url({ protocol: /^https$/ }),
+      publisherTime: z.string().nullable(),
+      instrumentKeys: z.array(z.string()),
+    }),
+  ),
+});
+
+export function useInstrumentNews() {
+  return useQuery({
+    queryKey: ["operations", "instrument-news"],
+    queryFn: ({ signal }) =>
+      getJson("/api/v1/operations/intelligence/instrument-news", instrumentNews, { signal }),
+    refetchInterval: (query) => (query.state.data?.configured === false ? false : 30_000),
+  });
+}
 const feedInventory = z.array(
   z.object({
     id: z.string(),

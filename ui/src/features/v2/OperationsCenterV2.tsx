@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import {
   useIntelligenceLatency,
   useIntelligenceFeeds,
+  useInstrumentNews,
   useIndiaCpi,
   useIntelligencePublication,
   useOperatorReviewQueue,
@@ -412,6 +413,39 @@ function IntelligenceFeedsPanel() {
   );
 }
 
+function InstrumentNewsPanel() {
+  const news = useInstrumentNews();
+  return (
+    <Panel title="Upstox instrument news" className="oc-span-12">
+      {news.isPending && <p>Loading instrument news…</p>}
+      {news.isError && <p role="alert">The Upstox news source is unavailable.</p>}
+      {news.data?.configured === false && <p>No Upstox news watchlist is configured.</p>}
+      {news.data?.configured && (
+        <>
+          <p>
+            Specialist validation pending
+            {news.data.observedAt && ` · Observed ${istWhen(news.data.observedAt)}`}
+          </p>
+          {news.data.stories.length === 0 && <p>No articles returned for the configured watchlist.</p>}
+          <ul>
+            {news.data.stories.map((story) => (
+              <li key={story.sourceUrl}>
+                <a href={story.sourceUrl} target="_blank" rel="noreferrer">
+                  {story.headline}
+                </a>
+                <span className="oc-muted">
+                  {" "}
+                  · Upstox{story.publisherTime && ` · Published ${istWhen(story.publisherTime)}`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </Panel>
+  );
+}
+
 function IndiaCpiPanel() {
   const [period, setPeriod] = useState("");
   const cpi = useIndiaCpi();
@@ -691,6 +725,7 @@ export function OperationsCenterV2() {
           <Kpis o={o} />
           <IntelligenceLatencyPanel />
           <IntelligenceFeedsPanel />
+          <InstrumentNewsPanel />
           <IntelligencePublicationPanel />
           <IndiaCpiPanel />
           <SpecialistReviewPanel />
