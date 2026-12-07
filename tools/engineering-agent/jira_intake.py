@@ -5,6 +5,8 @@ import json
 import os
 import re
 import urllib.request
+from evidence import digest
+from source_scope import proposal_path
 from queue_runtime import Queue
 
 SITE = "https://parameswara-vangala.atlassian.net"
@@ -30,19 +32,26 @@ def get_issue(key, email, token):
 
 def intake(queue, authorized, fetch):
     result = {"enqueued":[], "existing":[], "ineligible":[], "failed":[]}
-    for key, commit in sorted(authorized.items()):
+    for key, entry in sorted(authorized.items()):
+        planning=isinstance(entry,dict)
+        commit=entry.get("commit") if planning else entry
+        if planning and (set(entry)!={"commit","requirement","paths"} or not isinstance(entry["requirement"],str) or not 1<=len(entry["requirement"])<=4000 or not isinstance(entry["paths"],list) or not 1<=len(entry["paths"])<=5 or any(not isinstance(p,str) or not proposal_path(p) for p in entry["paths"]) or len(set(entry["paths"]))!=len(entry["paths"])):
+            raise ValueError("invalid planning authorization")
         if not re.fullmatch(r"AT-[1-9][0-9]*",key) or not isinstance(commit,str) or not re.fullmatch(r"[0-9a-f]{40}",commit):
             raise ValueError("invalid locally authorized job")
         try:
             issue = fetch(key)
             fields = issue["fields"]
             if (issue["key"] != key or fields["status"]["statusCategory"]["key"] != "new"
-                    or "engineering-agent-readonly" not in fields["labels"]):
+                    or ("engineering-agent-planning" if planning else "engineering-agent-readonly") not in fields["labels"]):
                 result["ineligible"].append(key)
                 continue
             priority = PRIORITIES.get((fields.get("priority") or {}).get("name"), 0)
             job_id = "jira:" + key + ":repo_inspect:" + commit
             spec = json.dumps({"kind":"repo_inspect","commit":commit},sort_keys=True)
+            if planning:
+                spec=json.dumps({"kind":"engineering_plan","issue":key,"commit":commit,"requirement":entry["requirement"]},sort_keys=True)
+                job_id="jira:"+key+":plan:"+digest(entry)
             # Jira priority can change; initial priority remains immutable for deduplication.
             existing = next((r for r in queue.status() if r["id"] == job_id), None)
             if existing:
