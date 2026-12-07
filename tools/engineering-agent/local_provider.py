@@ -9,10 +9,10 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 class LocalOllama:
-    def __init__(self, model, port=11434, timeout=60, transport=None):
+    def __init__(self, model, port=11434, timeout=180, transport=None):
         if not isinstance(model,str) or not re.fullmatch(r"[a-zA-Z0-9_.:/-]{1,128}",model):
             raise ValueError("invalid model name")
-        if not isinstance(port,int) or not 1<=port<=65535 or not 1<=timeout<=90:
+        if not isinstance(port,int) or not 1<=port<=65535 or not 1<=timeout<=600:
             raise ValueError("invalid connection configuration")
         self.model,self.port,self.timeout=model,port,timeout
         self.transport=transport or urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect()).open
