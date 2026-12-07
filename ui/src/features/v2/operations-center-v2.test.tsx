@@ -110,6 +110,31 @@ function backend(data: OperationsOverview = OVERVIEW) {
 }
 
 describe("Operations Center", () => {
+  it("shows linked instrument news with separate source and observation times", async () => {
+    backend();
+    server.use(
+      http.get("*/api/v1/operations/intelligence/instrument-news", () =>
+        HttpResponse.json({
+          configured: true,
+          observedAt: "2026-12-07T06:32:00Z",
+          stories: [
+            {
+              headline: "Synthetic market headline",
+              sourceUrl: "https://upstox.com/news/fixture/",
+              publisherTime: "2026-12-07T06:30:00Z",
+              instrumentKeys: ["NSE_EQ|INE000000001"],
+            },
+          ],
+        }),
+      ),
+    );
+    renderApp("/v2/operations");
+    const panel = await screen.findByRole("region", { name: "Upstox instrument news" });
+    const link = await within(panel).findByRole("link", { name: "Synthetic market headline" });
+    expect(link).toHaveAttribute("href", "https://upstox.com/news/fixture/");
+    expect(within(panel).getByText(/specialist validation pending.*observed/i)).toBeVisible();
+    expect(within(panel).getByText(/upstox.*published/i)).toBeVisible();
+  });
   it("loads a selected CPI month with its source and observation time", async () => {
     backend();
     server.use(
