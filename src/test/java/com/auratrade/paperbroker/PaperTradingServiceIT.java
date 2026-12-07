@@ -407,6 +407,29 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     BigDecimal cash = repo.account(buy.accountId()).orElseThrow().cash();
     assertThat(at(ist(n1, 20, 15)).process(buy.accountId(), n1).filled()).isZero();
     assertThat(repo.account(buy.accountId()).orElseThrow().cash()).isEqualByComparingTo(cash);
+
+    at(ist(n2, 20, 15)).process(buy.accountId(), n2);
+    var sell = repo.orders(buy.accountId(), "PROPOSED", 10).getFirst();
+    assertThat(sell.side()).isEqualTo("SELL");
+    at(ist(n3, 8, 0)).decide(sell.id(), true, "tester", null, null, new BigDecimal("94"));
+    Instant exitAt = ist(n3, 9, 17);
+    Instant observed = exitAt.minusSeconds(1);
+    var quote =
+        new LiveMarketTick(sell.instrumentId(), "ACME-test", observed, observed, exitAt, 96, null);
+    var exitOpen =
+        Candle.daily(
+            n3,
+            new BigDecimal("95"),
+            new BigDecimal("96"),
+            new BigDecimal("94"),
+            new BigDecimal("95"),
+            10_000);
+    assertThat(at(exitAt).fillDuringSession(sell.id(), n3, exitOpen, quote)).isTrue();
+    assertThat(repo.positions(buy.accountId())).isEmpty();
+    assertThat(repo.trades(buy.accountId()))
+        .singleElement()
+        .satisfies(trade -> assertThat(trade.exitPrice()).isEqualByComparingTo("95.9520"));
+    assertThat(at(ist(n3, 20, 15)).process(buy.accountId(), n3).filled()).isZero();
   }
 
   private static Candle opening(LocalDate date) {
