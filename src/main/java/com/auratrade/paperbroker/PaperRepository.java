@@ -59,7 +59,10 @@ public class PaperRepository {
       BigDecimal referencePrice,
       Long approvedQuantity,
       BigDecimal limitPrice,
-      Instant decideBy) {
+      Instant decideBy,
+      boolean sessionLimit,
+      Instant filledAt,
+      String fillBasis) {
 
     /** Shares to trade if approved: the approved quantity, or the proposed one. */
     public long quantityToTrade() {
@@ -284,10 +287,12 @@ public class PaperRepository {
   private static final String ORDER_COLUMNS =
       "id, account_id, instrument_id, symbol, side, quantity, reason, signal_date, fill_date,"
           + " stop_price, score, detail, status, decided_at, decided_by, fill_price, fill_costs,"
-          + " status_note, reference_price, approved_quantity, limit_price";
+          + " status_note, reference_price, approved_quantity, limit_price,"
+          + " session_limit, filled_at, fill_basis";
 
   private static Order order(ResultSet rs, int n) throws SQLException {
     Timestamp decided = rs.getTimestamp(14);
+    Timestamp filled = rs.getTimestamp("filled_at");
     return new Order(
         rs.getLong(1),
         rs.getLong(2),
@@ -310,7 +315,10 @@ public class PaperRepository {
         rs.getBigDecimal(19),
         rs.getObject(20, Long.class),
         rs.getBigDecimal(21),
-        decideBy(rs.getObject(9, LocalDate.class)));
+        decideBy(rs.getObject(9, LocalDate.class)),
+        rs.getBoolean("session_limit"),
+        filled == null ? null : filled.toInstant(),
+        rs.getString("fill_basis"));
   }
 
   /** Decisions are accepted until 09:15 IST on the fill date (ADR 0024). */
@@ -356,6 +364,68 @@ public class PaperRepository {
         .param("status", status)
         .query(PaperRepository::order)
         .list();
+  }
+
+  record SessionOrder(
+      long id,
+      long instrumentId,
+      String providerKey,
+      boolean buy,
+      BigDecimal limit,
+      Instant approvedAt,
+      int slippageBps) {}
+
+  List<SessionOrder> sessionOrders(LocalDate date, String provider) {
+    return jdbc.sql(
+            """
+            select o.id, o.instrument_id, k.provider_key, o.side,
+                   case when o.session_limit then o.limit_price end as live_limit,
+                   o.decided_at, coalesce(settings.slippage_bps, a.slippage_bps)
+            from paper_order o
+            join paper_account a on a.id = o.account_id
+            join lateral (
+              select provider_key from instrument_provider_key
+              where instrument_id = o.instrument_id and provider = :provider
+              order by last_seen_on desc, provider_key limit 1
+            ) k on true
+            left join lateral (
+              select slippage_bps from paper_account_settings
+              where account_id = a.id and effective_from <= :date
+              order by version desc limit 1
+            ) settings on true
+            where o.fill_date = :date and o.status = 'APPROVED' and o.decided_at is not null
+              and a.active and (a.status = 'ACTIVE' or (a.status = 'CLOSING' and o.side = 'SELL'))
+            order by o.side desc, o.id
+            """)
+        .param("date", date)
+        .param("provider", provider)
+        .query((rs, row) ->
+            new SessionOrder(
+                rs.getLong(1),
+                rs.getLong(2),
+                rs.getString(3),
+                "BUY".equals(rs.getString(4)),
+                rs.getBigDecimal(5),
+                rs.getTimestamp(6).toInstant(),
+                rs.getInt(7)))
+        .list();
+  }
+
+  void armSessionLimit(long id) {
+    jdbc.sql("update paper_order set session_limit = true where id = :id").param("id", id).update();
+  }
+
+  void recordLiveFill(long id, Instant filledAt, Instant observedAt, String basis) {
+    jdbc.sql(
+            """
+            update paper_order set filled_at = :filled, fill_observed_at = :observed,
+                                   fill_basis = :basis where id = :id
+            """)
+        .param("filled", Timestamp.from(filledAt))
+        .param("observed", Timestamp.from(observedAt))
+        .param("basis", basis)
+        .param("id", id)
+        .update();
   }
 
   /** Changes status only if the order is still in {@code expected}; returns whether it did. */

@@ -82,7 +82,10 @@ class PaperPerformanceTest {
         null,
         null,
         null,
-        Instant.parse("2026-11-27T03:45:00Z"));
+        Instant.parse("2026-11-27T03:45:00Z"),
+        false,
+        null,
+        null);
   }
 
   private static Map<LocalDate, BigDecimal> nifty() {

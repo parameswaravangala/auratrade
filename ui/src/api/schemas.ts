@@ -366,6 +366,9 @@ export const PaperOrder = z.object({
   limitPrice: dec,
   /** 09:15 IST on the fill date; decisions after it are refused. */
   decideBy: instant,
+  sessionLimit: z.boolean().optional(),
+  filledAt: instant.nullish(),
+  fillBasis: z.enum(["SESSION_OPEN_SNAPSHOT", "LIVE_LIMIT_TRADE"]).nullish(),
 });
 export type PaperOrder = z.infer<typeof PaperOrder>;
 export const PaperOrders = z.array(PaperOrder);
