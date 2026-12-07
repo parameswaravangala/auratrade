@@ -38,6 +38,29 @@ class WorkerTests(unittest.TestCase):
         self.assertTrue(run_once(self.db, self.repo))
         self.assertEqual(self.q.status()[0]["status"], "dead")
 
+    def test_planning_worker_persists_inert_proposal(self):
+        sha = self.sha
+        class Fake:
+            def propose(self, system, context):
+                self_context = json.loads(context)
+                assert self_context["commit"] == sha
+                return json.dumps({"issue":"AT-32","commit":sha,"decision":"propose",
+                    "rationale":"Review inventory","steps":[{"role":"qa","action":"Inspect tests","acceptance":"Record evidence"}]})
+        self.q.enqueue("plan", json.dumps({"kind":"engineering_plan","issue":"AT-32",
+                       "commit":sha,"requirement":"Review coverage"}))
+        self.assertTrue(run_once(self.db,self.repo,provider=Fake()))
+        row = self.q.status()[0]
+        self.assertEqual(row["status"],"done")
+        evidence = json.loads(row["evidence"])
+        self.assertEqual(evidence["state"],"PROPOSAL_ONLY")
+        self.assertFalse(evidence["authorized"])
+
+    def test_planning_disabled_by_default(self):
+        self.q.enqueue("plan", json.dumps({"kind":"engineering_plan","issue":"AT-32",
+                       "commit":self.sha,"requirement":"Review coverage"}),max_attempts=1)
+        self.assertTrue(run_once(self.db,self.repo))
+        self.assertEqual(self.q.status()[0]["status"],"dead")
+
     def test_require_pinned_commit(self):
         with self.assertRaises(ValueError):
             inspect_repo(self.repo, {"kind":"repo_inspect","commit":"HEAD"})
