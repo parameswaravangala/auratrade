@@ -81,7 +81,7 @@ class OfficialRssAdapterTest {
             replay.stream().map(item -> item.source().externalId()).toList());
     assertThat(first)
         .allSatisfy(item -> {
-          assertThat(item.source().publishedAt()).isNull();
+          assertThat(item.source().publishedAt()).isEqualTo(Instant.parse("2026-12-06T08:30:04Z"));
           assertThat(item.source().sourceAvailableAt()).isNull();
         });
     assertThat(
@@ -91,6 +91,25 @@ class OfficialRssAdapterTest {
                 RECEIVED,
                 null))
         .isEmpty();
+  }
+
+  @Test
+  void interpretsRbiOffsetFreePublicationTimeAsIstWhileKeepingAvailabilityUnknown() {
+    var items =
+        OfficialRssAdapter.parse(
+            Publisher.RBI,
+            """
+            <rss><channel><item><title>Survey fixture</title>
+              <link>https://www.rbi.org.in/scripts/fixture</link>
+              <pubDate>Fri, 04 Dec 2026 17:00:00</pubDate>
+            </item></channel></rss>
+            """,
+            RECEIVED,
+            null);
+    var source = items.getFirst().source();
+    assertThat(source.publishedAt()).isEqualTo(Instant.parse("2026-12-04T11:30:00Z"));
+    assertThat(source.sourceAvailableAt()).isNull();
+    assertThat(source.rawPayloadJson()).contains("publicationTimezoneAssumed", "Asia/Kolkata");
   }
 
   @Test
