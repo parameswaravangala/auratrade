@@ -1,4 +1,4 @@
-"""Supervised, read-only executor. No arbitrary commands or model execution."""
+"""Supervised read-only executor with opt-in inert local AI planning."""
 import argparse
 import json
 import os
@@ -9,6 +9,8 @@ import threading
 from pathlib import Path, PurePosixPath
 
 from queue_runtime import Queue
+from planner import PlanningInput, plan
+from local_provider import LocalOllama
 
 MAX_FILES = 100000
 
@@ -42,7 +44,18 @@ def inspect_repo(repo, spec):
             "top_extensions": sorted(counts.items(), key=lambda x: (-x[1], x[0]))[:20],
             "scope": "tree inventory only; no build or capability validation"}
 
-def run_once(db, repo, lease=120, heartbeat=20):
+def execute_task(repo, spec, provider=None):
+    if spec.get("kind") == "repo_inspect":
+        return inspect_repo(repo, spec)
+    if spec.get("kind") != "engineering_plan" or set(spec) != {"kind","issue","commit","requirement"}:
+        raise ValueError("unsupported task specification")
+    if provider is None:
+        raise ValueError("planning provider disabled")
+    inventory = inspect_repo(repo, {"kind":"repo_inspect","commit":spec["commit"]})
+    request = PlanningInput(spec["issue"],spec["commit"],spec["requirement"],json.dumps(inventory,sort_keys=True))
+    return plan(provider,request)
+
+def run_once(db, repo, lease=120, heartbeat=20, provider=None):
     if not 0 < heartbeat < lease / 2:
         raise ValueError("heartbeat must be less than half the lease")
     q = Queue(db)
@@ -71,7 +84,7 @@ def run_once(db, repo, lease=120, heartbeat=20):
             spec = json.loads(job["description"])
             if not isinstance(spec, dict):
                 raise ValueError("task must be an object")
-            result = inspect_repo(repo, spec)
+            result = execute_task(repo, spec, provider)
             evidence, error = json.dumps(result, sort_keys=True), None
         except Exception as exc:
             # Do not store arbitrary exception messages or leaked credentials.
@@ -93,15 +106,19 @@ def main():
     p.add_argument("--db", required=True)
     p.add_argument("--repo", type=Path, required=True)
     p.add_argument("--once", action="store_true")
+    p.add_argument("--enable-local-planning", action="store_true")
+    p.add_argument("--model", default=os.environ.get("OLLAMA_MODEL","llama3.2:3b"))
+    p.add_argument("--ollama-port", type=int, default=11434)
     p.add_argument("--poll-seconds", type=float, default=5)
     a = p.parse_args()
     if a.poll_seconds <= 0:
         p.error("poll interval must be positive")
+    provider = LocalOllama(a.model,a.ollama_port) if a.enable_local_planning else None
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
     while not stop.is_set():
-        worked = run_once(a.db, a.repo.resolve())
+        worked = run_once(a.db, a.repo.resolve(),provider=provider)
         if a.once:
             break
         if not worked:
