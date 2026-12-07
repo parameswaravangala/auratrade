@@ -1,5 +1,8 @@
 """GitHub draft publisher. Explicit token, pinned repository, no force updates."""
 import hashlib
+import os
+import shutil
+from source_scope import proposal_path
 import json
 import re
 import subprocess
@@ -41,20 +44,22 @@ class GitHubBackend:
             raise ValueError("base advanced; re-evaluate")
         with tempfile.TemporaryDirectory() as tmp:
             index=Path(tmp)/"index"
-            import os
-            env={"PATH":os.defpath,"GIT_INDEX_FILE":str(index),"GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":os.devnull,"GIT_NO_REPLACE_OBJECTS":"1"}
+            env={"PATH":os.environ.get("PATH",os.defpath),"GIT_INDEX_FILE":str(index),"GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":os.devnull,"GIT_NO_REPLACE_OBJECTS":"1"}
             if os.name=="nt" and "SystemRoot" in os.environ:
                 env["SystemRoot"]=os.environ["SystemRoot"]
             def git(*args,data=None):
-                return subprocess.run(["git","-C",str(self.repo),*args],input=data,env=env,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,check=True,timeout=30).stdout
+                return subprocess.run([shutil.which("git") or "git","-C",str(self.repo),*args],input=data,env=env,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,check=True,timeout=30).stdout
             git("read-tree",commit)
             git("apply","--cached","--whitespace=error","-",data=patch.encode())
             paths=git("diff","--cached","--name-only","-z",commit).decode().strip("\0").split("\0")
-            if not 1<=len(paths)<=5 or any(not re.fullmatch(r"tools/engineering-agent/[A-Za-z0-9_-]+\.py",p) for p in paths):
+            if not 1<=len(paths)<=5 or any(not proposal_path(p) for p in paths):
                 raise ValueError("unsupported publication scope")
             import base64
             entries=[]
             for path in paths:
+                original=git("ls-tree",commit,"--",path).decode().strip()
+                if not original.startswith("100644 blob ") or original.split("\t",1)[-1]!=path:
+                    raise ValueError("publication requires existing regular file")
                 content=git("show",":"+path)
                 blob=self.api("POST","/git/blobs",{"content":base64.b64encode(content).decode(),"encoding":"base64"})
                 if blob["sha"]!=git("rev-parse",":"+path).decode().strip():
