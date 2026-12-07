@@ -140,16 +140,33 @@ def main():
     p.add_argument("--enable-local-planning", action="store_true")
     p.add_argument("--model", default=os.environ.get("OLLAMA_MODEL","llama3.2:3b"))
     p.add_argument("--ollama-port", type=int, default=11434)
+    p.add_argument("--evaluation-approvals", type=Path)
+    p.add_argument("--sandbox-image")
+    p.add_argument("--reviewer-model")
+    p.add_argument("--reviewer-port", type=int, default=11434)
     p.add_argument("--poll-seconds", type=float, default=5)
     a = p.parse_args()
     if a.poll_seconds <= 0:
         p.error("poll interval must be positive")
     provider = LocalOllama(a.model,a.ollama_port) if a.enable_local_planning else None
+    evaluation = None
+    if any((a.evaluation_approvals,a.sandbox_image,a.reviewer_model)):
+        if not all((a.evaluation_approvals,a.sandbox_image,a.reviewer_model)):
+            p.error("evaluation requires trusted approval file, immutable image and reviewer")
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}",a.sandbox_image):
+            p.error("immutable sandbox image required")
+        if a.evaluation_approvals.stat().st_size > 1000000:
+            p.error("approval file too large")
+        approvals=json.loads(a.evaluation_approvals.read_text(encoding="utf-8"))
+        if not isinstance(approvals,dict):
+            p.error("invalid approval registry")
+        evaluation={"approvals":approvals,"image":a.sandbox_image,
+                    "reviewer":LocalOllama(a.reviewer_model,a.reviewer_port)}
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
     while not stop.is_set():
-        worked = run_once(a.db, a.repo.resolve(),provider=provider)
+        worked = run_once(a.db, a.repo.resolve(),provider=provider,evaluation=evaluation)
         if a.once:
             break
         if not worked:
