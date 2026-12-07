@@ -14,11 +14,13 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         raise ValueError("redirect forbidden")
 
 class GitHubBackend:
-    def __init__(self,repo,token):
+    def __init__(self,repo,token,*,acceptance=None,reviewers=()):
         if not token or any(c in token for c in "\r\n"):
             raise ValueError("token required")
         self.repo=Path(repo).resolve()
         self.token=token
+        self.acceptance=acceptance or {}
+        self.reviewers=frozenset(reviewers)
         self.http=urllib.request.build_opener(NoRedirect(),urllib.request.ProxyHandler({}))
     def api(self,method,path,data=None):
         req=urllib.request.Request("https://api.github.com/repos/"+REPO+path,
@@ -103,15 +105,40 @@ class GitHubBackend:
         except urllib.error.HTTPError as exc:
             if exc.code not in (403,404):
                 raise
-        # Observations only. REST responses do not establish effective rulesets,
-        # required check identities, unresolved threads or independent acceptance.
+        # Only accept a narrow classic protection configuration; unknown rules fail closed.
+        p=protection or {}
+        required=p.get("required_status_checks") or {}
+        review_policy=p.get("required_pull_request_reviews") or {}
+        contexts=required.get("checks") or []
+        protected=bool(contexts and required.get("strict") is True and
+            (p.get("enforce_admins") or {}).get("enabled") is True and
+            (p.get("required_conversation_resolution") or {}).get("enabled") is True and
+            review_policy.get("dismiss_stale_reviews") is True and
+            review_policy.get("required_approving_review_count",0)>=1 and rules==[])
+        complete=checks.get("total_count")==len(checks.get("check_runs",[])) and len(reviews)<100
+        passed=complete and bool(contexts) and all(
+            type(c.get("app_id")) is int and any(
+                x.get("name")==c.get("context") and (x.get("app") or {}).get("id")==c["app_id"] and
+                x.get("status")=="completed" and x.get("conclusion")=="success"
+                for x in checks["check_runs"]) for c in contexts)
+        latest={}
+        for v in sorted(reviews,key=lambda v:v.get("id",0)):
+            if v["state"] in ("APPROVED","CHANGES_REQUESTED","DISMISSED"):
+                latest[v["user"]["login"]]=v
+        independent=complete and any(login in self.reviewers and login!=pr["user"]["login"] and
+            v["state"]=="APPROVED" and v.get("commit_id")==head for login,v in latest.items()) and not any(
+            v["state"]=="CHANGES_REQUESTED" for v in latest.values())
+        # GitHub's protected merge operation enforces conversation resolution;
+        # require a trusted exact-head acceptance record for local authorization.
+        accepted=self.acceptance.get((number,head))=={"accepted":True,"threads_resolved":True}
+
         return {"head":head,"base":pr["base"]["ref"],"draft":pr["draft"],"state":pr["state"],
                 "mergeable":pr["mergeable"] is True and pr["head"]["repo"]["full_name"]==REPO,
                 "observed_protection":protection,"observed_rules":rules,
                 "observed_checks":[{"name":c["name"],"status":c["status"],"conclusion":c["conclusion"]} for c in checks["check_runs"]],
                 "observed_reviews":[{"login":v["user"]["login"],"state":v["state"],"commit":v.get("commit_id")} for v in reviews],
-                "required_checks_passed":False,"independent_review_passed":False,
-                "acceptance_passed":False,"no_blocking_threads":False,"branch_protection_enforced":False}
+                "required_checks_passed":bool(passed),"independent_review_passed":bool(independent),
+                "acceptance_passed":accepted,"no_blocking_threads":accepted and protected,"branch_protection_enforced":protected}
 
     def squash_merge(self,*,repository,number,expected_head):
         if repository!=REPO or type(number) is not int or number<1 or not re.fullmatch(r"[0-9a-f]{40}",expected_head):
