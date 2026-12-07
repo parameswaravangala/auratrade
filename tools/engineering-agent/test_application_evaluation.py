@@ -40,7 +40,7 @@ class ApplicationEvaluationTests(unittest.TestCase):
         def build(root,profile,project,image,enabled=False):
             self.assertEqual((root/self.path).read_bytes(),self.changed.encode())
             manifest={self.path:hashlib.sha256(self.changed.encode()).hexdigest()}
-            return {"manifest":{} if mismatch else manifest,"image":image,"profile":profile,"passed":passed,"results":[{"exit_code":0 if passed else 1}]}
+            return {"state":"APPLICATION_BUILD_EXIT_ONLY","manifest":{} if mismatch else manifest,"image":image,"profile":profile,"passed":passed,"results":[{"exit_code":0 if passed else 1}]}
         with patch("application_evaluation.run",side_effect=build):
             return evaluate(self.repo,self.raw,self.commit,self.allowed,approval or self.approval,"java-maven","app",self.image,self,enabled=True)
 
@@ -61,3 +61,26 @@ class ApplicationEvaluationTests(unittest.TestCase):
     def test_wrong_approval(self):
         with self.assertRaises(ValueError):
             self.execute(approval="0"*64)
+
+    def test_publish_exact_evaluated_patch(self):
+        from application_publish import publish
+        from publisher import REPO
+        from unittest.mock import Mock
+        result=self.execute()
+        key=result["record_sha256"]
+        approvals={key:{"issue":"AT-32","repository":REPO,"base":"main"}}
+        backend=Mock()
+        backend.ensure_draft.return_value={"draft":True,"branch":"engineering-agent/at-32-"+key[:20],"evidence_sha256":key}
+        args=(backend,self.repo,self.raw,self.commit,self.allowed,self.approval,result,"AT-32")
+        with self.assertRaises(ValueError):
+            publish(*args,{},enabled=True)
+        backend.ensure_draft.assert_not_called()
+        response=publish(*args,approvals,enabled=True)
+        self.assertEqual(response["state"],"DRAFT_REPORTED")
+        self.assertIn("+"+self.changed,backend.ensure_draft.call_args.kwargs["patch"])
+        self.assertEqual(self.git("status","--porcelain"),"")
+        backend.reset_mock()
+        result["build"]["manifest"]={}
+        with self.assertRaises(ValueError):
+            publish(*args,approvals,enabled=True)
+        backend.ensure_draft.assert_not_called()
