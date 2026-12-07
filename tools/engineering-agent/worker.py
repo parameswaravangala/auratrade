@@ -199,7 +199,9 @@ def main():
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
+    from lifecycle import reconcile
     while not stop.is_set():
+        reconcile(a.db,evaluation,publication)
         worked = run_once(a.db, a.repo.resolve(),provider=provider,evaluation=evaluation,publication=publication)
         if a.once:
             break
