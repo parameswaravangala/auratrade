@@ -106,7 +106,7 @@ export function OrderCard({
         ) : (
           <span className="text-tx3">no reference price from the backend</span>
         )}
-        <span className="text-tx3">fills at the {o.fillDate} open + slippage, not at this price</span>
+        <span className="text-tx3">Planned session {o.fillDate} · simulated slippage applies</span>
       </div>
       {extra}
       {o.detail && <p className="m-0 text-xs text-tx2">{o.detail}</p>}
@@ -152,10 +152,10 @@ export function OrderCard({
         >
           <p className="m-0 text-xs text-tx">
             {choice === "approve"
-              ? `Approve ${chosen} on paper, to fill at the ${o.fillDate} open${
+              ? `Approve ${chosen} on paper${
                   limit === undefined
-                    ? "?"
-                    : ` only if the price with slippage is ${o.side === "BUY" ? "at or below" : "at or above"} ${formatPrice(limit)}?`
+                    ? ` at the ${o.fillDate} open?`
+                    : ` on ${o.fillDate} when a live trade with simulated slippage is ${o.side === "BUY" ? "at or below" : "at or above"} ${formatPrice(limit)}?`
                 }`
               : `Reject ${what}? It will not be traded.`}
           </p>
