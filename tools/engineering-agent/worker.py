@@ -49,6 +49,41 @@ def inspect_repo(repo, spec):
             "top_extensions": sorted(counts.items(), key=lambda x: (-x[1], x[0]))[:20],
             "scope": "tree inventory only; no build or capability validation"}
 
+def planning_evidence(repo, commit, requirement):
+    inventory=inspect_repo(repo,{"kind":"repo_inspect","commit":commit})
+    env={"PATH":os.defpath,"GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":os.devnull,
+         "GIT_NO_REPLACE_OBJECTS":"1","GIT_TERMINAL_PROMPT":"0"}
+    if os.name=="nt" and "SystemRoot" in os.environ:
+        env["SystemRoot"]=os.environ["SystemRoot"]
+    def git(*args):
+        return subprocess.run(["git","-C",str(repo),*args],env=env,check=True,
+                              stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=30).stdout
+    paths=git("ls-tree","-r","--name-only","-z",commit).decode("utf-8").split("\0")
+    paths=[p for p in paths if p]
+    words=set(re.findall(r"[a-z]{4,}",requirement.lower()))-{"with","from","that","this","into","identify","improvement"}
+    groups=[
+        [p for p in paths if p.startswith(".github/workflows/") and p.endswith((".yml",".yaml"))],
+        [p for p in paths if p.rsplit("/",1)[-1] in {"pom.xml","package.json","build.gradle","build.gradle.kts"}],
+        [p for p in paths if p.startswith("docs/adr/") and p.endswith(".md")],
+        [p for p in paths if p.endswith((".java",".ts",".tsx",".py")) and ("test" in p.lower() or "spec" in p.lower())],
+        [p for p in paths if proposal_path(p)]]
+    excerpts=[]
+    budget=8500
+    for group in groups:
+        ranked=sorted(group,key=lambda p:(-sum(w in p.lower() for w in words),p))
+        for p in ranked[:2]:
+            if any(x["path"]==p for x in excerpts):
+                continue
+            size=int(git("cat-file","-s",commit+":"+p))
+            if size>100000 or budget<300:
+                continue
+            data=git("show",commit+":"+p).decode("utf-8",errors="replace")
+            excerpt=data[:min(850,budget)]
+            budget-=len(excerpt)
+            excerpts.append({"path":p,"excerpt":excerpt,"truncated":len(excerpt)<len(data)})
+    return json.dumps({"inventory":inventory,"category_counts":[len(g) for g in groups],
+                       "excerpts":excerpts,"scope":"Selected pinned excerpts only; not exhaustive. No runtime or coverage verification."},sort_keys=True)
+
 def execute_task(repo, spec, provider=None, evaluation=None, publication=None):
     if spec.get("kind")=="publish_application":
         if publication is None or set(spec)!={"kind","commit","proposal","digest","result","issue"}:
@@ -103,8 +138,8 @@ def execute_task(repo, spec, provider=None, evaluation=None, publication=None):
         raise ValueError("unsupported task specification")
     if provider is None:
         raise ValueError("planning provider disabled")
-    inventory = inspect_repo(repo, {"kind":"repo_inspect","commit":spec["commit"]})
-    request = PlanningInput(spec["issue"],spec["commit"],spec["requirement"],json.dumps(inventory,sort_keys=True))
+    evidence = planning_evidence(repo,spec["commit"],spec["requirement"])
+    request = PlanningInput(spec["issue"],spec["commit"],spec["requirement"],evidence)
     return plan(provider,request)
 
 def run_once(db, repo, lease=120, heartbeat=20, provider=None, evaluation=None, publication=None):
