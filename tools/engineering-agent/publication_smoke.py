@@ -25,13 +25,13 @@ def main():
     def git(*args):
         return subprocess.check_output(["git","-C",str(repo),*args],timeout=30)
     paths=git("ls-tree","-r","--name-only","-z",commit).decode().split("\0")
-    candidates=sorted(p for p in paths if proposal_path(p) and p.endswith(".java") and "/src/test/" in p)
+    candidates=sorted((p for p in paths if proposal_path(p) and p.endswith((".java",".ts",".tsx",".js",".jsx"))),key=lambda p: ("/src/test/" not in p and ".test." not in p and ".spec." not in p,p))
     for path in candidates:
         original=git("show",commit+":"+path)
-        if len(original)<16000 and original.endswith(b"\n") and b"\r" not in original:
+        if 0<len(original)<16000 and original.endswith(b"\n") and b"\r" not in original and git("ls-tree",commit,"--",path).startswith(b"100644 blob "):
             break
     else:
-        raise ValueError("no suitable Java test source")
+        raise ValueError("no suitable regular application source")
     before=original.decode("utf-8")
     after=before+"// AT-32 draft-only publication smoke test. Do not merge.\n"
     patch="".join(difflib.unified_diff(before.splitlines(True),after.splitlines(True),fromfile="a/"+path,tofile="b/"+path))
