@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from queue_runtime import Queue
 from worker import inspect_repo, run_once
 
@@ -59,6 +60,25 @@ class WorkerTests(unittest.TestCase):
         self.q.enqueue("plan", json.dumps({"kind":"engineering_plan","issue":"AT-32",
                        "commit":self.sha,"requirement":"Review coverage"}),max_attempts=1)
         self.assertTrue(run_once(self.db,self.repo))
+        self.assertEqual(self.q.status()[0]["status"],"dead")
+
+    def test_application_queue_dispatch(self):
+        key="a"*64
+        approval={"commit":self.sha,"allowed":{},"profile":"java-maven","root":"app","image":"sha256:"+"b"*64}
+        config={"approvals":{key:approval},"reviewer":object()}
+        self.q.enqueue("application",json.dumps({"kind":"evaluate_application","commit":self.sha,"proposal":"{}","digest":key}))
+        with patch("worker.evaluate_application",return_value={"state":"APPLICATION_ADVISORY_READY","authorized":False}) as execute:
+            self.assertTrue(run_once(self.db,self.repo,evaluation=config))
+            execute.assert_called_once_with(self.repo,"{}",self.sha,{},key,"java-maven","app",approval["image"],config["reviewer"],enabled=True)
+        row=self.q.status()[0]
+        self.assertEqual(row["status"],"done")
+        self.assertFalse(json.loads(row["evidence"])["authorized"])
+
+    def test_application_queue_rejects_unapproved_job(self):
+        self.q.enqueue("application",json.dumps({"kind":"evaluate_application","commit":self.sha,"proposal":"{}","digest":"a"*64}),max_attempts=1)
+        with patch("worker.evaluate_application") as execute:
+            self.assertTrue(run_once(self.db,self.repo,evaluation={"approvals":{},"reviewer":object()}))
+            execute.assert_not_called()
         self.assertEqual(self.q.status()[0]["status"],"dead")
 
     def test_require_pinned_commit(self):
