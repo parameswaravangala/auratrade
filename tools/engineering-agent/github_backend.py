@@ -91,10 +91,23 @@ class GitHubBackend:
         head=pr["head"]["sha"]
         checks=self.api("GET","/commits/"+head+"/check-runs?per_page=100")
         reviews=self.api("GET","/pulls/"+str(number)+"/reviews?per_page=100")
+        protection=None
+        try:
+            protection=self.api("GET","/branches/main/protection")
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (403,404):
+                raise
+        rules=None
+        try:
+            rules=self.api("GET","/rules/branches/main")
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (403,404):
+                raise
         # Observations only. REST responses do not establish effective rulesets,
         # required check identities, unresolved threads or independent acceptance.
         return {"head":head,"base":pr["base"]["ref"],"draft":pr["draft"],"state":pr["state"],
                 "mergeable":pr["mergeable"] is True and pr["head"]["repo"]["full_name"]==REPO,
+                "observed_protection":protection,"observed_rules":rules,
                 "observed_checks":[{"name":c["name"],"status":c["status"],"conclusion":c["conclusion"]} for c in checks["check_runs"]],
                 "observed_reviews":[{"login":v["user"]["login"],"state":v["state"],"commit":v.get("commit_id")} for v in reviews],
                 "required_checks_passed":False,"independent_review_passed":False,
