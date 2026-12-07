@@ -48,7 +48,16 @@ def inspect_repo(repo, spec):
             "top_extensions": sorted(counts.items(), key=lambda x: (-x[1], x[0]))[:20],
             "scope": "tree inventory only; no build or capability validation"}
 
-def execute_task(repo, spec, provider=None, evaluation=None):
+def execute_task(repo, spec, provider=None, evaluation=None, publication=None):
+    if spec.get("kind")=="publish_application":
+        if publication is None or set(spec)!={"kind","commit","proposal","digest","result","issue"}:
+            raise ValueError("publication disabled or invalid")
+        approval=publication["proposals"].get(spec["digest"])
+        if not isinstance(approval,dict) or approval.get("commit")!=spec["commit"]:
+            raise ValueError("proposal approval missing")
+        from application_publish import publish
+        return publish(publication["backend"],repo,spec["proposal"],spec["commit"],approval["allowed"],
+                       spec["digest"],spec["result"],spec["issue"],publication["approvals"],enabled=True)
     if spec.get("kind") == "evaluate_application":
         if evaluation is None or set(spec)!={"kind","commit","proposal","digest"}:
             raise ValueError("application evaluation disabled or invalid")
@@ -97,7 +106,7 @@ def execute_task(repo, spec, provider=None, evaluation=None):
     request = PlanningInput(spec["issue"],spec["commit"],spec["requirement"],json.dumps(inventory,sort_keys=True))
     return plan(provider,request)
 
-def run_once(db, repo, lease=120, heartbeat=20, provider=None, evaluation=None):
+def run_once(db, repo, lease=120, heartbeat=20, provider=None, evaluation=None, publication=None):
     if not 0 < heartbeat < lease / 2:
         raise ValueError("heartbeat must be less than half the lease")
     q = Queue(db)
@@ -126,7 +135,7 @@ def run_once(db, repo, lease=120, heartbeat=20, provider=None, evaluation=None):
             spec = json.loads(job["description"])
             if not isinstance(spec, dict):
                 raise ValueError("task must be an object")
-            result = execute_task(repo, spec, provider, evaluation)
+            result = execute_task(repo, spec, provider, evaluation, publication)
             evidence, error = json.dumps(result, sort_keys=True), None
         except Exception as exc:
             # Do not store arbitrary exception messages or leaked credentials.
