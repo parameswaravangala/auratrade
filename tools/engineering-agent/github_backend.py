@@ -1,0 +1,85 @@
+"""GitHub draft publisher. Explicit token, pinned repository, no force updates."""
+import hashlib
+import json
+import re
+import subprocess
+import tempfile
+import urllib.request
+import urllib.error
+from pathlib import Path
+
+REPO="parameswaravangala/auratrade"
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs):
+        raise ValueError("redirect forbidden")
+
+class GitHubBackend:
+    def __init__(self,repo,token):
+        if not token or any(c in token for c in "\r\n"):
+            raise ValueError("token required")
+        self.repo=Path(repo).resolve()
+        self.token=token
+        self.http=urllib.request.build_opener(NoRedirect(),urllib.request.ProxyHandler({}))
+    def api(self,method,path,data=None):
+        req=urllib.request.Request("https://api.github.com/repos/"+REPO+path,
+            data=None if data is None else json.dumps(data).encode(),method=method,
+            headers={"Authorization":"Bearer "+self.token,"Accept":"application/vnd.github+json",
+                     "Content-Type":"application/json","X-GitHub-Api-Version":"2022-11-28"})
+        with self.http.open(req,timeout=30) as response:
+            body=response.read(4_000_001)
+        if len(body)>4_000_000:
+            raise ValueError("response limit")
+        return json.loads(body)
+    def ensure_draft(self,*,repository,base,branch,commit,patch,patch_sha256,evidence_sha256,issue):
+        if repository!=REPO or base!="main" or not re.fullmatch(r"AT-[1-9][0-9]*",issue) or branch!="engineering-agent/"+issue.lower()+"-"+evidence_sha256[:20]:
+            raise ValueError("invalid publication identity")
+        if not all(re.fullmatch(r"[0-9a-f]{64}",x) for x in (patch_sha256,evidence_sha256)) or not re.fullmatch(r"[0-9a-f]{40}",commit) or hashlib.sha256(patch.encode()).hexdigest()!=patch_sha256:
+            raise ValueError("invalid patch provenance")
+        if self.api("GET","/git/ref/heads/main")["object"]["sha"]!=commit:
+            raise ValueError("base advanced; re-evaluate")
+        with tempfile.TemporaryDirectory() as tmp:
+            index=Path(tmp)/"index"
+            import os
+            env={"PATH":os.defpath,"GIT_INDEX_FILE":str(index),"GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":os.devnull,"GIT_NO_REPLACE_OBJECTS":"1"}
+            if os.name=="nt" and "SystemRoot" in os.environ:
+                env["SystemRoot"]=os.environ["SystemRoot"]
+            def git(*args,data=None):
+                return subprocess.run(["git","-C",str(self.repo),*args],input=data,env=env,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,check=True,timeout=30).stdout
+            git("read-tree",commit)
+            git("apply","--cached","--whitespace=error","-",data=patch.encode())
+            paths=git("diff","--cached","--name-only","-z",commit).decode().strip("\0").split("\0")
+            if not 1<=len(paths)<=5 or any(not re.fullmatch(r"tools/engineering-agent/[A-Za-z0-9_-]+\.py",p) for p in paths):
+                raise ValueError("unsupported publication scope")
+            import base64
+            entries=[]
+            for path in paths:
+                content=git("show",":"+path)
+                blob=self.api("POST","/git/blobs",{"content":base64.b64encode(content).decode(),"encoding":"base64"})
+                if blob["sha"]!=git("rev-parse",":"+path).decode().strip():
+                    raise ValueError("blob mismatch")
+                entries.append({"path":path,"mode":"100644","type":"blob","sha":blob["sha"]})
+            parent=self.api("GET","/git/commits/"+commit)
+            tree=self.api("POST","/git/trees",{"base_tree":parent["tree"]["sha"],"tree":entries})
+            if tree["sha"]!=git("write-tree").decode().strip():
+                raise ValueError("tree mismatch")
+        marker="Engineering evidence: "+evidence_sha256
+        try:
+            ref=self.api("GET","/git/ref/heads/"+branch)
+        except urllib.error.HTTPError as exc:
+            if exc.code!=404:
+                raise
+            new=self.api("POST","/git/commits",{"message":issue+" engineering proposal\n\n"+marker,"tree":tree["sha"],"parents":[commit]})
+            ref=self.api("POST","/git/refs",{"ref":"refs/heads/"+branch,"sha":new["sha"]})
+        head=ref["object"]["sha"]
+        remote=self.api("GET","/git/commits/"+head)
+        if remote["tree"]["sha"]!=tree["sha"] or [p["sha"] for p in remote["parents"]]!=[commit] or marker not in remote["message"]:
+            raise ValueError("existing branch mismatch")
+        from urllib.parse import urlencode
+        prs=self.api("GET","/pulls?"+urlencode({"state":"all","head":REPO.split("/")[0]+":"+branch,"base":base}))
+        if len(prs)>1:
+            raise ValueError("ambiguous PR")
+        pr=prs[0] if prs else self.api("POST","/pulls",{"title":issue+" engineering proposal","body":marker,"head":branch,"base":base,"draft":True})
+        pr=self.api("GET","/pulls/"+str(pr["number"]))
+        if pr["state"]!="open" or not pr["draft"] or pr["head"]["sha"]!=head or pr["head"]["repo"]["full_name"]!=REPO or pr["base"]["ref"]!=base or marker not in (pr["body"] or ""):
+            raise ValueError("PR readback mismatch")
+        return {"draft":True,"branch":branch,"evidence_sha256":evidence_sha256,"number":pr["number"],"head":head,"url":pr["html_url"]}
