@@ -121,11 +121,15 @@ class GitHubBackend:
             review_policy.get("dismiss_stale_reviews") is True and
             review_policy.get("required_approving_review_count",0)>=1 and rules==[])
         complete=checks.get("total_count")==len(checks.get("check_runs",[])) and len(reviews)<100
-        passed=complete and bool(contexts) and all(
-            type(c.get("app_id")) is int and any(
-                x.get("name")==c.get("context") and (x.get("app") or {}).get("id")==c["app_id"] and
-                x.get("status")=="completed" and x.get("conclusion")=="success"
-                for x in checks["check_runs"]) for c in contexts)
+        def latest_check_passes(context):
+            if type(context.get("app_id")) is not int:
+                return False
+            matches=[x for x in checks["check_runs"] if x.get("name")==context.get("context") and (x.get("app") or {}).get("id")==context["app_id"]]
+            if not matches or any(type(x.get("id")) is not int for x in matches):
+                return False
+            latest_run=max(matches,key=lambda x:x["id"])
+            return latest_run.get("status")=="completed" and latest_run.get("conclusion")=="success"
+        passed=complete and bool(contexts) and all(latest_check_passes(c) for c in contexts)
         latest={}
         for v in sorted(reviews,key=lambda v:v.get("id",0)):
             if v["state"] in ("APPROVED","CHANGES_REQUESTED","DISMISSED"):
