@@ -29,6 +29,51 @@ class MarketIntelligenceAssessmentServiceIT extends PostgresIntegrationTest {
   @Autowired MarketIntelligenceAssessmentService assessments;
   @Autowired JdbcClient jdbc;
   @Autowired IntelligencePublication publication;
+  @Autowired SourceAvailabilityVerification sourceVerification;
+
+  @Test
+  @Transactional
+  void verifiesAvailabilityOnAnAuditedRevisionWhileTheOriginalRemainsQuarantined() {
+    var input = persist(EventType.MACRO_OR_POLICY, null);
+    assertThat(assessments.screen(input.traceId()).stage()).isEqualTo(Stage.QUARANTINED);
+    Instant release = Instant.now().minusSeconds(120);
+    var result =
+        sourceVerification.verify(
+            input.traceId(),
+            release,
+            "https://example.test/release",
+            "Fixture documents release time and timezone",
+            "fixture-reviewer");
+    assertThat(result.revisedTraceId()).isNotEqualTo(input.traceId());
+    assertThat(result.assessment().stage()).isEqualTo(Stage.PRELIMINARY);
+    assertThat(assessments.find(input.traceId()).orElseThrow().stage())
+        .isEqualTo(Stage.QUARANTINED);
+    assertThat(
+            sourceVerification
+                .verify(
+                    input.traceId(),
+                    release,
+                    "https://example.test/release",
+                    "Fixture documents release time and timezone",
+                    "fixture-reviewer")
+                .revisedTraceId())
+        .isEqualTo(result.revisedTraceId());
+    assertThatThrownBy(() ->
+            sourceVerification.verify(
+                input.traceId(),
+                release,
+                "https://other.test/release",
+                "Wrong host",
+                "fixture-reviewer"))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThat(
+            jdbc.sql(
+                    "select count(*) from audit_event where action = 'SOURCE_AVAILABILITY_ATTESTED' and target_id = :target")
+                .param("target", result.revisedTraceId().toString())
+                .query(Long.class)
+                .single())
+        .isEqualTo(1);
+  }
 
   @Test
   @Transactional
