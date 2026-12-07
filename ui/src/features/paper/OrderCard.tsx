@@ -208,8 +208,8 @@ export function OrderCard({
           )}
           {choice === "approve" && limit !== undefined && (
             <p className="m-0 text-[11px] text-tx3">
-              A limit order waits for an eligible live trade on {o.fillDate} within your limit
-              after simulated slippage. An order without a limit uses the session open.
+              A limit order waits for an eligible live trade on {o.fillDate} within your limit after simulated
+              slippage. An order without a limit uses the session open.
             </p>
           )}
           <label className="grid gap-1 text-[11px] text-tx3">

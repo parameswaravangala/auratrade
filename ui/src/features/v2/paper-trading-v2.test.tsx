@@ -177,11 +177,20 @@ describe("Paper Trading (V2)", () => {
   it("distinguishes an approved limit from a session fill and shows when it was recorded", async () => {
     withData();
     server.use(
-      http.get("*/api/v1/paper/accounts/:id/orders", () => HttpResponse.json([
-        { ...PAPER_VIEW.proposed[0], status: "APPROVED", sessionLimit: true },
-        { ...PAPER_VIEW.proposed[0], id: 99, symbol: "NOVA", status: "FILLED",
-          fillPrice: 120, filledAt: "2026-11-27T04:30:00Z", fillBasis: "SESSION_OPEN_SNAPSHOT" },
-      ])),
+      http.get("*/api/v1/paper/accounts/:id/orders", () =>
+        HttpResponse.json([
+          { ...PAPER_VIEW.proposed[0], status: "APPROVED", sessionLimit: true },
+          {
+            ...PAPER_VIEW.proposed[0],
+            id: 99,
+            symbol: "NOVA",
+            status: "FILLED",
+            fillPrice: 120,
+            filledAt: "2026-11-27T04:30:00Z",
+            fillBasis: "SESSION_OPEN_SNAPSHOT",
+          },
+        ]),
+      ),
     );
     renderApp("/v2/paper");
     await userEvent.click(await screen.findByRole("tab", { name: "Orders" }));

@@ -539,12 +539,12 @@ function Orders({ accountId }: { accountId: number }) {
             <td>
               <span className={clsx("pt-order-status", `pt-tone-${STATUS_TONE[o.status] || "n"}`)}>
                 {o.status === "APPROVED"
-                  ? o.sessionLimit ? "Awaiting limit price" : "Awaiting opening price"
+                  ? o.sessionLimit
+                    ? "Awaiting limit price"
+                    : "Awaiting opening price"
                   : o.status.toLowerCase()}
               </span>
-              {o.status === "UNFILLED" && o.statusNote && (
-                <div className="dd-muted">{o.statusNote}</div>
-              )}
+              {o.status === "UNFILLED" && o.statusNote && <div className="dd-muted">{o.statusNote}</div>}
             </td>
             <td>
               {o.decidedAt
