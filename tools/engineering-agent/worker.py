@@ -14,6 +14,7 @@ from planner import PlanningInput, plan
 from local_provider import LocalOllama
 from generator import generate
 from evaluation_job import execute_evaluation
+from application_evaluation import evaluate as evaluate_application
 
 MAX_FILES = 100000
 
@@ -48,6 +49,15 @@ def inspect_repo(repo, spec):
             "scope": "tree inventory only; no build or capability validation"}
 
 def execute_task(repo, spec, provider=None, evaluation=None):
+    if spec.get("kind") == "evaluate_application":
+        if evaluation is None or set(spec)!={"kind","commit","proposal","digest"}:
+            raise ValueError("application evaluation disabled or invalid")
+        approval=evaluation["approvals"].get(spec["digest"])
+        if not isinstance(approval,dict) or set(approval)!={"commit","allowed","profile","root","image"} or approval["commit"]!=spec["commit"]:
+            raise ValueError("application approval missing")
+        return evaluate_application(repo,spec["proposal"],spec["commit"],approval["allowed"],
+                                    spec["digest"],approval["profile"],approval["root"],
+                                    approval["image"],evaluation["reviewer"],enabled=True)
     if spec.get('kind') == 'evaluate_proposal':
         if evaluation is None:
             raise ValueError('evaluation disabled')
