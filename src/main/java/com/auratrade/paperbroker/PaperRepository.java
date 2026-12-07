@@ -617,6 +617,129 @@ public class PaperRepository {
         .list();
   }
 
+  record PositionPlan(
+      long instrumentId,
+      BigDecimal entryReference,
+      BigDecimal entryLimit,
+      Instant entryFilledAt,
+      BigDecimal exitReference,
+      BigDecimal exitLimit,
+      String exitStatus) {}
+
+  List<PositionPlan> positionPlans(long accountId) {
+    return jdbc.sql(
+            """
+            select p.instrument_id, buy.reference_price, buy.limit_price, buy.filled_at,
+                   sell.reference_price, sell.limit_price, sell.status
+            from paper_position p
+            left join lateral (
+              select reference_price, limit_price, filled_at
+              from paper_order
+              where account_id = p.account_id and instrument_id = p.instrument_id
+                and side = 'BUY' and status = 'FILLED' and fill_date = p.entry_date
+              order by id desc limit 1
+            ) buy on true
+            left join lateral (
+              select reference_price, limit_price, status
+              from paper_order
+              where account_id = p.account_id and instrument_id = p.instrument_id
+                and side = 'SELL' and status in ('PROPOSED', 'APPROVED') and fill_date >= p.entry_date
+              order by fill_date, id limit 1
+            ) sell on true
+            where p.account_id = :account
+            """)
+        .param("account", accountId)
+        .query((rs, row) -> {
+          Timestamp fill = rs.getTimestamp(4);
+          return new PositionPlan(
+              rs.getLong(1),
+              rs.getBigDecimal(2),
+              rs.getBigDecimal(3),
+              fill == null ? null : fill.toInstant(),
+              rs.getBigDecimal(5),
+              rs.getBigDecimal(6),
+              rs.getString(7));
+        })
+        .list();
+  }
+
+  record ClosedTradeEvidence(
+      long tradeId,
+      BigDecimal entryReference,
+      BigDecimal entryLimit,
+      BigDecimal entryStop,
+      BigDecimal entryCosts,
+      Instant entryFilledAt,
+      BigDecimal exitReference,
+      BigDecimal exitLimit,
+      BigDecimal exitCosts,
+      Instant exitFilledAt,
+      LocalDate lastCloseSession,
+      BigDecimal lastClose) {}
+
+  List<ClosedTradeEvidence> closedTradeEvidence(long accountId, String source) {
+    return jdbc.sql(
+            """
+            select t.id, bought.reference_price, bought.limit_price, bought.stop_price,
+                   bought.fill_costs, bought.filled_at, sold.reference_price, sold.limit_price,
+                   sold.fill_costs, sold.filled_at,
+                   (prior.ts at time zone 'Asia/Kolkata')::date, prior.close
+            from paper_trade t
+            left join lateral (
+              select c.reference_price, c.limit_price, c.stop_price, c.fill_costs, c.filled_at
+              from (
+                select o.reference_price, o.limit_price, o.stop_price, o.fill_costs, o.filled_at,
+                       (s.paper_trade_id is not null) linked,
+                       count(*) over (partition by (s.paper_trade_id is not null)) matches
+                from paper_order o
+                left join paper_signal_snapshot s on s.paper_order_id = o.id and s.paper_trade_id = t.id
+                where o.account_id = t.account_id and o.instrument_id = t.instrument_id
+                  and o.side = 'BUY' and o.status = 'FILLED' and o.fill_date = t.entry_date
+                  and (s.paper_trade_id is not null or o.fill_price = t.entry_price)
+              ) c where c.matches = 1
+              order by c.linked desc limit 1
+            ) bought on true
+            left join lateral (
+              select candidate.reference_price, candidate.limit_price, candidate.fill_costs,
+                     candidate.filled_at
+              from (
+                select o.reference_price, o.limit_price, o.fill_costs, o.filled_at, count(*) over () n
+                from paper_order o
+                where o.account_id = t.account_id and o.instrument_id = t.instrument_id
+                  and o.side = 'SELL' and o.status = 'FILLED' and o.fill_date = t.exit_date
+                  and o.fill_price = t.exit_price and o.reason = t.exit_reason
+              ) candidate where candidate.n = 1
+            ) sold on true
+            left join lateral (
+              select c.ts, c.close from candle c
+              where c.instrument_id = t.instrument_id and c.bar_interval = 'DAY' and c.source = :source
+                and c.ts < (cast(t.exit_date as timestamp) at time zone 'Asia/Kolkata')
+              order by c.ts desc limit 1
+            ) prior on true
+            where t.account_id = :account
+            """)
+        .param("account", accountId)
+        .param("source", source)
+        .query((rs, row) -> {
+          Timestamp entry = rs.getTimestamp(6);
+          Timestamp exit = rs.getTimestamp(10);
+          return new ClosedTradeEvidence(
+              rs.getLong(1),
+              rs.getBigDecimal(2),
+              rs.getBigDecimal(3),
+              rs.getBigDecimal(4),
+              rs.getBigDecimal(5),
+              entry == null ? null : entry.toInstant(),
+              rs.getBigDecimal(7),
+              rs.getBigDecimal(8),
+              rs.getBigDecimal(9),
+              exit == null ? null : exit.toInstant(),
+              rs.getObject(11, LocalDate.class),
+              rs.getBigDecimal(12));
+        })
+        .list();
+  }
+
   public List<Trade> trades(long accountId) {
     return jdbc.sql(
             """

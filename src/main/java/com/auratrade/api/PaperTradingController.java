@@ -175,9 +175,9 @@ class PaperTradingController {
   }
 
   @GetMapping("/accounts/{id}/trades")
-  List<PaperRepository.Trade> trades(@PathVariable long id) {
+  List<PaperLiveValuationService.ClosedTradeValuation> trades(@PathVariable long id) {
     access.require(id, AccountAccess.Action.VIEW);
-    return repo.trades(id);
+    return liveValuation.history(id);
   }
 
   /** Point-in-time entry evidence for BUY proposals, linked to closed trades when available. */

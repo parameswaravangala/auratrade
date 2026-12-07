@@ -174,6 +174,65 @@ describe("Paper Trading (V2)", () => {
     expect(screen.getByText(/Stop reached 1/)).toBeInTheDocument();
   });
 
+  it("shows the marked value, day and total P&L, and the holding's planned prices", async () => {
+    withData();
+    server.use(
+      http.get("*/api/v1/paper/accounts/:id/live-valuation", () =>
+        HttpResponse.json({
+          accountId: 1,
+          status: "LIVE",
+          asOf: "2026-11-26T04:30:00Z",
+          positions: 1,
+          freshQuotes: 1,
+          investedValue: 4812.4,
+          marketValue: 5200,
+          unrealisedPnl: 387.6,
+          holdings: [
+            {
+              instrumentId: 1,
+              symbol: "NOVA",
+              quantity: 40,
+              entryPrice: 120,
+              investedValue: 4812.4,
+              stopPrice: 99,
+              entryDate: "2026-11-21",
+              sessionsHeld: 4,
+              lastPrice: 130,
+              marketValue: 5200,
+              unrealisedPnl: 387.6,
+              returnPct: 8.05,
+              exchangeTime: "2026-11-26T04:30:00Z",
+              receivedAt: "2026-11-26T04:30:00Z",
+              quoteAgeMs: 0,
+              cumulativeVolume: 100,
+              freshness: "LIVE",
+              markPrice: 130,
+              markBasis: "LIVE",
+              markSession: "2026-11-26",
+              currentValue: 5200,
+              dayPnl: 200,
+              dayReturnPct: 4,
+              totalPnl: 387.6,
+              totalReturnPct: 8.05,
+              proposedEntryReference: 119,
+              approvedExitLimit: 135,
+              exitStatus: "APPROVED",
+            },
+          ],
+        }),
+      ),
+    );
+    renderApp("/v2/paper");
+    const row = await screen.findByRole("row", { name: /NOVA/ });
+    expect(await within(row).findByText("4.00%")).toBeInTheDocument();
+    expect(within(row).getByText("8.05%")).toBeInTheDocument();
+    expect(within(row).getByText("₹5,200.00")).toBeInTheDocument();
+    expect(within(row).getByText("₹387.60")).toBeInTheDocument();
+    expect(within(row).getByText("Live · 10:00 IST")).toBeInTheDocument();
+    expect(within(row).getByText(/Proposed ref.*119/)).toBeInTheDocument();
+    expect(within(row).getByText("Awaiting exit fill")).toBeInTheDocument();
+  });
+
   it("distinguishes an approved limit from a session fill and shows when it was recorded", async () => {
     withData();
     server.use(
