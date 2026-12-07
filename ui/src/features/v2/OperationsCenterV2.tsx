@@ -595,12 +595,21 @@ function SourceAvailabilityPanel() {
             onSubmit={(event) => {
               event.preventDefault();
               const form = new FormData(event.currentTarget);
-              const reported = String(form.get("released"));
+              const reported = form.get("released");
+              const evidenceUrl = form.get("evidence");
+              const reason = form.get("reason");
+              if (
+                typeof reported !== "string" ||
+                typeof evidenceUrl !== "string" ||
+                typeof reason !== "string"
+              ) {
+                return;
+              }
               verify.mutate({
                 traceId: item.traceId,
                 availableAt: reported.length === 16 ? `${reported}:00+05:30` : `${reported}+05:30`,
-                evidenceUrl: String(form.get("evidence")),
-                reason: String(form.get("reason")),
+                evidenceUrl,
+                reason,
               });
             }}
           >
