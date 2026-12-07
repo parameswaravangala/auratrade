@@ -134,6 +134,21 @@ final class StrategyRunRepository {
         .optional();
   }
 
+  boolean latestRunCompleted(String id, String version, LocalDate session) {
+    return jdbc.sql(
+            """
+            select status = 'COMPLETED' from strategy_run
+            where strategy_id = :id and strategy_version = :version and session_date = :session
+            order by id desc limit 1
+            """)
+        .param("id", id)
+        .param("version", version)
+        .param("session", session)
+        .query(Boolean.class)
+        .optional()
+        .orElse(false);
+  }
+
   Optional<Long> insertRun(RunInsert r) {
     return jdbc.sql(
             """
