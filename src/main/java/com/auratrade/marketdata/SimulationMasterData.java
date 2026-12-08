@@ -215,6 +215,27 @@ public final class SimulationMasterData {
         .optional();
   }
 
+  public List<PriceAdjustments.Factor> adjustmentFactors(long instrumentId, Instant asOf) {
+    return master
+        .sql(
+            """
+            select ex_date,factor from (
+              select distinct on (ex_date) ex_date,factor,status,removed
+              from price_adjustment_observation
+              where instrument_id=:id and candle_source='UPSTOX'
+                and observed_at<=:asOf and ex_date<=:date
+              order by ex_date,observed_at desc,id desc
+            ) known where status='ACTIVE' and not removed and factor is not null
+            order by ex_date
+            """)
+        .param("id", instrumentId)
+        .param("asOf", Timestamp.from(asOf))
+        .param("date", asOf.atZone(MarketZones.IST).toLocalDate())
+        .query((rs, n) ->
+            new PriceAdjustments.Factor(rs.getObject(1, LocalDate.class), rs.getBigDecimal(2)))
+        .list();
+  }
+
   record Identity(long id, String symbol, String isin) {}
 
   Identity identity(long instrumentId) {
