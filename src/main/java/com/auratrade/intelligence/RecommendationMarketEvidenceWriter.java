@@ -35,31 +35,31 @@ final class RecommendationMarketEvidenceWriter {
         .query(Long.class)
         .single();
     return jdbc.sql(
-            """
-            with prior as (
-              select * from recommendation_revision
-              where recommendation_id=:id order by revision desc limit 1
-            )
-            insert into recommendation_revision
-              (recommendation_id,revision,run_id,instrument_id,state,session_date,
-               observed_at,published_at,valid_until,change_reason,event_key,rank_in_run,
-               warnings,lifecycle_evidence,market_evidence_id)
-            select p.recommendation_id,p.revision+1,p.run_id,p.instrument_id,e.decision,
-                   p.session_date,e.observed_at,:now,p.valid_until,e.decision,
-                   encode(sha256(convert_to('market:' || e.id::text,'UTF8')),'hex'),
-                   p.rank_in_run,p.warnings,
-                   jsonb_build_object('reason',e.reason,'previousRevision',p.revision),e.id
-            from prior p join recommendation_market_evidence e
-              on e.recommendation_id=p.recommendation_id and e.evaluated_revision=p.revision
-            where e.id=:evidence and p.state='PUBLISHED'
-              and e.decision in ('TRIGGERED','INVALIDATED','STALE')
-              and e.assessed_at <= :now and e.observed_at >= p.published_at
-              and p.valid_until > :now
-            """)
-        .param("id", recommendationId)
-        .param("evidence", evidenceId)
-        .param("now", Timestamp.from(now))
-        .update()
+                """
+                with prior as (
+                  select * from recommendation_revision
+                  where recommendation_id=:id order by revision desc limit 1
+                )
+                insert into recommendation_revision
+                  (recommendation_id,revision,run_id,instrument_id,state,session_date,
+                   observed_at,published_at,valid_until,change_reason,event_key,rank_in_run,
+                   warnings,lifecycle_evidence,market_evidence_id)
+                select p.recommendation_id,p.revision+1,p.run_id,p.instrument_id,e.decision,
+                       p.session_date,e.observed_at,:now,p.valid_until,e.decision,
+                       encode(sha256(convert_to('market:' || e.id::text,'UTF8')),'hex'),
+                       p.rank_in_run,p.warnings,
+                       jsonb_build_object('reason',e.reason,'previousRevision',p.revision),e.id
+                from prior p join recommendation_market_evidence e
+                  on e.recommendation_id=p.recommendation_id and e.evaluated_revision=p.revision
+                where e.id=:evidence and p.state='PUBLISHED'
+                  and e.decision in ('TRIGGERED','INVALIDATED','STALE')
+                  and e.assessed_at <= :now and e.observed_at >= p.published_at
+                  and p.valid_until > :now
+                """)
+            .param("id", recommendationId)
+            .param("evidence", evidenceId)
+            .param("now", Timestamp.from(now))
+            .update()
         == 1;
   }
 }
