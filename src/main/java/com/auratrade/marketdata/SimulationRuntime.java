@@ -37,6 +37,7 @@ public final class SimulationRuntime {
       LiveCandleUpdate latestCompleted,
       List<IntradaySignal> signals,
       long publishedOpportunities,
+      List<IntradayResearchPlan> researchPlans,
       String error) {}
 
   private static final long MAX_OBSERVATIONS = 3600;
@@ -45,6 +46,7 @@ public final class SimulationRuntime {
   private final IntradayOpportunityRepository opportunities;
   private final IntradayOpportunityService lifecycle;
   private Long activeBreakoutId;
+  private final List<IntradayResearchPlan> researchPlans = new ArrayList<>();
   private long publishedOpportunities;
   private String error;
   private final ScheduledExecutorService executor =
@@ -81,8 +83,7 @@ public final class SimulationRuntime {
               clock.instant())) {
             publishedOpportunities++;
           }
-          if (signal.type() == IntradaySignal.Type.OPENING_RANGE_BREAKOUT) {
-            activeBreakoutId =
+          long opportunityId =
                 jdbc.sql(
                         """
                         select id from intraday_opportunity
@@ -94,6 +95,12 @@ public final class SimulationRuntime {
                     .param("time", java.sql.Timestamp.from(signal.candleTime()))
                     .query(Long.class)
                     .single();
+          if (signal.type() == IntradaySignal.Type.OPENING_RANGE_BREAKOUT) {
+            activeBreakoutId = opportunityId;
+          }
+          if (latestCompleted != null) {
+            IntradayResearchPlan.evaluate(signal, latestCompleted)
+                .ifPresent(plan -> persistPlan(opportunityId, plan));
           }
         }
         signals.add(signal);
@@ -154,6 +161,7 @@ public final class SimulationRuntime {
     latest = null;
     candles = new IntradayCandleAggregator();
     signals.clear();
+    researchPlans.clear();
     detector = newDetector();
     completedCandles = 0;
     latestCompleted = null;
@@ -180,7 +188,33 @@ public final class SimulationRuntime {
   public synchronized Status status() {
     return new Status(
         state, scenario, speed, observations, latest, completedCandles, latestCompleted,
-        List.copyOf(signals), publishedOpportunities, error);
+        List.copyOf(signals), publishedOpportunities, List.copyOf(researchPlans), error);
+  }
+
+  private void persistPlan(long opportunityId, IntradayResearchPlan plan) {
+    jdbc.sql(
+            """
+            insert into simulation_research_plan
+              (opportunity_id, observed_at, valid_until, entry, max_entry, stop,
+               target, invalidation, rule_score, recorded_at)
+            select o.id, :observed, :expiry, :entry, :max, :stop,
+                   :target, :invalidation, :score, :recorded
+            from intraday_opportunity o join instrument i on i.id = o.instrument_id
+            where o.id = :id and i.exchange = 'SIMULATION'
+            on conflict (opportunity_id) do nothing
+            """)
+        .param("id", opportunityId)
+        .param("observed", java.sql.Timestamp.from(plan.observedAt()))
+        .param("expiry", java.sql.Timestamp.from(plan.validUntil()))
+        .param("entry", plan.entry())
+        .param("max", plan.maxEntry())
+        .param("stop", plan.stop())
+        .param("target", plan.target())
+        .param("invalidation", plan.invalidation())
+        .param("score", plan.ruleScore())
+        .param("recorded", java.sql.Timestamp.from(clock.instant()))
+        .update();
+    researchPlans.add(plan);
   }
 
   private synchronized void advanceSafely() {
