@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -52,6 +53,7 @@ public final class SimulationRuntime {
   private final SimulationMasterData master;
   private final TradingCalendar calendar;
   private final SimulationIdentityStore identities;
+  private final ApplicationEventPublisher events;
   private final IntradayOpportunityRepository opportunities;
   private final IntradayOpportunityService lifecycle;
   private Long activeBreakoutId;
@@ -128,7 +130,8 @@ public final class SimulationRuntime {
       IntradayOpportunityService lifecycle,
       SimulationMasterData master,
       TradingCalendar calendar,
-      SimulationIdentityStore identities) {
+      SimulationIdentityStore identities,
+      ApplicationEventPublisher events) {
     this.clock = clock;
     this.jdbc = jdbc;
     this.opportunities = opportunities;
@@ -136,6 +139,7 @@ public final class SimulationRuntime {
     this.master = master;
     this.calendar = calendar;
     this.identities = identities;
+    this.events = events;
     executor.scheduleWithFixedDelay(this::advanceSafely, 1, 1, TimeUnit.SECONDS);
   }
 
@@ -422,8 +426,16 @@ public final class SimulationRuntime {
       observations++;
       completedCandles++;
       latestCompleted =
-          new LiveCandleUpdate(syntheticInstrumentId, Interval.MINUTE_1, bar, true, true);
+          new LiveCandleUpdate(
+              syntheticInstrumentId,
+              Interval.MINUTE_1,
+              bar,
+              true,
+              true,
+              LiveCandleUpdate.Origin.REPLAY);
       detector.onCandle(latestCompleted);
+      events.publishEvent(
+          new HistoricalCandleObserved(latestCompleted, replaySource, bar.ts().plusSeconds(60)));
       updatePlans(bar);
     }
     if (replayIndex == replay.size()) {
