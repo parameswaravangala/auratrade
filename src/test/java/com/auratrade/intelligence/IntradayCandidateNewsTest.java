@@ -22,10 +22,12 @@ class IntradayCandidateNewsTest {
             List.of(
                 known,
                 evidence("future-source", AFTER, BEFORE, BEFORE, BEFORE, TimestampQuality.VERIFIED),
-                evidence("late-ingestion", BEFORE, AFTER, BEFORE, BEFORE, TimestampQuality.VERIFIED),
+                evidence(
+                    "late-ingestion", BEFORE, AFTER, BEFORE, BEFORE, TimestampQuality.VERIFIED),
                 evidence(
                     "future-publication", BEFORE, BEFORE, AFTER, BEFORE, TimestampQuality.VERIFIED),
-                evidence("future-event", BEFORE, BEFORE, BEFORE, AFTER, TimestampQuality.VERIFIED)));
+                evidence(
+                    "future-event", BEFORE, BEFORE, BEFORE, AFTER, TimestampQuality.VERIFIED)));
     assertThat(result.decisionAt()).isEqualTo(DECISION);
     assertThat(result.availability()).isEqualTo("AVAILABLE");
     assertThat(result.evidence()).containsExactly(known);
@@ -47,20 +49,7 @@ class IntradayCandidateNewsTest {
       Instant event,
       TimestampQuality quality) {
     return new Evidence(
-        "TEST",
-        id,
-        1,
-        event,
-        published,
-        available,
-        BEFORE,
-        null,
-        ingested,
-        quality,
-        "1",
-        "{}",
-        "{}",
-        false,
-        "VALID");
+        "TEST", id, 1, event, published, available, BEFORE, null, ingested, quality, "1", "{}",
+        "{}", false, "VALID");
   }
 }
