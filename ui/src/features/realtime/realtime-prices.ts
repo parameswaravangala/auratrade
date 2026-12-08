@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { getJson, onAuthEvent } from "@/api/client";
+import { PaperLiveValuation } from "@/api/schemas";
 
 const identity = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const timestamp = z.iso.datetime({ offset: true }).nullable();
@@ -48,6 +49,8 @@ export class RealtimePrices {
   private abort: AbortController | undefined;
   private retry: ReturnType<typeof setTimeout> | undefined;
   private authCleanup: (() => void) | undefined;
+  private readonly accountInterests = new Map<symbol, number>();
+  private readonly valuations = new Map<number, PaperLiveValuation>();
   private readonly interests = new Map<symbol, ReadonlySet<number>>();
   private readonly prices = new Map<number, DisplayPrice>();
   private readonly listeners = new Set<() => void>();
@@ -60,6 +63,28 @@ export class RealtimePrices {
   };
 
   get = (id: number) => this.prices.get(id);
+
+  getValuation = (id: number) => this.valuations.get(id);
+
+  registerAccount(id: number): () => void {
+    if (!Number.isSafeInteger(id) || id <= 0) return () => {};
+    const key = Symbol();
+    this.accountInterests.set(key, id);
+    if (this.accountUnion().size > 4) {
+      this.accountInterests.delete(key);
+      return () => {};
+    }
+    this.refresh();
+    return () => {
+      this.accountInterests.delete(key);
+      if (!this.accountUnion().has(id)) this.valuations.delete(id);
+      this.refresh();
+    };
+  }
+
+  private accountUnion(): Set<number> {
+    return new Set(this.accountInterests.values());
+  }
 
   register(ids: readonly number[]): () => void {
     const valid = new Set(ids.filter((id) => Number.isSafeInteger(id) && id > 0));
@@ -90,6 +115,16 @@ export class RealtimePrices {
       this.invalidate();
       this.connection = parsed.data.connectionId;
       this.refresh();
+    });
+    stream.addEventListener("portfolio.valuation.updated", (event: MessageEvent<string>) => {
+      if (this.stream !== stream || !this.connection) return;
+      const parsed = PaperLiveValuation.safeParse(this.decode(event.data));
+      if (!parsed.success || !this.accountUnion().has(parsed.data.accountId)) return;
+      const next = parsed.data;
+      const old = this.valuations.get(next.accountId);
+      if (old && Date.parse(next.asOf) <= Date.parse(old.asOf)) return;
+      this.valuations.set(next.accountId, next);
+      this.notify();
     });
     stream.addEventListener("recommendations.changed", () => {
       if (this.stream === stream && this.connection) this.recommendationsChanged();
@@ -150,6 +185,7 @@ export class RealtimePrices {
   private invalidate(): void {
     this.generation++;
     this.connection = undefined;
+    this.valuations.clear();
     this.abort?.abort();
     if (this.retry !== undefined) clearTimeout(this.retry);
     this.retry = undefined;
@@ -198,6 +234,17 @@ export class RealtimePrices {
         contentType: "application/json",
         body: JSON.stringify({ instrumentIds: [...this.union()] }),
         signal: abort.signal,
+      });
+      // Account interests are replaced on the same serialized reconciliation loop.
+      await getJson(path + "/accounts", z.null(), {
+        method: "PUT",
+        contentType: "application/json",
+        body: JSON.stringify({ accountIds: [...this.accountUnion()] }),
+        signal: abort.signal,
+      }).catch(() => {
+        // An unavailable or denied subscription must not break public quote recovery.
+        this.valuations.clear();
+        this.notify();
       });
       const rows = await getJson(path + "/quotes", z.array(snapshotPrice).max(500), {
         signal: abort.signal,
