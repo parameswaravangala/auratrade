@@ -1,5 +1,8 @@
 package com.auratrade.marketdata;
 
+import com.auratrade.context.JdbcNewsEventContextProvider;
+import com.auratrade.context.JdbcPointInTimeContextRepository;
+import com.auratrade.context.PointInTimeContextProvider;
 import com.auratrade.platform.time.MarketZones;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -234,6 +237,15 @@ public final class SimulationMasterData {
         .query((rs, n) ->
             new PriceAdjustments.Factor(rs.getObject(1, LocalDate.class), rs.getBigDecimal(2)))
         .list();
+  }
+
+  public List<PointInTimeContextProvider.Evidence> newsAt(String subject, Instant asOf) {
+    var provider = new JdbcNewsEventContextProvider(new JdbcPointInTimeContextRepository(master));
+    return provider.asOf(subject, asOf).evidence().stream()
+        .filter(e -> e.ingestedAt() != null && !e.ingestedAt().isAfter(asOf))
+        .filter(e -> e.publishedAt() == null || !e.publishedAt().isAfter(asOf))
+        .filter(e -> e.eventAt() == null || !e.eventAt().isAfter(asOf))
+        .toList();
   }
 
   record Identity(long id, String symbol, String isin) {}
