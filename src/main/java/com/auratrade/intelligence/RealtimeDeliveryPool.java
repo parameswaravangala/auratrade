@@ -17,7 +17,8 @@ final class RealtimeDeliveryPool implements AutoCloseable {
   private final LongAdder completed = new LongAdder();
   private final LongAdder failed = new LongAdder();
 
-  record Metrics(long accepted, long skipped, long rejected, long completed, long failed, int busy) {}
+  record Metrics(
+      long accepted, long skipped, long rejected, long completed, long failed, int busy) {}
 
   Metrics metrics() {
     return new Metrics(
