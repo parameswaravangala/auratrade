@@ -47,3 +47,7 @@ Open http://127.0.0.1:5174/v2/market-simulation. Sign in to the isolated simulat
 ## Historical universe coverage
 
 The owner-only POST /api/v1/operations/simulation/universe accepts {"date":"YYYY-MM-DD"} and returns the most recent 500-member observation known at or before session open, together with its observation timestamp. Instruments without an unambiguous historical identity remain unmapped (null ID). No present-day membership fallback is permitted. Grant the two additional read-only table permissions above on existing installations. This endpoint is a preflight check; it does not start full-market playback or publish recommendations. The stored observation establishes what the platform knew, not a guarantee that exchange membership remained unchanged between observations.
+
+## Historical synchronized window diagnostic
+
+GET /api/v1/operations/simulation/window-preview?windowStart=2026-12-07T04:00:00Z evaluates the existing intraday strategies against historical NIFTY 500 session-to-window candles. Choose an actual covered past session. This reads one bounded window, not future candles, using master instrument IDs only. Missing mappings and gaps are counted as incomplete coverage. Historical UPSTOX REST candle volumes are treated as recorded completed bar volumes, not tick-level evidence. It is an owner-only retrospective diagnostic, not a playback controller, a recommendation publisher, or a paper execution endpoint. The canonical publisher remains gated until local identities, regime evidence and replay timing are integrated.

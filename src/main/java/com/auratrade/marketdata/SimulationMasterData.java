@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @Profile("simulation")
-final class SimulationMasterData {
+public final class SimulationMasterData {
   private final JdbcClient master;
 
   SimulationMasterData(
@@ -104,7 +104,7 @@ final class SimulationMasterData {
   public record HistoricalUniverse(
       long observationId, Instant observedAt, List<HistoricalMember> members) {}
 
-  HistoricalUniverse universe(LocalDate date) {
+  public HistoricalUniverse universe(LocalDate date) {
     Instant open = date.atTime(9, 15).atZone(MarketZones.IST).toInstant();
     var observation =
         master
@@ -117,7 +117,8 @@ final class SimulationMasterData {
             .query((rs, n) ->
                 new HistoricalUniverse(rs.getLong(1), rs.getTimestamp(2).toInstant(), List.of()))
             .optional()
-            .orElseThrow(() -> new IllegalArgumentException("No point-in-time NIFTY 500 membership"));
+            .orElseThrow(
+                () -> new IllegalArgumentException("No point-in-time NIFTY 500 membership"));
     var members =
         master
             .sql(
@@ -142,6 +143,49 @@ final class SimulationMasterData {
     }
     return new HistoricalUniverse(
         observation.observationId(), observation.observedAt(), List.copyOf(members));
+  }
+
+  public record HistoricalBar(long instrumentId, Candle candle) {}
+
+  public List<HistoricalBar> window(HistoricalUniverse universe, Instant start) {
+    LocalDate date = start.atZone(MarketZones.IST).toLocalDate();
+    Instant open = date.atTime(9, 15).atZone(MarketZones.IST).toInstant();
+    if (start.isBefore(open)
+        || !start.isBefore(open.plusSeconds(375 * 60L))
+        || !start.equals(start.truncatedTo(java.time.temporal.ChronoUnit.MINUTES))
+        || universe.observedAt().isAfter(open)) {
+      throw new IllegalArgumentException("Invalid historical market window");
+    }
+    var ids =
+        universe.members().stream()
+            .map(HistoricalMember::instrumentId)
+            .filter(java.util.Objects::nonNull)
+            .distinct()
+            .toList();
+    if (ids.isEmpty()) return List.of();
+    return master
+        .sql(
+            """
+            select instrument_id,ts,open,high,low,close,volume
+            from candle
+            where instrument_id in (:ids) and bar_interval='MINUTE_1'
+              and source='UPSTOX' and ts>=:open and ts<=:start
+            order by instrument_id,ts
+            """)
+        .param("ids", ids)
+        .param("open", Timestamp.from(open))
+        .param("start", Timestamp.from(start))
+        .query((rs, n) ->
+            new HistoricalBar(
+                rs.getLong(1),
+                new Candle(
+                    rs.getTimestamp(2).toInstant(),
+                    rs.getBigDecimal(3),
+                    rs.getBigDecimal(4),
+                    rs.getBigDecimal(5),
+                    rs.getBigDecimal(6),
+                    rs.getLong(7))))
+        .list();
   }
 
   record Identity(long id, String symbol, String isin) {}
