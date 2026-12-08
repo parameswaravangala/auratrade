@@ -21,7 +21,8 @@ final class RealtimeConnectionRegistry {
   private static final long TIMEOUT_MS = 60_000L;
 
   private final Map<UUID, Connection> connections = new HashMap<>();
-  private final RealtimeInstrumentSubscriptions subscriptions = new RealtimeInstrumentSubscriptions();
+  private final RealtimeInstrumentSubscriptions subscriptions =
+      new RealtimeInstrumentSubscriptions();
 
   private record Connection(long userId, SseEmitter emitter) {}
 
