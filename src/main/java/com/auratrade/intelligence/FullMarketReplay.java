@@ -171,19 +171,18 @@ public class FullMarketReplay implements FullMarketReplayPort {
   }
 
   private long localIndex(LocalDate date) {
-    return
-        jdbc.sql(
-                """
-                insert into instrument(exchange,trading_symbol,series,segment,instrument_type,
-                  tick_size,lot_size,first_seen_on,last_seen_on)
-                values ('NSE','NIFTY','INDEX','INDEX','INDEX',0,0,:date,:date)
-                on conflict (exchange,segment,trading_symbol) where isin is null do update
-                  set last_seen_on=greatest(instrument.last_seen_on,excluded.last_seen_on)
-                returning id
-                """)
-            .param("date", date)
-            .query(Long.class)
-            .single();
+    return jdbc.sql(
+            """
+            insert into instrument(exchange,trading_symbol,series,segment,instrument_type,
+              tick_size,lot_size,first_seen_on,last_seen_on)
+            values ('NSE','NIFTY','INDEX','INDEX','INDEX',0,0,:date,:date)
+            on conflict (exchange,segment,trading_symbol) where isin is null do update
+              set last_seen_on=greatest(instrument.last_seen_on,excluded.last_seen_on)
+            returning id
+            """)
+        .param("date", date)
+        .query(Long.class)
+        .single();
   }
 
   private void pinRegime(SimulationMasterData.RegimeEvidence source, LocalDate date) {

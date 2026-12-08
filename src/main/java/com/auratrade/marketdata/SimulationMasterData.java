@@ -242,7 +242,8 @@ public final class SimulationMasterData {
                 """)
             .param("id", id)
             .param("from", Timestamp.from(from.atStartOfDay(MarketZones.IST).toInstant()))
-            .param("until", Timestamp.from(to.plusDays(1).atStartOfDay(MarketZones.IST).toInstant()))
+            .param(
+                "until", Timestamp.from(to.plusDays(1).atStartOfDay(MarketZones.IST).toInstant()))
             .param("asOf", Timestamp.from(asOf))
             .query((rs, n) ->
                 new CandleSeriesReader.RegimeBar(
@@ -264,7 +265,8 @@ public final class SimulationMasterData {
                   and bar_interval='DAY' and ts<:until
                 """)
             .param("id", id)
-            .param("until", Timestamp.from(to.plusDays(1).atStartOfDay(MarketZones.IST).toInstant()))
+            .param(
+                "until", Timestamp.from(to.plusDays(1).atStartOfDay(MarketZones.IST).toInstant()))
             .query(LocalDate.class)
             .optional()
             .orElse(null);
@@ -338,6 +340,66 @@ public final class SimulationMasterData {
         })
         .optional()
         .orElseThrow(() -> new IllegalArgumentException("Master regime evidence unavailable"));
+  }
+
+  /** Read only the current stored EOD versions already ingested at the decision boundary. */
+  public List<Candle> knownEquityHistory(
+      long instrumentId, LocalDate from, LocalDate through, Instant asOf) {
+    return master
+        .sql(
+            """
+            select c.ts,c.open,c.high,c.low,c.close,c.volume
+            from candle c join instrument i on i.id=c.instrument_id
+            where i.exchange='NSE' and i.segment='EQ' and i.series='EQ'
+              and c.instrument_id=:id and c.source='UPSTOX' and c.bar_interval='DAY'
+              and c.ts>=:from and c.ts<:until and c.ingested_at<=:asOf
+            order by c.ts
+            """)
+        .param("id", instrumentId)
+        .param("from", Timestamp.from(from.atStartOfDay(MarketZones.IST).toInstant()))
+        .param("until", Timestamp.from(through.plusDays(1).atStartOfDay(MarketZones.IST).toInstant()))
+        .param("asOf", Timestamp.from(asOf))
+        .query((rs, n) ->
+            new Candle(
+                rs.getTimestamp(1).toInstant(),
+                rs.getBigDecimal(2),
+                rs.getBigDecimal(3),
+                rs.getBigDecimal(4),
+                rs.getBigDecimal(5),
+                rs.getLong(6)))
+        .list();
+  }
+
+  public record AdjustmentObservation(
+      long id,
+      LocalDate exDate,
+      java.math.BigDecimal factor,
+      String status,
+      Instant observedAt,
+      boolean removed) {}
+
+  public List<AdjustmentObservation> knownAdjustments(long instrumentId, Instant asOf) {
+    return master
+        .sql(
+            """
+            select distinct on (ex_date) id,ex_date,factor,status,observed_at,removed
+            from price_adjustment_observation
+            where instrument_id=:id and candle_source='UPSTOX'
+              and observed_at<=:asOf and ex_date<=:date
+            order by ex_date,observed_at desc,id desc
+            """)
+        .param("id", instrumentId)
+        .param("asOf", Timestamp.from(asOf))
+        .param("date", asOf.atZone(MarketZones.IST).toLocalDate())
+        .query((rs, n) ->
+            new AdjustmentObservation(
+                rs.getLong(1),
+                rs.getObject(2, LocalDate.class),
+                rs.getBigDecimal(3),
+                rs.getString(4),
+                rs.getTimestamp(5).toInstant(),
+                rs.getBoolean(6)))
+        .list();
   }
 
   public List<PriceAdjustments.Factor> adjustmentFactors(long instrumentId, Instant asOf) {
