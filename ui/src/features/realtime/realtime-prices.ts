@@ -128,6 +128,7 @@ export class RealtimePrices {
       this.notify();
     });
     stream.addEventListener("recommendations.changed", () => {
+      // The server includes recent revision payloads. Reconcile against the durable API.
       if (this.stream === stream && this.connection) this.recommendationsChanged();
     });
     stream.addEventListener("snapshot.required", () => {

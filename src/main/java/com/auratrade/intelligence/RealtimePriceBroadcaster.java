@@ -58,6 +58,11 @@ final class RealtimePriceBroadcaster {
   }
 
   synchronized void broadcast(long recommendationVersion) {
+    broadcast(recommendationVersion, List.of());
+  }
+
+  synchronized void broadcast(
+      long recommendationVersion, List<RecommendationActivityController.Activity> activity) {
     var targets = connections.targets();
     Set<Long> union = new HashSet<>();
     Set<UUID> active = new HashSet<>();
@@ -104,7 +109,7 @@ final class RealtimePriceBroadcaster {
                     && connections.send(
                         target,
                         users,
-                        SseEmitter.event().name("recommendations.changed").data("{}"))) {
+                        SseEmitter.event().name("recommendations.changed").data(activity))) {
                   recommendationVersions.put(target.id(), recommendationVersion);
                 }
                 if (lost) {

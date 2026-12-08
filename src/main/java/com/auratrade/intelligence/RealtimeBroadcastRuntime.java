@@ -7,6 +7,7 @@ import com.auratrade.platform.security.AppUserRepository;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.time.Clock;
+import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -29,6 +30,7 @@ final class RealtimeBroadcastRuntime {
   private final RealtimeConnectionRegistry connections;
   private final JdbcClient jdbc;
   private long recommendationVersion = -1L;
+  private List<RecommendationActivityController.Activity> recommendationActivity = List.of();
   private long lastRecommendationCheck = Long.MIN_VALUE;
 
   RealtimeDeliveryPool.Metrics metrics() {
@@ -73,13 +75,17 @@ final class RealtimeBroadcastRuntime {
           // Count committed append-only revisions, not sequence IDs (which can commit out of
           // order).
           // This is an invalidation signal, not an outbox delivery acknowledgement.
-          recommendationVersion =
+          long version =
               jdbc.sql("select count(*) from recommendation_outbox").query(Long.class).single();
+          if (version != recommendationVersion) {
+            recommendationActivity = new RecommendationActivityController(jdbc).activity();
+            recommendationVersion = version;
+          }
         } catch (RuntimeException failure) {
           log.warn("Recommendation refresh check failed", failure);
         }
       }
-      broadcaster.broadcast(recommendationVersion);
+      broadcaster.broadcast(recommendationVersion, recommendationActivity);
     } catch (RuntimeException failure) {
       log.warn("Realtime price broadcast cycle failed", failure);
     }
