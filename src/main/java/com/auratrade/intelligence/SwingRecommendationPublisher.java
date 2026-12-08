@@ -187,7 +187,9 @@ final class SwingRecommendationPublisher {
       if (!"PUBLISHED".equals(before.state())) {
         return new Result(id, before.revision(), false);
       }
-      var prior = observation(json.readTree(before.plan()), before.observed(), before.rank(), before.partial());
+      var prior =
+          observation(
+              json.readTree(before.plan()), before.observed(), before.rank(), before.partial());
       var decision =
           RecommendationPolicy.decide(
               TradingStyle.SWING, prior, next, new BigDecimal("0.25"), 5, Duration.ofMinutes(5));
@@ -199,7 +201,9 @@ final class SwingRecommendationPublisher {
     String eventKey =
         java.util.HexFormat.of()
             .formatHex(
-                digest((runId + ":" + instrumentId + ":PUBLISHED").getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                digest(
+                    (runId + ":" + instrumentId + ":PUBLISHED")
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     jdbc.sql(
             """
             insert into recommendation_revision

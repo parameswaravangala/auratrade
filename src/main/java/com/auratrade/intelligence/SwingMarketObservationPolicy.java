@@ -6,7 +6,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 
-/** Pure decision policy for verified, chronological market observations; no fills or persistence. */
+/**
+ * Pure decision policy for verified, chronological market observations; no fills or persistence.
+ */
 final class SwingMarketObservationPolicy {
   enum Kind {
     TRADE,
@@ -38,8 +40,8 @@ final class SwingMarketObservationPolicy {
 
   /**
    * Caller must establish instrument/provider identity, uninterrupted chronological coverage,
-   * trading-session membership, and point-in-time availability before invoking this policy.
-   * A daily close may invalidate but never proves an earlier intraday entry.
+   * trading-session membership, and point-in-time availability before invoking this policy. A daily
+   * close may invalidate but never proves an earlier intraday entry.
    */
   static Decision assess(
       TradePlan plan,

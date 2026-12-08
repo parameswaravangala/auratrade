@@ -99,8 +99,7 @@ final class RecommendationPolicy {
       return Decision.UNCHANGED;
     }
     if (style == TradingStyle.INTRADAY
-        && Duration.between(previous.observedAt(), next.observedAt())
-                .compareTo(intradayInterval)
+        && Duration.between(previous.observedAt(), next.observedAt()).compareTo(intradayInterval)
             < 0) {
       return Decision.THROTTLED;
     }

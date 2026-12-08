@@ -32,16 +32,29 @@ class SwingMarketObservationPolicyTest {
   void nextOpenRequiresExactFirstEligibleOpeningObservation() {
     var plan = plan(TradePlan.EntryType.NEXT_OPEN);
     assertThat(
-            assess(plan, observation(SwingMarketObservationPolicy.Kind.SESSION_OPEN, START, "99", true),
-                START, true))
+            assess(
+                plan,
+                observation(SwingMarketObservationPolicy.Kind.SESSION_OPEN, START, "99", true),
+                START,
+                true))
         .isEqualTo(SwingMarketObservationPolicy.Decision.TRIGGERED);
     assertThat(
-            assess(plan, observation(SwingMarketObservationPolicy.Kind.TRADE, START, "99", true),
-                START, true))
+            assess(
+                plan,
+                observation(SwingMarketObservationPolicy.Kind.TRADE, START, "99", true),
+                START,
+                true))
         .isEqualTo(SwingMarketObservationPolicy.Decision.UNASSESSABLE);
     assertThat(
-            assess(plan, observation(SwingMarketObservationPolicy.Kind.SESSION_OPEN, START.plusSeconds(1), "99", true),
-                START.plusSeconds(1), true))
+            assess(
+                plan,
+                observation(
+                    SwingMarketObservationPolicy.Kind.SESSION_OPEN,
+                    START.plusSeconds(1),
+                    "99",
+                    true),
+                START.plusSeconds(1),
+                true))
         .isEqualTo(SwingMarketObservationPolicy.Decision.UNASSESSABLE);
   }
 
@@ -56,8 +69,11 @@ class SwingMarketObservationPolicyTest {
     assertThat(assess(plan, valid, START.plusSeconds(121), true))
         .isEqualTo(SwingMarketObservationPolicy.Decision.STALE);
     assertThat(
-            assess(plan, observation(SwingMarketObservationPolicy.Kind.TRADE, START, "101", false),
-                START, true))
+            assess(
+                plan,
+                observation(SwingMarketObservationPolicy.Kind.TRADE, START, "101", false),
+                START,
+                true))
         .isEqualTo(SwingMarketObservationPolicy.Decision.STALE);
   }
 
@@ -65,33 +81,51 @@ class SwingMarketObservationPolicyTest {
   void futureBeforeStartAndAtExpiryObservationsAreRejected() {
     var plan = plan(TradePlan.EntryType.BUY_STOP);
     assertThat(
-            assess(plan, observation(SwingMarketObservationPolicy.Kind.TRADE, START.plusSeconds(1), "101", true),
-                START, true))
+            assess(
+                plan,
+                observation(
+                    SwingMarketObservationPolicy.Kind.TRADE, START.plusSeconds(1), "101", true),
+                START,
+                true))
         .isEqualTo(SwingMarketObservationPolicy.Decision.UNASSESSABLE);
     assertThat(
-            assess(plan, observation(SwingMarketObservationPolicy.Kind.TRADE, START.minusSeconds(1), "101", true),
-                START, true))
+            assess(
+                plan,
+                observation(
+                    SwingMarketObservationPolicy.Kind.TRADE, START.minusSeconds(1), "101", true),
+                START,
+                true))
         .isEqualTo(SwingMarketObservationPolicy.Decision.UNASSESSABLE);
     assertThat(
-            assess(plan, observation(SwingMarketObservationPolicy.Kind.TRADE, END, "101", true),
-                END, true))
+            assess(
+                plan,
+                observation(SwingMarketObservationPolicy.Kind.TRADE, END, "101", true),
+                END,
+                true))
         .isEqualTo(SwingMarketObservationPolicy.Decision.UNASSESSABLE);
   }
 
   private static SwingMarketObservationPolicy.Decision trade(String price) {
-    return assess(plan(TradePlan.EntryType.BUY_STOP),
-        observation(SwingMarketObservationPolicy.Kind.TRADE, START, price, true), START, true);
+    return assess(
+        plan(TradePlan.EntryType.BUY_STOP),
+        observation(SwingMarketObservationPolicy.Kind.TRADE, START, price, true),
+        START,
+        true);
   }
 
   private static SwingMarketObservationPolicy.Decision close(String price) {
     Instant beforeEnd = END.minusSeconds(1);
-    return assess(plan(TradePlan.EntryType.BUY_STOP),
+    return assess(
+        plan(TradePlan.EntryType.BUY_STOP),
         observation(SwingMarketObservationPolicy.Kind.DAILY_CLOSE, beforeEnd, price, true),
-        beforeEnd, true);
+        beforeEnd,
+        true);
   }
 
   private static SwingMarketObservationPolicy.Decision assess(
-      TradePlan plan, SwingMarketObservationPolicy.Observation observation, Instant now,
+      TradePlan plan,
+      SwingMarketObservationPolicy.Observation observation,
+      Instant now,
       boolean coverage) {
     return SwingMarketObservationPolicy.assess(
         plan, START, END, now, Duration.ofMinutes(2), observation, coverage);
@@ -99,15 +133,18 @@ class SwingMarketObservationPolicyTest {
 
   private static SwingMarketObservationPolicy.Observation observation(
       SwingMarketObservationPolicy.Kind kind, Instant time, String price, boolean verified) {
-    return new SwingMarketObservationPolicy.Observation(kind, time, new BigDecimal(price), verified);
+    return new SwingMarketObservationPolicy.Observation(
+        kind, time, new BigDecimal(price), verified);
   }
 
   private static TradePlan plan(TradePlan.EntryType type) {
     return new TradePlan(
         new TradePlan.Entry(type, new BigDecimal("100"), new BigDecimal("103"), 1),
-        new BigDecimal("90"), "fixture",
+        new BigDecimal("90"),
+        "fixture",
         List.of(new TradePlan.Target(BigDecimal.ONE, BigDecimal.ONE)),
         new TradePlan.TrailingRule.None(),
-        new TradePlan.Invalidation.CloseBelow(new BigDecimal("95"), "fixture"), 5);
+        new TradePlan.Invalidation.CloseBelow(new BigDecimal("95"), "fixture"),
+        5);
   }
 }

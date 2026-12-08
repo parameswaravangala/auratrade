@@ -30,20 +30,17 @@ class RecommendationPolicyTest {
     var before = observation(PUBLISHED, 0, "100", 2, Set.of());
     assertThat(decide(TradingStyle.SWING, before, before)).isEqualTo(UNCHANGED);
     assertThat(
-            decide(
-                TradingStyle.SWING, before, observation(PUBLISHED, 60, "102.49", 3, Set.of())))
+            decide(TradingStyle.SWING, before, observation(PUBLISHED, 60, "102.49", 3, Set.of())))
         .isEqualTo(UNCHANGED);
     assertThat(
-            decide(
-                TradingStyle.SWING, before, observation(PUBLISHED, 60, "102.50", 3, Set.of())))
+            decide(TradingStyle.SWING, before, observation(PUBLISHED, 60, "102.50", 3, Set.of())))
         .isEqualTo(REVISE);
   }
 
   @Test
   void topFiveCrossingAndNewWarningAreMaterial() {
     var before = observation(PUBLISHED, 0, "100", 5, Set.of());
-    assertThat(
-            decide(TradingStyle.SWING, before, observation(PUBLISHED, 60, "100", 6, Set.of())))
+    assertThat(decide(TradingStyle.SWING, before, observation(PUBLISHED, 60, "100", 6, Set.of())))
         .isEqualTo(REVISE);
     assertThat(
             decide(
@@ -57,15 +54,12 @@ class RecommendationPolicyTest {
   void ordinaryIntradayChangesWaitButSafetyStateChangesDoNot() {
     var before = observation(CONFIRMED, 0, "100", 5, Set.of());
     assertThat(
-            decide(
-                TradingStyle.INTRADAY, before, observation(CONFIRMED, 299, "103", 5, Set.of())))
+            decide(TradingStyle.INTRADAY, before, observation(CONFIRMED, 299, "103", 5, Set.of())))
         .isEqualTo(THROTTLED);
     assertThat(
-            decide(
-                TradingStyle.INTRADAY, before, observation(CONFIRMED, 300, "103", 5, Set.of())))
+            decide(TradingStyle.INTRADAY, before, observation(CONFIRMED, 300, "103", 5, Set.of())))
         .isEqualTo(REVISE);
-    assertThat(
-            decide(TradingStyle.INTRADAY, before, observation(STALE, 1, "100", 5, Set.of())))
+    assertThat(decide(TradingStyle.INTRADAY, before, observation(STALE, 1, "100", 5, Set.of())))
         .isEqualTo(REVISE);
   }
 
@@ -90,14 +84,11 @@ class RecommendationPolicyTest {
   @Test
   void intradayMustConfirmBeforeTriggerAndCannotSwitchStyle() {
     var before = observation(CANDIDATE, 0, "100", 1, Set.of());
-    assertThat(
-            decide(TradingStyle.INTRADAY, before, observation(TRIGGERED, 1, "100", 1, Set.of())))
+    assertThat(decide(TradingStyle.INTRADAY, before, observation(TRIGGERED, 1, "100", 1, Set.of())))
         .isEqualTo(REJECTED);
-    assertThat(
-            decide(TradingStyle.INTRADAY, before, observation(CONFIRMED, 1, "100", 1, Set.of())))
+    assertThat(decide(TradingStyle.INTRADAY, before, observation(CONFIRMED, 1, "100", 1, Set.of())))
         .isEqualTo(REVISE);
-    assertThat(
-            decide(TradingStyle.INTRADAY, before, observation(PUBLISHED, 1, "100", 1, Set.of())))
+    assertThat(decide(TradingStyle.INTRADAY, before, observation(PUBLISHED, 1, "100", 1, Set.of())))
         .isEqualTo(REJECTED);
   }
 

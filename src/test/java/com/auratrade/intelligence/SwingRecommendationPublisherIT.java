@@ -76,14 +76,16 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
     long run = run("1", "COMPLETED", "100", "PASSED");
     var start = new CountDownLatch(1);
     try (var pool = Executors.newFixedThreadPool(2)) {
-      var a = pool.submit(() -> {
-        start.await();
-        return publisher.publish(run, instrument);
-      });
-      var b = pool.submit(() -> {
-        start.await();
-        return publisher.publish(run, instrument);
-      });
+      var a =
+          pool.submit(() -> {
+            start.await();
+            return publisher.publish(run, instrument);
+          });
+      var b =
+          pool.submit(() -> {
+            start.await();
+            return publisher.publish(run, instrument);
+          });
       start.countDown();
       var first = a.get(15, TimeUnit.SECONDS);
       var second = b.get(15, TimeUnit.SECONDS);
@@ -211,7 +213,8 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
             "plan",
             """
             {"entry":{"trigger":"%s","validSessions":1},"stop":"90","targets":[{"rMultiple":"1"}]}
-            """.formatted(trigger))
+            """
+                .formatted(trigger))
         .update();
     return id;
   }
