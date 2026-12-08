@@ -22,7 +22,7 @@ Set SIMULATION_MASTER_PASSWORD and SIMULATION_DB_PASSWORD in the environment bef
 
 ## Scope
 
-This slice routes historical replay reads only. The current synthetic instrument identity and experimental research records remain in the isolated database. Other master repositories, shared strategy evaluation, virtual clock, multi-stock replay and point-in-time regime/news access are not yet migrated. No candle copying or provider API calls occur on this path.
+This slice routes historical replay reads only. The current synthetic instrument identity and experimental research records remain in the isolated database. The virtual market clock and read-only historical membership, intraday evaluation and regime diagnostics are implemented. Automatic full-market replay, canonical recommendation publication and historical news integration remain outstanding. No candle copying or provider API calls occur on this path.
 
 ## Run concurrently with normal ingestion
 
