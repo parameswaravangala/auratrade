@@ -39,7 +39,7 @@ export const V2_NAVIGATION = [
   { icon: Users, label: "Accounts", to: "/v2/accounts" as const },
   { icon: ShieldCheck, label: "Risk Cockpit", to: undefined },
   { icon: CalendarDays, label: "Data & Calendar", to: "/v2/calendar" as const },
-  { icon: Bell, label: "Alerts Center", to: undefined },
+  { icon: Bell, label: "Alerts Center", to: "/v2/alerts" as const },
   { icon: Command, label: "Trade Journal", to: undefined },
   { icon: Bot, label: "Aura AI", to: undefined },
 ] as const;
