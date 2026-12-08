@@ -242,8 +242,7 @@ class IntradayRunRecorder {
       var payload = json.readTree(evidence.payloadJson());
       String materiality = payload.path("materiality").asText();
       String eventType = payload.path("eventType").asText();
-      if (("HIGH".equals(materiality) || "MEDIUM".equals(materiality))
-          && !eventType.isBlank()) {
+      if (("HIGH".equals(materiality) || "MEDIUM".equals(materiality)) && !eventType.isBlank()) {
         result.add(
             new MaterialEvent(
                 evidence.source(),
@@ -332,7 +331,9 @@ class IntradayRunRecorder {
                 "candidateNewsHash",
                     hash(json.writeValueAsString(rows.stream().map(Evaluated::news).toList())),
                 "activeSetupsHash",
-                    hash(json.writeValueAsString(rows.stream().map(Evaluated::activeSetups).toList())),
+                    hash(
+                        json.writeValueAsString(
+                            rows.stream().map(Evaluated::activeSetups).toList())),
                 "regimePolicy", "PRIOR_EOD_LONG_GATE_V1",
                 "regimeSnapshotId", regime.map(PriorRegime::id).orElse(0L)));
     String inputHash = hash(inputs);
