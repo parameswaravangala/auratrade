@@ -100,6 +100,18 @@ class PaperLiveValuationServiceTest {
             });
   }
 
+  @Test
+  void delayedOlderTickDoesNotReversePortfolioValuation() {
+    prepare(position(1, "ACME", "80", PREVIOUS), position(2, "NOVA", "105", TODAY));
+    tick(1, 112, NOW.minusSeconds(2));
+    tick(1, 100, NOW.minusSeconds(10));
+
+    var holding = valuation.value(1).holdings().getFirst();
+    assertThat(holding.markPrice()).isEqualByComparingTo("112");
+    assertThat(holding.currentValue()).isEqualByComparingTo("1120");
+    assertThat(holding.totalPnl()).isEqualByComparingTo("315");
+  }
+
   private void prepare(PaperRepository.Position first, PaperRepository.Position second) {
     when(repository.positions(1)).thenReturn(List.of(first, second));
     when(provider.name()).thenReturn("SYNTHETIC");
