@@ -108,6 +108,7 @@ export function OpportunityRadar() {
           </div>
           <div>
             <h1>Opportunity Radar</h1>
+            <p>Strategy recommendations, trade plans and lifecycle intelligence</p>
           </div>
         </div>
         <nav className="or-horizons" aria-label="Trading horizon">
@@ -116,18 +117,21 @@ export function OpportunityRadar() {
             search={{ horizon: "swing" }}
             aria-current={horizon === "swing" ? "page" : undefined}
           >
-            Swing
+            Swing Opportunities
           </Link>
           <Link
             to="/v2/opportunities"
             search={{ horizon: "intraday" }}
             aria-current={horizon === "intraday" ? "page" : undefined}
           >
-            Intraday
+            Intraday Opportunities
           </Link>
         </nav>
         <CanonicalRecommendationsPanel key={horizon} style={horizon === "swing" ? "SWING" : "INTRADAY"} />
-        {horizon === "swing" ? <SwingRadar /> : <IntradayRadar />}
+        <details className="rw-discovery">
+          <summary>Explore discovery candidates and raw research signals</summary>
+          {horizon === "swing" ? <SwingRadar /> : <IntradayRadar />}
+        </details>
       </main>
     </div>
   );
