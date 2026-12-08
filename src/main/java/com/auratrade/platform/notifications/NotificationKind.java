@@ -23,5 +23,7 @@ public enum NotificationKind {
   /** A sampled quote is approaching a research entry; no trigger is confirmed. */
   RECOMMENDATION_ENTRY_NEAR,
   /** Negative observed market reaction associated with material news; research only. */
-  RECOMMENDATION_NEWS_RISK
+  RECOMMENDATION_NEWS_RISK,
+  /** The recorded EOD regime differs from the setup's pinned regime. */
+  RECOMMENDATION_REGIME_CHANGED
 }
