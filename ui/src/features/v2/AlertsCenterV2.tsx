@@ -1,3 +1,4 @@
+import { RecommendationActivityPanel } from "./RecommendationActivityPanel";
 import { SimulationResearchPanel } from "./SimulationResearchPanel";
 import { useState } from "react";
 import { useMarkNotificationsRead, useNotifications } from "@/api/queries";
@@ -17,12 +18,12 @@ export function AlertsCenterV2() {
           <h1>Alerts Center</h1>
         </div>
       </header>
+      <RecommendationActivityPanel />
       <SimulationResearchPanel mode="alerts" />
       <section className="oc-panel" aria-label="Notification inbox">
         <div className="oc-panel-body">
           <p className="oc-muted">
-            Account and platform notifications from the authenticated inbox. Market recommendation alerts are
-            not yet connected.
+            Account and platform notifications from the authenticated inbox.
           </p>
           <label>
             <input

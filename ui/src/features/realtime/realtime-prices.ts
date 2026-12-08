@@ -114,6 +114,7 @@ export class RealtimePrices {
       if (!parsed.success) return;
       this.invalidate();
       this.connection = parsed.data.connectionId;
+      this.recommendationsChanged();
       this.refresh();
     });
     stream.addEventListener("portfolio.valuation.updated", (event: MessageEvent<string>) => {

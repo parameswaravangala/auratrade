@@ -11,6 +11,8 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       new RealtimePrices(() => {
         // Events are hints. Refetch through existing authenticated APIs, never infer a state change.
         for (const queryKey of [
+          ["recommendation-activity"],
+          ["recommendation-history"],
           ["discovery"],
           ["selection"],
           ["market", "opportunities"],
