@@ -41,6 +41,13 @@ class IntradayCandidateNewsTest {
     assertThat(result.evidence()).isEmpty();
   }
 
+  @Test
+  void emptyEvidenceIsExplicitlyUnavailable() {
+    var result = IntradayRunRecorder.boundedNews(DECISION, List.of());
+    assertThat(result.availability()).isEqualTo("UNAVAILABLE");
+    assertThat(result.evidence()).isEmpty();
+  }
+
   private static Evidence evidence(
       String id,
       Instant available,
