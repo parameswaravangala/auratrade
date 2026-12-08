@@ -96,6 +96,7 @@ final class CurrentRecommendationReader {
       Instant validUntil,
       int planRevision,
       String planJson,
+      String targetPricesJson,
       String warningsJson) {}
 
   /** Latest persisted state; the last published plan remains visible after withdrawal. */
@@ -116,7 +117,21 @@ final class CurrentRecommendationReader {
             select h.id,rr.revision,rr.run_id,h.instrument_id,e.symbol,h.strategy_id,
                    h.strategy_version,h.style,rr.state,rr.rank_in_run,h.signal_session,
                    h.first_published_at,rr.published_at,rr.valid_until,p.revision,
-                   e.trade_plan::text,rr.warnings::text
+                   e.trade_plan::text,
+                   case when h.style='SWING' then coalesce((
+                     select jsonb_agg(
+                       (e.trade_plan->'entry'->>'trigger')::numeric +
+                       (t->>'rMultiple')::numeric *
+                       ((e.trade_plan->'entry'->>'trigger')::numeric -
+                        (e.trade_plan->>'stop')::numeric) order by ord)
+                     from jsonb_array_elements(
+                       coalesce(e.trade_plan->'targets','[]'::jsonb))
+                       with ordinality as targets(t,ord)
+                   ),'[]'::jsonb)
+                   when e.trade_plan->'target' is not null
+                     then jsonb_build_array(e.trade_plan->'target')
+                   else '[]'::jsonb end::text,
+                   rr.warnings::text
             from recommendation h
             join lateral (
               select * from recommendation_revision
@@ -153,7 +168,8 @@ final class CurrentRecommendationReader {
                 rs.getTimestamp(14).toInstant(),
                 rs.getInt(15),
                 rs.getString(16),
-                rs.getString(17)))
+                rs.getString(17),
+                rs.getString(18)))
         .list();
   }
 }
