@@ -853,7 +853,7 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
             """
             insert into candle
               (instrument_id,bar_interval,source,ts,open,high,low,close,volume,ingested_at)
-            values (:instrument,'DAY','upstox','2026-01-05 18:30:00+00',
+            values (:instrument,'DAY','UPSTOX','2026-01-05 18:30:00+00',
               98,100,94,95,1000,'2026-01-06 15:00:00+00')
             """)
         .param("instrument", instrument)
@@ -917,7 +917,7 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
             insert into candle
               (instrument_id,bar_interval,source,ts,open,high,low,close,volume,
                ingested_at,history_confirmed_at)
-            values (:instrument,'DAY','upstox','2026-01-05 18:30:00+00',
+            values (:instrument,'DAY','UPSTOX','2026-01-05 18:30:00+00',
               106,108,99,102,1000,'2026-01-07 03:00:00+00','2026-01-07 03:00:00+00')
             """)
         .param("instrument", instrument)
