@@ -1,0 +1,22 @@
+# Standalone local research profile. Never combine with dev or prod.
+spring:
+  datasource:
+    url: jdbc:postgresql://127.0.0.1:5434/auratrade_simulation
+    username: aura_simulation
+    password: ${SIMULATION_DB_PASSWORD}
+
+server:
+  address: 127.0.0.1
+
+auratrade:
+  jobs:
+    enabled: false
+  marketdata:
+    upstox:
+      stream:
+        enabled: false
+      recovery:
+        enabled: false
+  realtime:
+    enabled: true
+    broadcast-enabled: true
