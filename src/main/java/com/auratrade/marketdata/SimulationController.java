@@ -50,6 +50,20 @@ class SimulationController {
     }
   }
 
+  record Replay(long instrumentId, java.time.LocalDate date, String source, int speed) {}
+
+  @PostMapping("/replay")
+  SimulationRuntime.Status replay(@RequestBody Replay request) {
+    authorize();
+    try {
+      return runtime.startReplay(request.instrumentId(), request.date(), request.source(), request.speed());
+    } catch (IllegalArgumentException failure) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, failure.getMessage());
+    } catch (IllegalStateException failure) {
+      throw new ResponseStatusException(HttpStatus.CONFLICT, failure.getMessage());
+    }
+  }
+
   @PostMapping("/pause")
   SimulationRuntime.Status pause() {
     authorize();

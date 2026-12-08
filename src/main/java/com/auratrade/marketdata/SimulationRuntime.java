@@ -39,7 +39,10 @@ public final class SimulationRuntime {
       long publishedOpportunities,
       List<IntradayResearchPlan> researchPlans,
       List<PlanAlert> alerts,
-      String error) {}
+      String error,
+      String replaySource,
+      LocalDate replayDate,
+      int replayTotal) {}
 
   public record PlanAlert(long id, long opportunityId, String eventType, Instant marketAt) {}
 
@@ -50,6 +53,10 @@ public final class SimulationRuntime {
   private final IntradayOpportunityService lifecycle;
   private Long activeBreakoutId;
   private Long syntheticInstrumentId;
+  private List<Candle> replay = List.of();
+  private String replaySource;
+  private LocalDate replayDate;
+  private int replayIndex;
   private final List<IntradayResearchPlan> researchPlans = new ArrayList<>();
   private long publishedOpportunities;
   private String error;
@@ -164,6 +171,10 @@ public final class SimulationRuntime {
             .single();
     syntheticInstrumentId = syntheticId;
     source = new SimulationTickSource(syntheticId, baseline, start, nextScenario);
+    replay = List.of();
+    replaySource = null;
+    replayDate = null;
+    replayIndex = 0;
     publishedOpportunities = 0;
     activeBreakoutId = null;
     error = null;
@@ -179,6 +190,66 @@ public final class SimulationRuntime {
     latestCompleted = null;
     state = State.RUNNING;
     return status();
+  }
+
+  public synchronized Status startReplay(
+      long instrumentId, LocalDate date, String provider, int nextSpeed) {
+    if (state == State.RUNNING || state == State.PAUSED) {
+      throw new IllegalStateException("Stop the current playback first");
+    }
+    if (instrumentId <= 0 || date == null || provider == null || provider.isBlank()
+        || !date.isBefore(LocalDate.now(clock.withZone(MarketZones.IST)))) {
+      throw new IllegalArgumentException("A historical instrument, source and past date are required");
+    }
+    Instant open = date.atTime(9, 15).atZone(MarketZones.IST).toInstant();
+    List<Candle> stored =
+        jdbc.sql(
+                """
+                select c.ts,c.open,c.high,c.low,c.close,c.volume from candle c
+                join instrument i on i.id=c.instrument_id
+                where c.instrument_id=:id and i.exchange='NSE'
+                  and c.source=:source and c.bar_interval='MINUTE_1'
+                  and c.ts>=:open and c.ts<:end
+                order by c.ts
+                """)
+            .param("id", instrumentId)
+            .param("source", provider)
+            .param("open", java.sql.Timestamp.from(open))
+            .param("end", java.sql.Timestamp.from(open.plusSeconds(375 * 60L)))
+            .query((rs, n) ->
+                new Candle(
+                    rs.getTimestamp(1).toInstant(),
+                    rs.getBigDecimal(2),
+                    rs.getBigDecimal(3),
+                    rs.getBigDecimal(4),
+                    rs.getBigDecimal(5),
+                    rs.getLong(6)))
+            .list();
+    validateReplay(stored, open);
+    start(instrumentId, stored.getFirst().open().doubleValue(),
+        SimulationTickSource.Scenario.SIDEWAYS, nextSpeed);
+    source = null;
+    scenario = null;
+    replay = List.copyOf(stored);
+    replaySource = provider;
+    replayDate = date;
+    return status();
+  }
+
+  static void validateReplay(List<Candle> stored, Instant open) {
+    if (stored.size() != 375) {
+      throw new IllegalArgumentException("Replay requires all 375 regular-session minute candles");
+    }
+    for (int i = 0; i < stored.size(); i++) {
+      Candle bar = stored.get(i);
+      if (!bar.ts().equals(open.plusSeconds(i * 60L))
+          || bar.volume() < 0
+          || bar.low().signum() <= 0
+          || bar.high().compareTo(bar.open().max(bar.close())) < 0
+          || bar.low().compareTo(bar.open().min(bar.close())) > 0) {
+        throw new IllegalArgumentException("Invalid or missing historical candle at minute " + i);
+      }
+    }
   }
 
   public synchronized Status pause() {
@@ -211,7 +282,10 @@ public final class SimulationRuntime {
         publishedOpportunities,
         List.copyOf(researchPlans),
         alerts(),
-        error);
+        error,
+        replaySource,
+        replayDate,
+        replay.size());
   }
 
   private void persistPlan(long opportunityId, IntradayResearchPlan plan) {
@@ -277,7 +351,7 @@ public final class SimulationRuntime {
   }
 
   private void finishPlans() {
-    if (syntheticInstrumentId == null || latest == null) return;
+    if (syntheticInstrumentId == null || (latest == null && latestCompleted == null)) return;
     jdbc.sql(
             """
             update simulation_research_plan p
@@ -287,7 +361,10 @@ public final class SimulationRuntime {
               and p.state = 'PUBLISHED'
             """)
         .param("instrument", syntheticInstrumentId)
-        .param("at", java.sql.Timestamp.from(latest.eventTime()))
+        .param(
+            "at",
+            java.sql.Timestamp.from(
+                latest == null ? latestCompleted.candle().ts().plusSeconds(60) : latest.eventTime()))
         .update();
   }
 
@@ -303,6 +380,10 @@ public final class SimulationRuntime {
 
   synchronized void advance() {
     if (state != State.RUNNING) return;
+    if (replaySource != null) {
+      advanceReplay();
+      return;
+    }
     for (int i = 0; i < speed && observations < MAX_OBSERVATIONS; i++) {
       latest = source.next();
       observations++;
@@ -321,6 +402,22 @@ public final class SimulationRuntime {
       finishPlans();
       state = State.COMPLETED;
       source = null;
+    }
+  }
+
+  private void advanceReplay() {
+    // Speed is measured in historical minutes per wall-clock second, not fabricated ticks.
+    for (int i = 0; i < speed && replayIndex < replay.size(); i++) {
+      Candle bar = replay.get(replayIndex++);
+      observations++;
+      completedCandles++;
+      latestCompleted = new LiveCandleUpdate(syntheticInstrumentId, Interval.MINUTE_1, bar, true, true);
+      detector.onCandle(latestCompleted);
+      updatePlans(bar);
+    }
+    if (replayIndex == replay.size()) {
+      finishPlans();
+      state = State.COMPLETED;
     }
   }
 
