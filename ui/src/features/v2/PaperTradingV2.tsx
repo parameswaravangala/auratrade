@@ -1,3 +1,5 @@
+import { useInstrumentInterest } from "@/features/realtime/realtime-context";
+import { RealtimePriceLabel } from "@/features/realtime/RealtimePriceLabel";
 import { AuditTable } from "./AuditTable";
 import { AccountAutonomyToggle } from "./AccountAutonomyToggle";
 import { AccountStatusControl } from "./AccountStatusControl";
@@ -359,6 +361,7 @@ function Holdings({ account }: { account: PaperAccount }) {
     () => new Map((live.data?.holdings ?? []).map((h) => [h.symbol, h] as const)),
     [live.data],
   );
+  useInstrumentInterest((live.data?.holdings ?? []).map((h) => h.instrumentId));
   if (brief.isPending) return <p className="dd-note">Loading holdings…</p>;
   if (brief.isError) return <p className="dd-error">Holdings could not be loaded: {brief.error.message}</p>;
   const positions = brief.data.positions;
@@ -435,6 +438,9 @@ function Holdings({ account }: { account: PaperAccount }) {
                     {priceBasis === "Last close" &&
                       ` · ${mark?.markSession ?? p.lastSession ?? "date unavailable"}`}
                   </div>
+                  {mark?.markBasis !== "CORPORATE_ACTION_REVIEW" && (
+                    <RealtimePriceLabel instrumentId={mark?.instrumentId} />
+                  )}
                   {mark?.freshness === "STALE" && mark.markBasis !== "CORPORATE_ACTION_REVIEW" && (
                     <div className="dd-muted">
                       Quote stale{time && ` · ${istDayMonth(time)} ${istHm(time)} IST`}
@@ -673,6 +679,7 @@ const ADDED_FROM: Record<WatchlistRow["addedFrom"], string> = {
 function WatchlistTab({ accountId }: { accountId: number }) {
   const list = useWatchlist(accountId);
   const remove = useRemoveFromWatchlist();
+  useInstrumentInterest((list.data?.items ?? []).map((item) => item.instrumentId));
   if (list.isPending) return <p className="dd-note">Loading watchlist…</p>;
   if (list.isError)
     return <p className="dd-error">The watchlist could not be loaded: {list.error.message}</p>;
@@ -735,8 +742,11 @@ function WatchlistTab({ accountId }: { accountId: number }) {
                 {i.live.freshness === "LIVE" && i.live.price !== null
                   ? `${formatPrice(i.live.price)} (${pct(i.liveChangePct)})`
                   : i.live.freshness === "STALE"
-                    ? "stale"
-                    : "—"}
+                    ? `${i.live.price === null ? "—" : formatPrice(i.live.price)} · stale`
+                    : i.lastClose === null
+                      ? "—"
+                      : `${formatPrice(i.lastClose)} · last close`}
+                <RealtimePriceLabel instrumentId={i.instrumentId} />
               </td>
               <td>
                 {i.radar.score === null

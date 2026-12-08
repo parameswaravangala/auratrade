@@ -1,3 +1,5 @@
+import { useInstrumentInterest } from "@/features/realtime/realtime-context";
+import { RealtimePriceLabel } from "@/features/realtime/RealtimePriceLabel";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Activity, ChevronRight, Filter, Radar, RefreshCw, ShieldAlert, Target, Zap } from "lucide-react";
@@ -716,6 +718,7 @@ function IntradayRadar() {
       (state === "ALL" || (state === "ACTIVE" ? ACTIVE_STATES.has(effective) : state === effective))
     );
   });
+  useInstrumentInterest(visible.map((signal) => signal.instrumentId));
   const selected = visible.find((signal) => signal.id === selectedId) ?? visible[0];
   const context = useIntradayOpportunityContext(selected?.id ?? null);
   const status = feed.isError ? undefined : feed.data;
@@ -847,6 +850,7 @@ function IntradayRadar() {
                     <small>
                       {stateFor(signal)} · score {num(signal.score, 1)}
                     </small>
+                    <RealtimePriceLabel instrumentId={signal.instrumentId} />
                   </span>
                   <ChevronRight size={15} />
                 </button>

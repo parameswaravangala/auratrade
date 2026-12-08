@@ -1,3 +1,4 @@
+import { RealtimeProvider } from "@/features/realtime/RealtimeProvider";
 import { NotificationBell } from "@/features/auth/NotificationBell";
 import { UserMenu } from "@/features/auth/UserMenu";
 import { useEffect, useState } from "react";
@@ -159,7 +160,9 @@ export function V2Layout() {
         <UserMenu className="ic-user" />
       </header>
       <div className="v2-route-content">
-        <Outlet />
+        <RealtimeProvider>
+          <Outlet />
+        </RealtimeProvider>
       </div>
       <CommandPalette
         open={paletteOpen}
