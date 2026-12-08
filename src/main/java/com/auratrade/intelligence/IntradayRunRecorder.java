@@ -132,16 +132,17 @@ class IntradayRunRecorder {
       Instant decisionAt, List<PointInTimeContextProvider.Evidence> evidence) {
     var eligible =
         evidence.stream()
-            .filter(e ->
-                e.sourceAvailableAt() != null && !e.sourceAvailableAt().isAfter(decisionAt))
+            .filter(
+                e -> e.sourceAvailableAt() != null && !e.sourceAvailableAt().isAfter(decisionAt))
             .filter(e -> e.ingestedAt() != null && !e.ingestedAt().isAfter(decisionAt))
             .filter(e -> e.publishedAt() == null || !e.publishedAt().isAfter(decisionAt))
             .filter(e -> e.eventAt() == null || !e.eventAt().isAfter(decisionAt))
             .filter(e -> !e.retraction())
-            .filter(e ->
-                e.timestampQuality() == PointInTimeContextProvider.TimestampQuality.VERIFIED
-                    || e.timestampQuality()
-                        == PointInTimeContextProvider.TimestampQuality.PROVIDER_ASSERTED)
+            .filter(
+                e ->
+                    e.timestampQuality() == PointInTimeContextProvider.TimestampQuality.VERIFIED
+                        || e.timestampQuality()
+                            == PointInTimeContextProvider.TimestampQuality.PROVIDER_ASSERTED)
             .toList();
     String availability =
         eligible.isEmpty()
