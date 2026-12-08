@@ -5,9 +5,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.auratrade.PostgresIntegrationTest;
 import com.auratrade.marketdata.TradingCalendar;
+import com.auratrade.strategy.TradePlan;
+import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -218,6 +222,76 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
         .containsExactly("PUBLISHED", "EXPIRED");
   }
 
+  @Test
+  void assessmentPersistsEvidenceAndTransitionTogether() {
+    TradePlan plan = plan("100");
+    long run = runWithPlan("1", "COMPLETED", "PASSED", json.writeValueAsString(plan));
+    long id = publisher.publish(run, instrument).recommendationId();
+    var assessment = assessment();
+    var observation = observation(true);
+
+    assertThat(assessment.assess(id, 1, plan, observation, Duration.ofSeconds(30))).isTrue();
+    assertThat(assessment.assess(id, 1, plan, observation, Duration.ofSeconds(30))).isFalse();
+    assertThat(count("recommendation_market_evidence")).isEqualTo(1);
+    assertThat(count("recommendation_revision")).isEqualTo(2);
+    assertThat(
+            jdbc.sql("select state from recommendation_revision where revision=2")
+                .query(String.class)
+                .single())
+        .isEqualTo("TRIGGERED");
+  }
+
+  @Test
+  void assessmentRejectsUnverifiedObservationAndDifferentPlan() {
+    TradePlan plan = plan("100");
+    long run = runWithPlan("1", "COMPLETED", "PASSED", json.writeValueAsString(plan));
+    long id = publisher.publish(run, instrument).recommendationId();
+    var assessment = assessment();
+
+    assertThat(assessment.assess(id, 1, plan, observation(false), Duration.ofSeconds(30)))
+        .isFalse();
+    assertThatThrownBy(() ->
+            assessment.assess(id, 1, plan("101"), observation(true), Duration.ofSeconds(30)))
+        .hasMessageContaining("supplied plan differs");
+    assertThat(count("recommendation_market_evidence")).isZero();
+    assertThat(count("recommendation_revision")).isEqualTo(1);
+  }
+
+  private SwingObservationAssessment assessment() {
+    return new SwingObservationAssessment(
+        jdbc,
+        new TransactionTemplate(transactions),
+        new TradingCalendar(Set.of(), Set.of(), Set.of(2026)),
+        json,
+        Clock.fixed(Instant.parse("2026-01-06T04:00:02Z"), ZoneOffset.UTC));
+  }
+
+  private RecommendationObservation observation(boolean verified) {
+    return new RecommendationObservation(
+        instrument,
+        "upstox",
+        "fixture-key",
+        "fixture-event",
+        SwingMarketObservationPolicy.Kind.TRADE,
+        Instant.parse("2026-01-06T04:00:00Z"),
+        Instant.parse("2026-01-06T04:00:01Z"),
+        new BigDecimal("101"),
+        verified,
+        true);
+  }
+
+  private static TradePlan plan(String trigger) {
+    return new TradePlan(
+        new TradePlan.Entry(
+            TradePlan.EntryType.BUY_STOP, new BigDecimal(trigger), new BigDecimal("105"), 1),
+        new BigDecimal("90"),
+        "fixture stop",
+        List.of(new TradePlan.Target(BigDecimal.ONE, BigDecimal.ONE)),
+        new TradePlan.TrailingRule.None(),
+        new TradePlan.Invalidation.None(),
+        5);
+  }
+
   private RecommendationMarketEvidenceWriter marketWriter(String now) {
     return new RecommendationMarketEvidenceWriter(
         jdbc,
@@ -246,6 +320,17 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
   }
 
   private long run(String key, String status, String trigger, String evaluation) {
+    return runWithPlan(
+        key,
+        status,
+        evaluation,
+        """
+        {"entry":{"trigger":"%s","validSessions":1},"stop":"90","targets":[{"rMultiple":"1"}]}
+        """
+            .formatted(trigger));
+  }
+
+  private long runWithPlan(String key, String status, String evaluation, String plan) {
     long id =
         jdbc.sql(
                 """
@@ -278,12 +363,7 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
         .param("id", id)
         .param("instrument", instrument)
         .param("evaluation", evaluation)
-        .param(
-            "plan",
-            """
-            {"entry":{"trigger":"%s","validSessions":1},"stop":"90","targets":[{"rMultiple":"1"}]}
-            """
-                .formatted(trigger))
+        .param("plan", plan)
         .update();
     return id;
   }
