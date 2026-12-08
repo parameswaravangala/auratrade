@@ -112,7 +112,8 @@ class IntradayCandidateNewsTest {
         .isTrue();
     assertThat(SwingNewsWarningRuntime.qualifies(negative, BEFORE, DECISION)).isFalse();
     assertThat(
-            SwingNewsWarningRuntime.qualifies(negative, BEFORE.minusSeconds(2), BEFORE.minusSeconds(1)))
+            SwingNewsWarningRuntime.qualifies(
+                negative, BEFORE.minusSeconds(2), BEFORE.minusSeconds(1)))
         .isFalse();
     assertThat(SwingNewsWarningRuntime.qualifies(positive, BEFORE.minusSeconds(1), DECISION))
         .isFalse();
