@@ -299,6 +299,23 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
     assertThat(reader.history(id, older.getFirst().revision(), 1)).isEmpty();
   }
 
+  @Test
+  void outboxRecordsExactlyOneEventPerCommittedRevision() {
+    long run = run("1", "COMPLETED", "100", "PASSED");
+    long id = publisher.publish(run, instrument).recommendationId();
+    publisher.publish(run, instrument);
+    assertThat(count("recommendation_outbox")).isEqualTo(1);
+
+    long evidence = marketEvidence(id);
+    assertThat(marketWriter("2026-01-06T04:00:02Z").append(id, evidence)).isTrue();
+    assertThat(marketWriter("2026-01-06T04:00:02Z").append(id, evidence)).isFalse();
+    assertThat(
+            jdbc.sql("select revision from recommendation_outbox order by revision")
+                .query(Integer.class)
+                .list())
+        .containsExactly(1, 2);
+  }
+
   private SwingObservationAssessment assessment() {
     return new SwingObservationAssessment(
         jdbc,
