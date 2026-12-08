@@ -1,0 +1,216 @@
+package com.auratrade.intelligence;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.auratrade.PostgresIntegrationTest;
+import com.auratrade.marketdata.TradingCalendar;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.ObjectMapper;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
+  @Autowired JdbcClient jdbc;
+  @Autowired PlatformTransactionManager transactions;
+  @Autowired ObjectMapper json;
+
+  private long instrument;
+  private SwingRecommendationPublisher publisher;
+
+  @BeforeEach
+  void preparePublicationFixture() {
+    instrument =
+        jdbc.sql(
+                """
+                insert into instrument(exchange,trading_symbol,series,segment,instrument_type,
+                  tick_size,lot_size,first_seen_on,last_seen_on)
+                values ('NSE','AT18FIXTURE','EQ','EQ','EQ',0.05,1,'2026-01-05','2026-01-05')
+                on conflict (exchange,segment,trading_symbol) where isin is null
+                do update set last_seen_on=excluded.last_seen_on returning id
+                """)
+            .query(Long.class)
+            .single();
+    jdbc.sql(
+            """
+            insert into strategy_version(strategy_id,version,name,description,descriptor,parameters,registered_at)
+            values ('at18-test','1.0.0','Fixture','Fixture','{"style":"SWING"}','{}',now())
+            """)
+        .update();
+    publisher =
+        new SwingRecommendationPublisher(
+            jdbc,
+            new TransactionTemplate(transactions),
+            new TradingCalendar(Set.of(), Set.of(), Set.of(2026)),
+            json,
+            Clock.fixed(Instant.parse("2026-01-05T15:00:00Z"), ZoneOffset.UTC));
+  }
+
+  @Test
+  void identicalRetryKeepsOneIdentityAndRevision() {
+    long run = run("1", "COMPLETED", "100", "PASSED");
+    var first = publisher.publish(run, instrument);
+    var retry = publisher.publish(run, instrument);
+
+    assertThat(first.changed()).isTrue();
+    assertThat(retry.changed()).isFalse();
+    assertThat(retry.recommendationId()).isEqualTo(first.recommendationId());
+    assertThat(count("recommendation")).isEqualTo(1);
+    assertThat(count("recommendation_revision")).isEqualTo(1);
+  }
+
+  @Test
+  void concurrentIdenticalPublicationCreatesOneRevision() throws Exception {
+    long run = run("1", "COMPLETED", "100", "PASSED");
+    var start = new CountDownLatch(1);
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      var a = pool.submit(() -> {
+        start.await();
+        return publisher.publish(run, instrument);
+      });
+      var b = pool.submit(() -> {
+        start.await();
+        return publisher.publish(run, instrument);
+      });
+      start.countDown();
+      var first = a.get(15, TimeUnit.SECONDS);
+      var second = b.get(15, TimeUnit.SECONDS);
+      assertThat(first.recommendationId()).isEqualTo(second.recommendationId());
+      assertThat(first.changed()).isNotEqualTo(second.changed());
+    }
+    assertThat(count("recommendation_revision")).isEqualTo(1);
+  }
+
+  @Test
+  void supersededRunRejectedAndHeaderRolledBack() {
+    long old = run("1", "COMPLETED", "100", "PASSED");
+    long latest = run("2", "COMPLETED", "104", "PASSED");
+
+    assertThatThrownBy(() -> publisher.publish(old, instrument))
+        .hasMessageContaining("superseded evaluation");
+    assertThat(count("recommendation")).isZero();
+    assertThat(publisher.publish(latest, instrument).revision()).isEqualTo(1);
+  }
+
+  @Test
+  void materialCorrectionPreservesPreviousRevision() {
+    long first = run("1", "COMPLETED", "100", "PASSED");
+    var initial = publisher.publish(first, instrument);
+    long correction = run("2", "COMPLETED", "104", "PASSED");
+    var revised = publisher.publish(correction, instrument);
+
+    assertThat(revised.recommendationId()).isEqualTo(initial.recommendationId());
+    assertThat(revised.revision()).isEqualTo(2);
+    assertThat(
+            jdbc.sql("select run_id from recommendation_revision order by revision")
+                .query(Long.class)
+                .list())
+        .containsExactly(first, correction);
+  }
+
+  @Test
+  void failedClosedAndNonpassingEvaluationsCannotPublish() {
+    long failed = run("1", "FAILED_CLOSED", "100", "PASSED");
+    long nonpassing = run("2", "COMPLETED", "100", "FAILED");
+
+    assertThatThrownBy(() -> publisher.publish(failed, instrument))
+        .hasMessageContaining("no publishable evaluation");
+    assertThatThrownBy(() -> publisher.publish(nonpassing, instrument))
+        .hasMessageContaining("no publishable evaluation");
+    assertThat(count("recommendation")).isZero();
+  }
+
+  @Test
+  void partialRunWarningIsPersistedAndHistoryCannotBeChanged() {
+    long run = run("1", "PARTIAL", "100", "PASSED");
+    publisher.publish(run, instrument);
+
+    assertThat(
+            jdbc.sql("select warnings @> '[\"PARTIAL_RUN\"]'::jsonb from recommendation_revision")
+                .query(Boolean.class)
+                .single())
+        .isTrue();
+    assertThatThrownBy(() -> jdbc.sql("update recommendation_revision set revision=2").update())
+        .rootCause()
+        .hasMessageContaining("append-only");
+  }
+
+  @Test
+  void terminalRevisionDoesNotReopen() {
+    long first = run("1", "COMPLETED", "100", "PASSED");
+    var initial = publisher.publish(first, instrument);
+    jdbc.sql(
+            """
+            insert into recommendation_revision
+              (recommendation_id,revision,run_id,instrument_id,state,session_date,
+               observed_at,published_at,valid_until,change_reason,event_key,rank_in_run,warnings)
+            select recommendation_id,2,run_id,instrument_id,'INVALIDATED',session_date,
+                   observed_at,published_at,valid_until,'INVALIDATED',repeat('a',64),rank_in_run,warnings
+            from recommendation_revision where recommendation_id=:id and revision=1
+            """)
+        .param("id", initial.recommendationId())
+        .update();
+    long correction = run("2", "COMPLETED", "104", "PASSED");
+
+    assertThat(publisher.publish(correction, instrument).changed()).isFalse();
+    assertThat(count("recommendation_revision")).isEqualTo(2);
+  }
+
+  private long count(String table) {
+    return jdbc.sql("select count(*) from " + table).query(Long.class).single();
+  }
+
+  private long run(String key, String status, String trigger, String evaluation) {
+    long id =
+        jdbc.sql(
+                """
+                insert into strategy_run(strategy_id,strategy_version,session_date,status,provider,
+                  universe_scope,universe_count,universe_hash,data_as_of,regime_read_seq,
+                  canonical_inputs,input_hash,idempotency_key,evaluation_count,covered_count,
+                  passed_count,partial_count,failed_count,not_evaluated_count,skipped_count,error_count,
+                  coverage_pct,failure_code,app_version,started_at,completed_at)
+                values ('at18-test','1.0.0','2026-01-05',:status,'upstox','ALL_EQ',1,repeat('0',64),
+                  '2026-01-05',0,'{}',repeat('0',64),:key,1,1,
+                  case when :evaluation='PASSED' then 1 else 0 end,0,
+                  case when :evaluation='FAILED' then 1 else 0 end,0,0,0,100,
+                  case when :status='FAILED_CLOSED' then 'FIXTURE' else null end,'test',
+                  '2026-01-05 13:00:00+00','2026-01-05 14:00:00+00')
+                returning id
+                """)
+            .param("status", status)
+            .param("key", key.repeat(64))
+            .param("evaluation", evaluation)
+            .query(Long.class)
+            .single();
+    jdbc.sql(
+            """
+            insert into strategy_evaluation(run_id,instrument_id,symbol,evaluation_status,
+              score,explanation,trade_plan)
+            values (:id,:instrument,'AT18FIXTURE',:evaluation,
+              case when :evaluation='PASSED' then 80 else 0 end,'fixture',
+              case when :evaluation='PASSED' then cast(:plan as jsonb) else null end)
+            """)
+        .param("id", id)
+        .param("instrument", instrument)
+        .param("evaluation", evaluation)
+        .param(
+            "plan",
+            """
+            {"entry":{"trigger":"%s","validSessions":1},"stop":"90","targets":[{"rMultiple":"1"}]}
+            """.formatted(trigger))
+        .update();
+    return id;
+  }
+}
