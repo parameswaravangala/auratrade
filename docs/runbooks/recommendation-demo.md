@@ -1,0 +1,37 @@
+# Actual-platform recommendation demo
+
+This is a research-only demonstration on the normal AuraTrade runtime, not historical simulation or broker execution. Use the existing live provider, EOD jobs, database and authenticated owner account. Never inject fake production prices or recommendations to make the demo look successful.
+
+## Enable the demo services
+
+Use the following explicit Spring properties on the normal backend (for example, in a local configuration override or Spring Boot application arguments):
+
+- `auratrade.jobs.enabled=true`
+- `auratrade.intelligence.intraday.enabled=true`
+- `auratrade.intelligence.swing.enabled=true`
+- `auratrade.intelligence.recommendation-alerts.enabled=true`
+- `auratrade.realtime.enabled=true`
+- `auratrade.realtime.broadcast-enabled=true`
+
+The new swing and inbox schedulers are opt-in and excluded from the simulation profile. The existing market-data provider authentication, live feed and EOD prerequisites must be configured separately. Do not enable account autonomy or actual broker execution for this demo.
+
+## Demonstrate
+
+1. Verify feed health, market calendar, current NIFTY 500 membership, completed candles and EOD data readiness. A missing prerequisite is an explicit demo blocker, not permission to publish fabricated opportunities.
+2. Run the normal EOD strategy job. The swing runtime selects the latest complete stored run for each registered EOD swing strategy and attempts its top five passing evaluations. It also reconciles existing swing expiry and withdrawal.
+3. During a covered regular market session, observe the opt-in intraday research scheduler. It publishes only eligible fully covered runs, subject to existing regime and plan gates.
+4. Open `/v2/opportunities` and switch between Swing and Intraday. The published-strategy panel uses `GET /api/v1/recommendations/current`, not the legacy discovery/signal list. Filter by persisted lifecycle state; entry, stop, targets, timestamps and warnings come from the stored plan and revision. Confidence is uncalibrated.
+5. Open `/v2/alerts` or the notification bell as an active owner. The dispatcher claims committed outbox events and writes one private inbox item per owner and revision. Retry does not duplicate the item. The link opens the recommendation's immutable revision history. The UI polls the inbox and listens to existing recommendation refresh events.
+6. Inspect the original and revised plan, evidence trace, invalidation reason and expiry. A triggered research recommendation is not evidence of an executed order.
+7. Verify restart/retry and duplicate prevention using the existing integration tests and a controlled development database. Do not force a real market event.
+
+## Acceptance gates still outstanding
+
+- Green CI for the new code and database migration, followed by a live founder-machine demonstration.
+- Qualified swing market observation adapter for triggers, invalidation and stale data.
+- Intraday material-change revisions, warning changes and stability policy; database guard remains strict.
+- Qualified event-driven news and regime warnings for already published recommendations, entry-proximity notifications, severity policy and alert deduplication across distinct warning events.
+- User-specific subscription/recipient policy beyond active owners, if needed.
+- Complete cross-screen acceptance including reconnect/restart and terminal lifecycle transitions. No production claims until evidence exists.
+
+No historical simulation engine changes are required to complete this demonstration.
