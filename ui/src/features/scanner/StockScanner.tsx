@@ -1,3 +1,5 @@
+import { useInstrumentInterest } from "@/features/realtime/realtime-context";
+import { RealtimePriceLabel } from "@/features/realtime/RealtimePriceLabel";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import type { SelectionCandidate, SelectionEvaluation, SelectionView } from "@/api/schemas";
@@ -10,6 +12,9 @@ import { MoveWatchPanel } from "./MoveWatchPanel";
 export function StockScanner() {
   const { data, error, isPending, refetch } = useSelection(10);
   const [picked, setPicked] = useState<string | null>(null);
+  useInstrumentInterest(
+    [...(data?.shortlist ?? []), ...(data?.almostQualified ?? [])].map((c) => c.instrumentId),
+  );
   return (
     <div className="grid gap-4">
       <Panel title="Stock scanner" badge={data && <span className="tag tag-b">{data.source}</span>}>
@@ -139,6 +144,7 @@ function CandidateList({
             <span>
               <span className="num text-tx3">{i + 1}.</span> <span className="num text-tx">{c.symbol}</span>{" "}
               <span className="text-tx3">{c.name}</span>
+              <RealtimePriceLabel instrumentId={c.instrumentId} />
             </span>
             <span className="num" title="combined score">
               {c.passedStrategies.length ? c.combinedScore.toFixed(1) : "–"}

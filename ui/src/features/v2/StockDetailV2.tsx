@@ -1,3 +1,5 @@
+import { useInstrumentInterest } from "@/features/realtime/realtime-context";
+import { RealtimePriceLabel } from "@/features/realtime/RealtimePriceLabel";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { getRouteApi, Link } from "@tanstack/react-router";
@@ -95,6 +97,7 @@ export function StockDetailV2() {
   const { symbol } = route.useParams();
   const { range } = route.useSearch();
   const overview = useStockOverview(symbol);
+  useInstrumentInterest(overview.data ? [overview.data.instrumentId] : []);
   const [tab, setTab] = useState<Tab>("Overview");
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -214,6 +217,7 @@ function Header({ o }: { o: StockOverview }) {
         <small className="sd-price-meta">
           {o.source} · Stored EOD candle · {o.lastBar.date}
         </small>
+        <RealtimePriceLabel instrumentId={o.instrumentId} />
       </div>
       <div className="sd-actions">
         <WatchlistToggle symbol={o.symbol} from="STOCK_PAGE" /> <PaperBuyButton symbol={o.symbol} />
