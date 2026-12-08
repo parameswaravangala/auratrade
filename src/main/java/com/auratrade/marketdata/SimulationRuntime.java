@@ -1,8 +1,13 @@
 package com.auratrade.marketdata;
 
+import com.auratrade.platform.time.MarketZones;
 import jakarta.annotation.PreDestroy;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -25,7 +30,10 @@ public final class SimulationRuntime {
       SimulationTickSource.Scenario scenario,
       int speed,
       long observations,
-      LiveMarketTick latest) {}
+      LiveMarketTick latest,
+      long completedCandles,
+      LiveCandleUpdate latestCompleted,
+      List<IntradaySignal> signals) {}
 
   private static final long MAX_OBSERVATIONS = 3600;
   private final Clock clock;
@@ -38,6 +46,17 @@ public final class SimulationRuntime {
   private int speed = 1;
   private long observations;
   private LiveMarketTick latest;
+  private IntradayCandleAggregator candles = new IntradayCandleAggregator();
+  private final List<IntradaySignal> signals = new ArrayList<>();
+  private IntradaySignalEngine detector = newDetector();
+  private long completedCandles;
+  private LiveCandleUpdate latestCompleted;
+
+  private IntradaySignalEngine newDetector() {
+    return new IntradaySignalEngine(event -> {
+      if (event instanceof IntradaySignal signal) signals.add(signal);
+    });
+  }
 
   public SimulationRuntime(Clock clock) {
     this.clock = clock;
@@ -53,12 +72,21 @@ public final class SimulationRuntime {
         && nextSpeed != 100) {
       throw new IllegalArgumentException("Unsupported playback speed");
     }
-    Instant start = clock.instant();
+    Instant start =
+        LocalDate.now(clock.withZone(MarketZones.IST))
+            .atTime(LocalTime.of(9, 15))
+            .atZone(MarketZones.IST)
+            .toInstant();
     source = new SimulationTickSource(instrumentId, baseline, start, nextScenario);
     scenario = nextScenario;
     speed = nextSpeed;
     observations = 0;
     latest = null;
+    candles = new IntradayCandleAggregator();
+    signals.clear();
+    detector = newDetector();
+    completedCandles = 0;
+    latestCompleted = null;
     state = State.RUNNING;
     return status();
   }
@@ -80,7 +108,9 @@ public final class SimulationRuntime {
   }
 
   public synchronized Status status() {
-    return new Status(state, scenario, speed, observations, latest);
+    return new Status(
+        state, scenario, speed, observations, latest, completedCandles, latestCompleted,
+        List.copyOf(signals));
   }
 
   synchronized void advance() {
@@ -88,6 +118,13 @@ public final class SimulationRuntime {
     for (int i = 0; i < speed && observations < MAX_OBSERVATIONS; i++) {
       latest = source.next();
       observations++;
+      for (var update : candles.onTick(latest)) {
+        if (update.completed()) {
+          completedCandles++;
+          if (update.interval() == Interval.MINUTE_1) latestCompleted = update;
+        }
+        detector.onCandle(update);
+      }
     }
     if (observations == MAX_OBSERVATIONS) {
       state = State.COMPLETED;
