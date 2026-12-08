@@ -635,22 +635,37 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
   }
 
   private long newsFixtureRun(String key, String start, String evidence) {
+    return newsFixtureRun(key, start, evidence, null, intradayPlan(100, 101, 95, 110));
+  }
+
+  private static String intradayPlan(int entry, int cap, int stop, int target) {
+    return """
+        {"signalType":"VWAP_RECLAIM","validUntil":"2026-01-06T04:16:00Z",
+         "entry":%d,"maxEntry":%d,"stop":%d,"target":%d,"invalidation":96}
+        """
+        .formatted(entry, cap, stop, target);
+  }
+
+  private long newsFixtureRun(
+      String key, String start, String evidence, Long regimeId, String plan) {
     long run =
         jdbc.sql(
                 """
                 insert into strategy_run
                   (strategy_id,strategy_version,session_date,status,provider,universe_scope,
-                   universe_count,universe_hash,data_as_of,regime_read_seq,canonical_inputs,
-                   input_hash,idempotency_key,evaluation_count,covered_count,passed_count,
+                   universe_count,universe_hash,data_as_of,regime_read_seq,regime_snapshot_ids,
+                   canonical_inputs,input_hash,idempotency_key,evaluation_count,covered_count,passed_count,
                    partial_count,failed_count,not_evaluated_count,skipped_count,error_count,
                    coverage_pct,app_version,started_at,completed_at)
                 values ('news-fixture','1.0.0','2026-01-06','COMPLETED','UPSTOX_LIVE','NIFTY500',
-                  500,repeat('0',64),'2026-01-06',0,'{}',repeat('0',64),:key,500,500,1,
+                  500,repeat('0',64),'2026-01-06',0,cast(:regimeIds as jsonb),'{}',
+                  repeat('0',64),:key,500,500,1,
                   0,499,0,0,0,100,'test',cast(:start as timestamptz),
                   cast(:start as timestamptz)+interval '1 minute')
                 returning id
                 """)
             .param("key", key.repeat(64))
+            .param("regimeIds", regimeId == null ? "[]" : "[" + regimeId + "]")
             .param("start", start)
             .query(Long.class)
             .single();
@@ -669,11 +684,11 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
             insert into strategy_evaluation
               (run_id,instrument_id,symbol,evaluation_status,score,explanation,trade_plan)
             values (:run,:instrument,'AT18FIXTURE','PASSED',80,'fixture',
-              '{"signalType":"VWAP_RECLAIM","validUntil":"2026-01-06T04:16:00Z",
-                "entry":100,"maxEntry":101,"stop":95,"target":110,"invalidation":96}')
+              cast(:plan as jsonb))
             """)
         .param("run", run)
         .param("instrument", instrument)
+        .param("plan", plan)
         .update();
     jdbc.sql(
             """
@@ -757,6 +772,62 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
         .param("computed", computed)
         .query(Long.class)
         .single();
+  }
+
+  @Test
+  void liveIntradayRevisionsRequireStabilityAndCannotWidenRisk() {
+    jdbc.sql(
+            """
+            insert into strategy_version
+              (strategy_id,version,name,description,descriptor,parameters,registered_at)
+            values ('news-fixture','1.0.0','Fixture','Fixture','{"style":"INTRADAY"}','{}',now())
+            """)
+        .update();
+    long index =
+        jdbc.sql(
+                """
+                insert into instrument(exchange,trading_symbol,series,segment,instrument_type,
+                  tick_size,lot_size,first_seen_on,last_seen_on)
+                values ('NSE','NIFTY','INDEX','INDEX','INDEX',0.05,1,'2026-01-05','2026-01-05')
+                on conflict (exchange,segment,trading_symbol) where isin is null
+                do update set last_seen_on=excluded.last_seen_on returning id
+                """)
+            .query(Long.class)
+            .single();
+    long regime = regimeFixture(index, "BULLISH", "2026-01-05T12:00:00Z");
+    var now =
+        new java.util.concurrent.atomic.AtomicReference<>(Instant.parse("2026-01-06T04:01:01Z"));
+    var intraday = new IntradayRecommendationPublisher(jdbc, now::get);
+    var tx = new TransactionTemplate(transactions);
+    long first =
+        newsFixtureRun("a", "2026-01-06T04:00:00Z", "{}", regime, intradayPlan(100, 101, 95, 110));
+    assertThat(tx.execute(t -> intraday.publish(first))).hasSize(1);
+    long early =
+        newsFixtureRun("b", "2026-01-06T04:02:00Z", "{}", regime, intradayPlan(102, 103, 97, 112));
+    now.set(Instant.parse("2026-01-06T04:03:01Z"));
+    assertThat(tx.execute(t -> intraday.publish(early))).isEmpty();
+    long wider =
+        newsFixtureRun("c", "2026-01-06T04:05:00Z", "{}", regime, intradayPlan(103, 104, 95, 115));
+    now.set(Instant.parse("2026-01-06T04:06:01Z"));
+    assertThat(tx.execute(t -> intraday.publish(wider))).isEmpty();
+    long eligible =
+        newsFixtureRun("d", "2026-01-06T04:06:00Z", "{}", regime, intradayPlan(102, 103, 97, 112));
+    now.set(Instant.parse("2026-01-06T04:07:01Z"));
+    assertThat(tx.execute(t -> intraday.publish(eligible))).hasSize(1);
+    assertThat(tx.execute(t -> intraday.publish(eligible))).isEmpty();
+    assertThat(count("recommendation")).isEqualTo(1);
+    assertThat(count("recommendation_revision")).isEqualTo(2);
+    assertThat(count("recommendation_outbox")).isEqualTo(2);
+    assertThat(
+            jdbc.sql("select count(distinct valid_until) from recommendation_revision")
+                .query(Long.class)
+                .single())
+        .isEqualTo(1L);
+    assertThat(
+            jdbc.sql("select change_reason from recommendation_revision order by revision")
+                .query(String.class)
+                .list())
+        .containsExactly("NEW", "MATERIAL_CHANGE");
   }
 
   private SwingResearchRuntime swingRuntime() {
