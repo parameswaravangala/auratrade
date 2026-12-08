@@ -30,7 +30,8 @@ The new swing and inbox schedulers are opt-in and excluded from the simulation p
 - Green CI for the new code and database migration, followed by a live founder-machine demonstration.
 - Qualified swing market observation adapter for triggers, invalidation and stale data.
 - Intraday material-change revisions, warning changes and stability policy; database guard remains strict.
-- Qualified event-driven news and regime warnings for already published recommendations, entry-proximity notifications, severity policy and alert deduplication across distinct warning events.
+- Qualified event-driven news and regime warnings for already published recommendations, severity policy and alert deduplication across distinct warning events.
+- Verify the entry-proximity advisory during a regular session: a fresh mapped quote within 0.5% below a published buy-stop entry creates one advisory per owner and revision. A gap, stale quote or price at/above the trigger cannot create this advisory. The threshold is provisional; this is sampled research information, not entry confirmation. NEXT_OPEN swing plans are excluded.
 - User-specific subscription/recipient policy beyond active owners, if needed.
 - Complete cross-screen acceptance including reconnect/restart and terminal lifecycle transitions. No production claims until evidence exists.
 
