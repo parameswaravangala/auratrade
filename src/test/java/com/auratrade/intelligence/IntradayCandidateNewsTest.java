@@ -88,6 +88,38 @@ class IntradayCandidateNewsTest {
         .containsExactly(new IntradayRunRecorder.ImpactReview(1L, 1, "NEGATIVE", trace));
   }
 
+  @Test
+  void swingNewsAdvisoryRequiresNegativePostPublicationMaterialReaction() {
+    UUID trace = UUID.fromString("2f448860-cddb-4dcc-ae71-8a543c71a68f");
+    var negative =
+        new MarketReactionBenchmark.Result(
+            trace,
+            MarketReactionBenchmark.Outcome.MATERIAL_MOVE,
+            BEFORE,
+            BigDecimal.valueOf(-200),
+            null);
+    var positive =
+        new MarketReactionBenchmark.Result(
+            trace,
+            MarketReactionBenchmark.Outcome.MATERIAL_MOVE,
+            BEFORE,
+            BigDecimal.valueOf(200),
+            null);
+    var absent =
+        new MarketReactionBenchmark.Result(
+            trace, MarketReactionBenchmark.Outcome.NO_BASELINE, null, null, null);
+    assertThat(SwingNewsWarningRuntime.qualifies(negative, BEFORE.minusSeconds(1), DECISION))
+        .isTrue();
+    assertThat(SwingNewsWarningRuntime.qualifies(negative, BEFORE, DECISION)).isFalse();
+    assertThat(
+            SwingNewsWarningRuntime.qualifies(negative, BEFORE.minusSeconds(2), BEFORE.minusSeconds(1)))
+        .isFalse();
+    assertThat(SwingNewsWarningRuntime.qualifies(positive, BEFORE.minusSeconds(1), DECISION))
+        .isFalse();
+    assertThat(SwingNewsWarningRuntime.qualifies(absent, BEFORE.minusSeconds(1), DECISION))
+        .isFalse();
+  }
+
   private static Evidence event(String id, String materiality, Instant at) {
     String payload =
         "{\"eventType\":\"FINANCIAL_RESULTS\",\"materiality\":\"" + materiality + "\"}";
