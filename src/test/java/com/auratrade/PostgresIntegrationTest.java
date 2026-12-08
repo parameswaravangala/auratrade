@@ -41,6 +41,9 @@ public abstract class PostgresIntegrationTest {
         .update();
     jdbc.sql("ALTER TABLE regime_snapshot DROP CONSTRAINT regime_snapshot_index_instrument_id_fkey")
         .update();
+    jdbc.sql("ALTER TABLE recommendation DISABLE TRIGGER recommendation_no_truncate").update();
+    jdbc.sql("ALTER TABLE recommendation_revision DISABLE TRIGGER recommendation_revision_no_truncate")
+        .update();
     jdbc.sql("ALTER TABLE strategy_version DISABLE TRIGGER strategy_version_no_truncate").update();
     jdbc.sql("ALTER TABLE strategy_run DISABLE TRIGGER strategy_run_no_truncate").update();
     jdbc.sql("ALTER TABLE strategy_evaluation DISABLE TRIGGER strategy_evaluation_no_truncate")
@@ -48,8 +51,10 @@ public abstract class PostgresIntegrationTest {
     jdbc.sql(
             "ALTER TABLE strategy_evaluation DROP CONSTRAINT strategy_evaluation_instrument_id_fkey")
         .update();
+    jdbc.sql("ALTER TABLE recommendation DROP CONSTRAINT recommendation_instrument_id_fkey")
+        .update();
     jdbc.sql("TRUNCATE regime_snapshot, regime_fill_preview RESTART IDENTITY").update();
-    jdbc.sql("TRUNCATE strategy_evaluation, strategy_run, strategy_version RESTART IDENTITY")
+    jdbc.sql("TRUNCATE recommendation_revision, recommendation, strategy_evaluation, strategy_run, strategy_version RESTART IDENTITY")
         .update();
   }
 
@@ -59,11 +64,14 @@ public abstract class PostgresIntegrationTest {
     jdbc.sql("ALTER TABLE regime_fill_preview DISABLE TRIGGER regime_fill_preview_no_truncate")
         .update();
     jdbc.sql("TRUNCATE regime_snapshot, regime_fill_preview RESTART IDENTITY").update();
+    jdbc.sql("ALTER TABLE recommendation DISABLE TRIGGER recommendation_no_truncate").update();
+    jdbc.sql("ALTER TABLE recommendation_revision DISABLE TRIGGER recommendation_revision_no_truncate")
+        .update();
     jdbc.sql("ALTER TABLE strategy_version DISABLE TRIGGER strategy_version_no_truncate").update();
     jdbc.sql("ALTER TABLE strategy_run DISABLE TRIGGER strategy_run_no_truncate").update();
     jdbc.sql("ALTER TABLE strategy_evaluation DISABLE TRIGGER strategy_evaluation_no_truncate")
         .update();
-    jdbc.sql("TRUNCATE strategy_evaluation, strategy_run, strategy_version RESTART IDENTITY")
+    jdbc.sql("TRUNCATE recommendation_revision, recommendation, strategy_evaluation, strategy_run, strategy_version RESTART IDENTITY")
         .update();
     jdbc.sql(
             "ALTER TABLE strategy_evaluation ADD CONSTRAINT strategy_evaluation_instrument_id_fkey "
@@ -72,6 +80,13 @@ public abstract class PostgresIntegrationTest {
     jdbc.sql(
             "ALTER TABLE regime_snapshot ADD CONSTRAINT regime_snapshot_index_instrument_id_fkey "
                 + "FOREIGN KEY (index_instrument_id) REFERENCES instrument(id) ON DELETE RESTRICT")
+        .update();
+    jdbc.sql(
+            "ALTER TABLE recommendation ADD CONSTRAINT recommendation_instrument_id_fkey "
+                + "FOREIGN KEY (instrument_id) REFERENCES instrument(id) ON DELETE RESTRICT")
+        .update();
+    jdbc.sql("ALTER TABLE recommendation ENABLE TRIGGER recommendation_no_truncate").update();
+    jdbc.sql("ALTER TABLE recommendation_revision ENABLE TRIGGER recommendation_revision_no_truncate")
         .update();
     jdbc.sql("ALTER TABLE regime_snapshot ENABLE TRIGGER regime_snapshot_no_truncate").update();
     jdbc.sql("ALTER TABLE regime_fill_preview ENABLE TRIGGER regime_fill_preview_no_truncate")
