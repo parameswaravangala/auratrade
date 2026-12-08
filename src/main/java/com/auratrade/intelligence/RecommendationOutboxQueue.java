@@ -15,8 +15,8 @@ final class RecommendationOutboxQueue {
   record Event(long id, long recommendationId, int revision, int attempt, UUID token) {}
 
   /**
-   * Atomically claim a bounded batch. Expired leases are reclaimable; the token fences old
-   * workers. Database time is authoritative for lease expiry.
+   * Atomically claim a bounded batch. Expired leases are reclaimable; the token fences old workers.
+   * Database time is authoritative for lease expiry.
    */
   List<Event> claim(int limit, int leaseSeconds) {
     if (limit < 1 || limit > 100 || leaseSeconds < 1 || leaseSeconds > 300) {
@@ -42,8 +42,8 @@ final class RecommendationOutboxQueue {
         .param("limit", limit)
         .param("seconds", leaseSeconds)
         .param("token", token)
-        .query((rs, n) ->
-            new Event(rs.getLong(1), rs.getLong(2), rs.getInt(3), rs.getInt(4), token))
+        .query(
+            (rs, n) -> new Event(rs.getLong(1), rs.getLong(2), rs.getInt(3), rs.getInt(4), token))
         .list();
   }
 
