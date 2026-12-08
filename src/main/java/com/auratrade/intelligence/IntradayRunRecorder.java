@@ -138,11 +138,10 @@ class IntradayRunRecorder {
             .filter(e -> e.publishedAt() == null || !e.publishedAt().isAfter(decisionAt))
             .filter(e -> e.eventAt() == null || !e.eventAt().isAfter(decisionAt))
             .filter(e -> !e.retraction())
-            .filter(
-                e ->
-                    e.timestampQuality() == PointInTimeContextProvider.TimestampQuality.VERIFIED
-                        || e.timestampQuality()
-                            == PointInTimeContextProvider.TimestampQuality.PROVIDER_ASSERTED)
+            .filter(e ->
+                e.timestampQuality() == PointInTimeContextProvider.TimestampQuality.VERIFIED
+                    || e.timestampQuality()
+                        == PointInTimeContextProvider.TimestampQuality.PROVIDER_ASSERTED)
             .toList();
     String availability =
         eligible.isEmpty()
