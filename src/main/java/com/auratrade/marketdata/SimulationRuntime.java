@@ -38,7 +38,10 @@ public final class SimulationRuntime {
       List<IntradaySignal> signals,
       long publishedOpportunities,
       List<IntradayResearchPlan> researchPlans,
+      List<PlanAlert> alerts,
       String error) {}
+
+  public record PlanAlert(long id, long opportunityId, String eventType, Instant marketAt) {}
 
   private static final long MAX_OBSERVATIONS = 3600;
   private final Clock clock;
@@ -46,6 +49,7 @@ public final class SimulationRuntime {
   private final IntradayOpportunityRepository opportunities;
   private final IntradayOpportunityService lifecycle;
   private Long activeBreakoutId;
+  private Long syntheticInstrumentId;
   private final List<IntradayResearchPlan> researchPlans = new ArrayList<>();
   private long publishedOpportunities;
   private String error;
@@ -158,6 +162,7 @@ public final class SimulationRuntime {
             .param("date", date)
             .query(Long.class)
             .single();
+    syntheticInstrumentId = syntheticId;
     source = new SimulationTickSource(syntheticId, baseline, start, nextScenario);
     publishedOpportunities = 0;
     activeBreakoutId = null;
@@ -187,6 +192,7 @@ public final class SimulationRuntime {
   }
 
   public synchronized Status stop() {
+    if (state == State.RUNNING || state == State.PAUSED) finishPlans();
     state = State.STOPPED;
     source = null;
     return status();
@@ -204,11 +210,12 @@ public final class SimulationRuntime {
         List.copyOf(signals),
         publishedOpportunities,
         List.copyOf(researchPlans),
+        alerts(),
         error);
   }
 
   private void persistPlan(long opportunityId, IntradayResearchPlan plan) {
-    jdbc.sql(
+    int inserted = jdbc.sql(
             """
             insert into simulation_research_plan
               (opportunity_id, observed_at, valid_until, entry, max_entry, stop,
@@ -230,7 +237,57 @@ public final class SimulationRuntime {
         .param("score", plan.ruleScore())
         .param("recorded", java.sql.Timestamp.from(clock.instant()))
         .update();
-    researchPlans.add(plan);
+    if (inserted == 1) researchPlans.add(plan);
+  }
+
+  private List<PlanAlert> alerts() {
+    if (syntheticInstrumentId == null) return List.of();
+    return jdbc.sql(
+            """
+            select a.id, a.opportunity_id, a.event_type, a.market_at
+            from simulation_plan_alert a
+            join intraday_opportunity o on o.id = a.opportunity_id
+            where o.instrument_id = :instrument
+            order by a.id
+            """)
+        .param("instrument", syntheticInstrumentId)
+        .query((rs, row) ->
+            new PlanAlert(rs.getLong(1), rs.getLong(2), rs.getString(3),
+                rs.getTimestamp(4).toInstant()))
+        .list();
+  }
+
+  private void updatePlans(Candle candle) {
+    if (syntheticInstrumentId == null) return;
+    jdbc.sql(
+            """
+            update simulation_research_plan p
+            set state = case when p.valid_until <= :at then 'EXPIRED' else 'INVALIDATED' end,
+                state_market_at = :at
+            from intraday_opportunity o
+            where o.id = p.opportunity_id and o.instrument_id = :instrument
+              and p.state = 'PUBLISHED' and p.observed_at < :at
+              and (p.valid_until <= :at or :close < p.invalidation)
+            """)
+        .param("instrument", syntheticInstrumentId)
+        .param("at", java.sql.Timestamp.from(candle.ts().plusSeconds(60)))
+        .param("close", candle.close())
+        .update();
+  }
+
+  private void finishPlans() {
+    if (syntheticInstrumentId == null || latest == null) return;
+    jdbc.sql(
+            """
+            update simulation_research_plan p
+            set state = 'STOPPED', state_market_at = :at
+            from intraday_opportunity o
+            where o.id = p.opportunity_id and o.instrument_id = :instrument
+              and p.state = 'PUBLISHED'
+            """)
+        .param("instrument", syntheticInstrumentId)
+        .param("at", java.sql.Timestamp.from(latest.eventTime()))
+        .update();
   }
 
   private synchronized void advanceSafely() {
@@ -254,9 +311,13 @@ public final class SimulationRuntime {
           if (update.interval() == Interval.MINUTE_1) latestCompleted = update;
         }
         detector.onCandle(update);
+        if (update.completed() && update.interval() == Interval.MINUTE_1) {
+          updatePlans(update.candle());
+        }
       }
     }
     if (observations == MAX_OBSERVATIONS) {
+      finishPlans();
       state = State.COMPLETED;
       source = null;
     }
