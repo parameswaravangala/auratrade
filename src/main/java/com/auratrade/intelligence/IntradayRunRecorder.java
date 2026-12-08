@@ -5,6 +5,8 @@ import com.auratrade.context.PointInTimeContextProvider;
 import com.auratrade.marketdata.LiveCandleUpdate;
 import com.auratrade.marketdata.SimulationMasterData;
 import com.auratrade.marketdata.TradingCalendar;
+import com.auratrade.news.MarketReactionBenchmark;
+import com.auratrade.news.RecordedMarketReactionReader;
 import com.auratrade.platform.time.MarketClock;
 import com.auratrade.strategy.IntradayDescriptors;
 import java.math.BigDecimal;
@@ -20,6 +22,7 @@ import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -72,7 +75,8 @@ class IntradayRunRecorder {
   record CandidateNews(
       Instant decisionAt,
       String availability,
-      List<PointInTimeContextProvider.Evidence> evidence) {}
+      List<PointInTimeContextProvider.Evidence> evidence,
+      List<MarketReactionBenchmark.AsOfResult> reactions) {}
 
   record MaterialEvent(
       String source, String recordId, String eventType, String materiality, Instant availableAt) {}
@@ -108,7 +112,8 @@ class IntradayRunRecorder {
           IntradayWindowEvaluator.evaluate(member.instrumentId(), window.start(), member.history());
       CandidateNews context = null;
       if (outcomes.stream().anyMatch(o -> o.plan() != null)) {
-        context = candidateNews(member.isin(), window.start().plusSeconds(60), historical);
+        context =
+            candidateNews(member.isin(), window.start().plusSeconds(60), window.source(), historical);
       }
       for (var outcome : outcomes) {
         evaluated.add(new Evaluated(member, outcome, outcome.plan() == null ? null : context));
@@ -123,13 +128,34 @@ class IntradayRunRecorder {
     return List.copyOf(result);
   }
 
-  private CandidateNews candidateNews(String isin, Instant decisionAt, boolean historical) {
+  private CandidateNews candidateNews(
+      String isin, Instant decisionAt, String source, boolean historical) {
     String subject = "NSE:" + isin;
     var evidence =
         historical
             ? master.getObject().newsAt(subject, decisionAt)
             : news.asOf(subject, decisionAt).evidence();
-    return boundedNews(decisionAt, evidence);
+    var bounded = boundedNews(decisionAt, evidence);
+    var events = materialEvents(bounded, json);
+    if (events.isEmpty()) return bounded;
+    Duration horizon = Duration.ofHours(1);
+    Instant from = decisionAt.minus(Duration.ofHours(25));
+    var samples =
+        historical
+            ? master.getObject().reactionSamples(isin, from, decisionAt, source)
+            : RecordedMarketReactionReader.read(jdbc, isin, from, decisionAt, source);
+    var reactions =
+        events.stream()
+            .map(event ->
+                MarketReactionBenchmark.evaluateAsOf(
+                    UUID.fromString(event.recordId()),
+                    event.availableAt(),
+                    decisionAt,
+                    horizon,
+                    BigDecimal.valueOf(100),
+                    samples))
+            .toList();
+    return new CandidateNews(decisionAt, bounded.availability(), bounded.evidence(), reactions);
   }
 
   static CandidateNews boundedNews(
@@ -155,7 +181,7 @@ class IntradayRunRecorder {
                 : eligible.stream().anyMatch(e -> "PARTIAL".equals(e.qualityStatus()))
                     ? "PARTIAL"
                     : "AVAILABLE";
-    return new CandidateNews(decisionAt, availability, eligible);
+    return new CandidateNews(decisionAt, availability, eligible, List.of());
   }
 
   /** Source-declared materiality only; no sentiment inference or recommendation authority. */
