@@ -124,7 +124,9 @@ public class AccountAccess {
     return allowedFor(accountId, u.id(), u.role());
   }
 
-  /** Background read authorization; caller must obtain the current role from the user repository. */
+  /**
+   * Background read authorization; caller must obtain the current role from the user repository.
+   */
   public boolean allowedFor(long accountId, long userId, Role role) {
     if (userId <= 0 || role == null) {
       return false;
