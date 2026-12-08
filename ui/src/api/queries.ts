@@ -384,7 +384,9 @@ export function usePaperLiveValuation(id: number | undefined) {
   });
   const snapshot = query.data;
   const data =
-    !query.isError && pushed && snapshot &&
+    !query.isError &&
+    pushed &&
+    snapshot &&
     pushed.accountId === id &&
     Date.parse(pushed.asOf) > Date.parse(snapshot.asOf) &&
     Date.now() - Date.parse(pushed.asOf) <= 6_000
