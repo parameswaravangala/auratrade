@@ -46,7 +46,9 @@ export function SimulationResearchPanel({ mode }: { mode: "plans" | "alerts" }) 
                 <p>
                   Stop ₹{plan.stop.toFixed(2)} · Target ₹{plan.target.toFixed(2)}
                 </p>
-                <p>Entry deadline {istWhen(plan.validUntil)} · Rule score {plan.ruleScore}/100</p>
+                <p>
+                  Entry deadline {istWhen(plan.validUntil)} · Rule score {plan.ruleScore}/100
+                </p>
                 <small>Historical plan evidence. Check simulation alerts for lifecycle changes.</small>
               </li>
             ))}
