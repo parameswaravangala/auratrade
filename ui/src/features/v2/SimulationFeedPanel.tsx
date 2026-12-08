@@ -11,6 +11,27 @@ const statusSchema = z.object({
   scenario: scenarioSchema.nullable(),
   speed: z.number(),
   observations: z.number(),
+  completedCandles: z.number().int(),
+  latestCompleted: z.object({
+    interval: z.string(),
+    volumeComplete: z.boolean(),
+    candle: z.object({
+      ts: z.string(),
+      open: z.coerce.number(),
+      high: z.coerce.number(),
+      low: z.coerce.number(),
+      close: z.coerce.number(),
+      volume: z.number(),
+    }),
+  }).nullable(),
+  signals: z.array(z.object({
+    type: z.string(),
+    candleTime: z.string(),
+    close: z.number(),
+    relativeVolume: z.number(),
+    score: z.number(),
+    rationale: z.string(),
+  })),
   latest: z
     .object({
       instrumentId: z.number(),
@@ -65,12 +86,12 @@ export function SimulationFeedPanel() {
     <section className="oc-panel oc-span-12" aria-label="Simulation feed control">
       <header className="oc-panel-head">
         <h2>Simulation feed control</h2>
-        <span className="oc-meta">SIMULATED · observation preview only</span>
+        <span className="oc-meta">SIMULATED · isolated engine run</span>
       </header>
       <div className="oc-panel-body">
         <p>
-          Synthetic observations are isolated from live prices. Candle processing, strategy evaluation and
-          recommendation publication are not connected yet.
+          Synthetic observations run through the actual candle and intraday signal engines.
+          Durable recommendations and alerts are not connected yet.
         </p>
         {status.isError && <p role="alert">{status.error.message}</p>}
         {command.isError && <p role="alert">{command.error.message}</p>}
@@ -165,6 +186,37 @@ export function SimulationFeedPanel() {
                 Volume {data.latest.cumulativeVolume?.toLocaleString() ?? "unavailable"}
               </p>
             )}
+            <h3>Completed candles: {data.completedCandles}</h3>
+            {data.latestCompleted && (
+              <dl className="oc-facts">
+                <dt>Latest closed 1-minute candle</dt>
+                <dd>{data.latestCompleted.candle.ts}</dd>
+                <dt>Open / high / low / close</dt>
+                <dd>
+                  {[
+                    data.latestCompleted.candle.open,
+                    data.latestCompleted.candle.high,
+                    data.latestCompleted.candle.low,
+                    data.latestCompleted.candle.close,
+                  ].map((price) => price.toFixed(2)).join(" / ")}
+                </dd>
+                <dt>Volume</dt>
+                <dd>{data.latestCompleted.candle.volume.toLocaleString()}</dd>
+                <dt>Volume coverage</dt>
+                <dd>{data.latestCompleted.volumeComplete ? "Complete" : "Incomplete"}</dd>
+              </dl>
+            )}
+            <h3>Detected research signals ({data.signals.length})</h3>
+            {data.signals.length === 0 && <p>No qualifying signals observed yet.</p>}
+            {data.signals.map((signal) => (
+              <section key={signal.type + signal.candleTime} className="oc-alert">
+                <strong>{signal.type.replaceAll("_", " ")}</strong>
+                <p>{signal.candleTime} · ₹{signal.close.toFixed(2)}</p>
+                <p>Rule score {signal.score}/100 · Relative volume {signal.relativeVolume.toFixed(2)}×</p>
+                <p>{signal.rationale}</p>
+                <small>Simulated research candidate — not a published recommendation.</small>
+              </section>
+            ))}
           </div>
         )}
       </div>
