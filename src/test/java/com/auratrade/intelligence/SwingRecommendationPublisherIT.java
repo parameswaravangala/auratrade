@@ -220,7 +220,9 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
 
   private RecommendationMarketEvidenceWriter marketWriter(String now) {
     return new RecommendationMarketEvidenceWriter(
-        jdbc, new TransactionTemplate(transactions), Clock.fixed(Instant.parse(now), ZoneOffset.UTC));
+        jdbc,
+        new TransactionTemplate(transactions),
+        Clock.fixed(Instant.parse(now), ZoneOffset.UTC));
   }
 
   private long marketEvidence(long id) {
