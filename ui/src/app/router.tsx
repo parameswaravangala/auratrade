@@ -132,6 +132,8 @@ const opportunitiesRoute = createRoute({
 const v2OpportunitiesRoute = createRoute({
   getParentRoute: () => v2LayoutRoute,
   path: "/v2/opportunities",
+  validateSearch: (s) =>
+    z.object({ horizon: z.enum(["swing", "intraday"]).optional().catch(undefined) }).parse(s),
   component: OpportunityRadarV2,
 });
 

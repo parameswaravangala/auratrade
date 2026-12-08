@@ -1,20 +1,26 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
+import { getRouteApi, Link } from "@tanstack/react-router";
 import { Activity, ChevronRight, Filter, Radar, RefreshCw, ShieldAlert, Target, Zap } from "lucide-react";
 import {
+  useCalendarCoverage,
   useDiscovery,
+  useFeedMonitorStatus,
+  useFreshness,
   useIntradayOpportunities,
   useIntradayOpportunityContext,
   useSelection,
 } from "@/api/queries";
 import type { DiscoveryView, IntradayOpportunity, OpportunityContextBundle } from "@/api/schemas";
-import { istHm } from "@/lib/time";
+import { useNow } from "@/features/paper/account";
+import { istDate, istHm } from "@/lib/time";
 import { PaperBuyButton } from "./PaperBuyButton";
 import { ScreenVsRadarPanel } from "./ScreenVsRadarPanel";
 import { WatchlistToggle } from "./WatchlistToggle";
 import "./opportunity-radar-v2.css";
 import { PATTERNS, num, patternLabel, pct } from "./patterns";
 import { placeLabels, spreadBubbles, type LabelSide } from "./radar-labels";
+
+const route = getRouteApi("/v2-layout/v2/opportunities");
 
 type Candidate = DiscoveryView["candidates"][number];
 
@@ -88,14 +94,47 @@ const mapSize = (c: Candidate) => 16 + clamp(c.volumeRatio20d ?? 1, 0, 3) * 8;
 const signedPct = (v: number) => `${v > 0 ? "+" : ""}${Math.round(v * 100)}%`;
 
 export function OpportunityRadar() {
+  const { horizon = "swing" } = route.useSearch();
+  return (
+    <div className="or-main">
+      <main className="or-content">
+        <div className="or-heading">
+          <div className="or-heading-icon">
+            <Radar size={25} />
+          </div>
+          <div>
+            <h1>Opportunity Radar</h1>
+          </div>
+        </div>
+        <nav className="or-horizons" aria-label="Trading horizon">
+          <Link
+            to="/v2/opportunities"
+            search={{ horizon: "swing" }}
+            aria-current={horizon === "swing" ? "page" : undefined}
+          >
+            Swing
+          </Link>
+          <Link
+            to="/v2/opportunities"
+            search={{ horizon: "intraday" }}
+            aria-current={horizon === "intraday" ? "page" : undefined}
+          >
+            Intraday
+          </Link>
+        </nav>
+        {horizon === "swing" ? <SwingRadar /> : <IntradayRadar />}
+      </main>
+    </div>
+  );
+}
+
+function SwingRadar() {
   const discovery = useDiscovery(100);
-  const intraday = useIntradayOpportunities();
+  const freshness = useFreshness();
   const selection = useSelection(10);
   const [pattern, setPattern] = useState<string | null>(null);
   const [minScore, setMinScore] = useState(0);
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
-  const [selectedSignalId, setSelectedSignalId] = useState<number | null>(null);
-  const [signalFilter, setSignalFilter] = useState<IntradayOpportunity["state"] | "ALL">("ALL");
   const [view, setView] = useState<"map" | "list">("map");
   const [mapCount, setMapCount] = useState<MapSize>(50);
   const [mapRef, mapPx] = useElementSize<HTMLDivElement>();
@@ -186,21 +225,9 @@ export function OpportunityRadar() {
         : new Map<string, LabelSide>(),
     [plotted, layout, mapPx.width, mapPx.height, selectedOnMap],
   );
-  const signals = useMemo(
-    () => [...(intraday.data ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
-    [intraday.data],
-  );
-  const activeSignals = signals.filter((s) => ACTIVE_STATES.has(s.state));
-  const selectedCandidate = candidates.find((c) => c.symbol === selectedSymbol) ?? null;
-  const selected = selectedSymbol ? selectedCandidate : (visible[0] ?? null);
-  const selectedSignals = selectedSymbol
-    ? signals.filter((s) => s.symbol === selectedSymbol)
-    : selected
-      ? signals.filter((s) => s.symbol === selected.symbol)
-      : [];
-  const selectedSignal = selectedSignals.find((s) => s.id === selectedSignalId) ?? selectedSignals[0] ?? null;
-  const context = useIntradayOpportunityContext(selectedSignal?.id ?? null);
-  const visibleSignals = signalFilter === "ALL" ? signals : signals.filter((s) => s.state === signalFilter);
+  const selected = selectedSymbol
+    ? (candidates.find((candidate) => candidate.symbol === selectedSymbol) ?? null)
+    : (visible[0] ?? null);
   const regime = selection.data?.regime;
   const skipped = Object.entries(discovery.data?.skipped ?? {}).filter(([, n]) => n > 0);
 
@@ -217,490 +244,376 @@ export function OpportunityRadar() {
   })();
 
   return (
-    <div className="or-main">
-      <main className="or-content">
-        <div className="or-heading">
-          <div className="or-heading-icon">
-            <Radar size={25} />
+    <section aria-label="Swing opportunities">
+      <div className="or-horizon-summary">
+        <div>
+          <h2>Swing opportunities</h2>
+          <p>End-of-day research candidates for the next trading session.</p>
+        </div>
+        <div className="or-data-source" aria-label="Data source">
+          {discovery.data ? (
+            <>
+              {discovery.data.source} · as of <b>{discovery.data.asOf}</b>
+              <small>
+                {freshness.data?.expectedSession
+                  ? discovery.data.asOf >= freshness.data.expectedSession
+                    ? "Latest expected EOD session"
+                    : "Stale ranking · expected " + freshness.data.expectedSession
+                  : "EOD freshness unavailable"}
+              </small>
+            </>
+          ) : discovery.isError ? (
+            "Discovery unavailable"
+          ) : (
+            "Loading discovery…"
+          )}
+        </div>
+      </div>
+
+      {discovery.isError && (
+        <p role="alert" className="or-tab-content">
+          Opportunity discovery failed:{" "}
+          {discovery.error instanceof Error ? discovery.error.message : "request failed"}. No candidates are
+          shown.
+        </p>
+      )}
+
+      <section className="or-validation" aria-label="Research status">
+        <div className="or-validation-icon" aria-hidden="true">
+          <ShieldAlert size={17} />
+        </div>
+        <div className="or-validation-copy">
+          <div className="or-validation-title">
+            <b>Research ranking only</b>
+            <span>Not a validated strategy or trade approval</span>
           </div>
+          <p>
+            End-of-day discovery qualifies shares at score ≥{" "}
+            {discovery.data ? num(discovery.data.minScore, 0) : "—"} with at least one latest-session pattern
+            rule. Rules are not backtests.
+          </p>
+          {selection.data ? (
+            <small>
+              Gate-approved selection: {selection.data.approvedStrategies.length} strategies ·{" "}
+              {selection.data.passing} shares passing
+            </small>
+          ) : selection.isError ? (
+            <small>Gate-approved selection unavailable.</small>
+          ) : null}
+        </div>
+      </section>
+
+      <section className="or-kpis or-swing-kpis" aria-label="Discovery summary">
+        <Kpi icon={<Target />} value={discovery.data?.evaluated} label="Shares evaluated" tone="cyan" />
+        <Kpi icon={<Filter />} value={discovery.data?.scored} label="Shares scored" tone="green" />
+        <Kpi
+          icon={<Filter />}
+          value={discovery.data?.discovered}
+          label={`Qualified (score ≥ ${discovery.data ? num(discovery.data.minScore, 0) : "—"} + tag)`}
+          tone="lime"
+        />
+        <div className="or-regime" title={regime?.evidence}>
+          <span className="or-regime-mark" aria-hidden="true">
+            <Activity size={15} />
+          </span>
           <div>
-            <h1>Opportunity Radar</h1>
-            <p>
-              Unvalidated research ranking from end-of-day discovery, plus today&apos;s intraday signals. Not
-              trade approvals.
-            </p>
-          </div>
-          <div className="or-data-source" aria-label="Data source">
-            {discovery.data ? (
-              <>
-                {discovery.data.source} · as of <b>{discovery.data.asOf}</b>
-              </>
-            ) : discovery.isError ? (
-              "Discovery unavailable"
-            ) : (
-              "Loading discovery…"
-            )}
+            <small>Market regime · NIFTY 50 · EOD</small>
+            <b>{regime?.regime ?? (selection.isError ? "UNAVAILABLE" : "…")}</b>
+            {regime && <small>Score {num(regime.score, 1)}</small>}
           </div>
         </div>
+      </section>
 
-        {discovery.isError && (
-          <p role="alert" className="or-tab-content">
-            Opportunity discovery failed:{" "}
-            {discovery.error instanceof Error ? discovery.error.message : "request failed"}. No candidates are
-            shown.
-          </p>
-        )}
-
-        <section className="or-validation" aria-label="Research status">
-          <div className="or-validation-icon" aria-hidden="true">
-            <ShieldAlert size={17} />
+      <div className="or-workspace">
+        <aside className="or-filters" aria-label="Filters">
+          <div className="or-filter-head">
+            <b>Filters</b>
+            <button
+              type="button"
+              onClick={() => {
+                setPattern(null);
+                setMinScore(0);
+              }}
+            >
+              Reset all
+            </button>
           </div>
-          <div className="or-validation-copy">
-            <div className="or-validation-title">
-              <b>Research ranking only</b>
-              <span>Not a validated strategy or trade approval</span>
-            </div>
-            <p>
-              End-of-day discovery qualifies shares at score ≥{" "}
-              {discovery.data ? num(discovery.data.minScore, 0) : "—"} with at least one latest-session
-              pattern rule. Rules are not backtests.
-            </p>
-            {selection.data ? (
-              <small>
-                Gate-approved selection: {selection.data.approvedStrategies.length} strategies ·{" "}
-                {selection.data.passing} shares passing
-              </small>
-            ) : selection.isError ? (
-              <small>Gate-approved selection unavailable.</small>
-            ) : null}
-          </div>
-        </section>
-
-        <section className="or-kpis" aria-label="Discovery summary">
-          <Kpi icon={<Target />} value={discovery.data?.evaluated} label="Shares evaluated" tone="cyan" />
-          <Kpi icon={<Filter />} value={discovery.data?.scored} label="Shares scored" tone="green" />
-          <Kpi
-            icon={<Filter />}
-            value={discovery.data?.discovered}
-            label={`Qualified (score ≥ ${discovery.data ? num(discovery.data.minScore, 0) : "—"} + tag)`}
-            tone="lime"
-          />
-          <Kpi
-            icon={<Zap />}
-            value={intraday.data ? activeSignals.length : undefined}
-            label={
-              signals.length >= INTRADAY_LIMIT
-                ? `Active intraday signals (latest ${INTRADAY_LIMIT})`
-                : "Active intraday signals"
-            }
-            tone="blue"
-          />
-          <Kpi
-            icon={<Activity />}
-            value={intraday.data ? signals.filter((s) => s.state === "CONFIRMED").length : undefined}
-            label="Confirmed intraday"
-            tone="purple"
-          />
-          <div className="or-regime" title={regime?.evidence}>
-            <span className="or-regime-mark" aria-hidden="true">
-              <Activity size={15} />
-            </span>
-            <div>
-              <small>Market regime · NIFTY 50 · EOD</small>
-              <b>{regime?.regime ?? (selection.isError ? "UNAVAILABLE" : "…")}</b>
-              {regime && <small>Score {num(regime.score, 1)}</small>}
-            </div>
-          </div>
-        </section>
-
-        <div className="or-workspace">
-          <aside className="or-filters" aria-label="Filters">
-            <div className="or-filter-head">
-              <b>Filters</b>
-              <button
-                type="button"
-                onClick={() => {
+          <FilterGroup title="Pattern tag (not validated)">
+            <label className="or-check">
+              <input
+                type="radio"
+                name="pattern"
+                checked={pattern == null}
+                onChange={() => {
                   setPattern(null);
-                  setMinScore(0);
                 }}
-              >
-                Reset all
-              </button>
-            </div>
-            <FilterGroup title="Pattern tag (not validated)">
-              <label className="or-check">
+              />
+              All patterns ({candidates.length})
+            </label>
+            {patternCounts.map(([id, n]) => (
+              <label className="or-check" key={id} title={ruleFor(id)}>
                 <input
                   type="radio"
                   name="pattern"
-                  checked={pattern == null}
+                  checked={pattern === id}
                   onChange={() => {
-                    setPattern(null);
+                    setPattern(id);
                   }}
                 />
-                All patterns ({candidates.length})
+                {patternLabel(id)} ({n})
               </label>
-              {patternCounts.map(([id, n]) => (
-                <label className="or-check" key={id} title={ruleFor(id)}>
-                  <input
-                    type="radio"
-                    name="pattern"
-                    checked={pattern === id}
-                    onChange={() => {
-                      setPattern(id);
-                    }}
-                  />
-                  {patternLabel(id)} ({n})
-                </label>
-              ))}
-            </FilterGroup>
-            <div className="or-filter-group">
-              <b>Minimum score</b>
-              <input
-                className="or-range"
-                type="range"
-                min="0"
-                max="100"
-                value={minScore}
-                aria-label="Minimum discovery score"
-                onChange={(e) => {
-                  setMinScore(Number(e.target.value));
+            ))}
+          </FilterGroup>
+          <div className="or-filter-group">
+            <b>Minimum score</b>
+            <input
+              className="or-range"
+              type="range"
+              min="0"
+              max="100"
+              value={minScore}
+              aria-label="Minimum discovery score"
+              onChange={(e) => {
+                setMinScore(Number(e.target.value));
+              }}
+            />
+            <div className="or-range-label">
+              <span>{minScore}</span>
+              <span>100</span>
+            </div>
+          </div>
+          <p className="or-filter-note">
+            Sector filters need verified sector membership, which is not loaded yet.
+          </p>
+        </aside>
+
+        <section className="or-center">
+          <div className="or-viewbar">
+            <div>
+              <button
+                type="button"
+                onClick={() => {
+                  setView("map");
                 }}
-              />
-              <div className="or-range-label">
-                <span>{minScore}</span>
-                <span>100</span>
-              </div>
-            </div>
-            <p className="or-filter-note">
-              Sector filters need verified sector membership, which is not loaded yet.
-            </p>
-          </aside>
-
-          <section className="or-center">
-            <div className="or-viewbar">
-              <div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setView("map");
-                  }}
-                  className={view === "map" ? "selected" : ""}
-                >
-                  Opportunity map
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setView("list");
-                  }}
-                  className={view === "list" ? "selected" : ""}
-                >
-                  List view
-                </button>
-              </div>
-              <div>
-                {view === "map" && (
-                  <span className="or-map-count" role="group" aria-label="Bubbles on the map">
-                    {MAP_SIZES.map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        aria-pressed={mapCount === n}
-                        className={mapCount === n ? "selected" : ""}
-                        onClick={() => {
-                          setMapCount(n);
-                        }}
-                      >
-                        Top {n}
-                      </button>
-                    ))}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  className="or-square"
-                  aria-label="Refresh"
-                  onClick={() => {
-                    void discovery.refetch();
-                    void intraday.refetch();
-                  }}
-                >
-                  <RefreshCw size={14} />
-                </button>
-              </div>
-            </div>
-
-            {view === "map" ? (
-              <div className="or-map" role="group" aria-label="Opportunity map" ref={mapRef}>
-                <div className="or-map-grid"></div>
-                <div className="or-map-vertical">
-                  <span>{yDomain.hi}</span>
-                  <i></i>
-                  <b>Discovery score</b>
-                  <i></i>
-                  <span>{yDomain.lo}</span>
-                </div>
-                <div className="or-map-horizontal">
-                  <b>{signedPct(xDomain.lo)}</b>
-                  <i></i>
-                  <span>Relative strength vs NIFTY, 60 sessions</span>
-                  <i></i>
-                  <b>{signedPct(xDomain.hi)}</b>
-                </div>
-                <div className="or-legend">
-                  <span>
-                    <i className="green" />
-                    Breakout / 52w high
-                  </span>
-                  <span>
-                    <i className="blue" />
-                    Relative strength
-                  </span>
-                  <span>
-                    <i className="orange" />
-                    Volume
-                  </span>
-                  <span>
-                    <i className="purple" />
-                    Pullback
-                  </span>
-                  <span>
-                    <i className="slate" />
-                    Other
-                  </span>
-                </div>
-                {plotted.length > 0 && (
-                  <small className="or-map-note">
-                    {plotted.length < visible.length &&
-                      `Showing the top ${plotted.length} of ${visible.length}; all are in the list view. `}
-                    Close bubbles are nudged apart so each can be clicked; exact values are in the panel.
-                  </small>
-                )}
-                {plotted.length === 0 && (
-                  <div className="or-map-empty">
-                    {discovery.isPending ? "Loading candidates…" : "No candidates match these filters."}
-                  </div>
-                )}
-                {plotted.map((c) => (
-                  <button
-                    key={c.symbol}
-                    type="button"
-                    className={
-                      "or-bubble " +
-                      bubbleColor(c) +
-                      (selected?.symbol === c.symbol ? " focused" : "") +
-                      (labels.has(c.symbol) ? ` labelled lbl-${labels.get(c.symbol)}` : "")
-                    }
-                    style={{
-                      left: `${position(c).x}%`,
-                      top: `${position(c).y}%`,
-                      width: mapSize(c),
-                      height: mapSize(c),
-                    }}
-                    onClick={() => {
-                      setSelectedSymbol(c.symbol);
-                    }}
-                    title={`${c.name} · score ${num(c.discoveryScore, 1)}`}
-                    aria-label={`${c.symbol}, score ${num(c.discoveryScore, 1)}`}
-                  >
-                    <span>{c.symbol}</span>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <div className="or-list" role="region" aria-label="Candidate list">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Symbol</th>
-                      <th>Score</th>
-                      <th>20d</th>
-                      <th>60d</th>
-                      <th>RS 60d</th>
-                      <th>Vol ×20d</th>
-                      <th>RSI 14</th>
-                      <th>Patterns</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visible.map((c) => (
-                      <tr key={c.symbol} className={selected?.symbol === c.symbol ? "focused" : ""}>
-                        <td>
-                          <button
-                            type="button"
-                            className="or-row-symbol"
-                            aria-label={`Show evidence for ${c.symbol}`}
-                            onClick={() => {
-                              setSelectedSymbol(c.symbol);
-                            }}
-                          >
-                            {c.symbol}
-                          </button>
-                        </td>
-                        <td>{num(c.discoveryScore, 1)}</td>
-                        <td>{pct(c.return20d)}</td>
-                        <td>{pct(c.return60d)}</td>
-                        <td>{pct(c.relativeStrength60d)}</td>
-                        <td>{num(c.volumeRatio20d)}</td>
-                        <td>{num(c.rsi14, 1)}</td>
-                        <td>{c.strategyPatterns.map(patternLabel).join(", ")}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            <div className="or-bottom-panels">
-              <Panel
-                title="Intraday signals"
-                aside={
-                  intraday.data ? (
-                    <span className="or-live-tag">● {activeSignals.length} active</span>
-                  ) : undefined
-                }
+                className={view === "map" ? "selected" : ""}
               >
-                <div className="or-signal-filters" aria-label="Filter intraday signals by state">
-                  {(["ALL", "DISCOVERED", "QUALIFIED", "CONFIRMED", "INVALIDATED", "EXPIRED"] as const).map(
-                    (state) => (
-                      <button
-                        key={state}
-                        type="button"
-                        aria-pressed={signalFilter === state}
-                        onClick={() => {
-                          setSignalFilter(state);
-                        }}
-                      >
-                        {state === "ALL" ? "All states" : state.toLowerCase().replaceAll("_", " ")}
-                      </button>
-                    ),
-                  )}
-                </div>
-                <div className="or-signals" aria-label="Intraday signals">
-                  {intraday.isError && <p>Intraday signals unavailable.</p>}
-                  {intraday.data && visibleSignals.length === 0 && (
-                    <p>
-                      {signals.length === 0
-                        ? "No intraday signals this session."
-                        : "No signals in this state."}
-                    </p>
-                  )}
-                  {visibleSignals.slice(0, 6).map((s) => (
-                    <div
-                      key={s.id}
-                      role="button"
-                      tabIndex={0}
-                      aria-pressed={selectedSignal?.id === s.id}
+                Opportunity map
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setView("list");
+                }}
+                className={view === "list" ? "selected" : ""}
+              >
+                List view
+              </button>
+            </div>
+            <div>
+              {view === "map" && (
+                <span className="or-map-count" role="group" aria-label="Bubbles on the map">
+                  {MAP_SIZES.map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      aria-pressed={mapCount === n}
+                      className={mapCount === n ? "selected" : ""}
                       onClick={() => {
-                        setSelectedSymbol(s.symbol);
-                        setSelectedSignalId(s.id);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          setSelectedSymbol(s.symbol);
-                          setSelectedSignalId(s.id);
-                        }
+                        setMapCount(n);
                       }}
                     >
-                      <i className={SIGNAL_TONE[s.state]}>
-                        <Zap size={14} />
-                      </i>
-                      <time dateTime={s.candleTime}>{istHm(new Date(s.candleTime))}</time>
-                      <span>
-                        <b>
-                          {s.symbol} · {SIGNAL_LABEL[s.signalType]}
-                        </b>
-                        <small>
-                          {s.state} · score {num(s.score, 1)}
-                        </small>
-                      </span>
-                      <ChevronRight size={15} />
+                      Top {n}
+                    </button>
+                  ))}
+                </span>
+              )}
+              <button
+                type="button"
+                className="or-square"
+                aria-label="Refresh"
+                onClick={() => {
+                  void discovery.refetch();
+                  void freshness.refetch();
+                }}
+              >
+                <RefreshCw size={14} />
+              </button>
+            </div>
+          </div>
+
+          {view === "map" ? (
+            <div className="or-map" role="group" aria-label="Opportunity map" ref={mapRef}>
+              <div className="or-map-grid"></div>
+              <div className="or-map-vertical">
+                <span>{yDomain.hi}</span>
+                <i></i>
+                <b>Discovery score</b>
+                <i></i>
+                <span>{yDomain.lo}</span>
+              </div>
+              <div className="or-map-horizontal">
+                <b>{signedPct(xDomain.lo)}</b>
+                <i></i>
+                <span>Relative strength vs NIFTY, 60 sessions</span>
+                <i></i>
+                <b>{signedPct(xDomain.hi)}</b>
+              </div>
+              <div className="or-legend">
+                <span>
+                  <i className="green" />
+                  Breakout / 52w high
+                </span>
+                <span>
+                  <i className="blue" />
+                  Relative strength
+                </span>
+                <span>
+                  <i className="orange" />
+                  Volume
+                </span>
+                <span>
+                  <i className="purple" />
+                  Pullback
+                </span>
+                <span>
+                  <i className="slate" />
+                  Other
+                </span>
+              </div>
+              {plotted.length > 0 && (
+                <small className="or-map-note">
+                  {plotted.length < visible.length &&
+                    `Showing the top ${plotted.length} of ${visible.length}; all are in the list view. `}
+                  Close bubbles are nudged apart so each can be clicked; exact values are in the panel.
+                </small>
+              )}
+              {plotted.length === 0 && (
+                <div className="or-map-empty">
+                  {discovery.isPending ? "Loading candidates…" : "No candidates match these filters."}
+                </div>
+              )}
+              {plotted.map((c) => (
+                <button
+                  key={c.symbol}
+                  type="button"
+                  className={
+                    "or-bubble " +
+                    bubbleColor(c) +
+                    (selected?.symbol === c.symbol ? " focused" : "") +
+                    (labels.has(c.symbol) ? ` labelled lbl-${labels.get(c.symbol)}` : "")
+                  }
+                  style={{
+                    left: `${position(c).x}%`,
+                    top: `${position(c).y}%`,
+                    width: mapSize(c),
+                    height: mapSize(c),
+                  }}
+                  onClick={() => {
+                    setSelectedSymbol(c.symbol);
+                  }}
+                  title={`${c.name} · score ${num(c.discoveryScore, 1)}`}
+                  aria-label={`${c.symbol}, score ${num(c.discoveryScore, 1)}`}
+                >
+                  <span>{c.symbol}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="or-list" role="region" aria-label="Candidate list">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Symbol</th>
+                    <th>Score</th>
+                    <th>20d</th>
+                    <th>60d</th>
+                    <th>RS 60d</th>
+                    <th>Vol ×20d</th>
+                    <th>RSI 14</th>
+                    <th>Patterns</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visible.map((c) => (
+                    <tr key={c.symbol} className={selected?.symbol === c.symbol ? "focused" : ""}>
+                      <td>
+                        <button
+                          type="button"
+                          className="or-row-symbol"
+                          aria-label={`Show evidence for ${c.symbol}`}
+                          onClick={() => {
+                            setSelectedSymbol(c.symbol);
+                          }}
+                        >
+                          {c.symbol}
+                        </button>
+                      </td>
+                      <td>{num(c.discoveryScore, 1)}</td>
+                      <td>{pct(c.return20d)}</td>
+                      <td>{pct(c.return60d)}</td>
+                      <td>{pct(c.relativeStrength60d)}</td>
+                      <td>{num(c.volumeRatio20d)}</td>
+                      <td>{num(c.rsi14, 1)}</td>
+                      <td>{c.strategyPatterns.map(patternLabel).join(", ")}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <div className="or-bottom-panels or-swing-bottom">
+            <Panel title="Candidates by pattern">
+              <div className="or-donut-wrap">
+                <div className="or-donut" style={{ background: donut }}>
+                  <div>
+                    <b>{discovery.data?.discovered ?? "—"}</b>
+                    <small>Candidates</small>
+                  </div>
+                </div>
+                <div className="or-sector-legend">
+                  {patternCounts.slice(0, SLICE_COLORS.length).map(([id, n], i) => (
+                    <div key={id}>
+                      <i className={`c${i}`} />
+                      <span>{patternLabel(id)}</span>
+                      <b>{n}</b>
                     </div>
                   ))}
                 </div>
-              </Panel>
-              <Panel title="Candidates by pattern">
-                <div className="or-donut-wrap">
-                  <div className="or-donut" style={{ background: donut }}>
-                    <div>
-                      <b>{discovery.data?.discovered ?? "—"}</b>
-                      <small>Candidates</small>
+              </div>
+              <small className="or-panel-note">A candidate can match more than one pattern.</small>
+            </Panel>
+            <Panel title="Skipped in discovery">
+              {skipped.length === 0 ? (
+                <p className="or-panel-note">{discovery.data ? "No shares skipped." : "—"}</p>
+              ) : (
+                <div className="or-sector-legend">
+                  {skipped.map(([reason, n]) => (
+                    <div key={reason}>
+                      <span>{reason}</span>
+                      <b>{n}</b>
                     </div>
-                  </div>
-                  <div className="or-sector-legend">
-                    {patternCounts.slice(0, SLICE_COLORS.length).map(([id, n], i) => (
-                      <div key={id}>
-                        <i className={`c${i}`} />
-                        <span>{patternLabel(id)}</span>
-                        <b>{n}</b>
-                      </div>
-                    ))}
-                  </div>
+                  ))}
                 </div>
-                <small className="or-panel-note">A candidate can match more than one pattern.</small>
-              </Panel>
-              <Panel title="Skipped in discovery">
-                {skipped.length === 0 ? (
-                  <p className="or-panel-note">{discovery.data ? "No shares skipped." : "—"}</p>
-                ) : (
-                  <div className="or-sector-legend">
-                    {skipped.map(([reason, n]) => (
-                      <div key={reason}>
-                        <span>{reason}</span>
-                        <b>{n}</b>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </Panel>
-            </div>
-            <ScreenVsRadarPanel />
-          </section>
+              )}
+            </Panel>
+          </div>
+          <ScreenVsRadarPanel />
+        </section>
 
-          <aside className="or-detail" aria-label="Candidate detail">
-            {selected ? (
-              <CandidateDetail
-                candidate={selected}
-                signals={selectedSignals}
-                focusSignal={selectedSignal}
-                context={context.data}
-                contextLoading={context.isPending}
-                contextError={context.error?.message}
-              />
-            ) : selectedSignal ? (
-              <IntradaySignalDetail
-                signal={selectedSignal}
-                context={context.data}
-                contextLoading={context.isPending}
-                contextError={context.error?.message}
-              />
-            ) : (
-              <p className="or-tab-content">Select a candidate to see its evidence.</p>
-            )}
-          </aside>
-        </div>
-      </main>
-    </div>
+        <aside className="or-detail" aria-label="Candidate detail">
+          {selected ? (
+            <CandidateDetail candidate={selected} />
+          ) : (
+            <p className="or-tab-content">Select a candidate to see its evidence.</p>
+          )}
+        </aside>
+      </div>
+    </section>
   );
 }
 
-function CandidateDetail({
-  candidate: c,
-  signals,
-  focusSignal,
-  context,
-  contextLoading,
-  contextError,
-}: {
-  candidate: Candidate;
-  signals: IntradayOpportunity[];
-  focusSignal: IntradayOpportunity | null;
-  context: OpportunityContextBundle | undefined;
-  contextLoading: boolean;
-  contextError: string | undefined;
-}) {
-  const latest = focusSignal ?? signals[0];
+function CandidateDetail({ candidate: c }: { candidate: Candidate }) {
   return (
     <>
       <div className="or-stock-head">
@@ -711,15 +624,6 @@ function CandidateDetail({
         </div>
         <span>NSE</span>
       </div>
-      {latest && (
-        <div className="or-price" title="Close of the signal candle, not a live quote">
-          <b>₹{latest.close.toFixed(2)}</b>
-          <strong>
-            {SIGNAL_LABEL[latest.signalType]} · {istHm(new Date(latest.candleTime))} IST
-          </strong>
-        </div>
-      )}
-      {latest && selectedSignalContext({ context, contextLoading, contextError })}
       <div className="or-score-card">
         <div>
           <b>{num(c.discoveryScore, 1)}</b>
@@ -763,10 +667,6 @@ function CandidateDetail({
           <small>From 52w high</small>
           <b>{pct(c.distanceFrom52wHigh)}</b>
         </div>
-        <div>
-          <small>Intraday signals</small>
-          <b>{signals.length}</b>
-        </div>
       </div>
       <div className="or-why">
         <b>Evidence</b>
@@ -790,13 +690,200 @@ function CandidateDetail({
   );
 }
 
+function IntradayRadar() {
+  const opportunities = useIntradayOpportunities(undefined, true);
+  const feed = useFeedMonitorStatus();
+  const calendar = useCalendarCoverage();
+  const now = useNow(5_000);
+  const today = calendar.data?.today ?? istDate(now);
+  const [state, setState] = useState<IntradayOpportunity["state"] | "ACTIVE" | "ALL">("ACTIVE");
+  const [symbol, setSymbol] = useState("");
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const specialSession = calendar.data?.years.some((year) =>
+    year.specialSessions.some((session) => session.date === today),
+  );
+  const sessionClosed =
+    !specialSession && calendar.data?.todayIsTradingDay === true && calendar.data.lastClosedSession === today;
+  const signals = (opportunities.data ?? []).filter((signal) => signal.sessionDate === today);
+  const stateFor = (signal: IntradayOpportunity) =>
+    sessionClosed && ACTIVE_STATES.has(signal.state) ? "EXPIRED" : signal.state;
+  const active = signals.filter((signal) => ACTIVE_STATES.has(stateFor(signal))).length;
+  const confirmed = signals.filter((signal) => stateFor(signal) === "CONFIRMED").length;
+  const visible = signals.filter((signal) => {
+    const effective = stateFor(signal);
+    return (
+      signal.symbol.includes(symbol.trim().toUpperCase()) &&
+      (state === "ALL" || (state === "ACTIVE" ? ACTIVE_STATES.has(effective) : state === effective))
+    );
+  });
+  const selected = visible.find((signal) => signal.id === selectedId) ?? visible[0];
+  const context = useIntradayOpportunityContext(selected?.id ?? null);
+  const status = feed.isError ? undefined : feed.data;
+  const latestTick = status?.feed.lastTickAt;
+  const lastCandle = status?.persistence.lastPersistedAt;
+
+  return (
+    <section aria-label="Intraday opportunities">
+      <div className="or-horizon-summary">
+        <div>
+          <h2>Intraday opportunities</h2>
+          <p>
+            Current-session research signals from NSE candles.{" "}
+            <Link to="/v2/decision-desk">Open paper order approvals</Link>
+          </p>
+        </div>
+        <div className="or-data-source" aria-label="Intraday data source">
+          <b>NSE · {today}</b>
+          <small>
+            {sessionClosed
+              ? "Session closed"
+              : calendar.data?.todayIsTradingDay === false
+                ? "No NSE session today"
+                : specialSession
+                  ? "Special session · hours unavailable"
+                  : calendar.isError || calendar.data?.todayCovered === false
+                    ? "Exchange calendar unavailable"
+                    : "Current session"}
+          </small>
+        </div>
+      </div>
+      <section className="or-kpis or-intraday-kpis" aria-label="Intraday summary">
+        <Kpi
+          icon={<Zap />}
+          value={opportunities.isSuccess ? active : undefined}
+          label="Active signals"
+          tone="blue"
+        />
+        <Kpi
+          icon={<Activity />}
+          value={opportunities.isSuccess ? confirmed : undefined}
+          label="Confirmed signals"
+          tone="purple"
+        />
+        <div className="or-regime" aria-label="Intraday feed freshness">
+          <div>
+            <small>Market feed</small>
+            <b>
+              {status
+                ? status.feed.state.replaceAll("_", " ").toLowerCase()
+                : feed.isPending
+                  ? "Checking feed"
+                  : "Feed status unavailable"}
+            </b>
+            {latestTick && (
+              <small>
+                Last tick {istDate(new Date(latestTick))} {istHm(new Date(latestTick))} IST
+              </small>
+            )}
+            {lastCandle && (
+              <small>
+                Last persisted candle {istDate(new Date(lastCandle))} {istHm(new Date(lastCandle))} IST
+              </small>
+            )}
+            {status?.persistence.blocked && <small>Candle persistence blocked</small>}
+          </div>
+        </div>
+      </section>
+      <div className="or-intraday-workspace">
+        <Panel title="Session signals">
+          <div className="or-intraday-filters">
+            <label>
+              Stock symbol
+              <input
+                value={symbol}
+                onChange={(event) => {
+                  setSymbol(event.target.value);
+                }}
+              />
+            </label>
+            <label>
+              Signal state
+              <select
+                value={state}
+                onChange={(event) => {
+                  setState(event.target.value as typeof state);
+                }}
+              >
+                <option value="ACTIVE">Active</option>
+                <option value="ALL">All states</option>
+                <option value="DISCOVERED">Discovered</option>
+                <option value="QUALIFIED">Qualified</option>
+                <option value="CONFIRMED">Confirmed</option>
+                <option value="INVALIDATED">Invalidated</option>
+                <option value="EXPIRED">Expired</option>
+              </select>
+            </label>
+          </div>
+          {opportunities.isPending && <p className="or-panel-note">Loading session signals…</p>}
+          {opportunities.isError && (
+            <p role="alert" className="or-panel-note">
+              Intraday signals unavailable.
+            </p>
+          )}
+          {opportunities.isSuccess && visible.length === 0 && (
+            <p className="or-panel-note">
+              {signals.length === 0 ? "No intraday signals this session." : "No signals match these filters."}
+            </p>
+          )}
+          {opportunities.isSuccess && (
+            <div className="or-signals" aria-label="Intraday signals">
+              {visible.map((signal) => (
+                <button
+                  key={signal.id}
+                  type="button"
+                  aria-pressed={selected?.id === signal.id}
+                  onClick={() => {
+                    setSelectedId(signal.id);
+                  }}
+                >
+                  <i className={SIGNAL_TONE[stateFor(signal)]}>
+                    <Zap size={14} />
+                  </i>
+                  <time dateTime={signal.candleTime}>{istHm(new Date(signal.candleTime))}</time>
+                  <span>
+                    <b>
+                      {signal.symbol} · {SIGNAL_LABEL[signal.signalType]}
+                    </b>
+                    <small>
+                      {stateFor(signal)} · score {num(signal.score, 1)}
+                    </small>
+                  </span>
+                  <ChevronRight size={15} />
+                </button>
+              ))}
+            </div>
+          )}
+          {signals.length >= INTRADAY_LIMIT && (
+            <p className="or-panel-note">The latest {INTRADAY_LIMIT} signals are loaded.</p>
+          )}
+        </Panel>
+        <aside className="or-detail" aria-label="Intraday signal detail">
+          {selected && opportunities.isSuccess ? (
+            <IntradaySignalDetail
+              signal={selected}
+              sessionExpired={stateFor(selected) !== selected.state}
+              context={context.data}
+              contextLoading={context.isPending}
+              contextError={context.error?.message}
+            />
+          ) : (
+            <p className="or-tab-content">Select a signal to see its evidence.</p>
+          )}
+        </aside>
+      </div>
+    </section>
+  );
+}
+
 function IntradaySignalDetail({
   signal,
+  sessionExpired,
   context,
   contextLoading,
   contextError,
 }: {
   signal: IntradayOpportunity;
+  sessionExpired: boolean;
   context: OpportunityContextBundle | undefined;
   contextLoading: boolean;
   contextError: string | undefined;
@@ -822,6 +909,7 @@ function IntradaySignalDetail({
         <span>
           {signal.state.toLowerCase()} · score {num(signal.score, 1)}
         </span>
+        {sessionExpired && <span>Session expired at market close.</span>}
         <span>{signal.rationale}</span>
       </div>
       {selectedSignalContext({ context, contextLoading, contextError })}

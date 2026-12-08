@@ -616,16 +616,19 @@ export function useDeployStrategyToPaper() {
 
 // ---- Intraday opportunity intelligence ----
 export const keysIntraday = {
-  opportunities: (state?: string) => ["intraday-opportunities", state ?? "ALL"] as const,
+  opportunities: (state?: string, currentSession = false) =>
+    ["intraday-opportunities", state ?? "ALL", currentSession] as const,
   opportunityContext: (id: number) => ["intraday-opportunity-context", id] as const,
 };
 
-export function useIntradayOpportunities(state?: string) {
-  const suffix = state ? `?state=${encodeURIComponent(state)}&limit=200` : "?limit=200";
+export function useIntradayOpportunities(state?: string, currentSession = false) {
+  const params = new URLSearchParams({ limit: "200" });
+  if (state) params.set("state", state);
+  if (currentSession) params.set("currentSession", "true");
   return useQuery({
-    queryKey: keysIntraday.opportunities(state),
+    queryKey: keysIntraday.opportunities(state, currentSession),
     queryFn: ({ signal }) =>
-      getJson(`/api/v1/opportunities/intraday${suffix}`, IntradayOpportunities, { signal }),
+      getJson(`/api/v1/opportunities/intraday?${params.toString()}`, IntradayOpportunities, { signal }),
     refetchInterval: 5_000,
     retry: false,
   });
