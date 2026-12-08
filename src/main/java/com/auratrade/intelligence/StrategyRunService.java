@@ -168,12 +168,12 @@ public final class StrategyRunService {
   }
 
   /**
-   * True when at least one currently registered daily strategy has no terminal run for the session.
+   * True when at least one currently registered daily strategy has no completed run for the
+   * session.
    */
   public boolean hasMissingStrategyRuns(LocalDate session) {
     return eodStrategies().stream()
-        .anyMatch(
-            strategy -> runs.latestRunId(strategy.id(), strategy.version(), session).isEmpty());
+        .anyMatch(strategy -> !runs.latestRunCompleted(strategy.id(), strategy.version(), session));
   }
 
   private List<Strategy> eodStrategies() {

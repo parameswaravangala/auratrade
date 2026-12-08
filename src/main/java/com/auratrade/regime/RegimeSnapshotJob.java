@@ -18,7 +18,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 /** EOD-only regime snapshot job, ordered after candles/adjustments and before discovery ranking. */
 public class RegimeSnapshotJob implements ScheduledJob {
   public static final String NAME = RegimeSnapshotService.JOB_NAME;
-  public static final String CRON = "${auratrade.jobs.regime-snapshot.cron:0 5 20 * * *}";
+  public static final String CRON = "${auratrade.jobs.regime-snapshot.cron:0 5/5 20-23 * * *}";
   private static final Logger alerts =
       LoggerFactory.getLogger("com.auratrade.platform.jobs.JobAlerts");
   private final RegimeSnapshotService service;
@@ -83,7 +83,19 @@ public class RegimeSnapshotJob implements ScheduledJob {
     if (eod.isEmpty()) return Optional.empty();
     LocalDate firstOwed =
         lastCompleted.map(calendar::nextTradingDay).orElse(LocalDate.of(2019, 1, 1));
-    if (firstOwed.isAfter(eod.get())) return Optional.empty();
+    if (firstOwed.isAfter(eod.get())) {
+      // A stored UNKNOWN with missing inputs is not proof that the session is ready.
+      // Revisit only the latest EOD session; the service deduplicates unchanged input hashes.
+      if (lastCompleted.filter(eod.get()::equals).isPresent()
+          && service.listMethodologies().stream()
+              .anyMatch(method ->
+                  needsInputRecovery(
+                      service.current(
+                          method.id(), method.version(), eod.get(), service.canonicalSource())))) {
+        return Optional.of(new JobWindow(eod.get(), eod.get()));
+      }
+      return Optional.empty();
+    }
     List<LocalDate> owed = calendar.tradingDaysBetween(firstOwed, eod.get());
     if (owed.isEmpty()) return Optional.empty();
     int cap = RegimeSnapshotService.MAX_CATCH_UP;
@@ -92,6 +104,12 @@ public class RegimeSnapshotJob implements ScheduledJob {
     String note =
         capped ? (owed.size() - cap) + " regime sessions remain after this 5-session cap" : null;
     return Optional.of(new JobWindow(batch.getFirst(), batch.getLast(), note));
+  }
+
+  static boolean needsInputRecovery(RegimeSnapshotService.Current current) {
+    return "UNKNOWN".equals(current.status())
+        && current.snapshot() != null
+        && !current.snapshot().complete();
   }
 
   @Override
