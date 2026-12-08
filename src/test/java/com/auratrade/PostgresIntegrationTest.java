@@ -50,6 +50,11 @@ public abstract class PostgresIntegrationTest {
         .update();
     jdbc.sql("ALTER TABLE strategy_version DISABLE TRIGGER strategy_version_no_truncate").update();
     jdbc.sql("ALTER TABLE strategy_run DISABLE TRIGGER strategy_run_no_truncate").update();
+    jdbc.sql("ALTER TABLE intraday_run_window DISABLE TRIGGER intraday_window_no_truncate")
+        .update();
+    jdbc.sql(
+            "ALTER TABLE intraday_evaluation_evidence DISABLE TRIGGER intraday_evidence_no_truncate")
+        .update();
     jdbc.sql("ALTER TABLE strategy_evaluation DISABLE TRIGGER strategy_evaluation_no_truncate")
         .update();
     jdbc.sql(
@@ -59,7 +64,7 @@ public abstract class PostgresIntegrationTest {
         .update();
     jdbc.sql("TRUNCATE regime_snapshot, regime_fill_preview RESTART IDENTITY").update();
     jdbc.sql(
-            "TRUNCATE recommendation_outbox, recommendation_market_evidence, recommendation_revision, recommendation, strategy_evaluation, strategy_run, strategy_version RESTART IDENTITY")
+            "TRUNCATE recommendation_outbox, recommendation_market_evidence, recommendation_revision, recommendation, intraday_evaluation_evidence, intraday_run_window, strategy_evaluation, strategy_run, strategy_version RESTART IDENTITY")
         .update();
   }
 
@@ -78,10 +83,15 @@ public abstract class PostgresIntegrationTest {
         .update();
     jdbc.sql("ALTER TABLE strategy_version DISABLE TRIGGER strategy_version_no_truncate").update();
     jdbc.sql("ALTER TABLE strategy_run DISABLE TRIGGER strategy_run_no_truncate").update();
+    jdbc.sql("ALTER TABLE intraday_run_window DISABLE TRIGGER intraday_window_no_truncate")
+        .update();
+    jdbc.sql(
+            "ALTER TABLE intraday_evaluation_evidence DISABLE TRIGGER intraday_evidence_no_truncate")
+        .update();
     jdbc.sql("ALTER TABLE strategy_evaluation DISABLE TRIGGER strategy_evaluation_no_truncate")
         .update();
     jdbc.sql(
-            "TRUNCATE recommendation_outbox, recommendation_market_evidence, recommendation_revision, recommendation, strategy_evaluation, strategy_run, strategy_version RESTART IDENTITY")
+            "TRUNCATE recommendation_outbox, recommendation_market_evidence, recommendation_revision, recommendation, intraday_evaluation_evidence, intraday_run_window, strategy_evaluation, strategy_run, strategy_version RESTART IDENTITY")
         .update();
     jdbc.sql(
             "ALTER TABLE strategy_evaluation ADD CONSTRAINT strategy_evaluation_instrument_id_fkey "
@@ -107,6 +117,10 @@ public abstract class PostgresIntegrationTest {
         .update();
     jdbc.sql("ALTER TABLE strategy_version ENABLE TRIGGER strategy_version_no_truncate").update();
     jdbc.sql("ALTER TABLE strategy_run ENABLE TRIGGER strategy_run_no_truncate").update();
+    jdbc.sql("ALTER TABLE intraday_run_window ENABLE TRIGGER intraday_window_no_truncate").update();
+    jdbc.sql(
+            "ALTER TABLE intraday_evaluation_evidence ENABLE TRIGGER intraday_evidence_no_truncate")
+        .update();
     jdbc.sql("ALTER TABLE strategy_evaluation ENABLE TRIGGER strategy_evaluation_no_truncate")
         .update();
   }
