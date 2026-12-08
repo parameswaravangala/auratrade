@@ -1833,6 +1833,7 @@ export const NotificationKind = z.enum([
   "RECOMMENDATION_REVISED",
   "RECOMMENDATION_ENTRY_NEAR",
   "RECOMMENDATION_NEWS_RISK",
+  "RECOMMENDATION_REGIME_CHANGED",
 ]);
 export const UserNotification = z.object({
   id: z.number().int(),
