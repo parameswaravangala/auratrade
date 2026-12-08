@@ -68,7 +68,9 @@ final class RealtimePriceBroadcaster {
                 }
                 if (!changed.isEmpty()) {
                   connections.send(
-                      target, users, SseEmitter.event().name("market.quotes.updated").data(changed));
+                      target,
+                      users,
+                      SseEmitter.event().name("market.quotes.updated").data(changed));
                 } else if (!lost) {
                   connections.send(target, users, SseEmitter.event().comment("heartbeat"));
                 }

@@ -13,7 +13,7 @@ export class ApiError extends Error {
   }
 }
 
-type Init = { method?: "GET" | "POST" | "DELETE"; body?: string; contentType?: string; signal?: AbortSignal };
+type Init = { method?: "GET" | "POST" | "PUT" | "DELETE"; body?: string; contentType?: string; signal?: AbortSignal };
 
 /** Session events (ADR 0079): the sign-in gate listens and shows the sign-in or password page. */
 type AuthListener = (event: "signed-out" | "password-change-required") => void;

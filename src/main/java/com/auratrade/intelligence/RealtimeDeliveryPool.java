@@ -25,14 +25,13 @@ final class RealtimeDeliveryPool implements AutoCloseable {
       return false;
     }
     try {
-      workers.execute(
-          () -> {
-            try {
-              write.run();
-            } finally {
-              busy.remove(id);
-            }
-          });
+      workers.execute(() -> {
+        try {
+          write.run();
+        } finally {
+          busy.remove(id);
+        }
+      });
       return true;
     } catch (RejectedExecutionException rejected) {
       busy.remove(id);
