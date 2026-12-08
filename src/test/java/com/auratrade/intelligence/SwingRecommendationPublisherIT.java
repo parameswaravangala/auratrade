@@ -399,6 +399,85 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
     assertThat(queue.claim(1, 60)).isEmpty();
   }
 
+  @Test
+  void automaticSwingPublicationUsesLatestCompleteRunAndIsIdempotent() {
+    run("1", "COMPLETED", "100", "PASSED");
+    var runtime = swingRuntime();
+    LocalDate session = LocalDate.of(2026, 1, 5);
+
+    assertThat(runtime.publishLatest("at18-test", "1.0.0", session)).isEqualTo(1);
+    assertThat(runtime.publishLatest("at18-test", "1.0.0", session)).isZero();
+    run("2", "PARTIAL", "104", "PASSED");
+    assertThat(runtime.publishLatest("at18-test", "1.0.0", session)).isZero();
+    assertThat(count("recommendation_revision")).isEqualTo(1);
+  }
+
+  @Test
+  void recommendationInboxDeliveryIsPrivateAndIdempotentAcrossRetries() {
+    long owner = notificationUser("at18-alert-owner", "OWNER", "ACTIVE");
+    long accountUser = notificationUser("at18-alert-user", "ACCOUNT_USER", "ACTIVE");
+    long disabled = notificationUser("at18-alert-disabled", "OWNER", "DISABLED");
+    long run = run("1", "COMPLETED", "100", "PASSED");
+    long recommendation = publisher.publish(run, instrument).recommendationId();
+    var sink = new RecommendationInboxSink(jdbc);
+
+    sink.publish(recommendation, 1);
+    sink.publish(recommendation, 1);
+
+    assertThat(
+            jdbc.sql(
+                    """
+                    select user_id from user_notification
+                    where recommendation_event_id is not null and user_id in (:ids)
+                    order by user_id
+                    """)
+                .param("ids", List.of(owner, accountUser, disabled))
+                .query(Long.class)
+                .list())
+        .containsExactly(owner);
+    assertThat(
+            jdbc.sql("select link from user_notification where user_id=:id")
+                .param("id", owner)
+                .query(String.class)
+                .single())
+        .isEqualTo("/v2/alerts?recommendation=" + recommendation);
+    var dispatcher =
+        new RecommendationEventDispatcher(new RecommendationOutboxQueue(jdbc), sink);
+    assertThat(dispatcher.dispatch(10, 60).acknowledged()).isEqualTo(1);
+    assertThat(dispatcher.dispatch(10, 60).claimed()).isZero();
+    assertThat(
+            jdbc.sql("select count(*) from user_notification where user_id=:id")
+                .param("id", owner)
+                .query(Long.class)
+                .single())
+        .isEqualTo(1L);
+  }
+
+  private SwingResearchRuntime swingRuntime() {
+    return new SwingResearchRuntime(
+        jdbc,
+        new com.auratrade.strategy.StrategyRegistry(List.of()),
+        new TradingCalendar(Set.of(), Set.of(), Set.of(2026)),
+        Clock.fixed(Instant.parse("2026-01-05T15:00:00Z"), ZoneOffset.UTC),
+        new TransactionTemplate(transactions),
+        json);
+  }
+
+  private long notificationUser(String username, String role, String status) {
+    return jdbc.sql(
+            """
+            insert into app_user(username,display_name,password_hash,role,status,created_at,created_by)
+            values (:username,:username,'fixture',:role,:status,now(),'test')
+            on conflict(username) do update set role=excluded.role,status=excluded.status
+            returning id
+            """)
+        .param("username", username)
+        .param("role", role)
+        .param("status", status)
+        .query(Long.class)
+        .single();
+  }
+
   private SwingObservationAssessment assessment() {
     return new SwingObservationAssessment(
         jdbc,
