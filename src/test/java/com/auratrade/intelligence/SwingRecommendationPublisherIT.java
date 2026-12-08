@@ -10,6 +10,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Set;
@@ -255,6 +256,47 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
         .hasMessageContaining("supplied plan differs");
     assertThat(count("recommendation_market_evidence")).isZero();
     assertThat(count("recommendation_revision")).isEqualTo(1);
+  }
+
+  @Test
+  void currentReaderFiltersOnlyAfterSelectingLatestRevision() {
+    long run = run("1", "COMPLETED", "100", "PASSED");
+    long id = publisher.publish(run, instrument).recommendationId();
+    var reader = new CurrentRecommendationReader(jdbc);
+    var session = LocalDate.of(2026, 1, 5);
+
+    var active = reader.find("at18-test", "1.0.0", "SWING", session, "PUBLISHED", 5);
+    assertThat(active).hasSize(1);
+    assertThat(active.getFirst().id()).isEqualTo(id);
+    assertThat(active.getFirst().rank()).isEqualTo(1);
+    assertThat(marketWriter("2026-01-06T04:00:02Z").append(id, marketEvidence(id))).isTrue();
+
+    assertThat(reader.find("at18-test", "1.0.0", "SWING", session, "PUBLISHED", 5)).isEmpty();
+    var terminal = reader.find("at18-test", "1.0.0", "SWING", session, "TRIGGERED", 5);
+    assertThat(terminal).hasSize(1);
+    assertThat(terminal.getFirst().revision()).isEqualTo(2);
+    assertThat(reader.find("at18-test", "1.0.0", "INTRADAY", session, "ALL", 5)).isEmpty();
+    assertThat(reader.find("at18-test", "2.0.0", "SWING", session, "ALL", 5)).isEmpty();
+  }
+
+  @Test
+  void historyReaderRetainsEvidenceAndPagesWithoutOverlap() {
+    long run = run("1", "COMPLETED", "100", "PASSED");
+    long id = publisher.publish(run, instrument).recommendationId();
+    long evidence = marketEvidence(id);
+    assertThat(marketWriter("2026-01-06T04:00:02Z").append(id, evidence)).isTrue();
+
+    var reader = new RecommendationHistoryReader(jdbc);
+    var newest = reader.history(id, Integer.MAX_VALUE, 1);
+    assertThat(newest).hasSize(1);
+    assertThat(newest.getFirst().state()).isEqualTo("TRIGGERED");
+    assertThat(newest.getFirst().marketEvidenceId()).isEqualTo(evidence);
+
+    var older = reader.history(id, newest.getFirst().revision(), 1);
+    assertThat(older).hasSize(1);
+    assertThat(older.getFirst().state()).isEqualTo("PUBLISHED");
+    assertThat(older.getFirst().marketEvidenceId()).isNull();
+    assertThat(reader.history(id, older.getFirst().revision(), 1)).isEmpty();
   }
 
   private SwingObservationAssessment assessment() {
