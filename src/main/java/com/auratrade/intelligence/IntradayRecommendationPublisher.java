@@ -54,49 +54,50 @@ class IntradayRecommendationPublisher {
   @Transactional
   public List<Published> publish(long runId) {
     Instant now = clock.instant();
-    var published = jdbc.sql(
-            ELIGIBLE
-                + """
-                , headers as (
-              insert into recommendation
-                (strategy_id,strategy_version,instrument_id,style,signal_session,
-                 signal_type,setup_key,first_published_at)
-              select strategy_id,strategy_version,instrument_id,'INTRADAY',session_date,
-                     trade_plan->>'signalType',
-                     (trade_plan->>'signalType')||':'||session_date::text,:now
-              from eligible
-              on conflict (strategy_id,strategy_version,instrument_id,setup_key) do nothing
-              returning id,instrument_id
-            )
-            insert into recommendation_revision
-              (recommendation_id,revision,run_id,instrument_id,state,session_date,
-               candle_time,observed_at,published_at,valid_until,change_reason,event_key,
-               rank_in_run,warnings,lifecycle_evidence)
-            select h.id,1,e.run_id,e.instrument_id,'PUBLISHED',e.session_date,
-                   e.window_start,e.observed_at,:now,
-                   (e.trade_plan->>'validUntil')::timestamptz,'NEW',
-                   encode(sha256(convert_to(e.run_id::text||':'||e.instrument_id::text,'UTF8')),'hex'),
-                   e.rank::int,'["UNCALIBRATED","PRIOR_EOD_REGIME"]'::jsonb ||
-                     case when e.regime_provenance='RECONSTRUCTED_KNOWN_INPUTS'
-                       then '["RECONSTRUCTED_REGIME"]'::jsonb else '[]'::jsonb end ||
-                     case coalesce(e.candidate_news->>'availability','UNAVAILABLE')
-                       when 'AVAILABLE' then '[]'::jsonb
-                       when 'PARTIAL' then '["NEWS_CONTEXT_PARTIAL"]'::jsonb
-                       when 'STALE' then '["NEWS_CONTEXT_STALE"]'::jsonb
-                       else '["NEWS_CONTEXT_UNAVAILABLE"]'::jsonb end,
-                   jsonb_build_object('source','INTRADAY_WINDOW','researchOnly',true,
-                     'regimeSnapshotId',e.regime_id,'regimeState',e.regime_state,
-                     'regimeSession',e.regime_session,'regimePolicy','PRIOR_EOD_LONG_GATE_V1',
-                     'regimeProvenance',coalesce(e.regime_provenance,'RECORDED'),
-                     'newsContextAvailability',coalesce(e.candidate_news->>'availability','UNAVAILABLE'),
-                     'newsDecisionAt',e.candidate_news->>'decisionAt')
-            from headers h join eligible e on e.instrument_id=h.instrument_id
-            returning recommendation_id,instrument_id,rank_in_run
-            """)
-        .param("run", runId)
-        .param("now", Timestamp.from(now))
-        .query((rs, n) -> new Published(rs.getLong(1), rs.getLong(2), rs.getInt(3)))
-        .list();
+    var published =
+        jdbc.sql(
+                ELIGIBLE
+                    + """
+                    , headers as (
+                      insert into recommendation
+                        (strategy_id,strategy_version,instrument_id,style,signal_session,
+                         signal_type,setup_key,first_published_at)
+                      select strategy_id,strategy_version,instrument_id,'INTRADAY',session_date,
+                             trade_plan->>'signalType',
+                             (trade_plan->>'signalType')||':'||session_date::text,:now
+                      from eligible
+                      on conflict (strategy_id,strategy_version,instrument_id,setup_key) do nothing
+                      returning id,instrument_id
+                    )
+                    insert into recommendation_revision
+                      (recommendation_id,revision,run_id,instrument_id,state,session_date,
+                       candle_time,observed_at,published_at,valid_until,change_reason,event_key,
+                       rank_in_run,warnings,lifecycle_evidence)
+                    select h.id,1,e.run_id,e.instrument_id,'PUBLISHED',e.session_date,
+                           e.window_start,e.observed_at,:now,
+                           (e.trade_plan->>'validUntil')::timestamptz,'NEW',
+                           encode(sha256(convert_to(e.run_id::text||':'||e.instrument_id::text,'UTF8')),'hex'),
+                           e.rank::int,'["UNCALIBRATED","PRIOR_EOD_REGIME"]'::jsonb ||
+                             case when e.regime_provenance='RECONSTRUCTED_KNOWN_INPUTS'
+                               then '["RECONSTRUCTED_REGIME"]'::jsonb else '[]'::jsonb end ||
+                             case coalesce(e.candidate_news->>'availability','UNAVAILABLE')
+                               when 'AVAILABLE' then '[]'::jsonb
+                               when 'PARTIAL' then '["NEWS_CONTEXT_PARTIAL"]'::jsonb
+                               when 'STALE' then '["NEWS_CONTEXT_STALE"]'::jsonb
+                               else '["NEWS_CONTEXT_UNAVAILABLE"]'::jsonb end,
+                           jsonb_build_object('source','INTRADAY_WINDOW','researchOnly',true,
+                             'regimeSnapshotId',e.regime_id,'regimeState',e.regime_state,
+                             'regimeSession',e.regime_session,'regimePolicy','PRIOR_EOD_LONG_GATE_V1',
+                             'regimeProvenance',coalesce(e.regime_provenance,'RECORDED'),
+                             'newsContextAvailability',coalesce(e.candidate_news->>'availability','UNAVAILABLE'),
+                             'newsDecisionAt',e.candidate_news->>'decisionAt')
+                    from headers h join eligible e on e.instrument_id=h.instrument_id
+                    returning recommendation_id,instrument_id,rank_in_run
+                    """)
+            .param("run", runId)
+            .param("now", Timestamp.from(now))
+            .query((rs, n) -> new Published(rs.getLong(1), rs.getLong(2), rs.getInt(3)))
+            .list();
     var result = new java.util.ArrayList<>(published);
     result.addAll(revise(runId, now));
     return List.copyOf(result);
@@ -158,7 +159,8 @@ class IntradayRecommendationPublisher {
                        encode(sha256(convert_to(c.run_id::text||':'||c.instrument_id::text,'UTF8')),'hex'),
                        c.rank::int,
                        (select jsonb_agg(distinct warning) from jsonb_array_elements_text(
-                         c.prior_warnings || '["UNCALIBRATED","PRIOR_EOD_REGIME"]'::jsonb ||
+                         (c.prior_warnings - array['NEWS_CONTEXT_PARTIAL','NEWS_CONTEXT_STALE',
+                           'NEWS_CONTEXT_UNAVAILABLE']) || '["UNCALIBRATED","PRIOR_EOD_REGIME"]'::jsonb ||
                          case coalesce(c.candidate_news->>'availability','UNAVAILABLE')
                            when 'AVAILABLE' then '[]'::jsonb
                            when 'PARTIAL' then '["NEWS_CONTEXT_PARTIAL"]'::jsonb
