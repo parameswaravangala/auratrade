@@ -88,7 +88,7 @@ final class RealtimeConnectionRegistry {
         .toList();
   }
 
-  void send(Target target, AppUserRepository users, SseEmitter.SseEventBuilder event) {
+  boolean send(Target target, AppUserRepository users, SseEmitter.SseEventBuilder event) {
     Connection connection;
     synchronized (this) {
       connection = connections.get(target.id());
@@ -97,7 +97,7 @@ final class RealtimeConnectionRegistry {
           || !subscriptions
               .instruments(target.id(), target.userId())
               .equals(target.instruments())) {
-        return;
+        return false;
       }
     }
     try {
@@ -109,12 +109,14 @@ final class RealtimeConnectionRegistry {
           .isEmpty()) {
         remove(target.id());
         connection.emitter().complete();
-        return;
+        return false;
       }
       connection.emitter().send(event);
+      return true;
     } catch (IOException | RuntimeException failure) {
       remove(target.id());
       connection.emitter().completeWithError(failure);
+      return false;
     }
   }
 
