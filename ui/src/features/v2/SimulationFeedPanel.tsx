@@ -119,8 +119,8 @@ export function SimulationFeedPanel() {
       <div className="oc-panel-body">
         <p>
           Synthetic observations run through the actual candle and intraday signal engines. Detected
-          opportunities, experimental research plans and lifecycle alerts are stored in the simulation database.
-          No production recommendation or order is published.
+          opportunities, experimental research plans and lifecycle alerts are stored in the simulation
+          database. No production recommendation or order is published.
         </p>
         {status.isError && <p role="alert">{status.error.message}</p>}
         {command.isError && <p role="alert">{command.error.message}</p>}
