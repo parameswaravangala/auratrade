@@ -4,6 +4,7 @@ import com.auratrade.platform.security.CurrentUser;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
@@ -20,6 +21,7 @@ final class RealtimeConnectionRegistry {
   private static final long TIMEOUT_MS = 60_000L;
 
   private final Map<UUID, Connection> connections = new HashMap<>();
+  private final RealtimeInstrumentSubscriptions subscriptions = new RealtimeInstrumentSubscriptions();
 
   private record Connection(long userId, SseEmitter emitter) {}
 
@@ -32,6 +34,7 @@ final class RealtimeConnectionRegistry {
       if (connections.size() >= MAX_CONNECTIONS || count >= MAX_PER_USER) {
         throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "stream limit reached");
       }
+      subscriptions.open(id, userId);
       connections.put(id, new Connection(userId, emitter));
     }
     emitter.onCompletion(() -> remove(id));
@@ -41,6 +44,8 @@ final class RealtimeConnectionRegistry {
     });
     emitter.onError(failure -> remove(id));
     try {
+      emitter.send(
+          SseEmitter.event().name("connection.ready").data(Map.of("connectionId", id.toString())));
       emitter.send(SseEmitter.event().name("snapshot.required").data("{}"));
     } catch (IOException | RuntimeException failure) {
       remove(id);
@@ -50,7 +55,14 @@ final class RealtimeConnectionRegistry {
   }
 
   private synchronized void remove(UUID id) {
-    connections.remove(id);
+    Connection connection = connections.remove(id);
+    if (connection != null) {
+      subscriptions.close(id, connection.userId());
+    }
+  }
+
+  synchronized void replace(UUID id, long userId, Set<Long> instruments) {
+    subscriptions.replace(id, userId, instruments);
   }
 
   synchronized int size() {
