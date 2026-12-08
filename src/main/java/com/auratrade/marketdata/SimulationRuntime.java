@@ -197,9 +197,13 @@ public final class SimulationRuntime {
     if (state == State.RUNNING || state == State.PAUSED) {
       throw new IllegalStateException("Stop the current playback first");
     }
-    if (instrumentId <= 0 || date == null || provider == null || provider.isBlank()
+    if (instrumentId <= 0
+        || date == null
+        || provider == null
+        || provider.isBlank()
         || !date.isBefore(LocalDate.now(clock.withZone(MarketZones.IST)))) {
-      throw new IllegalArgumentException("A historical instrument, source and past date are required");
+      throw new IllegalArgumentException(
+          "A historical instrument, source and past date are required");
     }
     Instant open = date.atTime(9, 15).atZone(MarketZones.IST).toInstant();
     List<Candle> stored =
@@ -226,8 +230,11 @@ public final class SimulationRuntime {
                     rs.getLong(6)))
             .list();
     validateReplay(stored, open);
-    start(instrumentId, stored.getFirst().open().doubleValue(),
-        SimulationTickSource.Scenario.SIDEWAYS, nextSpeed);
+    start(
+        instrumentId,
+        stored.getFirst().open().doubleValue(),
+        SimulationTickSource.Scenario.SIDEWAYS,
+        nextSpeed);
     source = null;
     scenario = null;
     replay = List.copyOf(stored);
@@ -364,7 +371,9 @@ public final class SimulationRuntime {
         .param(
             "at",
             java.sql.Timestamp.from(
-                latest == null ? latestCompleted.candle().ts().plusSeconds(60) : latest.eventTime()))
+                latest == null
+                    ? latestCompleted.candle().ts().plusSeconds(60)
+                    : latest.eventTime()))
         .update();
   }
 
@@ -411,7 +420,8 @@ public final class SimulationRuntime {
       Candle bar = replay.get(replayIndex++);
       observations++;
       completedCandles++;
-      latestCompleted = new LiveCandleUpdate(syntheticInstrumentId, Interval.MINUTE_1, bar, true, true);
+      latestCompleted =
+          new LiveCandleUpdate(syntheticInstrumentId, Interval.MINUTE_1, bar, true, true);
       detector.onCandle(latestCompleted);
       updatePlans(bar);
     }

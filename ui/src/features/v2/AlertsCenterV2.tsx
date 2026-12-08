@@ -22,9 +22,7 @@ export function AlertsCenterV2() {
       <SimulationResearchPanel mode="alerts" />
       <section className="oc-panel" aria-label="Notification inbox">
         <div className="oc-panel-body">
-          <p className="oc-muted">
-            Account and platform notifications from the authenticated inbox.
-          </p>
+          <p className="oc-muted">Account and platform notifications from the authenticated inbox.</p>
           <label>
             <input
               type="checkbox"

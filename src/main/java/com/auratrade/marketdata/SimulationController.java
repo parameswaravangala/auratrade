@@ -56,7 +56,8 @@ class SimulationController {
   SimulationRuntime.Status replay(@RequestBody Replay request) {
     authorize();
     try {
-      return runtime.startReplay(request.instrumentId(), request.date(), request.source(), request.speed());
+      return runtime.startReplay(
+          request.instrumentId(), request.date(), request.source(), request.speed());
     } catch (IllegalArgumentException failure) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, failure.getMessage());
     } catch (IllegalStateException failure) {

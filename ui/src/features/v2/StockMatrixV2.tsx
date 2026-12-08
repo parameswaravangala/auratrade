@@ -131,11 +131,15 @@ export function StockMatrixV2() {
           />
           Scored only
         </label>
-        <span>{rows.length} matching · {discovery.data?.length ?? 0} constituents loaded</span>
+        <span>
+          {rows.length} matching · {discovery.data?.length ?? 0} constituents loaded
+        </span>
         <button type="button" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>
           Previous
         </button>
-        <span>Page {currentPage + 1} / {lastPage + 1}</span>
+        <span>
+          Page {currentPage + 1} / {lastPage + 1}
+        </span>
         <button type="button" disabled={currentPage === lastPage} onClick={() => setPage(currentPage + 1)}>
           Next
         </button>
@@ -144,8 +148,8 @@ export function StockMatrixV2() {
         <p className="dd-note">
           Membership snapshot {discovery.data[0]?.membershipDate ?? "unavailable"} ·{" "}
           {discovery.data.filter((row) => row.instrumentId !== null).length} mapped ·{" "}
-          {discovery.data.filter((row) => row.discoveryScore !== null).length} scored.
-          Missing scores are not treated as zero.
+          {discovery.data.filter((row) => row.discoveryScore !== null).length} scored. Missing scores are not
+          treated as zero.
         </p>
       )}
       {discovery.isPending && <p role="status">Loading research candidates…</p>}
@@ -183,8 +187,12 @@ export function StockMatrixV2() {
                   {metrics.map((metric) => (
                     <td key={metric}>{row[metric]?.toFixed(2) ?? "—"}</td>
                   ))}
-                  <td>{row.patternsJson === "[]" ? "—" : row.patternsJson}
-                    <small>{row.asOf ?? "Not scored"} · {row.source ?? "—"}</small></td>
+                  <td>
+                    {row.patternsJson === "[]" ? "—" : row.patternsJson}
+                    <small>
+                      {row.asOf ?? "Not scored"} · {row.source ?? "—"}
+                    </small>
+                  </td>
                 </tr>
               ))}
             </tbody>
