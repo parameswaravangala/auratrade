@@ -48,6 +48,9 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
                 """)
             .query(Long.class)
             .single();
+    jdbc.sql("delete from candle where instrument_id=:instrument")
+        .param("instrument", instrument)
+        .update();
     jdbc.sql(
             """
             insert into strategy_version(strategy_id,version,name,description,descriptor,parameters,registered_at)
