@@ -59,7 +59,8 @@ class StrategyRunPersistenceIT extends PostgresIntegrationTest {
     jdbc.sql("ALTER TABLE strategy_evaluation ENABLE TRIGGER strategy_evaluation_no_truncate")
         .update();
     assertThatThrownBy(() ->
-            jdbc.sql("truncate strategy_evaluation, recommendation_revision, recommendation_market_evidence")
+            jdbc.sql(
+                    "truncate strategy_evaluation, recommendation_revision, recommendation_market_evidence")
                 .update())
         .rootCause()
         .hasMessageContaining("strategy_evaluation is append-only");
