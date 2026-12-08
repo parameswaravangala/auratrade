@@ -97,6 +97,52 @@ final class RecommendationActivityController {
         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
   }
 
+  record ImpactReview(
+      int revision, String traceId, String direction, long runId, Instant decisionAt) {}
+
+  /** Research-only observed reactions, deduplicated across repeated evaluation windows. */
+  @GetMapping("/{id}/impact-reviews")
+  List<ImpactReview> impactReviews(@PathVariable long id) {
+    if (id <= 0) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid recommendation ID");
+    }
+    return jdbc.sql(
+            """
+            with reviews as (
+              select distinct on (r.revision, review->>'traceId', review->>'direction')
+                     r.revision,review->>'traceId' as trace_id,review->>'direction' as direction,
+                     p.run_id,w.window_end as decision_at
+              from recommendation h
+              join recommendation_revision r on r.recommendation_id=h.id
+              join intraday_evaluation_evidence p on p.instrument_id=h.instrument_id
+              join intraday_run_window w on w.run_id=p.run_id
+              join strategy_run s on s.id=p.run_id
+              cross join lateral jsonb_array_elements(
+                coalesce(p.evidence->'impactReviews','[]'::jsonb)) review
+              where h.id=:id and h.style='INTRADAY'
+                and s.strategy_id=h.strategy_id and s.strategy_version=h.strategy_version
+                and w.membership_date=h.signal_session
+                and review->>'recommendationId'=h.id::text
+                and review->>'revision'=r.revision::text
+                and w.window_end>r.published_at and w.window_end<r.valid_until
+                and review->>'direction' in ('POSITIVE','NEGATIVE')
+                and review->>'traceId' is not null
+              order by r.revision,review->>'traceId',review->>'direction',w.window_end,p.run_id
+            )
+            select revision,trace_id,direction,run_id,decision_at from reviews
+            order by decision_at desc,revision desc,trace_id limit 100
+            """)
+        .param("id", id)
+        .query((rs, n) ->
+            new ImpactReview(
+                rs.getInt(1),
+                rs.getString(2),
+                rs.getString(3),
+                rs.getLong(4),
+                rs.getTimestamp(5).toInstant()))
+        .list();
+  }
+
   @GetMapping("/{id}/history")
   List<RecommendationHistoryReader.Revision> history(@PathVariable long id) {
     return new RecommendationHistoryReader(jdbc).history(id, Integer.MAX_VALUE, 100);
