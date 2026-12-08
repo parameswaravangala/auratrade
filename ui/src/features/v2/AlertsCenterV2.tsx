@@ -1,3 +1,4 @@
+import { SimulationResearchPanel } from "./SimulationResearchPanel";
 import { useState } from "react";
 import { useMarkNotificationsRead, useNotifications } from "@/api/queries";
 import { istWhen } from "./jobs-format";
@@ -16,6 +17,7 @@ export function AlertsCenterV2() {
           <h1>Alerts Center</h1>
         </div>
       </header>
+      <SimulationResearchPanel mode="alerts" />
       <section className="oc-panel" aria-label="Notification inbox">
         <div className="oc-panel-body">
           <p className="oc-muted">
