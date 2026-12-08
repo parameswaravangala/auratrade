@@ -196,7 +196,12 @@ public class CandleIngestionService {
           report.issues());
     } else {
       candles.upsert(
-          target.instrumentId(), interval, provider.name(), fetched, clock.instant(), historicalResponse);
+          target.instrumentId(),
+          interval,
+          provider.name(),
+          fetched,
+          clock.instant(),
+          historicalResponse);
       stored = fetched.size();
     }
     return new Result(
