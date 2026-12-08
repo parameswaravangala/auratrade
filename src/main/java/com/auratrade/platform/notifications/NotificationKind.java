@@ -19,5 +19,7 @@ public enum NotificationKind {
   /** A new strategy version is available for an account. */
   STRATEGY_VERSION_AVAILABLE,
   /** A committed research recommendation revision, not an execution instruction. */
-  RECOMMENDATION_REVISED
+  RECOMMENDATION_REVISED,
+  /** A sampled quote is approaching a research entry; no trigger is confirmed. */
+  RECOMMENDATION_ENTRY_NEAR
 }
