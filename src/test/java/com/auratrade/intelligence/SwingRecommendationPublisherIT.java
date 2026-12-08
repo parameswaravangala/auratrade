@@ -898,6 +898,61 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
     assertThat(count("recommendation_outbox")).isEqualTo(2);
   }
 
+  @Test
+  void confirmedOpeningTriggerRemainsDelayedAndCannotChaseAboveCap() {
+    var plan =
+        new TradePlan(
+            new TradePlan.Entry(
+                TradePlan.EntryType.NEXT_OPEN, new BigDecimal("100"), new BigDecimal("105"), 3),
+            new BigDecimal("90"),
+            "fixture stop",
+            List.of(new TradePlan.Target(BigDecimal.ONE, BigDecimal.ONE)),
+            new TradePlan.TrailingRule.None(),
+            new TradePlan.Invalidation.None(),
+            5);
+    long run = runWithPlan("1", "COMPLETED", "PASSED", json.writeValueAsString(plan));
+    long id = publisher.publish(run, instrument).recommendationId();
+    jdbc.sql(
+            """
+            insert into candle
+              (instrument_id,bar_interval,source,ts,open,high,low,close,volume,
+               ingested_at,history_confirmed_at)
+            values (:instrument,'DAY','upstox','2026-01-05 18:30:00+00',
+              106,108,99,102,1000,'2026-01-07 03:00:00+00','2026-01-07 03:00:00+00')
+            """)
+        .param("instrument", instrument)
+        .update();
+    jdbc.sql(
+            """
+            insert into job_run
+              (job_name,trigger_type,window_from,window_to,status,started_at,finished_at,
+               items_ok,items_failed)
+            values ('price-adjustments','MANUAL','2026-01-06','2026-01-06','SUCCEEDED',
+              '2026-01-06 15:30:00+00','2026-01-06 16:00:00+00',1,0)
+            """)
+        .update();
+    var runtime =
+        new SwingDailyCloseLifecycle(
+            jdbc,
+            new TransactionTemplate(transactions),
+            new TradingCalendar(Set.of(), Set.of(), Set.of(2026)),
+            Clock.fixed(Instant.parse("2026-01-07T04:00:00Z"), ZoneOffset.UTC));
+    assertThat(runtime.reconcile()).isZero();
+    jdbc.sql(
+            """
+            update candle set open=102 where instrument_id=:instrument and bar_interval='DAY'
+            """)
+        .param("instrument", instrument)
+        .update();
+    assertThat(runtime.reconcile()).isEqualTo(1);
+    assertThat(runtime.reconcile()).isZero();
+    var triggered = new CurrentRecommendationReader(jdbc).recent("SWING", "TRIGGERED", 10);
+    assertThat(triggered).hasSize(1);
+    assertThat(triggered.getFirst().id()).isEqualTo(id);
+    assertThat(triggered.getFirst().warningsJson()).contains("DELAYED_OPEN_CONFIRMATION");
+    assertThat(count("recommendation_outbox")).isEqualTo(2);
+  }
+
   private SwingResearchRuntime swingRuntime() {
     return new SwingResearchRuntime(
         jdbc,
