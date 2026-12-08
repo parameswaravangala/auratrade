@@ -1,6 +1,9 @@
 package com.auratrade.intelligence;
 
+import com.auratrade.context.NewsEventContextProvider;
+import com.auratrade.context.PointInTimeContextProvider;
 import com.auratrade.marketdata.LiveCandleUpdate;
+import com.auratrade.marketdata.SimulationMasterData;
 import com.auratrade.marketdata.TradingCalendar;
 import com.auratrade.platform.time.MarketClock;
 import com.auratrade.strategy.IntradayDescriptors;
@@ -16,6 +19,7 @@ import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -31,6 +35,8 @@ class IntradayRunRecorder {
   private final ObjectMapper json;
   private final MarketClock clock;
   private final TradingCalendar calendar;
+  private final NewsEventContextProvider news;
+  private final ObjectProvider<SimulationMasterData> master;
 
   IntradayRunRecorder(
       IntradayWindowReader reader,
@@ -38,13 +44,17 @@ class IntradayRunRecorder {
       JdbcClient jdbc,
       ObjectMapper json,
       MarketClock clock,
-      TradingCalendar calendar) {
+      TradingCalendar calendar,
+      NewsEventContextProvider news,
+      ObjectProvider<SimulationMasterData> master) {
     this.reader = reader;
     this.runs = runs;
     this.jdbc = jdbc;
     this.json = json;
     this.clock = clock;
     this.calendar = calendar;
+    this.news = news;
+    this.master = master;
   }
 
   record Ranked(long instrumentId, String symbol, int score, int rank) {}
@@ -54,7 +64,12 @@ class IntradayRunRecorder {
   private record PriorRegime(long id, long readSeq, String state, boolean complete) {}
 
   private record Evaluated(
-      IntradayWindowReader.Member member, IntradayWindowEvaluator.Outcome outcome) {}
+      IntradayWindowReader.Member member,
+      IntradayWindowEvaluator.Outcome outcome,
+      CandidateNews news) {}
+
+  record CandidateNews(
+      Instant decisionAt, String availability, List<PointInTimeContextProvider.Evidence> evidence) {}
 
   @Transactional(isolation = Isolation.REPEATABLE_READ)
   public List<Recorded> record(Instant start, String source) {
@@ -62,7 +77,7 @@ class IntradayRunRecorder {
     if (start.plusSeconds(60).isAfter(started)) {
       throw new IllegalArgumentException("Window has not closed");
     }
-    return storeWindow(reader.read(start, source), started);
+    return storeWindow(reader.read(start, source), started, false);
   }
 
   /** Accepts an already resolved window from an isolated historical datasource adapter. */
@@ -72,20 +87,25 @@ class IntradayRunRecorder {
     if (window.start().plusSeconds(60).isAfter(started)) {
       throw new IllegalArgumentException("Window has not closed");
     }
-    return storeWindow(window, started);
+    return storeWindow(window, started, true);
   }
 
-  private List<Recorded> storeWindow(IntradayWindowReader.Window window, Instant started) {
+  private List<Recorded> storeWindow(
+      IntradayWindowReader.Window window, Instant started, boolean historical) {
     if (window.members().isEmpty()) {
       throw new IllegalArgumentException("Current membership snapshot unavailable");
     }
     List<Evaluated> evaluated = new ArrayList<>();
     for (var member : window.members()) {
       if (member.instrumentId() == null) continue;
-      for (var outcome :
-          IntradayWindowEvaluator.evaluate(
-              member.instrumentId(), window.start(), member.history())) {
-        evaluated.add(new Evaluated(member, outcome));
+      var outcomes =
+          IntradayWindowEvaluator.evaluate(member.instrumentId(), window.start(), member.history());
+      CandidateNews context = null;
+      if (outcomes.stream().anyMatch(o -> o.plan() != null)) {
+        context = candidateNews(member.isin(), window.start().plusSeconds(60), historical);
+      }
+      for (var outcome : outcomes) {
+        evaluated.add(new Evaluated(member, outcome, outcome.plan() == null ? null : context));
       }
     }
     List<Recorded> result = new ArrayList<>();
@@ -95,6 +115,40 @@ class IntradayRunRecorder {
       result.add(store(window, descriptor, rows, started));
     }
     return List.copyOf(result);
+  }
+
+  private CandidateNews candidateNews(String isin, Instant decisionAt, boolean historical) {
+    String subject = "NSE:" + isin;
+    var evidence =
+        historical
+            ? master.getObject().newsAt(subject, decisionAt)
+            : news.asOf(subject, decisionAt).evidence();
+    return boundedNews(decisionAt, evidence);
+  }
+
+  static CandidateNews boundedNews(
+      Instant decisionAt, List<PointInTimeContextProvider.Evidence> evidence) {
+    var eligible =
+        evidence.stream()
+            .filter(e -> e.sourceAvailableAt() != null && !e.sourceAvailableAt().isAfter(decisionAt))
+            .filter(e -> e.ingestedAt() != null && !e.ingestedAt().isAfter(decisionAt))
+            .filter(e -> e.publishedAt() == null || !e.publishedAt().isAfter(decisionAt))
+            .filter(e -> e.eventAt() == null || !e.eventAt().isAfter(decisionAt))
+            .filter(e -> !e.retraction())
+            .filter(e ->
+                e.timestampQuality() == PointInTimeContextProvider.TimestampQuality.VERIFIED
+                    || e.timestampQuality()
+                        == PointInTimeContextProvider.TimestampQuality.PROVIDER_ASSERTED)
+            .toList();
+    String availability =
+        eligible.isEmpty()
+            ? "UNAVAILABLE"
+            : eligible.stream().anyMatch(e -> "STALE".equals(e.qualityStatus()))
+                ? "STALE"
+                : eligible.stream().anyMatch(e -> "PARTIAL".equals(e.qualityStatus()))
+                    ? "PARTIAL"
+                    : "AVAILABLE";
+    return new CandidateNews(decisionAt, availability, eligible);
   }
 
   private Recorded store(
@@ -147,6 +201,8 @@ class IntradayRunRecorder {
                 "source", window.source(),
                 "universeHash", hash(universeJson),
                 "candleHash", hash(json.writeValueAsString(window.members())),
+                "candidateNewsHash",
+                    hash(json.writeValueAsString(rows.stream().map(Evaluated::news).toList())),
                 "regimePolicy", "PRIOR_EOD_LONG_GATE_V1",
                 "regimeSnapshotId", regime.map(PriorRegime::id).orElse(0L)));
     String inputHash = hash(inputs);
@@ -251,7 +307,12 @@ class IntradayRunRecorder {
         .param(
             "evidence",
             json.writeValueAsString(
-                Map.of("history", row.member().history(), "outcome", row.outcome())))
+                row.news() == null
+                    ? Map.of("history", row.member().history(), "outcome", row.outcome())
+                    : Map.of(
+                        "history", row.member().history(),
+                        "outcome", row.outcome(),
+                        "candidateNews", row.news())))
         .update();
   }
 
