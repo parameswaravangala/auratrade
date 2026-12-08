@@ -4,8 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.auratrade.context.PointInTimeContextProvider.Evidence;
 import com.auratrade.context.PointInTimeContextProvider.TimestampQuality;
+import com.auratrade.news.MarketReactionBenchmark;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 
@@ -62,6 +65,29 @@ class IntradayCandidateNewsTest {
     assertThat(events)
         .extracting(IntradayRunRecorder.MaterialEvent::recordId)
         .containsExactly("high", "medium");
+  }
+
+  @Test
+  void onlyPostPublicationMaterialMovesProduceActiveSetupReviews() {
+    UUID trace = UUID.fromString("2f448860-cddb-4dcc-ae71-8a543c71a68f");
+    var reaction =
+        new MarketReactionBenchmark.Result(
+            trace,
+            MarketReactionBenchmark.Outcome.MATERIAL_MOVE,
+            BEFORE,
+            BigDecimal.valueOf(-200),
+            null);
+    var news =
+        new IntradayRunRecorder.CandidateNews(
+            DECISION,
+            "AVAILABLE",
+            List.of(),
+            List.of(new MarketReactionBenchmark.AsOfResult(DECISION, false, reaction)));
+    var prior =
+        new IntradayRunRecorder.ActiveSetup(1L, 1, 10L, "test", BEFORE.minusSeconds(1));
+    var newer = new IntradayRunRecorder.ActiveSetup(2L, 1, 10L, "test", BEFORE);
+    assertThat(IntradayRunRecorder.impactReviews(news, List.of(prior, newer)))
+        .containsExactly(new IntradayRunRecorder.ImpactReview(1L, 1, "NEGATIVE", trace));
   }
 
   private static Evidence event(String id, String materiality, Instant at) {
