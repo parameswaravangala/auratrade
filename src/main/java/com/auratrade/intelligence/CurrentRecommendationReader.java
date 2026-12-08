@@ -78,4 +78,82 @@ final class CurrentRecommendationReader {
                 rs.getString(11)))
         .list();
   }
+
+  record Overview(
+      long id,
+      int revision,
+      long runId,
+      long instrumentId,
+      String symbol,
+      String strategy,
+      String version,
+      String style,
+      String state,
+      Integer rank,
+      LocalDate signalSession,
+      Instant firstPublishedAt,
+      Instant publishedAt,
+      Instant validUntil,
+      int planRevision,
+      String planJson,
+      String warningsJson) {}
+
+  /** Latest persisted state; the last published plan remains visible after withdrawal. */
+  List<Overview> recent(String style, String state, int limit) {
+    if (!"SWING".equals(style) && !"INTRADAY".equals(style)) {
+      throw new IllegalArgumentException("invalid trading style");
+    }
+    if (limit < 1 || limit > 100) {
+      throw new IllegalArgumentException("invalid recommendation limit");
+    }
+    if (!java.util.Set.of(
+            "ALL", "PUBLISHED", "TRIGGERED", "INVALIDATED", "EXPIRED", "WITHDRAWN", "STALE")
+        .contains(state)) {
+      throw new IllegalArgumentException("invalid recommendation state");
+    }
+    return jdbc.sql(
+            """
+            select h.id,rr.revision,rr.run_id,h.instrument_id,e.symbol,h.strategy_id,
+                   h.strategy_version,h.style,rr.state,rr.rank_in_run,h.signal_session,
+                   h.first_published_at,rr.published_at,rr.valid_until,p.revision,
+                   e.trade_plan::text,rr.warnings::text
+            from recommendation h
+            join lateral (
+              select * from recommendation_revision
+              where recommendation_id=h.id order by revision desc limit 1
+            ) rr on true
+            join lateral (
+              select * from recommendation_revision
+              where recommendation_id=h.id and state='PUBLISHED'
+              order by revision desc limit 1
+            ) p on true
+            join strategy_evaluation e on e.run_id=p.run_id and e.instrument_id=h.instrument_id
+            where h.style=:style and (:state='ALL' or rr.state=:state)
+            order by rr.published_at desc,h.id desc
+            limit :limit
+            """)
+        .param("style", style)
+        .param("state", state)
+        .param("limit", limit)
+        .query((rs, n) ->
+            new Overview(
+                rs.getLong(1),
+                rs.getInt(2),
+                rs.getLong(3),
+                rs.getLong(4),
+                rs.getString(5),
+                rs.getString(6),
+                rs.getString(7),
+                rs.getString(8),
+                rs.getString(9),
+                rs.getObject(10, Integer.class),
+                rs.getObject(11, LocalDate.class),
+                rs.getTimestamp(12).toInstant(),
+                rs.getTimestamp(13).toInstant(),
+                rs.getTimestamp(14).toInstant(),
+                rs.getInt(15),
+                rs.getString(16),
+                rs.getString(17)))
+        .list();
+  }
 }
