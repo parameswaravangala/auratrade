@@ -70,7 +70,15 @@ class IntradayRunRecorder {
   private record Evaluated(
       IntradayWindowReader.Member member,
       IntradayWindowEvaluator.Outcome outcome,
-      CandidateNews news) {}
+      CandidateNews news,
+      List<ActiveSetup> activeSetups) {}
+
+  record ActiveSetup(
+      long recommendationId,
+      int revision,
+      long instrumentId,
+      String strategy,
+      Instant publishedAt) {}
 
   record CandidateNews(
       Instant decisionAt,
@@ -105,18 +113,28 @@ class IntradayRunRecorder {
     if (window.members().isEmpty()) {
       throw new IllegalArgumentException("Current membership snapshot unavailable");
     }
+    Instant decisionAt = window.start().plusSeconds(60);
+    var active = activeSetups(window, decisionAt);
     List<Evaluated> evaluated = new ArrayList<>();
     for (var member : window.members()) {
       if (member.instrumentId() == null) continue;
       var outcomes =
           IntradayWindowEvaluator.evaluate(member.instrumentId(), window.start(), member.history());
+      var memberActive =
+          active.stream().filter(a -> a.instrumentId() == member.instrumentId()).toList();
       CandidateNews context = null;
-      if (outcomes.stream().anyMatch(o -> o.plan() != null)) {
-        context =
-            candidateNews(member.isin(), window.start().plusSeconds(60), window.source(), historical);
+      if (!memberActive.isEmpty() || outcomes.stream().anyMatch(o -> o.plan() != null)) {
+        context = candidateNews(member.isin(), decisionAt, window.source(), historical);
       }
       for (var outcome : outcomes) {
-        evaluated.add(new Evaluated(member, outcome, outcome.plan() == null ? null : context));
+        var relevant =
+            memberActive.stream().filter(a -> a.strategy().equals(outcome.strategyId())).toList();
+        evaluated.add(
+            new Evaluated(
+                member,
+                outcome,
+                outcome.plan() == null && relevant.isEmpty() ? null : context,
+                relevant));
       }
     }
     List<Recorded> result = new ArrayList<>();
@@ -126,6 +144,33 @@ class IntradayRunRecorder {
       result.add(store(window, descriptor, rows, started));
     }
     return List.copyOf(result);
+  }
+
+  private List<ActiveSetup> activeSetups(IntradayWindowReader.Window window, Instant decisionAt) {
+    return jdbc.sql(
+            """
+            select h.id,p.revision,h.instrument_id,h.strategy_id,p.published_at
+            from recommendation h
+            cross join lateral (
+              select * from recommendation_revision where recommendation_id=h.id
+                and published_at<=:decision order by revision desc limit 1
+            ) p
+            join intraday_run_window w on w.run_id=p.run_id
+            where h.style='INTRADAY' and p.state='PUBLISHED' and p.valid_until>:decision
+              and h.signal_session=:session and w.candle_source=:source
+            order by h.id
+            """)
+        .param("decision", Timestamp.from(decisionAt))
+        .param("session", window.session())
+        .param("source", window.source())
+        .query((rs, n) ->
+            new ActiveSetup(
+                rs.getLong(1),
+                rs.getInt(2),
+                rs.getLong(3),
+                rs.getString(4),
+                rs.getTimestamp(5).toInstant()))
+        .list();
   }
 
   private CandidateNews candidateNews(
@@ -263,6 +308,8 @@ class IntradayRunRecorder {
                 "candleHash", hash(json.writeValueAsString(window.members())),
                 "candidateNewsHash",
                     hash(json.writeValueAsString(rows.stream().map(Evaluated::news).toList())),
+                "activeSetupsHash",
+                    hash(json.writeValueAsString(rows.stream().map(Evaluated::activeSetups).toList())),
                 "regimePolicy", "PRIOR_EOD_LONG_GATE_V1",
                 "regimeSnapshotId", regime.map(PriorRegime::id).orElse(0L)));
     String inputHash = hash(inputs);
@@ -373,7 +420,8 @@ class IntradayRunRecorder {
                         "history", row.member().history(),
                         "outcome", row.outcome(),
                         "candidateNews", row.news(),
-                        "materialEventsForReview", materialEvents(row.news(), json))))
+                        "materialEventsForReview", materialEvents(row.news(), json),
+                        "activeSetupsForReview", row.activeSetups())))
         .update();
   }
 
