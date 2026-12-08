@@ -66,7 +66,7 @@ public abstract class PostgresIntegrationTest {
     jdbc.sql("ALTER TABLE replay_plan_outcome DISABLE TRIGGER replay_plan_outcome_no_truncate")
         .update();
     jdbc.sql(
-            "TRUNCATE replay_plan_outcome, recommendation_outbox, recommendation_market_evidence, recommendation_revision, recommendation, intraday_evaluation_evidence, intraday_run_window, strategy_evaluation, strategy_run, strategy_version RESTART IDENTITY")
+            "TRUNCATE user_notification, replay_plan_outcome, recommendation_outbox, recommendation_market_evidence, recommendation_revision, recommendation, intraday_evaluation_evidence, intraday_run_window, strategy_evaluation, strategy_run, strategy_version RESTART IDENTITY")
         .update();
   }
 
@@ -95,7 +95,7 @@ public abstract class PostgresIntegrationTest {
     jdbc.sql("ALTER TABLE replay_plan_outcome DISABLE TRIGGER replay_plan_outcome_no_truncate")
         .update();
     jdbc.sql(
-            "TRUNCATE replay_plan_outcome, recommendation_outbox, recommendation_market_evidence, recommendation_revision, recommendation, intraday_evaluation_evidence, intraday_run_window, strategy_evaluation, strategy_run, strategy_version RESTART IDENTITY")
+            "TRUNCATE user_notification, replay_plan_outcome, recommendation_outbox, recommendation_market_evidence, recommendation_revision, recommendation, intraday_evaluation_evidence, intraday_run_window, strategy_evaluation, strategy_run, strategy_version RESTART IDENTITY")
         .update();
     jdbc.sql(
             "ALTER TABLE strategy_evaluation ADD CONSTRAINT strategy_evaluation_instrument_id_fkey "
