@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class SimulationTickSourceTest {
@@ -34,6 +36,24 @@ class SimulationTickSourceTest {
     }
     assertThat(down.next().lastPrice()).isLessThan(100);
     assertThat(volume.next().cumulativeVolume()).isEqualTo(8000L);
+  }
+
+  @Test
+  void breakoutScenarioExercisesActualSignalEngine() {
+    var source =
+        new SimulationTickSource(7, 100, START, SimulationTickSource.Scenario.BREAKOUT);
+    var candles = new IntradayCandleAggregator();
+    List<IntradaySignal> signals = new ArrayList<>();
+    var engine =
+        new IntradaySignalEngine(event -> {
+          if (event instanceof IntradaySignal signal) signals.add(signal);
+        });
+    for (int i = 0; i <= 1020; i++) {
+      candles.onTick(source.next()).forEach(engine::onCandle);
+    }
+    assertThat(signals)
+        .filteredOn(signal -> signal.type() == IntradaySignal.Type.OPENING_RANGE_BREAKOUT)
+        .hasSize(1);
   }
 
   @Test
