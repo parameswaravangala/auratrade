@@ -316,6 +316,50 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
         .containsExactly(1, 2);
   }
 
+  @Test
+  void expiredOutboxLeaseCanBeReclaimedAndOldWorkerIsFenced() {
+    long run = run("1", "COMPLETED", "100", "PASSED");
+    publisher.publish(run, instrument);
+    var queue = new RecommendationOutboxQueue(jdbc);
+    var first = queue.claim(1, 60).getFirst();
+    assertThat(queue.claim(1, 60)).isEmpty();
+
+    jdbc.sql("update recommendation_outbox set lease_until=now()-interval '1 second'").update();
+    var second = queue.claim(1, 60).getFirst();
+    assertThat(second.id()).isEqualTo(first.id());
+    assertThat(second.token()).isNotEqualTo(first.token());
+    assertThat(second.attempt()).isEqualTo(2);
+    assertThat(queue.acknowledge(first)).isFalse();
+    assertThat(queue.retry(first)).isFalse();
+    assertThat(queue.acknowledge(second)).isTrue();
+    assertThat(queue.claim(1, 60)).isEmpty();
+  }
+
+  @Test
+  void outboxRetryReleasesLeaseButDefersNextClaim() {
+    long run = run("1", "COMPLETED", "100", "PASSED");
+    publisher.publish(run, instrument);
+    var queue = new RecommendationOutboxQueue(jdbc);
+    var event = queue.claim(1, 60).getFirst();
+    assertThat(queue.retry(event)).isTrue();
+    assertThat(queue.acknowledge(event)).isFalse();
+    assertThat(
+            jdbc.sql(
+                    """
+                    select lease_token is null and lease_until is null
+                      and delivered_at is null and next_attempt_at > recorded_at
+                    from recommendation_outbox
+                    """)
+                .query(Boolean.class)
+                .single())
+        .isTrue();
+    jdbc.sql("update recommendation_outbox set next_attempt_at=now()-interval '1 second'")
+        .update();
+    var retried = queue.claim(1, 60).getFirst();
+    assertThat(retried.id()).isEqualTo(event.id());
+    assertThat(retried.attempt()).isEqualTo(2);
+  }
+
   private SwingObservationAssessment assessment() {
     return new SwingObservationAssessment(
         jdbc,
