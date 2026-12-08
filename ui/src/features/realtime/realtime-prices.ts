@@ -37,6 +37,8 @@ export function mergePrice(old: DisplayPrice | undefined, next: DisplayPrice): D
 
 /** One instance per authenticated UI root. No execution or recommendation decisions. */
 export class RealtimePrices {
+  constructor(private readonly recommendationsChanged: () => void = () => {}) {}
+
   private stream: EventSource | undefined;
   private connection: string | undefined;
   private generation = 0;
@@ -88,6 +90,9 @@ export class RealtimePrices {
       this.invalidate();
       this.connection = parsed.data.connectionId;
       this.refresh();
+    });
+    stream.addEventListener("recommendations.changed", () => {
+      if (this.stream === stream && this.connection) this.recommendationsChanged();
     });
     stream.addEventListener("snapshot.required", () => {
       if (this.stream === stream) this.refresh();
