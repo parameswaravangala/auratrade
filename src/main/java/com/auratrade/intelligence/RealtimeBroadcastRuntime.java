@@ -70,7 +70,8 @@ final class RealtimeBroadcastRuntime {
               || now - lastRecommendationCheck >= TimeUnit.SECONDS.toNanos(2))) {
         lastRecommendationCheck = now;
         try {
-          // Count committed append-only revisions, not sequence IDs (which can commit out of order).
+          // Count committed append-only revisions, not sequence IDs (which can commit out of
+          // order).
           // This is an invalidation signal, not an outbox delivery acknowledgement.
           recommendationVersion =
               jdbc.sql("select count(*) from recommendation_outbox").query(Long.class).single();
