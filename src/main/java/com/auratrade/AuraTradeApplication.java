@@ -7,6 +7,8 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 public class AuraTradeApplication {
 
   public static void main(String[] args) {
-    SpringApplication.run(AuraTradeApplication.class, args);
+    var application = new SpringApplication(AuraTradeApplication.class);
+    application.addInitializers(new SimulationEnvironmentGuard());
+    application.run(args);
   }
 }
