@@ -79,10 +79,7 @@ final class SwingNewsWarningRuntime {
             .param("now", Timestamp.from(now))
             .query((rs, n) ->
                 new Active(
-                    rs.getLong(1),
-                    rs.getInt(2),
-                    rs.getString(3),
-                    rs.getTimestamp(4).toInstant()))
+                    rs.getLong(1), rs.getInt(2), rs.getString(3), rs.getTimestamp(4).toInstant()))
             .list();
     int delivered = 0;
     for (var setup : active) {
@@ -119,7 +116,8 @@ final class SwingNewsWarningRuntime {
     return delivered;
   }
 
-  static boolean qualifies(MarketReactionBenchmark.Result reaction, Instant published, Instant now) {
+  static boolean qualifies(
+      MarketReactionBenchmark.Result reaction, Instant published, Instant now) {
     return reaction.outcome() == MarketReactionBenchmark.Outcome.MATERIAL_MOVE
         && reaction.abnormalMoveBps().signum() < 0
         && reaction.marketReactionAt().isAfter(published)
