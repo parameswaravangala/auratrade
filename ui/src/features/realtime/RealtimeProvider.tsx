@@ -13,6 +13,8 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         for (const queryKey of [
           ["recommendation-activity"],
           ["recommendation-history"],
+          ["canonical-recommendations"],
+          ["notifications"],
           ["discovery"],
           ["selection"],
           ["market", "opportunities"],
