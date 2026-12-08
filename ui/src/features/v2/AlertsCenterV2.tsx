@@ -24,8 +24,7 @@ export function AlertsCenterV2() {
     (item) =>
       (!unreadOnly || item.readAt === null) &&
       (severity === "ALL" || item.severity === severity) &&
-      (category === "ALL" ||
-        (category === "RESEARCH") === item.kind.startsWith("RECOMMENDATION_")) &&
+      (category === "ALL" || (category === "RESEARCH") === item.kind.startsWith("RECOMMENDATION_")) &&
       (focused === null || item.link === `/v2/alerts?recommendation=${String(focused)}`) &&
       (item.message + " " + item.kind).toLowerCase().includes(search.trim().toLowerCase()),
   );
