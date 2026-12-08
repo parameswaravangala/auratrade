@@ -34,6 +34,7 @@ public class FullMarketReplay implements FullMarketReplayPort {
   private final IntradayExpiryService expiry;
   private final IntradayInvalidationService invalidation;
   private final RegimeSnapshotRepository regimes;
+  private final ReplayPlanOutcomes outcomes;
 
   FullMarketReplay(
       SimulationMasterData master,
@@ -43,7 +44,8 @@ public class FullMarketReplay implements FullMarketReplayPort {
       IntradayResearchPipeline pipeline,
       IntradayExpiryService expiry,
       IntradayInvalidationService invalidation,
-      RegimeSnapshotRepository regimes) {
+      RegimeSnapshotRepository regimes,
+      ReplayPlanOutcomes outcomes) {
     this.master = master;
     this.jdbc = jdbc;
     this.calendar = calendar;
@@ -52,6 +54,7 @@ public class FullMarketReplay implements FullMarketReplayPort {
     this.expiry = expiry;
     this.invalidation = invalidation;
     this.regimes = regimes;
+    this.outcomes = outcomes;
   }
 
   public static final class Session implements FullMarketReplayPort.Session {
@@ -171,7 +174,9 @@ public class FullMarketReplay implements FullMarketReplayPort {
             .single();
     Map<String, Object> features =
         new HashMap<>(
-            JsonMapper.builder().build().readValue(source.featuresJson(), new TypeReference<>() {}));
+            JsonMapper.builder()
+                .build()
+                .readValue(source.featuresJson(), new TypeReference<>() {}));
     features.put("replayMasterSnapshotId", source.id());
     features.put("replayMasterReadSeq", source.readSeq());
     var reading =
@@ -217,6 +222,7 @@ public class FullMarketReplay implements FullMarketReplayPort {
             .mapToInt(IntradayResearchPipeline.Result::published)
             .sum();
     int invalidated = invalidation.reconcileReplay();
+    outcomes.assess(window, minute == MINUTES - 1);
     return new Step(published, expired, invalidated);
   }
 }

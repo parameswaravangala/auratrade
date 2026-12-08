@@ -63,8 +63,10 @@ public abstract class PostgresIntegrationTest {
     jdbc.sql("ALTER TABLE recommendation DROP CONSTRAINT recommendation_instrument_id_fkey")
         .update();
     jdbc.sql("TRUNCATE regime_snapshot, regime_fill_preview RESTART IDENTITY").update();
+    jdbc.sql("ALTER TABLE replay_plan_outcome DISABLE TRIGGER replay_plan_outcome_no_truncate")
+        .update();
     jdbc.sql(
-            "TRUNCATE recommendation_outbox, recommendation_market_evidence, recommendation_revision, recommendation, intraday_evaluation_evidence, intraday_run_window, strategy_evaluation, strategy_run, strategy_version RESTART IDENTITY")
+            "TRUNCATE replay_plan_outcome, recommendation_outbox, recommendation_market_evidence, recommendation_revision, recommendation, intraday_evaluation_evidence, intraday_run_window, strategy_evaluation, strategy_run, strategy_version RESTART IDENTITY")
         .update();
   }
 
@@ -90,8 +92,10 @@ public abstract class PostgresIntegrationTest {
         .update();
     jdbc.sql("ALTER TABLE strategy_evaluation DISABLE TRIGGER strategy_evaluation_no_truncate")
         .update();
+    jdbc.sql("ALTER TABLE replay_plan_outcome DISABLE TRIGGER replay_plan_outcome_no_truncate")
+        .update();
     jdbc.sql(
-            "TRUNCATE recommendation_outbox, recommendation_market_evidence, recommendation_revision, recommendation, intraday_evaluation_evidence, intraday_run_window, strategy_evaluation, strategy_run, strategy_version RESTART IDENTITY")
+            "TRUNCATE replay_plan_outcome, recommendation_outbox, recommendation_market_evidence, recommendation_revision, recommendation, intraday_evaluation_evidence, intraday_run_window, strategy_evaluation, strategy_run, strategy_version RESTART IDENTITY")
         .update();
     jdbc.sql(
             "ALTER TABLE strategy_evaluation ADD CONSTRAINT strategy_evaluation_instrument_id_fkey "
@@ -109,6 +113,8 @@ public abstract class PostgresIntegrationTest {
             "ALTER TABLE recommendation_market_evidence ENABLE TRIGGER recommendation_market_evidence_no_truncate")
         .update();
     jdbc.sql("ALTER TABLE recommendation ENABLE TRIGGER recommendation_no_truncate").update();
+    jdbc.sql("ALTER TABLE replay_plan_outcome ENABLE TRIGGER replay_plan_outcome_no_truncate")
+        .update();
     jdbc.sql(
             "ALTER TABLE recommendation_revision ENABLE TRIGGER recommendation_revision_no_truncate")
         .update();
