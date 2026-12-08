@@ -96,7 +96,12 @@ function DecisionTrace({ id, revision }: { id: number; revision: number }) {
 }
 
 export function RecommendationActivityPanel({ simulation = false }: { simulation?: boolean }) {
-  const [selected, setSelected] = useState<number | null>(null);
+  const [selected, setSelected] = useState<number | null>(() => {
+    if (simulation) return null;
+    const raw = new URLSearchParams(window.location.search).get("recommendation");
+    const id = raw === null ? NaN : Number(raw);
+    return Number.isSafeInteger(id) && id > 0 ? id : null;
+  });
   const activity = useQuery({
     queryKey: ["recommendation-activity"],
     queryFn: ({ signal }) => getJson("/api/v1/recommendations/activity", activitySchema, { signal }),
@@ -107,7 +112,7 @@ export function RecommendationActivityPanel({ simulation = false }: { simulation
     queryFn: ({ signal }) =>
       getJson("/api/v1/recommendations/" + String(selected) + "/history", historySchema, { signal }),
     enabled: selected !== null,
-    refetchInterval: simulation ? 1000 : false,
+    refetchInterval: simulation ? 1000 : 5000,
   });
   return (
     <section className="oc-panel" aria-label="Recommendation activity">
