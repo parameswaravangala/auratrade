@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { ApiError, getJson } from "@/api/client";
-import { simulationEndpoint, simulationStatusSchema } from "./SimulationFeedPanel";
+import { simulationEndpoint, simulationStatusSchema } from "./simulation-schema";
 import { istWhen } from "./jobs-format";
 import "./operations-center-v2.css";
 
