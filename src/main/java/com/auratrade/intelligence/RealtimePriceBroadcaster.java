@@ -1,6 +1,8 @@
 package com.auratrade.intelligence;
 
 import com.auratrade.marketdata.LiveQuoteCache;
+import com.auratrade.paperbroker.AccountAccess;
+import com.auratrade.paperbroker.PaperLiveValuationService;
 import com.auratrade.platform.security.AppUserRepository;
 import java.time.Clock;
 import java.util.HashMap;
@@ -20,6 +22,9 @@ final class RealtimePriceBroadcaster {
   private final RealtimeQuoteSnapshot quotes;
   private final AppUserRepository users;
   private final RealtimeDeliveryPool delivery;
+  private final AccountAccess access;
+  private final PaperLiveValuationService valuation;
+  private final Map<UUID, Long> lastValuations = new ConcurrentHashMap<>();
   private final Map<UUID, Map<Long, RealtimeQuoteSnapshot.Price>> previous = new HashMap<>();
   private final Map<UUID, Long> recommendationVersions = new ConcurrentHashMap<>();
 
@@ -29,10 +34,23 @@ final class RealtimePriceBroadcaster {
       Clock clock,
       AppUserRepository users,
       RealtimeDeliveryPool delivery) {
+    this(connections, cache, clock, users, delivery, null, null);
+  }
+
+  RealtimePriceBroadcaster(
+      RealtimeConnectionRegistry connections,
+      LiveQuoteCache cache,
+      Clock clock,
+      AppUserRepository users,
+      RealtimeDeliveryPool delivery,
+      AccountAccess access,
+      PaperLiveValuationService valuation) {
     this.connections = connections;
     this.quotes = new RealtimeQuoteSnapshot(cache, clock);
     this.users = users;
     this.delivery = delivery;
+    this.access = access;
+    this.valuation = valuation;
   }
 
   synchronized void broadcast() {
@@ -49,6 +67,7 @@ final class RealtimePriceBroadcaster {
     }
     previous.keySet().retainAll(active);
     recommendationVersions.keySet().retainAll(active);
+    lastValuations.keySet().retainAll(active);
     Map<Long, RealtimeQuoteSnapshot.Price> current =
         quotes.read(union).stream()
             .collect(
@@ -69,6 +88,16 @@ final class RealtimePriceBroadcaster {
           delivery.submit(
               target.id(),
               () -> {
+                if (valuation != null && access != null) {
+                  long now = System.nanoTime();
+                  Long last = lastValuations.get(target.id());
+                  if (last == null || now - last >= 2_000_000_000L) {
+                    lastValuations.put(target.id(), now);
+                    for (long accountId : connections.accounts(target)) {
+                      connections.sendValuation(target, users, access, valuation, accountId);
+                    }
+                  }
+                }
                 if (recommendationVersion >= 0
                     && recommendationVersions.getOrDefault(target.id(), -1L)
                         != recommendationVersion
