@@ -11,8 +11,7 @@ export function AlertsCenterV2() {
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [severity, setSeverity] = useState("ALL");
   const items = (inbox.data?.items ?? []).filter(
-    (item) =>
-      (!unreadOnly || item.readAt === null) && (severity === "ALL" || item.severity === severity),
+    (item) => (!unreadOnly || item.readAt === null) && (severity === "ALL" || item.severity === severity),
   );
   return (
     <div className="oc">
