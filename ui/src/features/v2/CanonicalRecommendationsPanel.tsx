@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Activity, ArrowLeft, ArrowRight, CalendarDays, ChartNoAxesCombined, Layers, Target, Zap } from "lucide-react";
 import { z } from "zod";
 import { getJson } from "@/api/client";
-import { useCandles, useMarketOverview, useStrategyHealth } from "@/api/queries";
+import { useCandles, useMarketOverview, useNotifications, useStrategyHealth } from "@/api/queries";
 import { useInstrumentInterest, useRealtimePrice } from "@/features/realtime/realtime-context";
 import { RealtimePriceLabel } from "@/features/realtime/RealtimePriceLabel";
 import { formatPrice } from "@/lib/format";
@@ -208,6 +208,10 @@ function PriceChart({ row }: { row: Recommendation }) {
 
 function Detail({ row, full, open }: { row: Recommendation; full: boolean; open: () => void }) {
   const plan = tradePlan(row);
+  const inbox = useNotifications();
+  const advisories = (inbox.data?.items ?? []).filter(
+    (item) => item.kind.startsWith("RECOMMENDATION_") && item.kind !== "RECOMMENDATION_REVISED" && item.link === `/v2/alerts?recommendation=${String(row.id)}`,
+  );
   return (
     <aside className={`rw-card rw-detail ${full ? "rw-detail-full" : ""}`} aria-label="Selected recommendation">
       <div className="rw-detail-heading">
@@ -238,6 +242,19 @@ function Detail({ row, full, open }: { row: Recommendation; full: boolean; open:
         {plan.warnings === null ? <p>Warning evidence unavailable.</p> : plan.warnings.length === 0 ? <p>No recorded warnings.</p> : (
           <ul className="rw-warnings">{plan.warnings.map((warning) => <li key={warning}>{warning.replaceAll("_", " ")}</li>)}</ul>
         )}
+      </section>
+      <section className="rw-trade" aria-label="Recommendation advisories">
+        <h3>Recent advisories</h3>
+        {inbox.isPending && <p>Loading advisories…</p>}
+        {inbox.isError && <p role="alert">Advisory inbox unavailable.</p>}
+        {inbox.isSuccess && advisories.length === 0 && <p className="rw-muted">No matching advisories in the recent inbox.</p>}
+        {advisories.slice(0, 3).map((item) => (
+          <div key={item.id} className="rw-advisory">
+            <b className="rw-muted">{item.severity} · {istWhen(item.createdAt)}</b>
+            <p>{item.message}</p>
+          </div>
+        ))}
+        <a href={`/v2/alerts?recommendation=${String(row.id)}`}>View alerts and lifecycle history</a>
       </section>
       <div className="rw-detail-actions">
         {!full && <button className="rw-primary" type="button" onClick={open}>View Full Analysis <ArrowRight size={16} /></button>}
@@ -294,6 +311,8 @@ export function CanonicalRecommendationsPanel({ style }: { style: "SWING" | "INT
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [search, setSearch] = useState("");
   const [auto, setAuto] = useState(true);
+  const [sort, setSort] = useState("LATEST");
+  const market = useMarketOverview();
   const [returnView, setReturnView] = useState<Exclude<View, "analysis">>("radar");
   const lifecycle = view === "lifecycle" || (view === "analysis" && returnView === "lifecycle");
   const query = useQuery({
@@ -310,7 +329,10 @@ export function CanonicalRecommendationsPanel({ style }: { style: "SWING" | "INT
     (!lifecycle || state === "ALL" || row.state === state) &&
     row.symbol.toLowerCase().includes(search.trim().toLowerCase())
   );
-  const visible = view === "radar" ? filtered.slice(0, 5) : filtered;
+  const ordered = sort === "RANK" || (strategy !== "ALL" && sort === "LATEST")
+    ? [...filtered].sort((a, b) => b.signalSession.localeCompare(a.signalSession) || (a.rank ?? 999) - (b.rank ?? 999) || b.publishedAt.localeCompare(a.publishedAt))
+    : sort === "SYMBOL" ? [...filtered].sort((a, b) => a.symbol.localeCompare(b.symbol)) : filtered;
+  const visible = view === "radar" ? ordered.slice(0, 5) : ordered;
   const selected = visible.find((row) => row.id === selectedId) ?? visible[0];
   useInstrumentInterest(visible.map((row) => row.instrumentId));
   const label = style === "SWING" ? "Swing" : "Intraday";
@@ -337,6 +359,7 @@ export function CanonicalRecommendationsPanel({ style }: { style: "SWING" | "INT
         <div className="rw-kpi"><small>{lifecycle ? "Latest identities" : "Active setups returned"}</small><b>{query.isSuccess ? rows.length : "—"}{rows.length === 100 ? "+" : ""}</b></div>
         <div className="rw-kpi"><small>Strategies in view</small><b>{query.isSuccess ? strategies.length : "—"}</b></div>
         <div className="rw-kpi"><small>Probability</small><b>Uncalibrated</b></div>
+        <div className="rw-kpi"><small>Market regime · EOD</small><b>{market.data?.regime.label ?? "Unavailable"}</b><small>{market.data?.session ?? "No session"}</small></div>
       </div>
       {query.isPending && <p role="status">Loading published recommendations…</p>}
       {query.isError && <p role="alert">Recommendation service unavailable. Last successfully loaded records may be shown.</p>}
@@ -362,6 +385,11 @@ export function CanonicalRecommendationsPanel({ style }: { style: "SWING" | "INT
               {strategies.map((value) => <option key={value} value={value}>{value}</option>)}
             </select></label>
             <label>Stock <input value={search} placeholder="Search symbol" onChange={(event) => { setSearch(event.target.value); }} /></label>
+            <label>Sort <select value={sort} onChange={(event) => { setSort(event.target.value); }}>
+              <option value="LATEST">Latest</option>
+              <option value="RANK">Session / strategy rank</option>
+              <option value="SYMBOL">Stock symbol</option>
+            </select></label>
             <span className="rw-muted">Rank is per strategy, not across strategies.</span>
           </div>
           <div className="rw-workspace">
