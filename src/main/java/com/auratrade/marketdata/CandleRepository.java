@@ -148,8 +148,10 @@ public class CandleRepository {
                     .addValue("ingested", Timestamp.from(ingestedAt))
                     .addValue(
                         "confirmed",
-                        historicalResponse && interval == Interval.DAY
-                                && c.tradingDate().isBefore(ingestedAt.atZone(MarketZones.IST).toLocalDate())
+                        historicalResponse
+                                && interval == Interval.DAY
+                                && c.tradingDate()
+                                    .isBefore(ingestedAt.atZone(MarketZones.IST).toLocalDate())
                             ? Timestamp.from(ingestedAt)
                             : null,
                         java.sql.Types.TIMESTAMP_WITH_TIMEZONE))
