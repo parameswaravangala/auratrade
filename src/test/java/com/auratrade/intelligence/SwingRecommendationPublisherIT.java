@@ -172,6 +172,73 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
     assertThat(count("recommendation_revision")).isEqualTo(2);
   }
 
+  @Test
+  void marketEvidenceCanAdvanceOnlyItsOwnRevisionOnce() {
+    long run = run("1", "COMPLETED", "100", "PASSED");
+    long id = publisher.publish(run, instrument).recommendationId();
+    long evidence = marketEvidence(id);
+    var writer = marketWriter("2026-01-06T04:00:02Z");
+
+    assertThat(writer.append(id, evidence)).isTrue();
+    assertThat(writer.append(id, evidence)).isFalse();
+    assertThat(count("recommendation_revision")).isEqualTo(2);
+    assertThat(
+            jdbc.sql("select state from recommendation_revision order by revision")
+                .query(String.class)
+                .list())
+        .containsExactly("PUBLISHED", "TRIGGERED");
+  }
+
+  @Test
+  void marketEvidenceCannotTriggerAfterValidityDeadline() {
+    long run = run("1", "COMPLETED", "100", "PASSED");
+    long id = publisher.publish(run, instrument).recommendationId();
+    long evidence = marketEvidence(id);
+
+    assertThat(marketWriter("2026-01-06T10:00:00Z").append(id, evidence)).isFalse();
+    assertThat(count("recommendation_revision")).isEqualTo(1);
+  }
+
+  @Test
+  void lifecycleExpiryPreservesHistoryAndIsIdempotent() {
+    long run = run("1", "COMPLETED", "100", "PASSED");
+    publisher.publish(run, instrument);
+    var lifecycle =
+        new SwingRecommendationLifecycle(
+            jdbc,
+            new TransactionTemplate(transactions),
+            Clock.fixed(Instant.parse("2026-01-06T10:00:00Z"), ZoneOffset.UTC));
+
+    assertThat(lifecycle.reconcile(10).revised()).isEqualTo(1);
+    assertThat(lifecycle.reconcile(10).revised()).isZero();
+    assertThat(
+            jdbc.sql("select state from recommendation_revision order by revision")
+                .query(String.class)
+                .list())
+        .containsExactly("PUBLISHED", "EXPIRED");
+  }
+
+  private RecommendationMarketEvidenceWriter marketWriter(String now) {
+    return new RecommendationMarketEvidenceWriter(
+        jdbc, new TransactionTemplate(transactions), Clock.fixed(Instant.parse(now), ZoneOffset.UTC));
+  }
+
+  private long marketEvidence(long id) {
+    return jdbc.sql(
+            """
+            insert into recommendation_market_evidence
+              (recommendation_id,evaluated_revision,provider,source_event_key,observation_kind,
+               observed_at,received_at,assessed_at,price,source_verified,coverage_complete,decision,reason)
+            values (:id,1,'upstox','fixture-event','TRADE',
+              '2026-01-06 04:00:00+00','2026-01-06 04:00:01+00','2026-01-06 04:00:02+00',
+              100,true,true,'TRIGGERED','synthetic test observation')
+            returning id
+            """)
+        .param("id", id)
+        .query(Long.class)
+        .single();
+  }
+
   private long count(String table) {
     return jdbc.sql("select count(*) from " + table).query(Long.class).single();
   }
