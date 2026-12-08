@@ -564,6 +564,134 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
         .isEqualTo(1L);
   }
 
+  @Test
+  void negativeNewsAdvisoryIsDeduplicatedWithoutLifecycleChange() {
+    long owner = notificationUser("at18-news-owner", "OWNER", "ACTIVE");
+    jdbc.sql(
+            """
+            insert into strategy_version
+              (strategy_id,version,name,description,descriptor,parameters,registered_at)
+            values ('news-fixture','1.0.0','Fixture','Fixture','{"style":"INTRADAY"}','{}',now())
+            """)
+        .update();
+    long first = newsFixtureRun("a", "2026-01-06T04:00:00Z", "{}");
+    long id =
+        jdbc.sql(
+                """
+                insert into recommendation
+                  (strategy_id,strategy_version,instrument_id,style,signal_session,
+                   signal_type,setup_key,first_published_at)
+                values ('news-fixture','1.0.0',:instrument,'INTRADAY','2026-01-06',
+                  'VWAP_RECLAIM','VWAP_RECLAIM:2026-01-06','2026-01-06 04:01:01+00')
+                returning id
+                """)
+            .param("instrument", instrument)
+            .query(Long.class)
+            .single();
+    jdbc.sql(
+            """
+            insert into recommendation_revision
+              (recommendation_id,revision,run_id,instrument_id,state,session_date,
+               candle_time,observed_at,published_at,valid_until,change_reason,event_key,rank_in_run)
+            values (:id,1,:run,:instrument,'PUBLISHED','2026-01-06',
+              '2026-01-06 04:00:00+00','2026-01-06 04:01:00+00',
+              '2026-01-06 04:01:01+00','2026-01-06 04:16:00+00','NEW',repeat('c',64),1)
+            """)
+        .param("id", id)
+        .param("run", first)
+        .param("instrument", instrument)
+        .update();
+    String trace = "2f448860-cddb-4dcc-ae71-8a543c71a68f";
+    String evidence =
+        """
+        {"impactReviews":[{"recommendationId":%d,"revision":1,"direction":"NEGATIVE","traceId":"%s"}],
+         "candidateNews":{"reactions":[{"reaction":{"traceId":"%s","outcome":"MATERIAL_MOVE",
+           "abnormalMoveBps":-200,"marketReactionAt":"2026-01-06T04:02:00Z"}}]}}
+        """
+            .formatted(id, trace, trace);
+    newsFixtureRun("b", "2026-01-06T04:02:00Z", evidence);
+    newsFixtureRun("d", "2026-01-06T04:03:00Z", evidence);
+    var runtime =
+        new RecommendationNewsWarningRuntime(
+            jdbc,
+            new TransactionTemplate(transactions),
+            Clock.fixed(Instant.parse("2026-01-06T04:05:00Z"), ZoneOffset.UTC));
+    assertThat(runtime.reconcile()).isPositive();
+    assertThat(runtime.reconcile()).isZero();
+    assertThat(count("recommendation_revision")).isEqualTo(1);
+    assertThat(count("recommendation_outbox")).isEqualTo(1);
+    assertThat(
+            jdbc.sql(
+                    """
+                    select count(*) from user_notification
+                    where user_id=:owner and kind='RECOMMENDATION_NEWS_RISK'
+                      and recommendation_advisory_key=:key
+                    """)
+                .param("owner", owner)
+                .param("key", "news-risk:" + id + ":" + trace)
+                .query(Long.class)
+                .single())
+        .isEqualTo(1L);
+  }
+
+  private long newsFixtureRun(String key, String start, String evidence) {
+    long run =
+        jdbc.sql(
+                """
+                insert into strategy_run
+                  (strategy_id,strategy_version,session_date,status,provider,universe_scope,
+                   universe_count,universe_hash,data_as_of,regime_read_seq,canonical_inputs,
+                   input_hash,idempotency_key,evaluation_count,covered_count,passed_count,
+                   partial_count,failed_count,not_evaluated_count,skipped_count,error_count,
+                   coverage_pct,app_version,started_at,completed_at)
+                values ('news-fixture','1.0.0','2026-01-06','COMPLETED','UPSTOX_LIVE','NIFTY500',
+                  500,repeat('0',64),'2026-01-06',0,'{}',repeat('0',64),:key,500,500,1,
+                  0,499,0,0,0,100,'test',cast(:start as timestamptz),
+                  cast(:start as timestamptz)+interval '1 minute')
+                returning id
+                """)
+            .param("key", key.repeat(64))
+            .param("start", start)
+            .query(Long.class)
+            .single();
+    jdbc.sql(
+            """
+            insert into intraday_run_window
+              (run_id,window_start,window_end,membership_date,candle_source)
+            values (:run,cast(:start as timestamptz),cast(:start as timestamptz)+interval '1 minute',
+              '2026-01-06','UPSTOX_LIVE')
+            """)
+        .param("run", run)
+        .param("start", start)
+        .update();
+    jdbc.sql(
+            """
+            insert into strategy_evaluation
+              (run_id,instrument_id,symbol,evaluation_status,score,explanation,trade_plan)
+            values (:run,:instrument,'AT18FIXTURE','PASSED',80,'fixture',
+              '{"signalType":"VWAP_RECLAIM","validUntil":"2026-01-06T04:16:00Z",
+                "entry":100,"maxEntry":101,"stop":95,"target":110,"invalidation":96}')
+            """)
+        .param("run", run)
+        .param("instrument", instrument)
+        .update();
+    jdbc.sql(
+            """
+            insert into intraday_evaluation_evidence
+              (run_id,instrument_id,candle_time,observed_at,open,high,low,close,volume,
+               volume_complete,evidence)
+            values (:run,:instrument,cast(:start as timestamptz),
+              cast(:start as timestamptz)+interval '1 minute',100,101,99,100,1000,true,
+              cast(:evidence as jsonb))
+            """)
+        .param("run", run)
+        .param("instrument", instrument)
+        .param("start", start)
+        .param("evidence", evidence)
+        .update();
+    return run;
+  }
+
   private SwingResearchRuntime swingRuntime() {
     return new SwingResearchRuntime(
         jdbc,
