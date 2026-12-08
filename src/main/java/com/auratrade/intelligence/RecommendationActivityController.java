@@ -7,6 +7,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -31,6 +32,18 @@ final class RecommendationActivityController {
       String state,
       String reason,
       Instant publishedAt) {}
+
+  @GetMapping("/current")
+  List<CurrentRecommendationReader.Overview> current(
+      @RequestParam String style,
+      @RequestParam(defaultValue = "PUBLISHED") String state,
+      @RequestParam(defaultValue = "100") int limit) {
+    try {
+      return new CurrentRecommendationReader(jdbc).recent(style, state, limit);
+    } catch (IllegalArgumentException invalid) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, invalid.getMessage());
+    }
+  }
 
   @GetMapping("/activity")
   List<Activity> activity() {
