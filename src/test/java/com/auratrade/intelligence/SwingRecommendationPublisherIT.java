@@ -692,6 +692,74 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
     return run;
   }
 
+  @Test
+  void regimeCorrectionWarnsOnceAndDoesNotChangeTradePlan() {
+    long owner = notificationUser("at18-regime-owner", "OWNER", "ACTIVE");
+    long index =
+        jdbc.sql(
+                """
+                insert into instrument(exchange,trading_symbol,series,segment,instrument_type,
+                  tick_size,lot_size,first_seen_on,last_seen_on)
+                values ('NSE','NIFTY','INDEX','INDEX','INDEX',0.05,1,'2026-01-05','2026-01-05')
+                on conflict (exchange,segment,trading_symbol) where isin is null
+                do update set last_seen_on=excluded.last_seen_on returning id
+                """)
+            .query(Long.class)
+            .single();
+    long baseline = regimeFixture(index, "BULLISH", "2026-01-05T12:00:00Z");
+    long run =
+        runWithPlan(
+            "1", "COMPLETED", "PASSED", json.writeValueAsString(plan("100")), baseline);
+    long id = publisher.publish(run, instrument).recommendationId();
+    var runtime =
+        new RecommendationRegimeWarningRuntime(
+            jdbc,
+            new TransactionTemplate(transactions),
+            new TradingCalendar(Set.of(), Set.of(), Set.of(2026)),
+            Clock.fixed(Instant.parse("2026-01-06T04:05:00Z"), ZoneOffset.UTC));
+
+    assertThat(runtime.reconcile()).isZero();
+    regimeFixture(index, "BULLISH", "2026-01-06T03:00:00Z");
+    assertThat(runtime.reconcile()).isZero();
+    long current = regimeFixture(index, "BEARISH", "2026-01-06T04:00:00Z");
+    regimeFixture(index, "SIDEWAYS", "2026-01-06T04:06:00Z");
+    assertThat(runtime.reconcile()).isPositive();
+    assertThat(runtime.reconcile()).isZero();
+    assertThat(count("recommendation_revision")).isEqualTo(1);
+    assertThat(count("recommendation_outbox")).isEqualTo(1);
+    assertThat(
+            jdbc.sql(
+                    """
+                    select recommendation_advisory_evidence->>'currentState'
+                    from user_notification where user_id=:owner
+                      and kind='RECOMMENDATION_REGIME_CHANGED'
+                      and recommendation_advisory_key=:key
+                    """)
+                .param("owner", owner)
+                .param("key", "regime-change:" + id + ":" + baseline + ":" + current)
+                .query(String.class)
+                .single())
+        .isEqualTo("BEARISH");
+  }
+
+  private long regimeFixture(long index, String state, String computed) {
+    return jdbc.sql(
+            """
+            insert into regime_snapshot(methodology_id,methodology_version,granularity,
+              index_instrument_id,candle_source,adjustment,session_date,state,complete,
+              calibration,features,bars_used,data_as_of,read_seq,input_hash,hash_schema,computed_at)
+            values ('nifty-trend','1.0.0','EOD',:index,'UPSTOX','ADJUSTED','2026-01-05',
+              :state,true,'UNCALIBRATED','{}',50,'2026-01-05',nextval('regime_read_seq'),
+              repeat('0',64),'regime-input-v2',cast(:computed as timestamptz))
+            returning id
+            """)
+        .param("index", index)
+        .param("state", state)
+        .param("computed", computed)
+        .query(Long.class)
+        .single();
+  }
+
   private SwingResearchRuntime swingRuntime() {
     return new SwingResearchRuntime(
         jdbc,
@@ -791,16 +859,21 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
   }
 
   private long runWithPlan(String key, String status, String evaluation, String plan) {
+    return runWithPlan(key, status, evaluation, plan, null);
+  }
+
+  private long runWithPlan(
+      String key, String status, String evaluation, String plan, Long regimeId) {
     long id =
         jdbc.sql(
                 """
                 insert into strategy_run(strategy_id,strategy_version,session_date,status,provider,
                   universe_scope,universe_count,universe_hash,data_as_of,regime_read_seq,
-                  canonical_inputs,input_hash,idempotency_key,evaluation_count,covered_count,
+                  regime_snapshot_ids,canonical_inputs,input_hash,idempotency_key,evaluation_count,covered_count,
                   passed_count,partial_count,failed_count,not_evaluated_count,skipped_count,error_count,
                   coverage_pct,failure_code,app_version,started_at,completed_at)
                 values ('at18-test','1.0.0','2026-01-05',:status,'upstox','ALL_EQ',1,repeat('0',64),
-                  '2026-01-05',0,'{}',repeat('0',64),:key,1,1,
+                  '2026-01-05',0,cast(:regimeIds as jsonb),'{}',repeat('0',64),:key,1,1,
                   case when :evaluation='PASSED' then 1 else 0 end,0,
                   case when :evaluation='FAILED' then 1 else 0 end,0,0,0,100,
                   case when :status='FAILED_CLOSED' then 'FIXTURE' else null end,'test',
@@ -809,6 +882,7 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
                 """)
             .param("status", status)
             .param("key", key.repeat(64))
+            .param("regimeIds", regimeId == null ? "[]" : "[" + regimeId + "]")
             .param("evaluation", evaluation)
             .query(Long.class)
             .single();
