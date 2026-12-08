@@ -23,6 +23,15 @@ final class RealtimeBroadcastRuntime {
 
   private final RealtimeDeliveryPool delivery = new RealtimeDeliveryPool();
   private final RealtimePriceBroadcaster broadcaster;
+  private final RealtimeConnectionRegistry connections;
+
+  RealtimeDeliveryPool.Metrics metrics() {
+    return delivery.metrics();
+  }
+
+  int connectionCount() {
+    return connections.size();
+  }
   private final ScheduledExecutorService executor =
       Executors.newSingleThreadScheduledExecutor(
           Thread.ofPlatform().daemon().name("realtime-prices").factory());
@@ -32,6 +41,7 @@ final class RealtimeBroadcastRuntime {
       LiveQuoteCache cache,
       Clock clock,
       AppUserRepository users) {
+    this.connections = connections;
     broadcaster = new RealtimePriceBroadcaster(connections, cache, clock, users, delivery);
   }
 
