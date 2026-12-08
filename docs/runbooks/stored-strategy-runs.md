@@ -19,7 +19,7 @@ The shared `JobRunner` owns the lease and closes abandoned job records. Each str
 locks and validates that lease row until its complete run and evaluation batch commits. A failed
 strategy transaction rolls back only that strategy. Previously committed peer strategies are
 retained. The job records a `PARTIAL` result, and a later evening trigger retries only while a
-currently registered strategy has no stored terminal run for that session. Exact-key terminal runs
+currently registered strategy has no latest COMPLETED run for that session. Exact-key terminal runs
 are reused. After a missed evening window, inspect the job history and perform a controlled manual
 re-run using the existing job controls; input corrections create a new run that links to its prior
 run.
@@ -94,3 +94,27 @@ partitioning, and archival need separate measurements and owner approval.
 select pg_size_pretty(pg_total_relation_size('strategy_run')) as run_storage,
        pg_size_pretty(pg_total_relation_size('strategy_evaluation')) as evaluation_storage;
 ```
+
+## AT-20 evidence capture (read-only)
+
+From the repository root in PowerShell, with the existing local database running, choose an
+explicit representative session range (up to 32 calendar days). This example is a sample range,
+not a claim that data is present for those dates. Do not start jobs merely to populate the report.
+
+```powershell
+git rev-parse HEAD
+git status --short
+Get-Content scripts/research/strategy-run-evidence.sql -Raw | docker compose exec -T db psql -X -U aura -d auratrade -v from=2026-12-01 -v through=2026-12-07 | Tee-Object -FilePath strategy-run-evidence.txt
+```
+
+Keep the output local until reviewed for source-data licensing and sensitive metadata. Record the
+actual running application build identity separately from the checkout SHA, environment, effective
+provider and universe settings (no secrets), and whether the database is representative. A zero-row
+report is NOT TESTED, not a successful measurement. The SQL uses a bounded read-only snapshot;
+no jobs or orders are triggered. Recorded coverage uses the mapped run universe, not an independent
+expected-constituent count. Stored hashes and MD5 identifiers are diagnostic identity evidence,
+not proof of reconstructible source data or executable version provenance. The missing-window
+query checks observed EOD window ends only; it cannot prove exchange-calendar coverage or that every
+registered strategy was evaluated. Compare before/after storage and job attempts from controlled
+representative runs to establish growth and recovery; do not infer those from a single snapshot.
+Report discrepancies and attach reviewed evidence to AT-20. Keep the 90% existing gate unchanged.
