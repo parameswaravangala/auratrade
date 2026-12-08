@@ -50,6 +50,48 @@ CREATE TABLE recommendation_revision (
   CHECK (state NOT IN ('PUBLISHED', 'CANDIDATE', 'CONFIRMED') OR observed_at < valid_until)
 );
 
+-- A pinned observation is evidence, not an execution or an independently verified feed.
+-- The future feed adapter must establish its provenance and coverage before insertion.
+CREATE TABLE recommendation_market_evidence (
+  id BIGSERIAL PRIMARY KEY,
+  recommendation_id BIGINT NOT NULL,
+  evaluated_revision INT NOT NULL,
+  provider TEXT NOT NULL CHECK (length(btrim(provider)) > 0),
+  source_event_key TEXT NOT NULL CHECK (length(btrim(source_event_key)) > 0),
+  observation_kind TEXT NOT NULL CHECK (observation_kind IN
+    ('TRADE', 'SESSION_OPEN', 'DAILY_CLOSE', 'FEED_GAP')),
+  observed_at TIMESTAMPTZ NOT NULL,
+  received_at TIMESTAMPTZ NOT NULL,
+  assessed_at TIMESTAMPTZ NOT NULL,
+  price NUMERIC CHECK (price > 0),
+  source_verified BOOLEAN NOT NULL,
+  coverage_complete BOOLEAN NOT NULL,
+  decision TEXT NOT NULL CHECK (decision IN
+    ('TRIGGERED', 'INVALIDATED', 'STALE', 'NO_CHANGE', 'ABOVE_ENTRY_CAP', 'UNASSESSABLE')),
+  reason TEXT NOT NULL CHECK (length(btrim(reason)) > 0),
+  FOREIGN KEY (recommendation_id, evaluated_revision)
+    REFERENCES recommendation_revision(recommendation_id, revision) ON DELETE RESTRICT,
+  UNIQUE (recommendation_id, evaluated_revision, provider, source_event_key),
+  UNIQUE (recommendation_id, id),
+  CHECK (observed_at <= received_at AND received_at <= assessed_at),
+  CHECK ((observation_kind = 'FEED_GAP') = (price IS NULL)),
+  CHECK (decision NOT IN ('TRIGGERED', 'INVALIDATED')
+    OR (source_verified AND coverage_complete AND price IS NOT NULL)),
+  CHECK (decision <> 'TRIGGERED' OR observation_kind IN ('TRADE', 'SESSION_OPEN')),
+  CHECK (decision <> 'INVALIDATED' OR observation_kind = 'DAILY_CLOSE')
+);
+ALTER TABLE recommendation_revision ADD COLUMN market_evidence_id BIGINT;
+ALTER TABLE recommendation_revision ADD CONSTRAINT recommendation_revision_market_evidence_fk
+  FOREIGN KEY (recommendation_id, market_evidence_id)
+  REFERENCES recommendation_market_evidence(recommendation_id, id) ON DELETE RESTRICT;
+CREATE UNIQUE INDEX recommendation_revision_market_evidence_once
+  ON recommendation_revision(market_evidence_id) WHERE market_evidence_id IS NOT NULL;
+
+CREATE TRIGGER recommendation_market_evidence_no_change BEFORE UPDATE OR DELETE
+  ON recommendation_market_evidence FOR EACH ROW EXECUTE FUNCTION strategy_run_append_only();
+CREATE TRIGGER recommendation_market_evidence_no_truncate BEFORE TRUNCATE
+  ON recommendation_market_evidence FOR EACH STATEMENT EXECUTE FUNCTION strategy_run_append_only();
+
 -- Serialise revision writers on the stable identity. The header never changes;
 -- current state is derived from the latest immutable revision.
 CREATE FUNCTION recommendation_revision_guard() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -58,6 +100,7 @@ DECLARE
   prev recommendation_revision%ROWTYPE;
   source_run strategy_run%ROWTYPE;
   evaluation strategy_evaluation%ROWTYPE;
+  evidence recommendation_market_evidence%ROWTYPE;
 BEGIN
   SELECT * INTO STRICT rec FROM recommendation WHERE id = NEW.recommendation_id FOR UPDATE;
   SELECT * INTO STRICT source_run FROM strategy_run WHERE id = NEW.run_id;
@@ -105,6 +148,20 @@ BEGIN
   IF NEW.state = 'WITHDRAWN' AND (source_run.status <> 'COMPLETED'
       OR evaluation.evaluation_status <> 'FAILED' OR NEW.run_id <= prev.run_id) THEN
     RAISE EXCEPTION 'withdrawal requires newer completed rejecting evaluation';
+  END IF;
+  IF NEW.state IN ('TRIGGERED', 'INVALIDATED', 'STALE') THEN
+    SELECT * INTO STRICT evidence FROM recommendation_market_evidence
+      WHERE recommendation_id = rec.id AND id = NEW.market_evidence_id;
+    IF evidence.evaluated_revision <> prev.revision OR evidence.decision <> NEW.state
+       OR evidence.assessed_at > NEW.published_at OR evidence.observed_at > NEW.observed_at
+       OR evidence.observed_at < prev.published_at
+       OR NEW.run_id <> prev.run_id OR NEW.valid_until <> prev.valid_until
+       OR (NEW.state IN ('TRIGGERED', 'INVALIDATED')
+           AND evidence.observed_at >= prev.valid_until) THEN
+      RAISE EXCEPTION 'market lifecycle evidence mismatch';
+    END IF;
+  ELSIF NEW.market_evidence_id IS NOT NULL THEN
+    RAISE EXCEPTION 'unexpected market lifecycle evidence';
   END IF;
   RETURN NEW;
 END;
