@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.auratrade.PostgresIntegrationTest;
 import com.auratrade.news.FeedMonitoring;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -16,6 +17,7 @@ class DatabaseDiagnosticsServiceIT extends PostgresIntegrationTest {
 
   @Autowired DatabaseDiagnosticsService diagnostics;
   @Autowired FeedMonitoring feeds;
+  @Autowired Flyway flyway;
 
   @Test
   void feedInventoryIncludesKnownSourcesWithoutRecordedActivity() {
@@ -42,7 +44,9 @@ class DatabaseDiagnosticsServiceIT extends PostgresIntegrationTest {
     assertThat(report.database().database()).isEqualTo("test");
     assertThat(report.database().user()).isEqualTo("test");
     assertThat(report.migrations().appliedMigrations()).isGreaterThanOrEqualTo(19);
-    assertThat(report.migrations().latestVersion()).isEqualTo("47");
+    assertThat(report.migrations().latestVersion())
+        .isEqualTo(flyway.info().current().getVersion().getVersion());
+    assertThat(flyway.info().pending()).isEmpty();
     assertThat(report.candleCoverage()).isNotNull();
     assertThat(report.indexCoverage()).isNotNull();
     assertThat(report.tableCounts())
