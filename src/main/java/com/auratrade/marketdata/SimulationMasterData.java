@@ -4,6 +4,7 @@ import com.auratrade.context.JdbcNewsEventContextProvider;
 import com.auratrade.context.JdbcPointInTimeContextRepository;
 import com.auratrade.context.PointInTimeContextProvider;
 import com.auratrade.platform.time.MarketZones;
+import com.auratrade.regime.RegimeSnapshotRepository;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -216,6 +217,13 @@ public final class SimulationMasterData {
                 rs.getString(4),
                 rs.getBoolean(5)))
         .optional();
+  }
+
+  public RegimeSnapshotRepository.Snapshot regimeEvidence(long id) {
+    return new RegimeSnapshotRepository(master).revisions(id).stream()
+        .filter(s -> s.id() == id)
+        .findFirst()
+        .orElseThrow(() -> new IllegalArgumentException("Master regime evidence unavailable"));
   }
 
   public List<PriceAdjustments.Factor> adjustmentFactors(long instrumentId, Instant asOf) {

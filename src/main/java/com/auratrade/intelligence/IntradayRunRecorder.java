@@ -83,7 +83,8 @@ class IntradayRunRecorder {
     for (var member : window.members()) {
       if (member.instrumentId() == null) continue;
       for (var outcome :
-          IntradayWindowEvaluator.evaluate(member.instrumentId(), window.start(), member.history())) {
+          IntradayWindowEvaluator.evaluate(
+              member.instrumentId(), window.start(), member.history())) {
         evaluated.add(new Evaluated(member, outcome));
       }
     }

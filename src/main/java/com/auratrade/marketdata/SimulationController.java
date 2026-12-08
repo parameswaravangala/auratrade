@@ -113,6 +113,20 @@ class SimulationController {
     }
   }
 
+  record FullMarketRequest(java.time.LocalDate date, int speed) {}
+
+  @PostMapping("/full-market")
+  SimulationRuntime.Status fullMarket(@RequestBody FullMarketRequest request) {
+    authorize();
+    try {
+      return runtime.startFullMarket(request.date(), request.speed());
+    } catch (IllegalArgumentException failure) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, failure.getMessage());
+    } catch (IllegalStateException failure) {
+      throw new ResponseStatusException(HttpStatus.CONFLICT, failure.getMessage());
+    }
+  }
+
   @PostMapping("/pause")
   SimulationRuntime.Status pause() {
     authorize();

@@ -1,5 +1,6 @@
 package com.auratrade.marketdata;
 
+import com.auratrade.intelligence.FullMarketReplay;
 import com.auratrade.platform.time.MarketZones;
 import com.auratrade.platform.time.ReplayMarketClock;
 import jakarta.annotation.PreDestroy;
@@ -45,13 +46,20 @@ public final class SimulationRuntime {
       String replaySource,
       LocalDate replayDate,
       int replayTotal,
-      Instant marketTime) {}
+      Instant marketTime,
+      boolean fullMarket,
+      long canonicalPublished,
+      long canonicalExpired) {}
 
   public record PlanAlert(long id, long opportunityId, String eventType, Instant marketAt) {}
 
   private static final long MAX_OBSERVATIONS = 3600;
   private final Clock clock;
   private final ReplayMarketClock marketClock;
+  private final FullMarketReplay fullMarketReplay;
+  private FullMarketReplay.Session fullSession;
+  private long canonicalPublished;
+  private long canonicalExpired;
   private final JdbcClient jdbc;
   private final SimulationMasterData master;
   private final TradingCalendar calendar;
@@ -135,9 +143,11 @@ public final class SimulationRuntime {
       TradingCalendar calendar,
       SimulationIdentityStore identities,
       ApplicationEventPublisher events,
-      ReplayMarketClock marketClock) {
+      ReplayMarketClock marketClock,
+      FullMarketReplay fullMarketReplay) {
     this.clock = clock;
     this.marketClock = marketClock;
+    this.fullMarketReplay = fullMarketReplay;
     this.jdbc = jdbc;
     this.opportunities = opportunities;
     this.lifecycle = lifecycle;
@@ -187,6 +197,9 @@ public final class SimulationRuntime {
             .param("date", date)
             .query(Long.class)
             .single();
+    fullSession = null;
+    canonicalPublished = 0;
+    canonicalExpired = 0;
     syntheticInstrumentId = syntheticId;
     source = new SimulationTickSource(syntheticId, baseline, start, nextScenario);
     replay = List.of();
@@ -255,6 +268,43 @@ public final class SimulationRuntime {
     return status();
   }
 
+  public synchronized Status startFullMarket(LocalDate date, int nextSpeed) {
+    if (state == State.RUNNING || state == State.PAUSED) {
+      throw new IllegalStateException("Stop the current playback first");
+    }
+    if (date == null
+        || !date.isBefore(LocalDate.now(clock.withZone(MarketZones.IST)))
+        || !calendar.covers(date.getYear())
+        || !calendar.isTradingDay(date)
+        || calendar.isSpecialSession(date)
+        || !java.util.Set.of(1, 5, 10, 50, 100).contains(nextSpeed)) {
+      throw new IllegalArgumentException("Historical regular session and supported speed required");
+    }
+    fullSession = fullMarketReplay.prepare(date);
+    syntheticInstrumentId = null;
+    replay = List.of();
+    replaySource = "UPSTOX";
+    replayDate = date;
+    replayIndex = 0;
+    canonicalPublished = 0;
+    canonicalExpired = 0;
+    publishedOpportunities = 0;
+    activeBreakoutId = null;
+    error = null;
+    scenario = null;
+    source = null;
+    speed = nextSpeed;
+    observations = 0;
+    completedCandles = 0;
+    latest = null;
+    latestCompleted = null;
+    signals.clear();
+    researchPlans.clear();
+    marketClock.begin(date.atTime(9, 15).atZone(MarketZones.IST).toInstant());
+    state = State.RUNNING;
+    return status();
+  }
+
   static void validateReplay(List<Candle> stored, Instant open) {
     if (stored.size() != 375) {
       throw new IllegalArgumentException("Replay requires all 375 regular-session minute candles");
@@ -304,8 +354,11 @@ public final class SimulationRuntime {
         error,
         replaySource,
         replayDate,
-        replay.size(),
-        marketClock.currentOrNull());
+        fullSession == null ? replay.size() : FullMarketReplay.MINUTES,
+        marketClock.currentOrNull(),
+        fullSession != null,
+        canonicalPublished,
+        canonicalExpired);
   }
 
   private void persistPlan(long opportunityId, IntradayResearchPlan plan) {
@@ -402,6 +455,10 @@ public final class SimulationRuntime {
 
   synchronized void advance() {
     if (state != State.RUNNING) return;
+    if (fullSession != null) {
+      advanceFullMarket();
+      return;
+    }
     if (replaySource != null) {
       advanceReplay();
       return;
@@ -426,6 +483,18 @@ public final class SimulationRuntime {
       state = State.COMPLETED;
       source = null;
     }
+  }
+
+  private void advanceFullMarket() {
+    for (int i = 0; i < speed && replayIndex < FullMarketReplay.MINUTES; i++) {
+      var result = fullMarketReplay.evaluate(fullSession, replayIndex);
+      replayIndex++;
+      observations++;
+      completedCandles += 500;
+      canonicalPublished += result.published();
+      canonicalExpired += result.expired();
+    }
+    if (replayIndex == FullMarketReplay.MINUTES) state = State.COMPLETED;
   }
 
   private void advanceReplay() {

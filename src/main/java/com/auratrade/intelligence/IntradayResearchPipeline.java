@@ -30,8 +30,7 @@ final class IntradayResearchPipeline {
   private List<Result> publishCompleted(List<IntradayRunRecorder.Recorded> runs) {
     List<Result> result = new ArrayList<>();
     for (var run : runs) {
-      int published =
-          "COMPLETED".equals(run.status()) ? publisher.publish(run.runId()).size() : 0;
+      int published = "COMPLETED".equals(run.status()) ? publisher.publish(run.runId()).size() : 0;
       result.add(new Result(run.runId(), run.strategy(), run.status(), published));
     }
     return List.copyOf(result);
