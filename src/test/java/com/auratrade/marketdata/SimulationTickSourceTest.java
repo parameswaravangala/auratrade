@@ -9,7 +9,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class SimulationTickSourceTest {
-  private static final Instant START = Instant.parse("2026-12-08T04:00:00Z");
+  private static final Instant START = Instant.parse("2026-12-08T03:45:00Z");
 
   @Test
   void breakoutProducesOrderedObservations() {
