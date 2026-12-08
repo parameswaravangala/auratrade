@@ -118,7 +118,7 @@ final class SwingDailyCloseLifecycle {
                   and e.instrument_id=p.instrument_id
                 join instrument i on i.id=h.instrument_id
                 join candle b on b.instrument_id=h.instrument_id and b.bar_interval='DAY'
-                  and b.source=s.provider and b.ts=:dayStart
+                  and b.source=upper(s.provider) and b.ts=:dayStart
                 where h.id=:id and h.style='SWING' and p.state='PUBLISHED'
                   and p.published_at<=:open and p.valid_until>:now
                   and i.exchange='NSE' and i.segment='EQ'
@@ -181,7 +181,7 @@ final class SwingDailyCloseLifecycle {
                   and e.instrument_id=p.instrument_id
                 join instrument i on i.id=h.instrument_id
                 join candle b on b.instrument_id=h.instrument_id and b.bar_interval='DAY'
-                  and b.source=s.provider and b.ts=:dayStart
+                  and b.source=upper(s.provider) and b.ts=:dayStart
                 where h.id=:id and h.style='SWING' and p.state='PUBLISHED'
                   and h.signal_session<:session and p.session_date<:session
                   and p.published_at<=:close and p.valid_until>:now
