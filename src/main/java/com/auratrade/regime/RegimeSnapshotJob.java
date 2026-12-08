@@ -88,8 +88,10 @@ public class RegimeSnapshotJob implements ScheduledJob {
       // Revisit only the latest EOD session; the service deduplicates unchanged input hashes.
       if (lastCompleted.filter(eod.get()::equals).isPresent()
           && service.listMethodologies().stream()
-              .anyMatch(method -> needsInputRecovery(
-                  service.current(method.id(), method.version(), eod.get(), service.canonicalSource())))) {
+              .anyMatch(method ->
+                  needsInputRecovery(
+                      service.current(
+                          method.id(), method.version(), eod.get(), service.canonicalSource())))) {
         return Optional.of(new JobWindow(eod.get(), eod.get()));
       }
       return Optional.empty();
