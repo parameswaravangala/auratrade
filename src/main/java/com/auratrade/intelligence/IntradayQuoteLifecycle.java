@@ -48,8 +48,8 @@ class IntradayQuoteLifecycle {
                 order by h.id limit 100
                 """)
             .param("now", Timestamp.from(now))
-            .query((rs, n) ->
-                new Active(rs.getLong(1), rs.getLong(2), rs.getTimestamp(3).toInstant()))
+            .query(
+                (rs, n) -> new Active(rs.getLong(1), rs.getLong(2), rs.getTimestamp(3).toInstant()))
             .list();
     int revised = 0;
     var missing = gaps.snapshot();
@@ -60,8 +60,9 @@ class IntradayQuoteLifecycle {
           now.isAfter(item.publishedAt().plusSeconds(30))
               && (gap || tick == null || tick.eventTime().isBefore(now.minusSeconds(30)));
       if (stale) {
-        if (Boolean.TRUE.equals(transactions.execute(tx ->
-            append(item.id(), now, now, now, null, null, true)))) revised++;
+        if (Boolean.TRUE.equals(
+            transactions.execute(tx -> append(item.id(), now, now, now, null, null, true))))
+          revised++;
       } else if (!gap
           && tick != null
           && !tick.eventTime().isBefore(item.publishedAt())
@@ -69,15 +70,16 @@ class IntradayQuoteLifecycle {
           && !tick.eventTime().isAfter(tick.receivedAt())
           && !tick.receivedAt().isAfter(now)
           && tick.providerKey().startsWith("NSE_EQ|")) {
-        if (Boolean.TRUE.equals(transactions.execute(tx ->
-            append(
-                item.id(),
-                now,
-                tick.eventTime(),
-                tick.receivedAt(),
-                java.math.BigDecimal.valueOf(tick.lastPrice()),
-                tick.providerKey(),
-                false)))) revised++;
+        if (Boolean.TRUE.equals(
+            transactions.execute(tx ->
+                append(
+                    item.id(),
+                    now,
+                    tick.eventTime(),
+                    tick.receivedAt(),
+                    java.math.BigDecimal.valueOf(tick.lastPrice()),
+                    tick.providerKey(),
+                    false)))) revised++;
       }
     }
     return revised;
