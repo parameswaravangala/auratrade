@@ -69,9 +69,7 @@ public class HistoricalEquitySeries {
   }
 
   static List<Candle> adjust(
-      List<Candle> raw,
-      List<SimulationMasterData.AdjustmentObservation> evidence,
-      Instant asOf) {
+      List<Candle> raw, List<SimulationMasterData.AdjustmentObservation> evidence, Instant asOf) {
     LocalDate date = asOf.atZone(MarketZones.IST).toLocalDate();
     var factors =
         evidence.stream()
