@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -20,6 +21,7 @@ final class RealtimePriceBroadcaster {
   private final AppUserRepository users;
   private final RealtimeDeliveryPool delivery;
   private final Map<UUID, Map<Long, RealtimeQuoteSnapshot.Price>> previous = new HashMap<>();
+  private final Map<UUID, Long> recommendationVersions = new ConcurrentHashMap<>();
 
   RealtimePriceBroadcaster(
       RealtimeConnectionRegistry connections,
@@ -34,6 +36,10 @@ final class RealtimePriceBroadcaster {
   }
 
   synchronized void broadcast() {
+    broadcast(-1L);
+  }
+
+  synchronized void broadcast(long recommendationVersion) {
     var targets = connections.targets();
     Set<Long> union = new HashSet<>();
     Set<UUID> active = new HashSet<>();
@@ -42,6 +48,7 @@ final class RealtimePriceBroadcaster {
       active.add(target.id());
     }
     previous.keySet().retainAll(active);
+    recommendationVersions.keySet().retainAll(active);
     Map<Long, RealtimeQuoteSnapshot.Price> current =
         quotes.read(union).stream()
             .collect(
@@ -62,6 +69,14 @@ final class RealtimePriceBroadcaster {
           delivery.submit(
               target.id(),
               () -> {
+                if (recommendationVersion >= 0
+                    && recommendationVersions.getOrDefault(target.id(), -1L)
+                        != recommendationVersion
+                    && connections.send(
+                        target, users,
+                        SseEmitter.event().name("recommendations.changed").data("{}"))) {
+                  recommendationVersions.put(target.id(), recommendationVersion);
+                }
                 if (lost) {
                   connections.send(
                       target, users, SseEmitter.event().name("snapshot.required").data("{}"));
