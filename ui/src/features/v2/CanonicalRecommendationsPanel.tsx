@@ -137,11 +137,63 @@ function Evidence({ row }: { row: Recommendation }) {
         { signal },
       ),
   });
+  const original = useQuery({
+    queryKey: ["recommendation-history", row.id, 1, "workspace-trace"],
+    queryFn: ({ signal }) =>
+      getJson(`/api/v1/recommendations/${String(row.id)}/revisions/1/trace`, traceSchema, { signal }),
+    enabled: row.planRevision > 1,
+  });
+  const initialEvaluation = z
+    .object({ trade_plan: planSchema })
+    .safeParse(parse(original.data?.evaluationJson ?? null));
+  const current = tradePlan(row);
+  const initial = initialEvaluation.success ? initialEvaluation.data.trade_plan : undefined;
+  const entry = initial && (typeof initial.entry === "number" ? initial.entry : initial.entry.trigger);
+  const cap = initial && (typeof initial.entry === "number" ? initial.maxEntry : initial.entry.maxPrice);
   const evaluation = z
     .object({ explanation: z.string().optional() })
     .safeParse(parse(trace.data?.evaluationJson ?? null));
   return (
     <div className="rw-evidence">
+      {row.planRevision > 1 && (
+        <section className="rw-card rw-comparison">
+          <h3>Original vs latest published trade plan</h3>
+          {original.isPending && <p>Loading original plan…</p>}
+          {original.isError && <p role="alert">Original plan unavailable.</p>}
+          {initial && (
+            <div className="rw-table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Level</th>
+                    <th>Revision 1</th>
+                    <th>Revision {row.planRevision}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>Entry reference</td>
+                    <td>{money(entry)}</td>
+                    <td>{money(current.entry)}</td>
+                  </tr>
+                  <tr>
+                    <td>Maximum entry</td>
+                    <td>{money(cap)}</td>
+                    <td>{money(current.cap)}</td>
+                  </tr>
+                  <tr>
+                    <td>Stop-loss</td>
+                    <td>{money(initial.stop)}</td>
+                    <td>{money(current.stop)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          )}
+          {original.isSuccess && !initial && <p>Original plan evidence could not be decoded.</p>}
+          <small>Recorded prices only. A revision is not an execution or fill.</small>
+        </section>
+      )}
       <section className="rw-card">
         <h3>Rationale & decision evidence</h3>
         {trace.isPending && <p>Loading evidence…</p>}
