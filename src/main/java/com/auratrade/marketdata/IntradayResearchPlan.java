@@ -44,8 +44,12 @@ public record IntradayResearchPlan(
 
     Instant observed = signal.candleTime().plusSeconds(60);
     Instant close =
-        observed.atZone(MarketZones.IST).toLocalDate().atTime(LocalTime.of(15, 15))
-            .atZone(MarketZones.IST).toInstant();
+        observed
+            .atZone(MarketZones.IST)
+            .toLocalDate()
+            .atTime(LocalTime.of(15, 15))
+            .atZone(MarketZones.IST)
+            .toInstant();
     Instant validUntil = observed.plusSeconds(15 * 60);
     if (validUntil.isAfter(close)) validUntil = close;
     if (!observed.isBefore(validUntil)) return Optional.empty();

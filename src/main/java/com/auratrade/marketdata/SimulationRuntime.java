@@ -70,31 +70,30 @@ public final class SimulationRuntime {
         if (signal.type() == IntradaySignal.Type.FAILED_BREAKOUT) {
           if (activeBreakoutId != null) {
             var current = opportunities.findById(activeBreakoutId).orElseThrow();
-            if (java.util.Set.of("DISCOVERED", "QUALIFIED", "CONFIRMED").contains(current.state())) {
+            if (java.util.Set.of("DISCOVERED", "QUALIFIED", "CONFIRMED")
+                .contains(current.state())) {
               lifecycle.transition(
-                  current.id(), current.state(), "INVALIDATED", "simulation",
-                  signal.rationale());
+                  current.id(), current.state(), "INVALIDATED", "simulation", signal.rationale());
             }
             activeBreakoutId = null;
           }
         } else {
           if (opportunities.save(
-              signal, signal.candleTime().atZone(MarketZones.IST).toLocalDate(),
-              clock.instant())) {
+              signal, signal.candleTime().atZone(MarketZones.IST).toLocalDate(), clock.instant())) {
             publishedOpportunities++;
           }
           long opportunityId =
-                jdbc.sql(
-                        """
-                        select id from intraday_opportunity
-                        where instrument_id = :instrument and signal_type = :type
-                          and candle_time = :time
-                        """)
-                    .param("instrument", signal.instrumentId())
-                    .param("type", signal.type().name())
-                    .param("time", java.sql.Timestamp.from(signal.candleTime()))
-                    .query(Long.class)
-                    .single();
+              jdbc.sql(
+                      """
+                      select id from intraday_opportunity
+                      where instrument_id = :instrument and signal_type = :type
+                        and candle_time = :time
+                      """)
+                  .param("instrument", signal.instrumentId())
+                  .param("type", signal.type().name())
+                  .param("time", java.sql.Timestamp.from(signal.candleTime()))
+                  .query(Long.class)
+                  .single();
           if (signal.type() == IntradaySignal.Type.OPENING_RANGE_BREAKOUT) {
             activeBreakoutId = opportunityId;
           }
@@ -109,7 +108,9 @@ public final class SimulationRuntime {
   }
 
   public SimulationRuntime(
-      Clock clock, JdbcClient jdbc, IntradayOpportunityRepository opportunities,
+      Clock clock,
+      JdbcClient jdbc,
+      IntradayOpportunityRepository opportunities,
       IntradayOpportunityService lifecycle) {
     this.clock = clock;
     this.jdbc = jdbc;
@@ -119,11 +120,17 @@ public final class SimulationRuntime {
   }
 
   public synchronized Status start(
-      long instrumentId, double baseline, SimulationTickSource.Scenario nextScenario, int nextSpeed) {
+      long instrumentId,
+      double baseline,
+      SimulationTickSource.Scenario nextScenario,
+      int nextSpeed) {
     if (state == State.RUNNING || state == State.PAUSED) {
       throw new IllegalStateException("Stop the current playback first");
     }
-    if (nextSpeed != 1 && nextSpeed != 5 && nextSpeed != 10 && nextSpeed != 50
+    if (nextSpeed != 1
+        && nextSpeed != 5
+        && nextSpeed != 10
+        && nextSpeed != 50
         && nextSpeed != 100) {
       throw new IllegalArgumentException("Unsupported playback speed");
     }
@@ -187,8 +194,17 @@ public final class SimulationRuntime {
 
   public synchronized Status status() {
     return new Status(
-        state, scenario, speed, observations, latest, completedCandles, latestCompleted,
-        List.copyOf(signals), publishedOpportunities, List.copyOf(researchPlans), error);
+        state,
+        scenario,
+        speed,
+        observations,
+        latest,
+        completedCandles,
+        latestCompleted,
+        List.copyOf(signals),
+        publishedOpportunities,
+        List.copyOf(researchPlans),
+        error);
   }
 
   private void persistPlan(long opportunityId, IntradayResearchPlan plan) {
