@@ -21,21 +21,14 @@ final class RealtimeQuoteSnapshot {
   }
 
   record Price(
-      long instrumentId,
-      Double lastPrice,
-      Instant marketTime,
-      Instant receivedAt,
-      String status) {}
+      long instrumentId, Double lastPrice, Instant marketTime, Instant receivedAt, String status) {}
 
   List<Price> read(Set<Long> instruments) {
     Instant now = clock.instant();
     Map<Long, LiveQuoteCache.Quote> quotes =
         cache.quotes(instruments).stream()
             .collect(Collectors.toMap(LiveQuoteCache.Quote::instrumentId, Function.identity()));
-    return instruments.stream()
-        .sorted()
-        .map(id -> price(id, quotes.get(id), now))
-        .toList();
+    return instruments.stream().sorted().map(id -> price(id, quotes.get(id), now)).toList();
   }
 
   private static Price price(long id, LiveQuoteCache.Quote quote, Instant now) {
