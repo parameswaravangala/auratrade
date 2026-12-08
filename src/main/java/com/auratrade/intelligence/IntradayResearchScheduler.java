@@ -24,16 +24,30 @@ class IntradayResearchScheduler {
   private final IntradayRecommendationPublisher publisher;
   private final TradingCalendar calendar;
   private final Clock clock;
+  private final IntradayExpiryService expiry;
 
   IntradayResearchScheduler(
       IntradayRunRecorder recorder,
       IntradayRecommendationPublisher publisher,
       TradingCalendar calendar,
-      Clock clock) {
+      Clock clock,
+      IntradayExpiryService expiry) {
     this.recorder = recorder;
     this.publisher = publisher;
     this.calendar = calendar;
     this.clock = clock;
+    this.expiry = expiry;
+  }
+
+  // Expiry also runs outside the trading session and after a restart.
+  @Scheduled(fixedDelay = 15000)
+  void reconcileExpiry() {
+    try {
+      int count = expiry.reconcile();
+      if (count > 0) log.info("Expired {} intraday research recommendations", count);
+    } catch (RuntimeException failure) {
+      log.error("Intraday expiry reconciliation failed", failure);
+    }
   }
 
   // Allow the asynchronous persistence worker time to commit the previous minute.
@@ -59,7 +73,8 @@ class IntradayResearchScheduler {
               run.runId(),
               published.size());
         } else {
-          log.info("Intraday research {} run {} has incomplete coverage", run.strategy(), run.runId());
+          log.info(
+              "Intraday research {} run {} has incomplete coverage", run.strategy(), run.runId());
         }
       }
     } catch (RuntimeException failure) {
