@@ -708,8 +708,7 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
             .single();
     long baseline = regimeFixture(index, "BULLISH", "2026-01-05T12:00:00Z");
     long run =
-        runWithPlan(
-            "1", "COMPLETED", "PASSED", json.writeValueAsString(plan("100")), baseline);
+        runWithPlan("1", "COMPLETED", "PASSED", json.writeValueAsString(plan("100")), baseline);
     long id = publisher.publish(run, instrument).recommendationId();
     var runtime =
         new RecommendationRegimeWarningRuntime(
