@@ -509,6 +509,61 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
     assertThat(count("recommendation_outbox")).isEqualTo(2);
   }
 
+  @Test
+  void entryProximityAdvisoryDoesNotTriggerOrRepeat() {
+    long owner = notificationUser("at18-proximity-owner", "OWNER", "ACTIVE");
+    long run = runWithPlan("1", "COMPLETED", "PASSED", json.writeValueAsString(plan("100")));
+    long id = publisher.publish(run, instrument).recommendationId();
+    jdbc.sql(
+            """
+            insert into instrument_provider_key
+              (provider,provider_key,instrument_id,first_seen_on,last_seen_on)
+            values ('UPSTOX','NSE_EQ|AT18-PROXIMITY',:instrument,'2026-01-05','2026-01-06')
+            on conflict (provider,provider_key) do update set instrument_id=excluded.instrument_id
+            """)
+        .param("instrument", instrument)
+        .update();
+    Instant now = Instant.parse("2026-01-06T04:00:02Z");
+    Clock fixed = Clock.fixed(now, ZoneOffset.UTC);
+    var quotes = new com.auratrade.marketdata.LiveQuoteCache(fixed);
+    var gaps = new com.auratrade.marketdata.MarketDataGapRegistry();
+    var runtime =
+        new RecommendationProximityRuntime(
+            jdbc,
+            new TransactionTemplate(transactions),
+            quotes,
+            gaps,
+            new TradingCalendar(Set.of(), Set.of(), Set.of(2026)),
+            fixed);
+    quotes.onTick(
+        new com.auratrade.marketdata.LiveMarketTick(
+            instrument, "NSE_EQ|AT18-PROXIMITY", now.minusSeconds(10), now, now, 99.75, null));
+    assertThat(runtime.reconcile()).isZero();
+    quotes.onTick(
+        new com.auratrade.marketdata.LiveMarketTick(
+            instrument, "NSE_EQ|AT18-PROXIMITY", now.minusSeconds(1), now, now, 99.75, null));
+    gaps.mark(instrument);
+    assertThat(runtime.reconcile()).isZero();
+    gaps.clear(instrument);
+    assertThat(runtime.reconcile()).isPositive();
+    assertThat(runtime.reconcile()).isZero();
+    assertThat(count("recommendation_revision")).isEqualTo(1);
+    assertThat(count("recommendation_outbox")).isEqualTo(1);
+    assertThat(
+            jdbc.sql(
+                    """
+                    select count(*) from user_notification
+                    where user_id=:owner and kind='RECOMMENDATION_ENTRY_NEAR'
+                      and recommendation_advisory_key=:key
+                      and recommendation_advisory_evidence->>'executionConfirmed'='false'
+                    """)
+                .param("owner", owner)
+                .param("key", "entry-near:" + id + ":1")
+                .query(Long.class)
+                .single())
+        .isEqualTo(1L);
+  }
+
   private SwingResearchRuntime swingRuntime() {
     return new SwingResearchRuntime(
         jdbc,
