@@ -69,7 +69,9 @@ class IntradayRunRecorder {
       CandidateNews news) {}
 
   record CandidateNews(
-      Instant decisionAt, String availability, List<PointInTimeContextProvider.Evidence> evidence) {}
+      Instant decisionAt,
+      String availability,
+      List<PointInTimeContextProvider.Evidence> evidence) {}
 
   @Transactional(isolation = Isolation.REPEATABLE_READ)
   public List<Recorded> record(Instant start, String source) {
@@ -130,7 +132,8 @@ class IntradayRunRecorder {
       Instant decisionAt, List<PointInTimeContextProvider.Evidence> evidence) {
     var eligible =
         evidence.stream()
-            .filter(e -> e.sourceAvailableAt() != null && !e.sourceAvailableAt().isAfter(decisionAt))
+            .filter(e ->
+                e.sourceAvailableAt() != null && !e.sourceAvailableAt().isAfter(decisionAt))
             .filter(e -> e.ingestedAt() != null && !e.ingestedAt().isAfter(decisionAt))
             .filter(e -> e.publishedAt() == null || !e.publishedAt().isAfter(decisionAt))
             .filter(e -> e.eventAt() == null || !e.eventAt().isAfter(decisionAt))
