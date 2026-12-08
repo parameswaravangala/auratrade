@@ -1,0 +1,66 @@
+package com.auratrade.intelligence;
+
+import com.auratrade.marketdata.LiveQuoteCache;
+import com.auratrade.platform.security.AppUserRepository;
+import java.time.Clock;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+/** One bounded cache read per cycle. Explicitly invoked; no scheduler or trading side effects. */
+final class RealtimePriceBroadcaster {
+  private final RealtimeConnectionRegistry connections;
+  private final RealtimeQuoteSnapshot quotes;
+  private final AppUserRepository users;
+  private final Map<UUID, Map<Long, RealtimeQuoteSnapshot.Price>> previous = new HashMap<>();
+
+  RealtimePriceBroadcaster(
+      RealtimeConnectionRegistry connections, LiveQuoteCache cache, Clock clock,
+      AppUserRepository users) {
+    this.connections = connections;
+    this.quotes = new RealtimeQuoteSnapshot(cache, clock);
+    this.users = users;
+  }
+
+  synchronized void broadcast() {
+    var targets = connections.targets();
+    Set<Long> union = new HashSet<>();
+    Set<UUID> active = new HashSet<>();
+    for (var target : targets) {
+      union.addAll(target.instruments());
+      active.add(target.id());
+    }
+    previous.keySet().retainAll(active);
+    Map<Long, RealtimeQuoteSnapshot.Price> current =
+        quotes.read(union).stream()
+            .collect(Collectors.toMap(RealtimeQuoteSnapshot.Price::instrumentId, Function.identity()));
+    for (var target : targets) {
+      var old = previous.getOrDefault(target.id(), Map.of());
+      Map<Long, RealtimeQuoteSnapshot.Price> next = new HashMap<>();
+      for (long id : target.instruments()) {
+        var price = current.get(id);
+        if (price != null && price.lastPrice() != null) {
+          next.put(id, price);
+        }
+      }
+      List<RealtimeQuoteSnapshot.Price> changed =
+          next.values().stream().filter(p -> !p.equals(old.get(p.instrumentId()))).toList();
+      boolean lost = old.keySet().stream().anyMatch(id -> !next.containsKey(id));
+      if (lost) {
+        connections.send(target, users, SseEmitter.event().name("snapshot.required").data("{}"));
+      }
+      if (!changed.isEmpty()) {
+        connections.send(target, users, SseEmitter.event().name("market.quotes.updated").data(changed));
+      } else if (!lost) {
+        connections.send(target, users, SseEmitter.event().comment("heartbeat"));
+      }
+      previous.put(target.id(), Map.copyOf(next));
+    }
+  }
+}

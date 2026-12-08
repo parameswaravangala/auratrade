@@ -1,8 +1,11 @@
 package com.auratrade.intelligence;
 
+import com.auratrade.platform.security.AppUserRepository;
 import com.auratrade.platform.security.CurrentUser;
+import jakarta.servlet.http.HttpSession;
 import java.io.IOException;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -24,9 +27,14 @@ final class RealtimeConnectionRegistry {
   private final RealtimeInstrumentSubscriptions subscriptions =
       new RealtimeInstrumentSubscriptions();
 
-  private record Connection(long userId, SseEmitter emitter) {}
+  private record Connection(long userId, HttpSession session, SseEmitter emitter) {}
 
-  SseEmitter open() {
+  record Target(UUID id, long userId, Set<Long> instruments) {}
+
+  SseEmitter open(HttpSession session) {
+    if (session == null) {
+      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+    }
     long userId = CurrentUser.require().id();
     UUID id = UUID.randomUUID();
     SseEmitter emitter = new SseEmitter(TIMEOUT_MS);
@@ -36,7 +44,7 @@ final class RealtimeConnectionRegistry {
         throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "stream limit reached");
       }
       subscriptions.open(id, userId);
-      connections.put(id, new Connection(userId, emitter));
+      connections.put(id, new Connection(userId, session, emitter));
     }
     emitter.onCompletion(() -> remove(id));
     emitter.onTimeout(() -> {
@@ -68,6 +76,43 @@ final class RealtimeConnectionRegistry {
 
   synchronized Set<Long> instruments(UUID id, long userId) {
     return subscriptions.instruments(id, userId);
+  }
+
+  synchronized List<Target> targets() {
+    return connections.entrySet().stream()
+        .map(e ->
+            new Target(
+                e.getKey(),
+                e.getValue().userId(),
+                subscriptions.instruments(e.getKey(), e.getValue().userId())))
+        .toList();
+  }
+
+  void send(Target target, AppUserRepository users, SseEmitter.SseEventBuilder event) {
+    Connection connection;
+    synchronized (this) {
+      connection = connections.get(target.id());
+      if (connection == null
+          || connection.userId() != target.userId()
+          || !subscriptions.instruments(target.id(), target.userId()).equals(target.instruments())) {
+        return;
+      }
+    }
+    try {
+      // Accessing an invalidated servlet session throws; never send after a failed check.
+      connection.session().getCreationTime();
+      if (users.find(target.userId())
+          .filter(user -> user.active() && !user.mustChangePassword())
+          .isEmpty()) {
+        remove(target.id());
+        connection.emitter().complete();
+        return;
+      }
+      connection.emitter().send(event);
+    } catch (IOException | RuntimeException failure) {
+      remove(target.id());
+      connection.emitter().completeWithError(failure);
+    }
   }
 
   synchronized int size() {
