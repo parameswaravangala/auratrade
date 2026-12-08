@@ -22,7 +22,8 @@ import org.springframework.transaction.support.TransactionTemplate;
     name = {"auratrade.jobs.enabled", "auratrade.intelligence.recommendation-alerts.enabled"},
     havingValue = "true")
 final class RecommendationRegimeWarningRuntime {
-  private static final Logger log = LoggerFactory.getLogger(RecommendationRegimeWarningRuntime.class);
+  private static final Logger log =
+      LoggerFactory.getLogger(RecommendationRegimeWarningRuntime.class);
   private final JdbcClient jdbc;
   private final TransactionTemplate transactions;
   private final TradingCalendar calendar;
