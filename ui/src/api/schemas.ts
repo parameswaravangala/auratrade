@@ -1838,6 +1838,7 @@ export const NotificationKind = z.enum([
 export const UserNotification = z.object({
   id: z.number().int(),
   kind: z.string(),
+  severity: z.enum(["INFO", "WARNING", "HIGH", "CRITICAL"]).default("INFO"),
   message: z.string(),
   link: z.string().nullable(),
   createdAt: z.string(),
