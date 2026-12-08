@@ -215,28 +215,29 @@ public final class SimulationRuntime {
   }
 
   private void persistPlan(long opportunityId, IntradayResearchPlan plan) {
-    int inserted = jdbc.sql(
-            """
-            insert into simulation_research_plan
-              (opportunity_id, observed_at, valid_until, entry, max_entry, stop,
-               target, invalidation, rule_score, recorded_at)
-            select o.id, :observed, :expiry, :entry, :max, :stop,
-                   :target, :invalidation, :score, :recorded
-            from intraday_opportunity o join instrument i on i.id = o.instrument_id
-            where o.id = :id and i.exchange = 'SIMULATION'
-            on conflict (opportunity_id) do nothing
-            """)
-        .param("id", opportunityId)
-        .param("observed", java.sql.Timestamp.from(plan.observedAt()))
-        .param("expiry", java.sql.Timestamp.from(plan.validUntil()))
-        .param("entry", plan.entry())
-        .param("max", plan.maxEntry())
-        .param("stop", plan.stop())
-        .param("target", plan.target())
-        .param("invalidation", plan.invalidation())
-        .param("score", plan.ruleScore())
-        .param("recorded", java.sql.Timestamp.from(clock.instant()))
-        .update();
+    int inserted =
+        jdbc.sql(
+                """
+                insert into simulation_research_plan
+                  (opportunity_id, observed_at, valid_until, entry, max_entry, stop,
+                   target, invalidation, rule_score, recorded_at)
+                select o.id, :observed, :expiry, :entry, :max, :stop,
+                       :target, :invalidation, :score, :recorded
+                from intraday_opportunity o join instrument i on i.id = o.instrument_id
+                where o.id = :id and i.exchange = 'SIMULATION'
+                on conflict (opportunity_id) do nothing
+                """)
+            .param("id", opportunityId)
+            .param("observed", java.sql.Timestamp.from(plan.observedAt()))
+            .param("expiry", java.sql.Timestamp.from(plan.validUntil()))
+            .param("entry", plan.entry())
+            .param("max", plan.maxEntry())
+            .param("stop", plan.stop())
+            .param("target", plan.target())
+            .param("invalidation", plan.invalidation())
+            .param("score", plan.ruleScore())
+            .param("recorded", java.sql.Timestamp.from(clock.instant()))
+            .update();
     if (inserted == 1) researchPlans.add(plan);
   }
 
@@ -252,8 +253,8 @@ public final class SimulationRuntime {
             """)
         .param("instrument", syntheticInstrumentId)
         .query((rs, row) ->
-            new PlanAlert(rs.getLong(1), rs.getLong(2), rs.getString(3),
-                rs.getTimestamp(4).toInstant()))
+            new PlanAlert(
+                rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getTimestamp(4).toInstant()))
         .list();
   }
 
