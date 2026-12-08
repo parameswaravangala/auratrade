@@ -1,5 +1,7 @@
 package com.auratrade.intelligence;
 
+import com.auratrade.paperbroker.AccountAccess;
+import com.auratrade.paperbroker.PaperLiveValuationService;
 import com.auratrade.platform.security.AppUserRepository;
 import com.auratrade.platform.security.CurrentUser;
 import jakarta.servlet.http.HttpSession;
@@ -15,7 +17,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-/** Bounded session-scoped stream registry. No private event payloads are dispatched yet. */
+/** Bounded session-scoped stream registry. Private account subscriptions are explicitly authorized. */
 @Component
 @ConditionalOnProperty(name = "auratrade.realtime.enabled", havingValue = "true")
 final class RealtimeConnectionRegistry {
@@ -24,6 +26,7 @@ final class RealtimeConnectionRegistry {
   private static final long TIMEOUT_MS = 60_000L;
 
   private final Map<UUID, Connection> connections = new HashMap<>();
+  private final Map<UUID, Set<Long>> accounts = new HashMap<>();
   private final RealtimeInstrumentSubscriptions subscriptions =
       new RealtimeInstrumentSubscriptions();
 
@@ -64,6 +67,7 @@ final class RealtimeConnectionRegistry {
   }
 
   private synchronized void remove(UUID id) {
+    accounts.remove(id);
     Connection connection = connections.remove(id);
     if (connection != null) {
       subscriptions.close(id, connection.userId());
@@ -76,6 +80,47 @@ final class RealtimeConnectionRegistry {
 
   synchronized Set<Long> instruments(UUID id, long userId) {
     return subscriptions.instruments(id, userId);
+  }
+
+  synchronized void replaceAccounts(UUID id, long userId, Set<Long> ids) {
+    subscriptions.instruments(id, userId);
+    if (ids == null || ids.size() > 4 || ids.stream().anyMatch(a -> a == null || a <= 0)) {
+      throw new IllegalArgumentException("invalid account subscriptions");
+    }
+    accounts.put(id, Set.copyOf(ids));
+  }
+
+  synchronized Set<Long> accounts(Target target) {
+    Connection connection = connections.get(target.id());
+    if (connection == null || connection.userId() != target.userId()) {
+      return Set.of();
+    }
+    return accounts.getOrDefault(target.id(), Set.of());
+  }
+
+  boolean sendValuation(
+      Target target,
+      AppUserRepository users,
+      AccountAccess access,
+      PaperLiveValuationService valuation,
+      long accountId) {
+    if (!accounts(target).contains(accountId)) {
+      return false;
+    }
+    var actor = users.find(target.userId())
+        .filter(u -> u.active() && !u.mustChangePassword());
+    if (actor.isEmpty() || !access.allowedFor(accountId, target.userId(), actor.get().role())) {
+      return false;
+    }
+    var payload = valuation.value(accountId);
+    // Re-read access after calculation; do not send a snapshot for a revoked holder.
+    actor = users.find(target.userId()).filter(u -> u.active() && !u.mustChangePassword());
+    if (actor.isEmpty()
+        || !accounts(target).contains(accountId)
+        || !access.allowedFor(accountId, target.userId(), actor.get().role())) {
+      return false;
+    }
+    return send(target, users, SseEmitter.event().name("portfolio.valuation.updated").data(payload));
   }
 
   synchronized List<Target> targets() {
