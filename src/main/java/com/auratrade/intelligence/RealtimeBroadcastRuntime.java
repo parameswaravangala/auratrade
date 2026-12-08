@@ -11,6 +11,7 @@ import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 /** Dedicated display-only broadcast loop, separate from strategy and trading job execution. */
@@ -24,6 +25,9 @@ final class RealtimeBroadcastRuntime {
   private final RealtimeDeliveryPool delivery = new RealtimeDeliveryPool();
   private final RealtimePriceBroadcaster broadcaster;
   private final RealtimeConnectionRegistry connections;
+  private final JdbcClient jdbc;
+  private long recommendationVersion = -1L;
+  private long lastRecommendationCheck = Long.MIN_VALUE;
 
   RealtimeDeliveryPool.Metrics metrics() {
     return delivery.metrics();
@@ -40,8 +44,10 @@ final class RealtimeBroadcastRuntime {
       RealtimeConnectionRegistry connections,
       LiveQuoteCache cache,
       Clock clock,
-      AppUserRepository users) {
+      AppUserRepository users,
+      JdbcClient jdbc) {
     this.connections = connections;
+    this.jdbc = jdbc;
     broadcaster = new RealtimePriceBroadcaster(connections, cache, clock, users, delivery);
   }
 
@@ -52,7 +58,21 @@ final class RealtimeBroadcastRuntime {
 
   private void cycle() {
     try {
-      broadcaster.broadcast();
+      long now = System.nanoTime();
+      if (connections.size() > 0
+          && (lastRecommendationCheck == Long.MIN_VALUE
+              || now - lastRecommendationCheck >= TimeUnit.SECONDS.toNanos(2))) {
+        lastRecommendationCheck = now;
+        try {
+          // Count committed append-only revisions, not sequence IDs (which can commit out of order).
+          // This is an invalidation signal, not an outbox delivery acknowledgement.
+          recommendationVersion =
+              jdbc.sql("select count(*) from recommendation_outbox").query(Long.class).single();
+        } catch (RuntimeException failure) {
+          log.warn("Recommendation refresh check failed", failure);
+        }
+      }
+      broadcaster.broadcast(recommendationVersion);
     } catch (RuntimeException failure) {
       log.warn("Realtime price broadcast cycle failed", failure);
     }
