@@ -49,6 +49,7 @@ public final class SimulationRuntime {
   private static final long MAX_OBSERVATIONS = 3600;
   private final Clock clock;
   private final JdbcClient jdbc;
+  private final SimulationMasterData master;
   private final IntradayOpportunityRepository opportunities;
   private final IntradayOpportunityService lifecycle;
   private Long activeBreakoutId;
@@ -122,11 +123,13 @@ public final class SimulationRuntime {
       Clock clock,
       JdbcClient jdbc,
       IntradayOpportunityRepository opportunities,
-      IntradayOpportunityService lifecycle) {
+      IntradayOpportunityService lifecycle,
+      SimulationMasterData master) {
     this.clock = clock;
     this.jdbc = jdbc;
     this.opportunities = opportunities;
     this.lifecycle = lifecycle;
+    this.master = master;
     executor.scheduleWithFixedDelay(this::advanceSafely, 1, 1, TimeUnit.SECONDS);
   }
 
@@ -206,29 +209,7 @@ public final class SimulationRuntime {
           "A historical instrument, source and past date are required");
     }
     Instant open = date.atTime(9, 15).atZone(MarketZones.IST).toInstant();
-    List<Candle> stored =
-        jdbc.sql(
-                """
-                select c.ts,c.open,c.high,c.low,c.close,c.volume from candle c
-                join instrument i on i.id=c.instrument_id
-                where c.instrument_id=:id and i.exchange='NSE'
-                  and c.source=:source and c.bar_interval='MINUTE_1'
-                  and c.ts>=:open and c.ts<:end
-                order by c.ts
-                """)
-            .param("id", instrumentId)
-            .param("source", provider)
-            .param("open", java.sql.Timestamp.from(open))
-            .param("end", java.sql.Timestamp.from(open.plusSeconds(375 * 60L)))
-            .query((rs, n) ->
-                new Candle(
-                    rs.getTimestamp(1).toInstant(),
-                    rs.getBigDecimal(2),
-                    rs.getBigDecimal(3),
-                    rs.getBigDecimal(4),
-                    rs.getBigDecimal(5),
-                    rs.getLong(6)))
-            .list();
+    List<Candle> stored = master.minutes(instrumentId, date, provider);
     validateReplay(stored, open);
     start(
         instrumentId,

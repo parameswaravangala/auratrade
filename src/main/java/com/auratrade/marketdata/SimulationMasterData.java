@@ -1,0 +1,114 @@
+package com.auratrade.marketdata;
+
+import com.auratrade.platform.time.MarketZones;
+import java.sql.Timestamp;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Properties;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Profile;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.stereotype.Component;
+
+/** Dedicated read-only master connection. Never registers as the application's primary DataSource. */
+@Component
+@Profile("simulation")
+final class SimulationMasterData {
+  private final JdbcClient master;
+
+  SimulationMasterData(
+      @Value("${auratrade.simulation.master.url}") String url,
+      @Value("${auratrade.simulation.master.username}") String username,
+      @Value("${auratrade.simulation.master.password}") String password) {
+    if (!url.equals("jdbc:postgresql://127.0.0.1:5433/auratrade")
+        || !username.equals("aura_simulation_reader")
+        || password.isBlank()) {
+      throw new IllegalStateException("Unsafe simulation master datasource configuration");
+    }
+    var source = new DriverManagerDataSource(url, username, password);
+    var properties = new Properties();
+    properties.setProperty("options", "-c default_transaction_read_only=on");
+    properties.setProperty("connectTimeout", "5");
+    properties.setProperty("socketTimeout", "30");
+    source.setConnectionProperties(properties);
+    master = JdbcClient.create(source);
+    boolean safe =
+        master.sql(
+                """
+                select current_database()='auratrade'
+                  and current_user='aura_simulation_reader'
+                  and current_setting('transaction_read_only')='on'
+                  and not exists (
+                    select 1 from pg_roles where rolname=current_user
+                      and (rolsuper or rolcreaterole or rolcreatedb or rolreplication or rolbypassrls)
+                  )
+                  and not has_schema_privilege(current_user,'public','CREATE')
+                  and not exists (
+                    select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace
+                    where n.nspname='public' and c.relkind in ('r','p','v','m','f')
+                      and has_table_privilege(current_user,c.oid,
+                        'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                  )
+                """)
+            .query(Boolean.class)
+            .single();
+    if (!safe) throw new IllegalStateException("Simulation master must use a read-only database role");
+  }
+
+  record Selection(long instrumentId, String symbol, LocalDate date, String source,
+      int minuteBars, int dailyBars) {}
+
+  Selection available(String symbol, LocalDate date) {
+    return master.sql(
+            """
+            select i.id,i.trading_symbol,c.source,count(*)::int,
+                   (select count(*)::int from candle d where d.instrument_id=i.id
+                     and d.bar_interval='DAY' and d.source=c.source
+                     and d.ts=:day)
+            from instrument i join candle c on c.instrument_id=i.id
+            where i.exchange='NSE' and i.series='EQ' and i.trading_symbol=:symbol
+              and c.bar_interval='MINUTE_1' and c.ts>=:open and c.ts<:end
+            group by i.id,i.trading_symbol,c.source
+            having count(*)=375
+            order by c.source,i.id
+            """)
+        .param("symbol", symbol)
+        .param("day", Timestamp.from(date.atStartOfDay(MarketZones.IST).toInstant()))
+        .param("open", Timestamp.from(date.atTime(9, 15).atZone(MarketZones.IST).toInstant()))
+        .param("end", Timestamp.from(date.atTime(15, 30).atZone(MarketZones.IST).toInstant()))
+        .query((rs, n) ->
+            new Selection(rs.getLong(1), rs.getString(2), date, rs.getString(3),
+                rs.getInt(4), rs.getInt(5)))
+        .list()
+        .stream()
+        .filter(s -> s.source().equals("UPSTOX"))
+        .findFirst()
+        .orElseThrow(() -> new IllegalArgumentException("Complete UPSTOX session not in master data"));
+  }
+
+  List<Candle> minutes(long instrumentId, LocalDate date, String source) {
+    return master.sql(
+            """
+            select c.ts,c.open,c.high,c.low,c.close,c.volume
+            from candle c join instrument i on i.id=c.instrument_id
+            where i.exchange='NSE' and c.instrument_id=:id
+              and c.bar_interval='MINUTE_1' and c.source=:source
+              and c.ts>=:open and c.ts<:end
+            order by c.ts
+            """)
+        .param("id", instrumentId)
+        .param("source", source)
+        .param("open", Timestamp.from(date.atTime(9, 15).atZone(MarketZones.IST).toInstant()))
+        .param("end", Timestamp.from(date.atTime(15, 30).atZone(MarketZones.IST).toInstant()))
+        .query((rs, n) ->
+            new Candle(
+                rs.getTimestamp(1).toInstant(),
+                rs.getBigDecimal(2),
+                rs.getBigDecimal(3),
+                rs.getBigDecimal(4),
+                rs.getBigDecimal(5),
+                rs.getLong(6)))
+        .list();
+  }
+}

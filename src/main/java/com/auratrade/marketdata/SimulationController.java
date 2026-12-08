@@ -59,8 +59,8 @@ class SimulationController {
 
   record HistoricalImport(String symbol, java.time.LocalDate date) {}
 
-  @PostMapping("/import")
-  SimulationHistoricalImport.Result importHistory(@RequestBody HistoricalImport request) {
+  @PostMapping("/availability")
+  SimulationMasterData.Selection availableHistory(@RequestBody HistoricalImport request) {
     authorize();
     try {
       return historicalImport.load(request.symbol(), request.date());

@@ -9,6 +9,11 @@ server:
   address: 127.0.0.1
 
 auratrade:
+  simulation:
+    master:
+      url: jdbc:postgresql://127.0.0.1:5433/auratrade
+      username: aura_simulation_reader
+      password: ${SIMULATION_MASTER_PASSWORD}
   jobs:
     enabled: false
   marketdata:

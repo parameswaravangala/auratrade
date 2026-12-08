@@ -52,7 +52,7 @@ export function SimulationFeedPanel() {
   });
   const historicalImport = useMutation({
     mutationFn: () =>
-      getJson(simulationEndpoint + "/import", importSchema, {
+      getJson(simulationEndpoint + "/availability", importSchema, {
         method: "POST",
         contentType: "application/json",
         body: JSON.stringify({ symbol: importSymbol.trim(), date: replayDate }),
@@ -193,12 +193,12 @@ export function SimulationFeedPanel() {
             historicalImport.mutate();
           }}
         >
-          {historicalImport.isPending ? "Importing historical candles…" : "Import historical session"}
+          {historicalImport.isPending ? "Checking master data…" : "Check historical availability"}
         </button>
         {historicalImport.isError && <p role="alert">{historicalImport.error.message}</p>}
         {historicalImport.data && (
           <p role="status">
-            Imported {historicalImport.data.symbol} · {historicalImport.data.date} ·{" "}
+            Available in master database: {historicalImport.data.symbol} · {historicalImport.data.date} ·{" "}
             {historicalImport.data.minuteBars} minute candles · {historicalImport.data.dailyBars} EOD
             candle · {historicalImport.data.source}
           </p>
@@ -211,10 +211,10 @@ export function SimulationFeedPanel() {
             onChange={(event) => {
               setReplaySource(event.target.value);
             }}
-            placeholder="Exact source in simulation database"
+            placeholder="Exact source in master database"
           />
         </label>
-        <p>Replay uses stored one-minute candles; speed is candles per second.</p>
+        <p>Replay reads master database candles without copying them; speed is candles per second.</p>
         <div>
           {(["start", "replay", "pause", "resume", "stop"] as const).map((action) => (
             <button
