@@ -22,10 +22,8 @@ class RecommendationObservationTest {
 
   @Test
   void unverifiedOrIncompleteObservationsAreNotEligible() {
-    assertThat(observation(false, true).eligibleForAssessment(7, "upstox", RECEIVED))
-        .isFalse();
-    assertThat(observation(true, false).eligibleForAssessment(7, "upstox", RECEIVED))
-        .isFalse();
+    assertThat(observation(false, true).eligibleForAssessment(7, "upstox", RECEIVED)).isFalse();
+    assertThat(observation(true, false).eligibleForAssessment(7, "upstox", RECEIVED)).isFalse();
   }
 
   @Test
