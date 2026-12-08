@@ -475,6 +475,20 @@ public class RegimeSnapshotService implements AutoCloseable {
             .count();
   }
 
+  /** The current-session job has its own run cursor, but uses the same fenced writer lease. */
+  public int executeCurrentSession(LocalDate session) {
+    String owner = "regime-current-" + UUID.randomUUID();
+    acquire(owner);
+    try {
+      return (int)
+          storeSession(session, owner, null, null, false).calculations().stream()
+              .filter(c -> "UNKNOWN".equals(c.reading().state()))
+              .count();
+    } finally {
+      release(owner);
+    }
+  }
+
   private StoredSession storeSession(
       LocalDate session,
       String owner,

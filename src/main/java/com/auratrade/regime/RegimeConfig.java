@@ -62,6 +62,12 @@ class RegimeConfig {
   }
 
   @Bean
+  RegimeCurrentJob regimeCurrentJob(
+      RegimeSnapshotService service, JobRunRepository runs, JobRunner runner) {
+    return new RegimeCurrentJob(service, runs, runner);
+  }
+
+  @Bean
   RegimeSnapshotJob regimeSnapshotJob(
       RegimeSnapshotService service,
       TradingCalendar calendar,
