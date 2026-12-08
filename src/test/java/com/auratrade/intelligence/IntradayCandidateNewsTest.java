@@ -59,8 +59,7 @@ class IntradayCandidateNewsTest {
     var low = event("low", "LOW", BEFORE);
     var old = event("old", "HIGH", DECISION.minusSeconds(86401));
     var future = event("future", "HIGH", AFTER);
-    var news =
-        IntradayRunRecorder.boundedNews(DECISION, List.of(high, medium, low, old, future));
+    var news = IntradayRunRecorder.boundedNews(DECISION, List.of(high, medium, low, old, future));
     var events = IntradayRunRecorder.materialEvents(news, new ObjectMapper());
     assertThat(events)
         .extracting(IntradayRunRecorder.MaterialEvent::recordId)
@@ -83,8 +82,7 @@ class IntradayCandidateNewsTest {
             "AVAILABLE",
             List.of(),
             List.of(new MarketReactionBenchmark.AsOfResult(DECISION, false, reaction)));
-    var prior =
-        new IntradayRunRecorder.ActiveSetup(1L, 1, 10L, "test", BEFORE.minusSeconds(1));
+    var prior = new IntradayRunRecorder.ActiveSetup(1L, 1, 10L, "test", BEFORE.minusSeconds(1));
     var newer = new IntradayRunRecorder.ActiveSetup(2L, 1, 10L, "test", BEFORE);
     assertThat(IntradayRunRecorder.impactReviews(news, List.of(prior, newer)))
         .containsExactly(new IntradayRunRecorder.ImpactReview(1L, 1, "NEGATIVE", trace));
