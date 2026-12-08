@@ -1,6 +1,6 @@
 -- A material revision must not widen the original risk or relax invalidation.
 CREATE FUNCTION intraday_material_plan_change(old_plan JSONB, new_plan JSONB)
-RETURNS BOOLEAN LANGUAGE sql IMMUTABLE STRICT AS $
+RETURNS BOOLEAN LANGUAGE sql IMMUTABLE STRICT AS $$
   SELECT coalesce(
     (old_plan->>'entry')::numeric > (old_plan->>'stop')::numeric
     AND (new_plan->>'entry')::numeric > (new_plan->>'stop')::numeric
@@ -18,7 +18,7 @@ RETURNS BOOLEAN LANGUAGE sql IMMUTABLE STRICT AS $
       abs((new_plan->>'invalidation')::numeric - (old_plan->>'invalidation')::numeric)
     ) >= ((old_plan->>'entry')::numeric - (old_plan->>'stop')::numeric) * 0.25,
     false);
-$;
+$$;
 
 -- Research observations only, never fills or orders.
 CREATE OR REPLACE FUNCTION recommendation_revision_guard() RETURNS trigger LANGUAGE plpgsql AS $$
