@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
@@ -17,11 +18,17 @@ final class IntradayWindowController {
   private final IntradayWindowReader reader;
   private final TradingCalendar calendar;
   private final Clock clock;
+  private final IntradayRunRecorder recorder;
 
-  IntradayWindowController(IntradayWindowReader reader, TradingCalendar calendar, Clock clock) {
+  IntradayWindowController(
+      IntradayWindowReader reader,
+      TradingCalendar calendar,
+      Clock clock,
+      IntradayRunRecorder recorder) {
     this.reader = reader;
     this.calendar = calendar;
     this.clock = clock;
+    this.recorder = recorder;
   }
 
   record Evaluation(String symbol, long instrumentId, IntradayWindowEvaluator.Outcome outcome) {}
@@ -32,6 +39,27 @@ final class IntradayWindowController {
       int mapped,
       int covered,
       List<Evaluation> outcomes) {}
+
+  @PostMapping("/api/v1/operations/intraday-evaluation")
+  List<IntradayRunRecorder.Recorded> record(@RequestParam Instant windowStart) {
+    validateWindow(windowStart);
+    try {
+      return recorder.record(windowStart, "UPSTOX_LIVE");
+    } catch (IllegalArgumentException failure) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, failure.getMessage());
+    }
+  }
+
+  private void validateWindow(Instant windowStart) {
+    var date = windowStart.atZone(MarketZones.IST).toLocalDate();
+    if (!date.equals(clock.instant().atZone(MarketZones.IST).toLocalDate())
+        || windowStart.plusSeconds(60).isAfter(clock.instant())
+        || !calendar.covers(date.getYear())
+        || !calendar.isTradingDay(date)
+        || calendar.isSpecialSession(date)) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Completed regular session required");
+    }
+  }
 
   @GetMapping("/api/v1/operations/intraday-evaluation")
   Preview preview(@RequestParam Instant windowStart) {

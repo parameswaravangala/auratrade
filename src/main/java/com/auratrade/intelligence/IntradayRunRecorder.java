@@ -1,0 +1,251 @@
+package com.auratrade.intelligence;
+
+import com.auratrade.marketdata.LiveCandleUpdate;
+import com.auratrade.strategy.IntradayDescriptors;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
+
+/** Stores immutable research evaluations; deliberately does not publish recommendations. */
+@Service
+class IntradayRunRecorder {
+  private final IntradayWindowReader reader;
+  private final StrategyRunRepository runs;
+  private final JdbcClient jdbc;
+  private final ObjectMapper json;
+  private final Clock clock;
+
+  IntradayRunRecorder(
+      IntradayWindowReader reader,
+      StrategyRunRepository runs,
+      JdbcClient jdbc,
+      ObjectMapper json,
+      Clock clock) {
+    this.reader = reader;
+    this.runs = runs;
+    this.jdbc = jdbc;
+    this.json = json;
+    this.clock = clock;
+  }
+
+  record Ranked(long instrumentId, String symbol, int score, int rank) {}
+
+  record Recorded(long runId, String strategy, String status, List<Ranked> topFive) {}
+
+  private record Evaluated(
+      IntradayWindowReader.Member member, IntradayWindowEvaluator.Outcome outcome) {}
+
+  @Transactional(isolation = Isolation.REPEATABLE_READ)
+  public List<Recorded> record(Instant start, String source) {
+    Instant started = clock.instant();
+    if (start.plusSeconds(60).isAfter(started)) {
+      throw new IllegalArgumentException("Window has not closed");
+    }
+    var window = reader.read(start, source);
+    if (window.members().isEmpty()) {
+      throw new IllegalArgumentException("Current membership snapshot unavailable");
+    }
+    List<Evaluated> evaluated = new ArrayList<>();
+    for (var member : window.members()) {
+      if (member.instrumentId() == null) continue;
+      for (var outcome :
+          IntradayWindowEvaluator.evaluate(member.instrumentId(), start, member.history())) {
+        evaluated.add(new Evaluated(member, outcome));
+      }
+    }
+    List<Recorded> result = new ArrayList<>();
+    for (var descriptor : IntradayDescriptors.all()) {
+      List<Evaluated> rows =
+          evaluated.stream()
+              .filter(e -> e.outcome().strategyId().equals(descriptor.id()))
+              .toList();
+      result.add(store(window, descriptor, rows, started));
+    }
+    return List.copyOf(result);
+  }
+
+  private Recorded store(
+      IntradayWindowReader.Window window,
+      IntradayDescriptors.Planned descriptor,
+      List<Evaluated> rows,
+      Instant started) {
+    String descriptorJson = json.writeValueAsString(descriptor.descriptor());
+    String parameters = "{\"policy\":\"experimental-intraday-research-v1\"}";
+    runs.ensureVersion(
+        descriptor.id(),
+        descriptor.version(),
+        descriptor.id(),
+        descriptor.note(),
+        descriptorJson,
+        parameters,
+        started);
+    int covered = (int) rows.stream().filter(e -> !e.outcome().status().equals("NOT_EVALUATED")).count();
+    int passed = (int) rows.stream().filter(e -> e.outcome().status().equals("PASSED")).count();
+    int count = window.members().size();
+    BigDecimal coverage =
+        BigDecimal.valueOf(covered * 100L)
+            .divide(BigDecimal.valueOf(count), 2, RoundingMode.HALF_UP);
+    String status = covered == count && count == 500 ? "COMPLETED" : "PARTIAL";
+    String universeJson =
+        json.writeValueAsString(
+            window.members().stream().map(m -> m.isin() + ":" + m.instrumentId()).toList());
+    String inputs =
+        json.writeValueAsString(
+            Map.of(
+                "window", window.start().toString(),
+                "source", window.source(),
+                "universeHash", hash(universeJson),
+                "candleHash", hash(json.writeValueAsString(window.members())),
+                "regimePolicy", "NONE_UNCALIBRATED"));
+    String inputHash = hash(inputs);
+    String key = hash(descriptor.ref() + "|" + inputHash);
+    List<Ranked> ranked = rank(rows);
+    var existing = runs.findByIdempotencyKey(key);
+    if (existing.isPresent()) {
+      return new Recorded(existing.orElseThrow().id(), descriptor.id(), status, ranked);
+    }
+    Instant completed = clock.instant();
+    long runId =
+        runs.insertRun(
+                new StrategyRunRepository.RunInsert(
+                    descriptor.id(),
+                    descriptor.version(),
+                    window.session(),
+                    status,
+                    window.source(),
+                    "NIFTY500",
+                    count,
+                    hash(universeJson),
+                    window.session(),
+                    0L,
+                    "[]",
+                    inputs,
+                    inputHash,
+                    key,
+                    rows.size(),
+                    covered,
+                    passed,
+                    0,
+                    covered - passed,
+                    rows.size() - covered,
+                    0,
+                    0,
+                    coverage,
+                    null,
+                    status.equals("PARTIAL") ? "Incomplete universe or candle coverage" : null,
+                    null,
+                    "intraday-research-v1",
+                    started,
+                    completed))
+            .orElseThrow();
+    runs.insertEvaluations(
+        runId,
+        rows.stream()
+            .map(e ->
+                new StrategyRunRepository.EvaluationInsert(
+                    e.member().instrumentId(),
+                    e.member().symbol(),
+                    e.outcome().status(),
+                    BigDecimal.valueOf(e.outcome().plan() == null ? 0 : e.outcome().plan().ruleScore()),
+                    e.outcome().explanation(),
+                    json.writeValueAsString(List.of(e.outcome().explanation())),
+                    e.outcome().plan() == null ? null : json.writeValueAsString(e.outcome().plan()),
+                    null))
+            .toList());
+    jdbc.sql(
+            """
+            insert into intraday_run_window
+              (run_id,window_start,window_end,membership_date,candle_source)
+            values (:id,:start,:end,:date,:source)
+            """)
+        .param("id", runId)
+        .param("start", Timestamp.from(window.start()))
+        .param("end", Timestamp.from(window.start().plusSeconds(60)))
+        .param("date", window.session())
+        .param("source", window.source())
+        .update();
+    for (var row : rows) {
+      persistEvidence(runId, window.start(), row, completed);
+    }
+    return new Recorded(runId, descriptor.id(), status, ranked);
+  }
+
+  private void persistEvidence(long runId, Instant start, Evaluated row, Instant observed) {
+    LiveCandleUpdate latest =
+        row.member().history().stream()
+            .filter(c -> c.candle().ts().equals(start))
+            .findFirst()
+            .orElse(null);
+    var bar = latest == null ? null : latest.candle();
+    jdbc.sql(
+            """
+            insert into intraday_evaluation_evidence
+              (run_id,instrument_id,candle_time,observed_at,open,high,low,close,volume,
+               volume_complete,evidence)
+            values (:run,:id,:time,:observed,:open,:high,:low,:close,:volume,
+                    :complete,cast(:evidence as jsonb))
+            """)
+        .param("run", runId)
+        .param("id", row.member().instrumentId())
+        .param("time", bar == null ? null : Timestamp.from(start))
+        .param("observed", bar == null ? null : Timestamp.from(observed))
+        .param("open", bar == null ? null : bar.open())
+        .param("high", bar == null ? null : bar.high())
+        .param("low", bar == null ? null : bar.low())
+        .param("close", bar == null ? null : bar.close())
+        .param("volume", bar == null ? null : bar.volume())
+        .param("complete", latest != null && latest.volumeComplete())
+        .param(
+            "evidence",
+            json.writeValueAsString(
+                Map.of("history", row.member().history(), "outcome", row.outcome())))
+        .update();
+  }
+
+  private static List<Ranked> rank(List<Evaluated> rows) {
+    var ordered =
+        rows.stream()
+            .filter(e -> e.outcome().plan() != null)
+            .sorted(
+                Comparator.<Evaluated>comparingInt(e -> e.outcome().plan().ruleScore())
+                    .reversed()
+                    .thenComparing(e -> e.member().symbol())
+                    .thenComparingLong(e -> e.member().instrumentId()))
+            .limit(5)
+            .toList();
+    List<Ranked> ranked = new ArrayList<>();
+    for (var e : ordered) {
+      ranked.add(
+          new Ranked(
+              e.member().instrumentId(),
+              e.member().symbol(),
+              e.outcome().plan().ruleScore(),
+              ranked.size() + 1));
+    }
+    return List.copyOf(ranked);
+  }
+
+  private static String hash(String value) {
+    try {
+      return HexFormat.of()
+          .formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
+    } catch (NoSuchAlgorithmException impossible) {
+      throw new IllegalStateException(impossible);
+    }
+  }
+}
