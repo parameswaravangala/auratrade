@@ -1,6 +1,10 @@
 import { useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { z } from "zod";
+import { ApiError, getJson } from "@/api/client";
 import {
   useIntelligenceLatency,
+  useMe,
   useIntelligenceFeeds,
   useInstrumentNews,
   useSourceAvailability,
@@ -259,6 +263,61 @@ const LATENCY_STAGE: Record<string, string> = {
   DETECTION_TO_RECORDED: "Detection to evidence recorded",
   INGESTION_TO_RECORDED: "Ingestion to evidence recorded",
 };
+
+const realtimeCount = z.number().int().nonnegative();
+const realtimeDiagnostics = z.object({
+  connections: realtimeCount,
+  delivery: z.object({
+    accepted: realtimeCount,
+    skipped: realtimeCount,
+    rejected: realtimeCount,
+    completed: realtimeCount,
+    failed: realtimeCount,
+    busy: realtimeCount,
+  }),
+  pendingRecommendationEvents: realtimeCount,
+});
+
+function RealtimeDiagnosticsPanel() {
+  const me = useMe();
+  const owner = me.data?.role === "OWNER";
+  const query = useQuery({
+    queryKey: ["operations", "realtime-diagnostics", me.data?.id],
+    queryFn: ({ signal }) => getJson("/api/v1/events/diagnostics", realtimeDiagnostics, { signal }),
+    enabled: owner,
+    refetchInterval: 5_000,
+    retry: false,
+  });
+  if (!owner) return null;
+  const data = query.data;
+  return (
+    <Panel title="Real-time delivery" meta="This process · refreshes every 5 s" className="oc-span-12">
+      {query.isPending && <p className="oc-muted">Loading stream diagnostics…</p>}
+      {query.isError && (
+        <p role="alert" className="oc-text-warn">
+          {query.error instanceof ApiError && query.error.status === 404
+            ? "Real-time diagnostics are not available; verify the backend feature flags."
+            : "Real-time diagnostics unavailable."}
+        </p>
+      )}
+      {data && !query.isError && (
+        <>
+          <dl className="oc-facts">
+            <dt>Active streams</dt><dd>{fmt(data.connections)}</dd>
+            <dt>Busy streams</dt><dd>{fmt(data.delivery.busy)}</dd>
+            <dt>Accepted tasks</dt><dd>{fmt(data.delivery.accepted)}</dd>
+            <dt>Completed tasks</dt><dd>{fmt(data.delivery.completed)}</dd>
+            <dt>Skipped busy cycles</dt><dd>{fmt(data.delivery.skipped)}</dd>
+            <dt>Rejected tasks</dt><dd>{fmt(data.delivery.rejected)}</dd>
+            <dt>Failed tasks</dt><dd>{fmt(data.delivery.failed)}</dd>
+            <dt>Unacknowledged recommendation events</dt><dd>{fmt(data.pendingRecommendationEvents)}</dd>
+          </dl>
+          <p className="oc-muted">Counters reset on process restart. Completed tasks do not prove browser receipt. Recommendation refresh hints do not acknowledge the durable outbox.</p>
+        </>
+      )}
+    </Panel>
+  );
+}
 
 function IntelligenceLatencyPanel() {
   const latency = useIntelligenceLatency();
@@ -797,6 +856,7 @@ export function OperationsCenterV2() {
         <div className="oc-grid">
           <StatusBlock o={o} />
           <Kpis o={o} />
+          <RealtimeDiagnosticsPanel />
           <IntelligenceLatencyPanel />
           <IntelligenceFeedsPanel />
           <InstrumentNewsPanel />
