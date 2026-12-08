@@ -26,7 +26,8 @@ class ReplayBarOutcomePolicyTest {
 
   @Test
   void ambiguousBarHasNoInventedExitPrice() {
-    assertThat(ReplayBarOutcomePolicy.exit(bar("100", "110", "90", "101"), p("95"), p("105"), false))
+    assertThat(
+            ReplayBarOutcomePolicy.exit(bar("100", "110", "90", "101"), p("95"), p("105"), false))
         .contains(new ReplayBarOutcomePolicy.Decision("AMBIGUOUS", null));
   }
 

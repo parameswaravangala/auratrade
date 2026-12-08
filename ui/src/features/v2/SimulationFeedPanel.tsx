@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { ApiError, getJson } from "@/api/client";
 import { RecommendationActivityPanel } from "./RecommendationActivityPanel";
+import { ReplayPerformancePanel } from "./ReplayPerformancePanel";
 import { istWhen } from "./jobs-format";
 
 import { scenarios, scenarioSchema, simulationEndpoint, simulationStatusSchema } from "./simulation-schema";
@@ -296,9 +297,9 @@ export function SimulationFeedPanel() {
                 <h3>Expired recommendations: {data.canonicalExpired ?? 0}</h3>
                 <h3>Invalidated recommendations: {data.canonicalInvalidated ?? 0}</h3>
                 <p>
-                  Actual recorded research results. Tick triggers and replay performance are not yet
-                  available.
+                  Recorded research results. Modeled outcomes are not tick triggers or actual executions.
                 </p>
+                {data.replayDate && <ReplayPerformancePanel session={data.replayDate} />}
                 <RecommendationActivityPanel simulation />
               </>
             ) : (

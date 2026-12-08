@@ -29,9 +29,7 @@ final class ReplayBarOutcomePolicy {
     if (hitStop && hitTarget) return Optional.of(new Decision("AMBIGUOUS", null));
     if (hitStop) return Optional.of(new Decision("STOP", stop));
     if (hitTarget) return Optional.of(new Decision("TARGET", target));
-    return sessionEnd
-        ? Optional.of(new Decision("SESSION_CLOSE", bar.close()))
-        : Optional.empty();
+    return sessionEnd ? Optional.of(new Decision("SESSION_CLOSE", bar.close())) : Optional.empty();
   }
 
   private ReplayBarOutcomePolicy() {}
