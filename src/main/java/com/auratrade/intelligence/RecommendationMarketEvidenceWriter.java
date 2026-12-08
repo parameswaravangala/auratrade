@@ -47,7 +47,9 @@ final class RecommendationMarketEvidenceWriter {
                 select p.recommendation_id,p.revision+1,p.run_id,p.instrument_id,e.decision,
                        p.session_date,e.observed_at,:now,p.valid_until,e.decision,
                        encode(sha256(convert_to('market:' || e.id::text,'UTF8')),'hex'),
-                       p.rank_in_run,p.warnings,
+                       p.rank_in_run,case when e.decision='STALE' and e.observation_kind='FEED_GAP'
+                         and not (p.warnings @> '["MARKET_DATA_GAP"]'::jsonb)
+                         then p.warnings || '["MARKET_DATA_GAP"]'::jsonb else p.warnings end,
                        jsonb_build_object('reason',e.reason,'previousRevision',p.revision),e.id
                 from prior p join recommendation_market_evidence e
                   on e.recommendation_id=p.recommendation_id and e.evaluated_revision=p.revision
