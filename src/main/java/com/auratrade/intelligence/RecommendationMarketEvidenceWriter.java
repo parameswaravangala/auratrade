@@ -49,7 +49,11 @@ final class RecommendationMarketEvidenceWriter {
                        encode(sha256(convert_to('market:' || e.id::text,'UTF8')),'hex'),
                        p.rank_in_run,case when e.decision='STALE' and e.observation_kind='FEED_GAP'
                          and not (p.warnings @> '["MARKET_DATA_GAP"]'::jsonb)
-                         then p.warnings || '["MARKET_DATA_GAP"]'::jsonb else p.warnings end,
+                         then p.warnings || '["MARKET_DATA_GAP"]'::jsonb
+                         when e.decision='TRIGGERED' and e.observation_kind='SESSION_OPEN'
+                           and e.source_event_key like 'confirmed-session-open:%'
+                         then p.warnings || '["DELAYED_OPEN_CONFIRMATION"]'::jsonb
+                         else p.warnings end,
                        jsonb_build_object('reason',e.reason,'previousRevision',p.revision),e.id
                 from prior p join recommendation_market_evidence e
                   on e.recommendation_id=p.recommendation_id and e.evaluated_revision=p.revision
