@@ -75,8 +75,7 @@ final class HistoricalIntradayPreviewController {
                 .map(IntradayWindowController.Evaluation::instrumentId)
                 .distinct()
                 .count();
-    var regime =
-        master.priorRegime(calendar.previousTradingDay(date), windowStart.plusSeconds(60));
+    var regime = master.priorRegime(calendar.previousTradingDay(date), windowStart.plusSeconds(60));
     return new Preview(
         windowStart,
         window.members().size(),
