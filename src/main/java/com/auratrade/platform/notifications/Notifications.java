@@ -85,7 +85,8 @@ public class Notifications {
                 rs.getString(4),
                 rs.getTimestamp(5).toInstant(),
                 rs.getTimestamp(6) == null ? null : rs.getTimestamp(6).toInstant(),
-                severity(NotificationKind.valueOf(rs.getString(2)), rs.getString(7), rs.getString(8))))
+                severity(
+                    NotificationKind.valueOf(rs.getString(2)), rs.getString(7), rs.getString(8))))
         .list();
   }
 
