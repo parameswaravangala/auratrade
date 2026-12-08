@@ -11,6 +11,7 @@ CREATE ROLE aura_simulation_reader LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOR
 GRANT CONNECT ON DATABASE auratrade TO aura_simulation_reader;
 GRANT USAGE ON SCHEMA public TO aura_simulation_reader;
 GRANT SELECT ON TABLE public.instrument, public.candle TO aura_simulation_reader;
+GRANT SELECT ON TABLE public.nifty500_observation, public.nifty500_observation_member TO aura_simulation_reader;
 ALTER ROLE aura_simulation_reader SET default_transaction_read_only = on;
 ```
 
@@ -42,3 +43,7 @@ npm run dev
 ```
 
 Open http://127.0.0.1:5174/v2/market-simulation. Sign in to the isolated simulation account. Keep the normal UI at http://localhost:5173; use different hostnames or browser profiles to avoid sharing host-scoped session cookies between runtimes. The normal UI and backend configuration are unchanged. The simulation guard rejects using port 8080 or normal transactional database credentials. There is no automatic UI mode switch yet. If the normal backend is stopped or its provider is unavailable, ingestion will not continue; verify its health and data freshness independently.
+
+## Historical universe coverage
+
+The owner-only POST /api/v1/operations/simulation/universe accepts {"date":"YYYY-MM-DD"} and returns the most recent 500-member observation known at or before session open, together with its observation timestamp. Instruments without an unambiguous historical identity remain unmapped (null ID). No present-day membership fallback is permitted. Grant the two additional read-only table permissions above on existing installations. This endpoint is a preflight check; it does not start full-market playback or publish recommendations. The stored observation establishes what the platform knew, not a guarantee that exchange membership remained unchanged between observations.

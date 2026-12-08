@@ -2,6 +2,7 @@ package com.auratrade.marketdata;
 
 import com.auratrade.platform.time.MarketZones;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Properties;
@@ -96,6 +97,51 @@ final class SimulationMasterData {
         .findFirst()
         .orElseThrow(
             () -> new IllegalArgumentException("Complete UPSTOX session not in master data"));
+  }
+
+  public record HistoricalMember(String isin, String symbol, Long instrumentId) {}
+
+  public record HistoricalUniverse(
+      long observationId, Instant observedAt, List<HistoricalMember> members) {}
+
+  HistoricalUniverse universe(LocalDate date) {
+    Instant open = date.atTime(9, 15).atZone(MarketZones.IST).toInstant();
+    var observation =
+        master
+            .sql(
+                """
+                select id,observed_at from nifty500_observation
+                where observed_at<=:open order by observed_at desc,id desc limit 1
+                """)
+            .param("open", Timestamp.from(open))
+            .query((rs, n) ->
+                new HistoricalUniverse(rs.getLong(1), rs.getTimestamp(2).toInstant(), List.of()))
+            .optional()
+            .orElseThrow(() -> new IllegalArgumentException("No point-in-time NIFTY 500 membership"));
+    var members =
+        master
+            .sql(
+                """
+                select m.isin,m.trading_symbol,i.id
+                from nifty500_observation_member m
+                left join lateral (
+                  select case when count(*)=1 then min(id) else null end as id
+                  from instrument
+                  where exchange='NSE' and segment='EQ' and series='EQ'
+                    and isin=m.isin and first_seen_on<=:date and last_seen_on>=:date
+                ) i on true
+                where m.observation_id=:id order by m.isin
+                """)
+            .param("date", date)
+            .param("id", observation.observationId())
+            .query((rs, n) ->
+                new HistoricalMember(rs.getString(1), rs.getString(2), rs.getObject(3, Long.class)))
+            .list();
+    if (members.size() != 500) {
+      throw new IllegalArgumentException("Historical NIFTY 500 membership is incomplete");
+    }
+    return new HistoricalUniverse(
+        observation.observationId(), observation.observedAt(), List.copyOf(members));
   }
 
   record Identity(long id, String symbol, String isin) {}

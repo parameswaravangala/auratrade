@@ -20,14 +20,23 @@ class SimulationController {
   private final SimulationRuntime runtime;
   private final AppUserRepository users;
   private final SimulationHistoricalImport historicalImport;
+  private final SimulationMasterData master;
+  private final TradingCalendar calendar;
+  private final java.time.Clock clock;
 
   SimulationController(
       SimulationRuntime runtime,
       AppUserRepository users,
-      SimulationHistoricalImport historicalImport) {
+      SimulationHistoricalImport historicalImport,
+      SimulationMasterData master,
+      TradingCalendar calendar,
+      java.time.Clock clock) {
     this.runtime = runtime;
     this.users = users;
     this.historicalImport = historicalImport;
+    this.master = master;
+    this.calendar = calendar;
+    this.clock = clock;
   }
 
   record Start(
@@ -58,6 +67,28 @@ class SimulationController {
   record Replay(long instrumentId, java.time.LocalDate date, String source, int speed) {}
 
   record HistoricalImport(String symbol, java.time.LocalDate date) {}
+
+  @PostMapping("/universe")
+  SimulationMasterData.HistoricalUniverse universe(@RequestBody UniverseRequest request) {
+    authorize();
+    var date = request.date();
+    if (date == null
+        || !date.isBefore(
+            java.time.LocalDate.now(clock.withZone(com.auratrade.platform.time.MarketZones.IST)))
+        || !calendar.covers(date.getYear())
+        || !calendar.isTradingDay(date)
+        || calendar.isSpecialSession(date)) {
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST, "Historical regular session required");
+    }
+    try {
+      return master.universe(date);
+    } catch (IllegalArgumentException failure) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, failure.getMessage());
+    }
+  }
+
+  record UniverseRequest(java.time.LocalDate date) {}
 
   @PostMapping("/availability")
   SimulationMasterData.Selection availableHistory(@RequestBody HistoricalImport request) {
