@@ -21,6 +21,7 @@ import org.springframework.stereotype.Component;
 final class RealtimeBroadcastRuntime {
   private static final Logger log = LoggerFactory.getLogger(RealtimeBroadcastRuntime.class);
 
+  private final RealtimeDeliveryPool delivery = new RealtimeDeliveryPool();
   private final RealtimePriceBroadcaster broadcaster;
   private final ScheduledExecutorService executor =
       Executors.newSingleThreadScheduledExecutor(
@@ -31,7 +32,7 @@ final class RealtimeBroadcastRuntime {
       LiveQuoteCache cache,
       Clock clock,
       AppUserRepository users) {
-    broadcaster = new RealtimePriceBroadcaster(connections, cache, clock, users);
+    broadcaster = new RealtimePriceBroadcaster(connections, cache, clock, users, delivery);
   }
 
   @PostConstruct
@@ -50,5 +51,6 @@ final class RealtimeBroadcastRuntime {
   @PreDestroy
   void stop() {
     executor.shutdownNow();
+    delivery.close();
   }
 }

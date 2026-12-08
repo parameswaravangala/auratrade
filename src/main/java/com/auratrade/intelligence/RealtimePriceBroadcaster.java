@@ -18,16 +18,19 @@ final class RealtimePriceBroadcaster {
   private final RealtimeConnectionRegistry connections;
   private final RealtimeQuoteSnapshot quotes;
   private final AppUserRepository users;
+  private final RealtimeDeliveryPool delivery;
   private final Map<UUID, Map<Long, RealtimeQuoteSnapshot.Price>> previous = new HashMap<>();
 
   RealtimePriceBroadcaster(
       RealtimeConnectionRegistry connections,
       LiveQuoteCache cache,
       Clock clock,
-      AppUserRepository users) {
+      AppUserRepository users,
+      RealtimeDeliveryPool delivery) {
     this.connections = connections;
     this.quotes = new RealtimeQuoteSnapshot(cache, clock);
     this.users = users;
+    this.delivery = delivery;
   }
 
   synchronized void broadcast() {
@@ -55,16 +58,24 @@ final class RealtimePriceBroadcaster {
       List<RealtimeQuoteSnapshot.Price> changed =
           next.values().stream().filter(p -> !p.equals(old.get(p.instrumentId()))).toList();
       boolean lost = old.keySet().stream().anyMatch(id -> !next.containsKey(id));
-      if (lost) {
-        connections.send(target, users, SseEmitter.event().name("snapshot.required").data("{}"));
+      boolean accepted =
+          delivery.submit(
+              target.id(),
+              () -> {
+                if (lost) {
+                  connections.send(
+                      target, users, SseEmitter.event().name("snapshot.required").data("{}"));
+                }
+                if (!changed.isEmpty()) {
+                  connections.send(
+                      target, users, SseEmitter.event().name("market.quotes.updated").data(changed));
+                } else if (!lost) {
+                  connections.send(target, users, SseEmitter.event().comment("heartbeat"));
+                }
+              });
+      if (accepted) {
+        previous.put(target.id(), Map.copyOf(next));
       }
-      if (!changed.isEmpty()) {
-        connections.send(
-            target, users, SseEmitter.event().name("market.quotes.updated").data(changed));
-      } else if (!lost) {
-        connections.send(target, users, SseEmitter.event().comment("heartbeat"));
-      }
-      previous.put(target.id(), Map.copyOf(next));
     }
   }
 }
