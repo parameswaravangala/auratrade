@@ -99,7 +99,8 @@ public class FullMarketReplay {
       throw new IllegalArgumentException("Incomplete historical instrument mapping");
     }
     var snapshot =
-        master.priorRegime(calendar.previousTradingDay(date), open)
+        master
+            .priorRegime(calendar.previousTradingDay(date), open)
             .filter(r -> r.complete() && !r.state().equals("UNKNOWN"))
             .orElseThrow(() -> new IllegalArgumentException("Prior regime unavailable at open"));
     var evidence = master.regimeEvidence(snapshot.id());

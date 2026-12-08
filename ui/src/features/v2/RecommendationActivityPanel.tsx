@@ -95,24 +95,25 @@ function DecisionTrace({ id, revision }: { id: number; revision: number }) {
   );
 }
 
-export function RecommendationActivityPanel() {
+export function RecommendationActivityPanel({ simulation = false }: { simulation?: boolean }) {
   const [selected, setSelected] = useState<number | null>(null);
   const activity = useQuery({
     queryKey: ["recommendation-activity"],
     queryFn: ({ signal }) => getJson("/api/v1/recommendations/activity", activitySchema, { signal }),
-    refetchInterval: 15000,
+    refetchInterval: simulation ? 1000 : 15000,
   });
   const history = useQuery({
     queryKey: ["recommendation-history", selected],
     queryFn: ({ signal }) =>
       getJson("/api/v1/recommendations/" + String(selected) + "/history", historySchema, { signal }),
     enabled: selected !== null,
+    refetchInterval: simulation ? 1000 : false,
   });
   return (
     <section className="oc-panel" aria-label="Recommendation activity">
       <header className="oc-panel-head">
         <h2>Recommendation lifecycle</h2>
-        <span className="oc-meta">RESEARCH ONLY · Latest 100 events</span>
+        <span className="oc-meta">{simulation ? "HISTORICAL REPLAY · RESEARCH ONLY" : "RESEARCH ONLY"} · Latest 100 events</span>
       </header>
       <div className="oc-panel-body">
         {activity.isPending && <p role="status">Loading recommendation events…</p>}

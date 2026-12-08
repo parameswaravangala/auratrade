@@ -220,10 +220,11 @@ public final class SimulationMasterData {
   }
 
   public RegimeSnapshotRepository.Snapshot regimeEvidence(long id) {
-    return new RegimeSnapshotRepository(master).revisions(id).stream()
-        .filter(s -> s.id() == id)
-        .findFirst()
-        .orElseThrow(() -> new IllegalArgumentException("Master regime evidence unavailable"));
+    return new RegimeSnapshotRepository(master)
+            .revisions(id).stream()
+                .filter(s -> s.id() == id)
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Master regime evidence unavailable"));
   }
 
   public List<PriceAdjustments.Factor> adjustmentFactors(long instrumentId, Instant asOf) {

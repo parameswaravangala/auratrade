@@ -2,10 +2,12 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { ApiError, getJson } from "@/api/client";
+import { RecommendationActivityPanel } from "./RecommendationActivityPanel";
+import { istWhen } from "./jobs-format";
 
 import { scenarios, scenarioSchema, simulationEndpoint, simulationStatusSchema } from "./simulation-schema";
 
-type Command = "replay" | "start" | "pause" | "resume" | "stop";
+type Command = "full-market" | "replay" | "start" | "pause" | "resume" | "stop";
 
 const importSchema = z.object({
   instrumentId: z.number().int().positive(),
@@ -42,7 +44,9 @@ export function SimulationFeedPanel() {
             ? { instrumentId: Number(instrumentId), baseline: Number(baseline), scenario, speed }
             : action === "replay"
               ? { instrumentId: Number(instrumentId), date: replayDate, source: replaySource.trim(), speed }
-              : {},
+              : action === "full-market"
+                ? { date: replayDate, speed }
+                : {},
         ),
       }),
     onSuccess: async (value) => {
@@ -92,9 +96,9 @@ export function SimulationFeedPanel() {
       </header>
       <div className="oc-panel-body">
         <p>
-          Synthetic observations run through the actual candle and intraday signal engines. Detected
-          opportunities, experimental research plans and lifecycle alerts are stored in the simulation
-          database. No production recommendation or order is published.
+          Full-market replay evaluates recorded NIFTY 500 candles using the canonical intraday
+          research pipeline. Synthetic and single-stock modes are separate experimental previews.
+          All results stay in the isolated simulation database. No real orders are submitted.
         </p>
         {status.isError && <p role="alert">{status.error.message}</p>}
         {command.isError && <p role="alert">{command.error.message}</p>}
@@ -151,7 +155,7 @@ export function SimulationFeedPanel() {
           >
             {[1, 5, 10, 50, 100].map((item) => (
               <option key={item} value={item}>
-                {item}×
+                {item}
               </option>
             ))}
           </select>
@@ -214,7 +218,23 @@ export function SimulationFeedPanel() {
             placeholder="Exact source in master database"
           />
         </label>
-        <p>Replay reads master database candles without copying them; speed is candles per second.</p>
+        <p>
+          Speed is a maximum number of observations per processing cycle (market minutes for
+          historical playback). Actual throughput depends on processing time.
+        </p>
+        <button
+          type="button"
+          className="oc-btn"
+          disabled={!data || active || command.isPending || !replayDate || historicalImport.isPending}
+          onClick={() => {
+            command.mutate("full-market");
+          }}
+        >
+          {command.isPending && command.variables === "full-market"
+            ? "Checking all 500 stocks…"
+            : "Start NIFTY 500 replay"}
+        </button>
+        <p>Requires complete historical membership, minute candles and a prior regime snapshot.</p>
         <div>
           {(["start", "replay", "pause", "resume", "stop"] as const).map((action) => (
             <button
@@ -247,13 +267,13 @@ export function SimulationFeedPanel() {
         {data && (
           <div aria-live="polite">
             <p>
-              {data.state} · {data.observations.toLocaleString()} observations · {data.speed}×
+              {data.state} · {data.observations.toLocaleString()} {data.fullMarket ? "market minutes" : "observations"} · Speed {data.speed}
             </p>
-            {data.marketTime && <p>Virtual market time: {data.marketTime}</p>}
+            {data.marketTime && <p>Virtual market time: {istWhen(data.marketTime)} (IST)</p>}
             {data.replaySource && (
               <p>
                 HISTORICAL REPLAY · {data.replayDate} · {data.replaySource} · {data.observations}/
-                {data.replayTotal} candles
+                {data.replayTotal} {data.fullMarket ? "market minutes" : "candles"}
               </p>
             )}
             {data.latest && (
@@ -264,7 +284,17 @@ export function SimulationFeedPanel() {
             )}
             {data.error && <p role="alert">{data.error}</p>}
             <h3>Completed candles: {data.completedCandles}</h3>
-            <h3>Persisted research opportunities: {data.publishedOpportunities}</h3>
+            {data.fullMarket ? (
+              <>
+                <progress max={data.replayTotal || 375} value={data.observations} aria-label="Market session progress" />
+                <h3>Canonical recommendations: {data.canonicalPublished ?? 0}</h3>
+                <h3>Expired recommendations: {data.canonicalExpired ?? 0}</h3>
+                <p>Actual recorded research results. Tick triggers and replay performance are not yet available.</p>
+                <RecommendationActivityPanel simulation />
+              </>
+            ) : (
+              <h3>Persisted research opportunities: {data.publishedOpportunities}</h3>
+            )}
             {data.latestCompleted && (
               <dl className="oc-facts">
                 <dt>Latest closed 1-minute candle</dt>
@@ -286,6 +316,7 @@ export function SimulationFeedPanel() {
                 <dd>{data.latestCompleted.volumeComplete ? "Complete" : "Incomplete"}</dd>
               </dl>
             )}
+            {!data.fullMarket && <>
             <h3>Experimental research plans ({data.researchPlans.length})</h3>
             {data.researchPlans.length === 0 && <p>No plan has passed the research policy yet.</p>}
             {data.researchPlans.map((plan) => (
@@ -330,6 +361,7 @@ export function SimulationFeedPanel() {
                 <small>Simulated research candidate — not a qualified recommendation.</small>
               </section>
             ))}
+            </>}
           </div>
         )}
       </div>
