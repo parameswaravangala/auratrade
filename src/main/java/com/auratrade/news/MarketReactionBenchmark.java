@@ -38,6 +38,25 @@ public final class MarketReactionBenchmark {
       BigDecimal abnormalMoveBps,
       Long leadMs) {}
 
+  public record AsOfResult(Instant decisionAt, boolean horizonElapsed, Result reaction) {}
+
+  /** Restricts reaction evidence to the decision boundary; an elapsed horizon is not data coverage. */
+  public static AsOfResult evaluateAsOf(
+      UUID traceId,
+      Instant eventAt,
+      Instant decisionAt,
+      Duration horizon,
+      BigDecimal thresholdBps,
+      List<Sample> observations) {
+    Objects.requireNonNull(decisionAt, "decisionAt");
+    if (decisionAt.isBefore(eventAt)) {
+      throw new IllegalArgumentException("Event is not yet observable");
+    }
+    var known = observations.stream().filter(s -> !s.observedAt().isAfter(decisionAt)).toList();
+    var reaction = evaluate(traceId, eventAt, null, horizon, thresholdBps, known);
+    return new AsOfResult(decisionAt, !decisionAt.isBefore(eventAt.plus(horizon)), reaction);
+  }
+
   private static final MathContext PRECISION = MathContext.DECIMAL128;
   private static final BigDecimal BASIS_POINTS = BigDecimal.valueOf(10_000);
 
