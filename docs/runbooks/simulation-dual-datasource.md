@@ -12,6 +12,7 @@ GRANT CONNECT ON DATABASE auratrade TO aura_simulation_reader;
 GRANT USAGE ON SCHEMA public TO aura_simulation_reader;
 GRANT SELECT ON TABLE public.instrument, public.candle TO aura_simulation_reader;
 GRANT SELECT ON TABLE public.nifty500_observation, public.nifty500_observation_member TO aura_simulation_reader;
+GRANT SELECT ON TABLE public.regime_snapshot TO aura_simulation_reader;
 ALTER ROLE aura_simulation_reader SET default_transaction_read_only = on;
 ```
 
@@ -51,3 +52,5 @@ The owner-only POST /api/v1/operations/simulation/universe accepts {"date":"YYYY
 ## Historical synchronized window diagnostic
 
 GET /api/v1/operations/simulation/window-preview?windowStart=2026-12-07T04:00:00Z evaluates the existing intraday strategies against historical NIFTY 500 session-to-window candles. Choose an actual covered past session. This reads one bounded window, not future candles, using master instrument IDs only. Missing mappings and gaps are counted as incomplete coverage. Historical UPSTOX REST candle volumes are treated as recorded completed bar volumes, not tick-level evidence. It is an owner-only retrospective diagnostic, not a playback controller, a recommendation publisher, or a paper execution endpoint. The canonical publisher remains gated until local identities, regime evidence and replay timing are integrated.
+
+The historical window diagnostic now includes the prior session's existing canonical NIFTY trend regime snapshot, restricted to snapshots computed by the historical window close. Missing or UNKNOWN regime evidence is explicitly unavailable. Backfilled snapshots computed after the replay timestamp are not treated as contemporaneous evidence. The master role needs SELECT on regime_snapshot. This is a read-only integration; historical regime reconstruction and canonical local recommendation publication are not yet enabled.

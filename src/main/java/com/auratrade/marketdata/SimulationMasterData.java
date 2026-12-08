@@ -188,6 +188,33 @@ public final class SimulationMasterData {
         .list();
   }
 
+  public record HistoricalRegime(
+      long id, LocalDate session, Instant computedAt, String state, boolean complete) {}
+
+  public java.util.Optional<HistoricalRegime> priorRegime(LocalDate session, Instant asOf) {
+    return master
+        .sql(
+            """
+            select s.id,s.session_date,s.computed_at,s.state,s.complete
+            from regime_snapshot s join instrument i on i.id=s.index_instrument_id
+            where s.methodology_id='nifty-trend' and s.methodology_version='1.0.0'
+              and s.session_date=:session and s.computed_at<=:asOf
+              and i.exchange='NSE' and i.trading_symbol='NIFTY'
+              and s.candle_source='UPSTOX'
+            order by s.read_seq desc limit 1
+            """)
+        .param("session", session)
+        .param("asOf", Timestamp.from(asOf))
+        .query((rs, n) ->
+            new HistoricalRegime(
+                rs.getLong(1),
+                rs.getObject(2, LocalDate.class),
+                rs.getTimestamp(3).toInstant(),
+                rs.getString(4),
+                rs.getBoolean(5)))
+        .optional();
+  }
+
   record Identity(long id, String symbol, String isin) {}
 
   Identity identity(long instrumentId) {

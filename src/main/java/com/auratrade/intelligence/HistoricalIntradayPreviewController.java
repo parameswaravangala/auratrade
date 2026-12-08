@@ -1,5 +1,6 @@
 package com.auratrade.intelligence;
 
+import com.auratrade.marketdata.SimulationMasterData;
 import com.auratrade.marketdata.TradingCalendar;
 import com.auratrade.platform.time.MarketZones;
 import java.time.Clock;
@@ -19,12 +20,17 @@ final class HistoricalIntradayPreviewController {
   private final HistoricalIntradayWindowReader reader;
   private final TradingCalendar calendar;
   private final Clock clock;
+  private final SimulationMasterData master;
 
   HistoricalIntradayPreviewController(
-      HistoricalIntradayWindowReader reader, TradingCalendar calendar, Clock clock) {
+      HistoricalIntradayWindowReader reader,
+      TradingCalendar calendar,
+      Clock clock,
+      SimulationMasterData master) {
     this.reader = reader;
     this.calendar = calendar;
     this.clock = clock;
+    this.master = master;
   }
 
   record Preview(
@@ -32,7 +38,9 @@ final class HistoricalIntradayPreviewController {
       int members,
       int mapped,
       int covered,
-      List<IntradayWindowController.Evaluation> outcomes) {}
+      List<IntradayWindowController.Evaluation> outcomes,
+      SimulationMasterData.HistoricalRegime priorRegime,
+      boolean regimeAvailable) {}
 
   @GetMapping("/api/v1/operations/simulation/window-preview")
   Preview preview(@RequestParam Instant windowStart) {
@@ -67,6 +75,15 @@ final class HistoricalIntradayPreviewController {
                 .map(IntradayWindowController.Evaluation::instrumentId)
                 .distinct()
                 .count();
-    return new Preview(windowStart, window.members().size(), mapped, covered, outcomes);
+    var regime =
+        master.priorRegime(calendar.previousTradingDay(date), windowStart.plusSeconds(60));
+    return new Preview(
+        windowStart,
+        window.members().size(),
+        mapped,
+        covered,
+        outcomes,
+        regime.orElse(null),
+        regime.filter(r -> r.complete() && !r.state().equals("UNKNOWN")).isPresent());
   }
 }
