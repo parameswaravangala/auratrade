@@ -490,3 +490,60 @@
     margin-left: 0;
   }
 }
+
+.rw-alert-workspace {
+  margin-bottom: 16px;
+}
+
+.rw-alert-kpis {
+  grid-template-columns: repeat(5, minmax(100px, 1fr));
+}
+
+.rw-alert-kpis .rw-kpi {
+  align-items: flex-start;
+}
+
+.rw-alert-list {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.rw-alert-list li {
+  display: grid;
+  gap: 9px;
+  padding: 12px;
+  background: #081426;
+  border: 1px solid #273958;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.rw-alert-list li.rw-unread {
+  border-left: 3px solid #9c80ff;
+  background: linear-gradient(115deg, #1a2041, #081426 65%);
+}
+
+.rw-alert-list li .rw-toolbar > small {
+  margin-left: auto;
+}
+
+.rw-new {
+  color: #bcb0ff;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+@media (max-width: 1000px) {
+  .rw-alert-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .rw-alert-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
