@@ -40,17 +40,16 @@ final class RealtimeDisplayPrices {
     var snapshot = live.read(ids);
     Set<Long> missing =
         snapshot.stream()
-            .filter(p -> p.lastPrice() == null
-                || p.marketTime().isAfter(now)
-                || p.receivedAt().isAfter(now))
+            .filter(p ->
+                p.lastPrice() == null || p.marketTime().isAfter(now) || p.receivedAt().isAfter(now))
             .map(RealtimeQuoteSnapshot.Price::instrumentId)
             .collect(Collectors.toSet());
     Map<Long, RealtimeHistoricalPrices.Close> fallback =
         history.read(missing, source, now).stream()
-            .collect(Collectors.toMap(RealtimeHistoricalPrices.Close::instrumentId, Function.identity()));
-    return snapshot.stream()
-        .map(p -> select(p, missing, fallback))
-        .toList();
+            .collect(
+                Collectors.toMap(
+                    RealtimeHistoricalPrices.Close::instrumentId, Function.identity()));
+    return snapshot.stream().map(p -> select(p, missing, fallback)).toList();
   }
 
   private static Price select(
@@ -66,6 +65,12 @@ final class RealtimeDisplayPrices {
       return new Price(p.instrumentId(), null, null, null, null, null, "UNAVAILABLE");
     }
     return new Price(
-        p.instrumentId(), close.price(), null, null, close.barStart(), close.source(), "DAILY_CLOSE");
+        p.instrumentId(),
+        close.price(),
+        null,
+        null,
+        close.barStart(),
+        close.source(),
+        "DAILY_CLOSE");
   }
 }
