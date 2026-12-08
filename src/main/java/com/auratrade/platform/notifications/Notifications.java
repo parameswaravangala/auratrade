@@ -15,7 +15,32 @@ public class Notifications {
       String message,
       String link,
       Instant createdAt,
-      Instant readAt) {}
+      Instant readAt,
+      Severity severity) {}
+
+  public enum Severity {
+    INFO,
+    WARNING,
+    HIGH,
+    CRITICAL
+  }
+
+  /** Severity reflects the committed research event, never message text or execution advice. */
+  static Severity severity(NotificationKind kind, String state, String reason) {
+    return switch (kind) {
+      case PLATFORM_AUTONOMY_OFF, ACCOUNT_PAUSED, ACCOUNT_CLOSED -> Severity.HIGH;
+      case RECOMMENDATION_NEWS_RISK, RECOMMENDATION_REGIME_CHANGED -> Severity.HIGH;
+      case RECOMMENDATION_REVISED -> {
+        if ("INVALIDATED".equals(state)) yield Severity.CRITICAL;
+        if ("STALE".equals(state) || "WITHDRAWN".equals(state) || "TRIGGERED".equals(state)) {
+          yield Severity.HIGH;
+        }
+        if ("MATERIAL_CHANGE".equals(reason)) yield Severity.WARNING;
+        yield Severity.INFO;
+      }
+      default -> Severity.INFO;
+    };
+  }
 
   private final JdbcClient jdbc;
   private final Clock clock;
@@ -43,8 +68,12 @@ public class Notifications {
   public List<Notification> list(long userId, int limit) {
     return jdbc.sql(
             """
-            select id, kind, message, link, created_at, read_at from user_notification
-             where user_id = :u order by created_at desc, id desc limit :limit
+            select n.id,n.kind,n.message,n.link,n.created_at,n.read_at,r.state,r.change_reason
+            from user_notification n
+            left join recommendation_outbox o on o.id=n.recommendation_event_id
+            left join recommendation_revision r on r.recommendation_id=o.recommendation_id
+              and r.revision=o.revision
+            where n.user_id=:u order by n.created_at desc,n.id desc limit :limit
             """)
         .param("u", userId)
         .param("limit", Math.max(1, Math.min(limit, 200)))
@@ -55,7 +84,8 @@ public class Notifications {
                 rs.getString(3),
                 rs.getString(4),
                 rs.getTimestamp(5).toInstant(),
-                rs.getTimestamp(6) == null ? null : rs.getTimestamp(6).toInstant()))
+                rs.getTimestamp(6) == null ? null : rs.getTimestamp(6).toInstant(),
+                severity(NotificationKind.valueOf(rs.getString(2)), rs.getString(7), rs.getString(8))))
         .list();
   }
 
