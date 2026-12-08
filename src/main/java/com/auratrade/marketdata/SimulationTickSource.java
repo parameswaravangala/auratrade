@@ -45,7 +45,12 @@ public final class SimulationTickSource {
     volume = Math.addExact(volume, spike ? 5000 : 100);
     Instant time = start.plusSeconds(step);
     return new LiveMarketTick(
-        instrumentId, "SIMULATION:" + instrumentId, time, time, time, baseline * (1 + change),
+        instrumentId,
+        "SIMULATION:" + instrumentId,
+        time,
+        time,
+        time,
+        baseline * (1 + change),
         volume);
   }
 }
