@@ -709,3 +709,36 @@
 .oc-inbox-critical {
   color: #ff7875;
 }
+
+/* Verified calendar status and recovery guidance. */
+.oc-cal-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+}
+.oc-cal-summary > div {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--oc-rule);
+  border-radius: 6px;
+  background: var(--oc-panel-2);
+}
+.oc-cal-summary strong {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.oc-cal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+.oc-cal-actions a {
+  color: var(--oc-accent);
+}
+.oc-cal-subhead {
+  font-size: 13px;
+  margin: 16px 0 8px;
+}

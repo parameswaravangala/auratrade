@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 import { ApiError, getJson } from "@/api/client";
 import {
+  useCalendarCoverage,
   useIntelligenceLatency,
   useMe,
   useIntelligenceFeeds,
@@ -829,6 +830,133 @@ function ReviewDecisionForm({
   );
 }
 
+/** Historical target for regime warm-up; missing years are not necessarily current-session blockers. */
+const CALENDAR_HISTORY_TARGET = 2014;
+
+function TradingCalendarHealth({ overview }: { overview: Overview }) {
+  const coverage = useCalendarCoverage();
+  const c = coverage.data;
+  const year = c ? Number(c.today.slice(0, 4)) : null;
+  const missingHistory =
+    c && year !== null
+      ? Array.from({ length: Math.max(0, year - CALENDAR_HISTORY_TARGET) }, (_, i) => CALENDAR_HISTORY_TARGET + i)
+          .filter((y) => !c.coveredYears.includes(y))
+      : [];
+  const affected = overview.alerts.filter((a) =>
+    /calendar not covered|no trading calendar loaded|CalendarNotCoveredException/i.test(a.detail ?? ""),
+  );
+
+  return (
+    <Panel title="Trading Calendar Health" meta="NSE equity sessions" className="oc-span-12">
+      {coverage.isPending && <p className="oc-muted">Checking loaded calendar…</p>}
+      {coverage.isError && (
+        <p role="alert" className="oc-text-warn">
+          Calendar coverage could not be refreshed. {c ? "Showing the last available result." : "Coverage unknown."}
+        </p>
+      )}
+      {c && year !== null && (
+        <>
+          <div className="oc-cal-summary">
+            <div>
+              <span className="oc-label">Loaded years</span>
+              <strong>{c.coveredYears.length ? c.coveredYears.join(", ") : "None"}</strong>
+            </div>
+            <div>
+              <span className="oc-label">Current year · {year}</span>
+              <strong className={c.todayCovered ? "oc-text-ok" : "oc-text-fail"}>
+                {c.todayCovered ? "Covered" : "Not covered"}
+              </strong>
+            </div>
+            <div>
+              <span className="oc-label">Next year · {year + 1}</span>
+              <strong className={c.nextYearCovered ? "oc-text-ok" : "oc-text-warn"}>
+                {c.nextYearCovered ? "Covered" : "Not loaded"}
+              </strong>
+            </div>
+            <div>
+              <span className="oc-label">Next trading session</span>
+              <strong>{c.nextSession ?? "Unknown"}</strong>
+            </div>
+          </div>
+          {!c.todayCovered && (
+            <p role="alert" className="oc-text-fail">
+              Current-year calendar missing. Date-dependent jobs cannot safely determine trading sessions.
+            </p>
+          )}
+          {!c.nextYearCovered && (
+            <p className="oc-text-warn">
+              Load the verified NSE {year + 1} calendar before 1 January {year + 1}. Publication status must
+              be checked with NSE.
+            </p>
+          )}
+          <p className="oc-muted">
+            Historical target: {CALENDAR_HISTORY_TARGET}–{year}. Missing historical years:{" "}
+            {missingHistory.length ? missingHistory.join(", ") : "None"}.
+            {" "}Historical gaps may affect backtesting and regime warm-up; they do not automatically
+            block current recommendations.
+          </p>
+          {c.coverageWarning && <p className="oc-muted">{c.coverageWarning}</p>}
+          <details>
+            <summary>Loaded holidays and special sessions</summary>
+            <ul className="oc-list">
+              {c.years.map((y) => (
+                <li key={y.year}>
+                  <details>
+                    <summary>
+                      {y.year} · {y.tradingDays} trading days · {y.holidays.length} holidays ·{" "}
+                      {y.specialSessions.length} special sessions
+                    </summary>
+                    <ul>
+                      {y.holidays.map((d) => (
+                        <li key={d.date}>Closed · {d.date} · {d.name}</li>
+                      ))}
+                      {y.specialSessions.map((d) => (
+                        <li key={d.date}>Special session · {d.date} · {d.name}</li>
+                      ))}
+                    </ul>
+                  </details>
+                </li>
+              ))}
+            </ul>
+          </details>
+        </>
+      )}
+      <div className="oc-cal-actions">
+        <button
+          type="button"
+          className="oc-btn oc-btn-quiet"
+          disabled={coverage.isFetching}
+          onClick={() => {
+            void coverage.refetch();
+          }}
+        >
+          Refresh calendar coverage
+        </button>
+        <a href="https://www.nseindia.in/resources/exchange-communication-holidays" target="_blank" rel="noreferrer">
+          Official NSE holidays
+        </a>
+      </div>
+      <h3 className="oc-cal-subhead">Reported calendar-related job issues</h3>
+      {affected.length === 0 ? (
+        <p className="oc-muted">No matching calendar exceptions in the current operations alerts.</p>
+      ) : (
+        <ul className="oc-list">
+          {affected.map((a, i) => (
+            <li key={`${a.source}-${i}`}>
+              <strong>{a.title}</strong>
+              <p className="oc-muted oc-wrap">{a.detail}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="oc-muted">
+        Recovery: verify official equity holidays and special sessions, update the configured calendar
+        file, restart the backend, then rerun affected jobs. Never mark an incomplete year as covered.
+      </p>
+    </Panel>
+  );
+}
+
 export function OperationsCenterV2() {
   const q = useOperationsOverview();
   const [selected, setSelected] = useState<string | null>(null);
@@ -867,6 +995,7 @@ export function OperationsCenterV2() {
         <div className="oc-grid">
           <StatusBlock o={o} />
           <Kpis o={o} />
+          <TradingCalendarHealth overview={o} />
           <RealtimeDiagnosticsPanel />
           <IntelligenceLatencyPanel />
           <IntelligenceFeedsPanel />

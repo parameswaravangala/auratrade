@@ -13,7 +13,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 
-/** Evaluates the latest completed EOD session without depending on the historical recovery cursor. */
+/**
+ * Evaluates the latest completed EOD session without depending on the historical recovery cursor.
+ */
 public class RegimeCurrentJob implements ScheduledJob {
   public static final String NAME = "regime-current";
   public static final String CRON = "${auratrade.jobs.regime-current.cron:0 5/5 20-23 * * *}";
