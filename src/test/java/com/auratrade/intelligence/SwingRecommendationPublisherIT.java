@@ -801,20 +801,25 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
     var tx = new TransactionTemplate(transactions);
     long first =
         newsFixtureRun("a", "2026-01-06T04:00:00Z", "{}", regime, intradayPlan(100, 101, 95, 110));
-    assertThat(tx.execute(t -> intraday.publish(first))).hasSize(1);
+    var initial = tx.execute(t -> intraday.publish(first));
+    assertThat(initial).hasSize(1);
     long early =
         newsFixtureRun("b", "2026-01-06T04:02:00Z", "{}", regime, intradayPlan(102, 103, 97, 112));
     now.set(Instant.parse("2026-01-06T04:03:01Z"));
-    assertThat(tx.execute(t -> intraday.publish(early))).isEmpty();
+    var throttled = tx.execute(t -> intraday.publish(early));
+    assertThat(throttled).isEmpty();
     long wider =
         newsFixtureRun("c", "2026-01-06T04:05:00Z", "{}", regime, intradayPlan(103, 104, 95, 115));
     now.set(Instant.parse("2026-01-06T04:06:01Z"));
-    assertThat(tx.execute(t -> intraday.publish(wider))).isEmpty();
+    var rejected = tx.execute(t -> intraday.publish(wider));
+    assertThat(rejected).isEmpty();
     long eligible =
         newsFixtureRun("d", "2026-01-06T04:06:00Z", "{}", regime, intradayPlan(102, 103, 97, 112));
     now.set(Instant.parse("2026-01-06T04:07:01Z"));
-    assertThat(tx.execute(t -> intraday.publish(eligible))).hasSize(1);
-    assertThat(tx.execute(t -> intraday.publish(eligible))).isEmpty();
+    var revised = tx.execute(t -> intraday.publish(eligible));
+    var repeated = tx.execute(t -> intraday.publish(eligible));
+    assertThat(revised).hasSize(1);
+    assertThat(repeated).isEmpty();
     assertThat(count("recommendation")).isEqualTo(1);
     assertThat(count("recommendation_revision")).isEqualTo(2);
     assertThat(count("recommendation_outbox")).isEqualTo(2);
