@@ -1,3 +1,4 @@
+import { CanonicalRecommendationsPanel } from "./CanonicalRecommendationsPanel";
 import { SimulationResearchPanel } from "./SimulationResearchPanel";
 import { useInstrumentInterest } from "@/features/realtime/realtime-context";
 import { RealtimePriceLabel } from "@/features/realtime/RealtimePriceLabel";
@@ -125,6 +126,7 @@ export function OpportunityRadar() {
             Intraday
           </Link>
         </nav>
+        <CanonicalRecommendationsPanel key={horizon} style={horizon === "swing" ? "SWING" : "INTRADAY"} />
         {horizon === "swing" ? <SwingRadar /> : <IntradayRadar />}
       </main>
     </div>
