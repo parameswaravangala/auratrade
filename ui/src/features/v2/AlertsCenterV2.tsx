@@ -53,6 +53,9 @@ export function AlertsCenterV2() {
                 <strong>{item.kind.replaceAll("_", " ")}</strong>
                 <p>{item.message}</p>
                 <span className="oc-muted">{istWhen(item.createdAt)}</span>
+                {item.link && (
+                  <a href={item.link} className="oc-btn">Open details</a>
+                )}
                 {item.readAt === null && (
                   <button
                     type="button"
