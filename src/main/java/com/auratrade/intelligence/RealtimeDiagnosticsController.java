@@ -34,7 +34,8 @@ class RealtimeDiagnosticsController {
   Diagnostics diagnostics() {
     var actor = CurrentUser.require();
     if (actor.role() != Role.OWNER
-        || users.find(actor.id())
+        || users
+            .find(actor.id())
             .filter(u -> u.active() && !u.mustChangePassword() && u.role() == Role.OWNER)
             .isEmpty()) {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN);
