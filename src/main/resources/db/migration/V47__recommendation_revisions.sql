@@ -33,6 +33,8 @@ CREATE TABLE recommendation_revision (
   valid_until TIMESTAMPTZ NOT NULL,
   change_reason TEXT NOT NULL CHECK (change_reason IN
     ('NEW', 'MATERIAL_CHANGE', 'CONFIRMED', 'TRIGGERED', 'INVALIDATED', 'EXPIRED', 'WITHDRAWN', 'STALE')),
+  lifecycle_evidence JSONB NOT NULL DEFAULT '{}'::jsonb
+    CHECK (jsonb_typeof(lifecycle_evidence) = 'object'),
   event_key TEXT NOT NULL CHECK (event_key ~ '^[0-9a-f]{64}$'),
   schema_version INT NOT NULL DEFAULT 1 CHECK (schema_version = 1),
   research_only BOOLEAN NOT NULL DEFAULT TRUE CHECK (research_only),
@@ -95,6 +97,14 @@ BEGIN
        OR NEW.change_reason <> (CASE WHEN NEW.state = 'PUBLISHED' THEN 'MATERIAL_CHANGE' ELSE NEW.state END) THEN
       RAISE EXCEPTION 'invalid recommendation revision sequence or transition';
     END IF;
+  END IF;
+  IF NEW.state = 'EXPIRED' AND (NEW.observed_at < NEW.valid_until
+      OR NEW.valid_until <> prev.valid_until OR NEW.run_id <> prev.run_id) THEN
+    RAISE EXCEPTION 'expiry must preserve prior evidence and respect deadline';
+  END IF;
+  IF NEW.state = 'WITHDRAWN' AND (source_run.status <> 'COMPLETED'
+      OR evaluation.evaluation_status <> 'FAILED' OR NEW.run_id <= prev.run_id) THEN
+    RAISE EXCEPTION 'withdrawal requires newer completed rejecting evaluation';
   END IF;
   RETURN NEW;
 END;
