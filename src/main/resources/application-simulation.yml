@@ -7,8 +7,12 @@ spring:
 
 server:
   address: 127.0.0.1
+  port: 8081
 
 auratrade:
+  security:
+    local-guard:
+      allowed-origins: http://localhost:5174,http://127.0.0.1:5174,http://localhost:8081,http://127.0.0.1:8081
   simulation:
     master:
       url: jdbc:postgresql://127.0.0.1:5433/auratrade

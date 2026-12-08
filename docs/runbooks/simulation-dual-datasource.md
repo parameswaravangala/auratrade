@@ -21,3 +21,24 @@ Set SIMULATION_MASTER_PASSWORD and SIMULATION_DB_PASSWORD in the environment bef
 ## Scope
 
 This slice routes historical replay reads only. The current synthetic instrument identity and experimental research records remain in the isolated database. Other master repositories, shared strategy evaluation, virtual clock, multi-stock replay and point-in-time regime/news access are not yet migrated. No candle copying or provider API calls occur on this path.
+
+## Run concurrently with normal ingestion
+
+Keep the existing normal backend running on port 8080, with its existing jobs and data feed configuration. Do not stop it when starting simulation. Keep the normal frontend on port 5173. The simulation backend is loopback-only on port 8081 and its own frontend uses port 5174. Use separate terminals and never export the simulation profile into the normal backend's terminal.
+
+In a new PowerShell terminal in the repository root, with the simulation database passwords and owner bootstrap environment variables set:
+
+```powershell
+docker compose -f docker-compose.simulation.yml -p auratrade-simulation up -d
+$env:SPRING_PROFILES_ACTIVE = "simulation"
+.\mvnw.cmd spring-boot:run
+```
+
+In another PowerShell terminal in the UI directory:
+
+```powershell
+$env:AURATRADE_API = "http://127.0.0.1:8081"
+npm run dev
+```
+
+Open http://127.0.0.1:5174/v2/market-simulation. Sign in to the isolated simulation account. Keep the normal UI at http://localhost:5173; use different hostnames or browser profiles to avoid sharing host-scoped session cookies between runtimes. The normal UI and backend configuration are unchanged. The simulation guard rejects using port 8080 or normal transactional database credentials. There is no automatic UI mode switch yet. If the normal backend is stopped or its provider is unavailable, ingestion will not continue; verify its health and data freshness independently.

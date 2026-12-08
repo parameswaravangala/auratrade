@@ -19,6 +19,7 @@ final class SimulationEnvironmentGuard
             .equals(env.getProperty("spring.datasource.url"))
         || !"aura_simulation".equals(env.getProperty("spring.datasource.username"))
         || !"127.0.0.1".equals(env.getProperty("server.address"))
+        || env.getProperty("server.port", Integer.class, 8080) != 8081
         || env.getProperty("auratrade.jobs.enabled", Boolean.class, true)
         || env.getProperty("auratrade.marketdata.upstox.stream.enabled", Boolean.class, true)
         || env.getProperty("auratrade.marketdata.upstox.recovery.enabled", Boolean.class, true)) {
