@@ -20,6 +20,7 @@ class StrategyRunPersistenceIT extends PostgresIntegrationTest {
   private static final String HASH = "0".repeat(64);
 
   @Autowired JdbcClient jdbc;
+  @Autowired StrategyRunRepository repository;
   @Autowired com.auratrade.platform.jobs.JobRunRepository jobRuns;
   @Autowired PlatformTransactionManager transactions;
 
@@ -81,6 +82,24 @@ class StrategyRunPersistenceIT extends PostgresIntegrationTest {
     }
   }
 
+  @Test
+  void latestRunCompletionTracksNewestStatusForExactSessionAndVersion() {
+    insertVersion();
+    LocalDate session = LocalDate.of(2026, 1, 5);
+
+    assertThat(repository.latestRunCompleted("test-run", "1.0.0", session)).isFalse();
+    insertRun(HASH, "PARTIAL");
+    assertThat(repository.latestRunCompleted("test-run", "1.0.0", session)).isFalse();
+    insertRun("1".repeat(64), "COMPLETED");
+    assertThat(repository.latestRunCompleted("test-run", "1.0.0", session)).isTrue();
+    assertThat(repository.latestRunCompleted("test-run", "1.0.0", session.plusDays(1))).isFalse();
+    assertThat(repository.latestRunCompleted("test-run", "2.0.0", session)).isFalse();
+    insertRun("2".repeat(64), "FAILED_CLOSED");
+    assertThat(repository.latestRunCompleted("test-run", "1.0.0", session)).isFalse();
+    insertRun("3".repeat(64), "COMPLETED");
+    assertThat(repository.latestRunCompleted("test-run", "1.0.0", session)).isTrue();
+  }
+
   private void insertVersion() {
     jdbc.sql(
             """
@@ -91,18 +110,23 @@ class StrategyRunPersistenceIT extends PostgresIntegrationTest {
   }
 
   private long insertRun(String key) {
+    return insertRun(key, "COMPLETED");
+  }
+
+  private long insertRun(String key, String status) {
     return jdbc.sql(
             """
             insert into strategy_run(strategy_id,strategy_version,session_date,status,provider,universe_scope,
               universe_count,universe_hash,data_as_of,regime_read_seq,regime_snapshot_ids,canonical_inputs,
               input_hash,idempotency_key,evaluation_count,covered_count,passed_count,partial_count,failed_count,
-              not_evaluated_count,skipped_count,error_count,coverage_pct,app_version,started_at,completed_at)
-            values ('test-run','1.0.0',:session,'COMPLETED','upstox','ALL_EQ',0,:hash,:session,0,'[]'::jsonb,
-              '{}'::jsonb,:hash,:key,0,0,0,0,0,0,0,0,0,'test',now(),now())
+              not_evaluated_count,skipped_count,error_count,coverage_pct,failure_code,app_version,started_at,completed_at)
+            values ('test-run','1.0.0',:session,:status,'upstox','ALL_EQ',0,:hash,:session,0,'[]'::jsonb,
+              '{}'::jsonb,:hash,:key,0,0,0,0,0,0,0,0,0,case when :status = 'FAILED_CLOSED' then 'TEST_FAILURE' else null end,'test',now(),now())
             returning id
             """)
         .param("session", LocalDate.of(2026, 1, 5))
         .param("hash", HASH)
+        .param("status", status)
         .param("key", key)
         .query(Long.class)
         .single();
