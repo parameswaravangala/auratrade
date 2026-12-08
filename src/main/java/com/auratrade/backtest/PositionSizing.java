@@ -23,12 +23,14 @@ public final class PositionSizing {
         || equity.signum() <= 0
         || cash.signum() <= 0) return 0;
     long byRisk =
-        equity.multiply(riskFraction, mc)
+        equity
+            .multiply(riskFraction, mc)
             .divide(riskPerShare, mc)
             .setScale(0, RoundingMode.DOWN)
             .longValueExact();
     long byCap =
-        equity.multiply(positionFraction, mc)
+        equity
+            .multiply(positionFraction, mc)
             .divide(price, mc)
             .setScale(0, RoundingMode.DOWN)
             .longValueExact();

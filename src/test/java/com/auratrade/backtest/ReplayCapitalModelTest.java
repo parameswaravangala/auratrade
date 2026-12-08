@@ -38,6 +38,25 @@ class ReplayCapitalModelTest {
   }
 
   @Test
+  void valuesOpenPositionAtMinuteCloseAndMeasuresDrawdown() {
+    var settings = new ReplayCapitalModel.Settings(p("10000"), p("0.01"), p("0.2"), 5, 0);
+    Instant first = Instant.EPOCH.plusSeconds(60);
+    Instant second = first.plusSeconds(60);
+    var result =
+        ReplayCapitalModel.calculate(
+            settings,
+            List.of(event(1, 1, true, "100")),
+            List.of(
+                new ReplayCapitalModel.Mark(1, first, p("100")),
+                new ReplayCapitalModel.Mark(1, second, p("95"))),
+            List.of(Instant.EPOCH, first, second));
+    assertThat(result.marketEquity()).isEqualByComparingTo("9950");
+    assertThat(result.unrealizedGrossPnl()).isEqualByComparingTo("-50");
+    assertThat(result.marketDrawdownPct()).isEqualByComparingTo("0.5");
+    assertThat(result.equityCurve()).hasSize(3);
+  }
+
+  @Test
   void ambiguityNeverReleasesCashOrClaimsEquity() {
     var settings = new ReplayCapitalModel.Settings(p("10000"), p("0.01"), p("0.2"), 5, 0);
     var result =

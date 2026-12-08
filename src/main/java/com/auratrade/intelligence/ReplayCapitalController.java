@@ -2,10 +2,12 @@ package com.auratrade.intelligence;
 
 import com.auratrade.backtest.ReplayCapitalModel;
 import com.auratrade.marketdata.SimulationRuntime;
+import com.auratrade.platform.time.MarketZones;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -43,7 +45,11 @@ final class ReplayCapitalController {
     try {
       settings =
           new ReplayCapitalModel.Settings(
-              capital, riskPct.movePointLeft(2), positionPct.movePointLeft(2), maxPositions, costBps);
+              capital,
+              riskPct.movePointLeft(2),
+              positionPct.movePointLeft(2),
+              maxPositions,
+              costBps);
     } catch (IllegalArgumentException failure) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, failure.getMessage());
     }
@@ -78,10 +84,40 @@ final class ReplayCapitalController {
                     rs.getInt(7),
                     rs.getBigDecimal(8)))
             .list();
+    var marks =
+        jdbc.sql(
+                """
+                select pin.instrument_id,w.window_end,min(pin.close)
+                from intraday_evaluation_evidence pin
+                join intraday_run_window w on w.run_id=pin.run_id
+                join strategy_run s on s.id=pin.run_id
+                where w.membership_date=:date and w.candle_source='UPSTOX'
+                  and w.window_end<=:now and s.completed_at<=:now
+                  and pin.observed_at<=:now and pin.volume_complete and pin.volume>0
+                  and exists (
+                    select 1 from replay_plan_outcome a
+                    join recommendation h on h.id=a.recommendation_id
+                    where h.instrument_id=pin.instrument_id and h.signal_session=:date
+                      and a.stage='ENTRY' and a.market_time<=w.window_end
+                  )
+                group by pin.instrument_id,w.window_end
+                having min(pin.close)=max(pin.close)
+                """)
+            .param("date", status.replayDate())
+            .param("now", Timestamp.from(status.marketTime()))
+            .query((rs, n) ->
+                new ReplayCapitalModel.Mark(
+                    rs.getLong(1), rs.getTimestamp(2).toInstant(), rs.getBigDecimal(3)))
+            .list();
+    var boundaries = new ArrayList<Instant>();
+    Instant open = status.replayDate().atTime(9, 15).atZone(MarketZones.IST).toInstant();
+    for (Instant at = open; !at.isAfter(status.marketTime()); at = at.plusSeconds(60)) {
+      boundaries.add(at);
+    }
     return new Portfolio(
         status.replayDate(),
         status.marketTime(),
         settings,
-        ReplayCapitalModel.calculate(settings, events));
+        ReplayCapitalModel.calculate(settings, events, marks, boundaries));
   }
 }

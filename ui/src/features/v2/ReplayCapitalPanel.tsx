@@ -20,6 +20,11 @@ const schema = z.object({
     costs: z.number(),
     bookEquity: z.number().nullable(),
     bookDrawdownPct: z.number().nullable(),
+    marketValue: z.number().nullable(),
+    unrealizedGrossPnl: z.number().nullable(),
+    marketEquity: z.number().nullable(),
+    marketDrawdownPct: z.number().nullable(),
+    equityCurve: z.array(z.object({ at: z.string(), equity: z.number().nullable() })),
   }),
 });
 
@@ -27,6 +32,31 @@ const money = (value: number | null) =>
   value === null
     ? "Unavailable"
     : value.toLocaleString("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 });
+
+function EquityCurve({ points }: { points: z.infer<typeof schema>["result"]["equityCurve"] }) {
+  const valid = points.flatMap((point) => (point.equity === null ? [] : [point.equity]));
+  if (valid.length < 2) return <p>Not enough verified minute-close valuations to plot equity.</p>;
+  const low = Math.min(...valid);
+  const high = Math.max(...valid);
+  const spread = high - low || 1;
+  const path = points
+    .map((point, index) => {
+      if (point.equity === null) return "";
+      const x = 10 + (index / Math.max(1, points.length - 1)) * 580;
+      const y = 110 - ((point.equity - low) / spread) * 100;
+      const command = index === 0 || points[index - 1]?.equity === null ? "M" : "L";
+      return command + x.toFixed(2) + " " + y.toFixed(2);
+    })
+    .join(" ");
+  return (
+    <figure>
+      <figcaption>Minute-close equity · {money(low)} – {money(high)}</figcaption>
+      <svg viewBox="0 0 600 120" role="img" aria-label="Historical minute-close equity curve">
+        <path d={path} fill="none" stroke="currentColor" strokeWidth="2" />
+      </svg>
+    </figure>
+  );
+}
 
 export function ReplayCapitalPanel({ session }: { session: string }) {
   const [capital, setCapital] = useState("100000");
@@ -90,6 +120,16 @@ export function ReplayCapitalPanel({ session }: { session: string }) {
               <dd>{money(result.realizedNetPnl)}</dd>
               <dt>Total modeled costs</dt>
               <dd>{money(result.costs)}</dd>
+              <dt>Market value of open positions</dt>
+              <dd>{money(result.marketValue)}</dd>
+              <dt>Unrealized gross P&amp;L</dt>
+              <dd>{money(result.unrealizedGrossPnl)}</dd>
+              <dt>Marked portfolio equity</dt>
+              <dd>{money(result.marketEquity)}</dd>
+              <dt>Minute-close maximum drawdown</dt>
+              <dd>
+                {result.marketDrawdownPct === null ? "Unavailable" : result.marketDrawdownPct.toFixed(2) + "%"}
+              </dd>
               <dt>Book equity (not marked to market)</dt>
               <dd>{money(result.bookEquity)}</dd>
               <dt>Book-equity drawdown</dt>
@@ -105,9 +145,10 @@ export function ReplayCapitalPanel({ session }: { session: string }) {
                 {result.closed} / {result.open} / {result.ambiguous}
               </dd>
             </dl>
+            <EquityCurve points={result.equityCurve} />
             <p>
-              Ambiguous exits retain their reserved capital and block further entries. Book equity is not a live
-              valuation.
+              Missing or ambiguous valuations leave gaps in the curve. Drawdown is unavailable if any required
+              minute is missing. Book equity uses entry cost basis.
             </p>
           </>
         )}
