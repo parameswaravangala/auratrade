@@ -13,8 +13,7 @@ class SimulationTickSourceTest {
 
   @Test
   void breakoutProducesOrderedObservations() {
-    var source =
-        new SimulationTickSource(7, 100, START, SimulationTickSource.Scenario.BREAKOUT);
+    var source = new SimulationTickSource(7, 100, START, SimulationTickSource.Scenario.BREAKOUT);
     var first = source.next();
     var second = source.next();
     assertThat(first.providerKey()).isEqualTo("SIMULATION:7");
@@ -26,8 +25,7 @@ class SimulationTickSourceTest {
 
   @Test
   void breakdownAndVolumeSpikeAreDeterministic() {
-    var down =
-        new SimulationTickSource(7, 100, START, SimulationTickSource.Scenario.BREAKDOWN);
+    var down = new SimulationTickSource(7, 100, START, SimulationTickSource.Scenario.BREAKDOWN);
     var volume =
         new SimulationTickSource(7, 100, START, SimulationTickSource.Scenario.VOLUME_SPIKE);
     for (int i = 0; i < 30; i++) {
@@ -40,8 +38,7 @@ class SimulationTickSourceTest {
 
   @Test
   void breakoutScenarioExercisesActualSignalEngine() {
-    var source =
-        new SimulationTickSource(7, 100, START, SimulationTickSource.Scenario.BREAKOUT);
+    var source = new SimulationTickSource(7, 100, START, SimulationTickSource.Scenario.BREAKOUT);
     var candles = new IntradayCandleAggregator();
     List<IntradaySignal> signals = new ArrayList<>();
     var engine =
