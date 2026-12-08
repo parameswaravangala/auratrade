@@ -3,10 +3,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { ApiError, getJson } from "@/api/client";
 
-const endpoint = "/api/v1/operations/simulation";
+export const simulationEndpoint = "/api/v1/operations/simulation";
 const scenarios = ["BREAKOUT", "BREAKDOWN", "SIDEWAYS", "VOLUME_SPIKE"] as const;
 const scenarioSchema = z.enum(scenarios);
-const statusSchema = z.object({
+export const simulationStatusSchema = z.object({
   state: z.enum(["STOPPED", "RUNNING", "PAUSED", "COMPLETED", "FAILED"]),
   scenario: scenarioSchema.nullable(),
   speed: z.number(),
@@ -14,6 +14,28 @@ const statusSchema = z.object({
   completedCandles: z.number().int(),
   publishedOpportunities: z.number().int(),
   error: z.string().nullable(),
+  researchPlans: z.array(
+    z.object({
+      instrumentId: z.number(),
+      signalType: z.string(),
+      observedAt: z.string(),
+      validUntil: z.string(),
+      entry: z.coerce.number(),
+      maxEntry: z.coerce.number(),
+      stop: z.coerce.number(),
+      target: z.coerce.number(),
+      invalidation: z.coerce.number(),
+      ruleScore: z.number(),
+    }),
+  ),
+  alerts: z.array(
+    z.object({
+      id: z.number(),
+      opportunityId: z.number(),
+      eventType: z.enum(["PUBLISHED", "INVALIDATED", "EXPIRED", "STOPPED"]),
+      marketAt: z.string(),
+    }),
+  ),
   latestCompleted: z
     .object({
       interval: z.string(),
@@ -59,13 +81,13 @@ export function SimulationFeedPanel() {
   const key = ["operations", "simulation"] as const;
   const status = useQuery({
     queryKey: key,
-    queryFn: ({ signal }) => getJson(endpoint, statusSchema, { signal }),
+    queryFn: ({ signal }) => getJson(simulationEndpoint, simulationStatusSchema, { signal }),
     retry: false,
     refetchInterval: (query) => (query.state.status === "error" ? false : 1000),
   });
   const command = useMutation({
     mutationFn: (action: Command) =>
-      getJson(endpoint + "/" + action, statusSchema, {
+      getJson(simulationEndpoint + "/" + action, simulationStatusSchema, {
         method: "POST",
         contentType: "application/json",
         body: JSON.stringify(
@@ -97,8 +119,8 @@ export function SimulationFeedPanel() {
       <div className="oc-panel-body">
         <p>
           Synthetic observations run through the actual candle and intraday signal engines. Detected
-          opportunities are stored in the simulation database. Qualified recommendations and alerts are not
-          connected yet.
+          opportunities, experimental research plans and lifecycle alerts are stored in the simulation database.
+          No production recommendation or order is published.
         </p>
         {status.isError && <p role="alert">{status.error.message}</p>}
         {command.isError && <p role="alert">{command.error.message}</p>}
@@ -217,6 +239,35 @@ export function SimulationFeedPanel() {
                 <dd>{data.latestCompleted.volumeComplete ? "Complete" : "Incomplete"}</dd>
               </dl>
             )}
+            <h3>Experimental research plans ({data.researchPlans.length})</h3>
+            {data.researchPlans.length === 0 && <p>No plan has passed the research policy yet.</p>}
+            {data.researchPlans.map((plan) => (
+              <section key={plan.signalType + plan.observedAt} className="oc-alert">
+                <strong>{plan.signalType.replaceAll("_", " ")}</strong>
+                <p>
+                  Entry ₹{plan.entry.toFixed(2)} · Maximum ₹{plan.maxEntry.toFixed(2)}
+                </p>
+                <p>
+                  Stop ₹{plan.stop.toFixed(2)} · Target ₹{plan.target.toFixed(2)}
+                </p>
+                <p>
+                  Invalidation ₹{plan.invalidation.toFixed(2)} · Rule score {plan.ruleScore}/100
+                </p>
+                <p>Observed {plan.observedAt}</p>
+                <p>Entry deadline {plan.validUntil}</p>
+                <small>Simulated, uncalibrated research evidence; consult lifecycle alerts below.</small>
+              </section>
+            ))}
+            <h3>Simulation lifecycle alerts ({data.alerts.length})</h3>
+            {data.alerts.length === 0 && <p>No lifecycle alerts recorded yet.</p>}
+            {data.alerts.map((alert) => (
+              <section key={alert.id} className="oc-alert">
+                <strong>{alert.eventType}</strong>
+                <p>
+                  Opportunity #{alert.opportunityId} · {alert.marketAt}
+                </p>
+              </section>
+            ))}
             <h3>Detected research signals ({data.signals.length})</h3>
             {data.signals.length === 0 && <p>No qualifying signals observed yet.</p>}
             {data.signals.map((signal) => (
