@@ -96,9 +96,9 @@ export function SimulationFeedPanel() {
       </header>
       <div className="oc-panel-body">
         <p>
-          Full-market replay evaluates recorded NIFTY 500 candles using the canonical intraday
-          research pipeline. Synthetic and single-stock modes are separate experimental previews.
-          All results stay in the isolated simulation database. No real orders are submitted.
+          Full-market replay evaluates recorded NIFTY 500 candles using the canonical intraday research
+          pipeline. Synthetic and single-stock modes are separate experimental previews. All results stay in
+          the isolated simulation database. No real orders are submitted.
         </p>
         {status.isError && <p role="alert">{status.error.message}</p>}
         {command.isError && <p role="alert">{command.error.message}</p>}
@@ -219,8 +219,8 @@ export function SimulationFeedPanel() {
           />
         </label>
         <p>
-          Speed is a maximum number of observations per processing cycle (market minutes for
-          historical playback). Actual throughput depends on processing time.
+          Speed is a maximum number of observations per processing cycle (market minutes for historical
+          playback). Actual throughput depends on processing time.
         </p>
         <button
           type="button"
@@ -267,7 +267,8 @@ export function SimulationFeedPanel() {
         {data && (
           <div aria-live="polite">
             <p>
-              {data.state} · {data.observations.toLocaleString()} {data.fullMarket ? "market minutes" : "observations"} · Speed {data.speed}
+              {data.state} · {data.observations.toLocaleString()}{" "}
+              {data.fullMarket ? "market minutes" : "observations"} · Speed {data.speed}
             </p>
             {data.marketTime && <p>Virtual market time: {istWhen(data.marketTime)} (IST)</p>}
             {data.replaySource && (
@@ -286,11 +287,18 @@ export function SimulationFeedPanel() {
             <h3>Completed candles: {data.completedCandles}</h3>
             {data.fullMarket ? (
               <>
-                <progress max={data.replayTotal || 375} value={data.observations} aria-label="Market session progress" />
+                <progress
+                  max={data.replayTotal || 375}
+                  value={data.observations}
+                  aria-label="Market session progress"
+                />
                 <h3>Canonical recommendations: {data.canonicalPublished ?? 0}</h3>
                 <h3>Expired recommendations: {data.canonicalExpired ?? 0}</h3>
                 <h3>Invalidated recommendations: {data.canonicalInvalidated ?? 0}</h3>
-                <p>Actual recorded research results. Tick triggers and replay performance are not yet available.</p>
+                <p>
+                  Actual recorded research results. Tick triggers and replay performance are not yet
+                  available.
+                </p>
                 <RecommendationActivityPanel simulation />
               </>
             ) : (
@@ -317,52 +325,54 @@ export function SimulationFeedPanel() {
                 <dd>{data.latestCompleted.volumeComplete ? "Complete" : "Incomplete"}</dd>
               </dl>
             )}
-            {!data.fullMarket && <>
-            <h3>Experimental research plans ({data.researchPlans.length})</h3>
-            {data.researchPlans.length === 0 && <p>No plan has passed the research policy yet.</p>}
-            {data.researchPlans.map((plan) => (
-              <section key={plan.signalType + plan.observedAt} className="oc-alert">
-                <strong>{plan.signalType.replaceAll("_", " ")}</strong>
-                <p>
-                  Entry ₹{plan.entry.toFixed(2)} · Maximum ₹{plan.maxEntry.toFixed(2)}
-                </p>
-                <p>
-                  Stop ₹{plan.stop.toFixed(2)} · Target ₹{plan.target.toFixed(2)}
-                </p>
-                <p>
-                  Invalidation ₹{plan.invalidation.toFixed(2)} · Rule score {plan.ruleScore}/100
-                </p>
-                <p>Observed {plan.observedAt}</p>
-                <p>Entry deadline {plan.validUntil}</p>
-                <small>Simulated, uncalibrated research evidence; consult lifecycle alerts below.</small>
-              </section>
-            ))}
-            <h3>Simulation lifecycle alerts ({data.alerts.length})</h3>
-            {data.alerts.length === 0 && <p>No lifecycle alerts recorded yet.</p>}
-            {data.alerts.map((alert) => (
-              <section key={alert.id} className="oc-alert">
-                <strong>{alert.eventType}</strong>
-                <p>
-                  Opportunity #{alert.opportunityId} · {alert.marketAt}
-                </p>
-              </section>
-            ))}
-            <h3>Detected research signals ({data.signals.length})</h3>
-            {data.signals.length === 0 && <p>No qualifying signals observed yet.</p>}
-            {data.signals.map((signal) => (
-              <section key={signal.type + signal.candleTime} className="oc-alert">
-                <strong>{signal.type.replaceAll("_", " ")}</strong>
-                <p>
-                  {signal.candleTime} · ₹{signal.close.toFixed(2)}
-                </p>
-                <p>
-                  Rule score {signal.score}/100 · Relative volume {signal.relativeVolume.toFixed(2)}×
-                </p>
-                <p>{signal.rationale}</p>
-                <small>Simulated research candidate — not a qualified recommendation.</small>
-              </section>
-            ))}
-            </>}
+            {!data.fullMarket && (
+              <>
+                <h3>Experimental research plans ({data.researchPlans.length})</h3>
+                {data.researchPlans.length === 0 && <p>No plan has passed the research policy yet.</p>}
+                {data.researchPlans.map((plan) => (
+                  <section key={plan.signalType + plan.observedAt} className="oc-alert">
+                    <strong>{plan.signalType.replaceAll("_", " ")}</strong>
+                    <p>
+                      Entry ₹{plan.entry.toFixed(2)} · Maximum ₹{plan.maxEntry.toFixed(2)}
+                    </p>
+                    <p>
+                      Stop ₹{plan.stop.toFixed(2)} · Target ₹{plan.target.toFixed(2)}
+                    </p>
+                    <p>
+                      Invalidation ₹{plan.invalidation.toFixed(2)} · Rule score {plan.ruleScore}/100
+                    </p>
+                    <p>Observed {plan.observedAt}</p>
+                    <p>Entry deadline {plan.validUntil}</p>
+                    <small>Simulated, uncalibrated research evidence; consult lifecycle alerts below.</small>
+                  </section>
+                ))}
+                <h3>Simulation lifecycle alerts ({data.alerts.length})</h3>
+                {data.alerts.length === 0 && <p>No lifecycle alerts recorded yet.</p>}
+                {data.alerts.map((alert) => (
+                  <section key={alert.id} className="oc-alert">
+                    <strong>{alert.eventType}</strong>
+                    <p>
+                      Opportunity #{alert.opportunityId} · {alert.marketAt}
+                    </p>
+                  </section>
+                ))}
+                <h3>Detected research signals ({data.signals.length})</h3>
+                {data.signals.length === 0 && <p>No qualifying signals observed yet.</p>}
+                {data.signals.map((signal) => (
+                  <section key={signal.type + signal.candleTime} className="oc-alert">
+                    <strong>{signal.type.replaceAll("_", " ")}</strong>
+                    <p>
+                      {signal.candleTime} · ₹{signal.close.toFixed(2)}
+                    </p>
+                    <p>
+                      Rule score {signal.score}/100 · Relative volume {signal.relativeVolume.toFixed(2)}×
+                    </p>
+                    <p>{signal.rationale}</p>
+                    <small>Simulated research candidate — not a qualified recommendation.</small>
+                  </section>
+                ))}
+              </>
+            )}
           </div>
         )}
       </div>

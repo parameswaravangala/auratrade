@@ -1,6 +1,5 @@
 package com.auratrade.marketdata;
 
-import com.auratrade.intelligence.FullMarketReplay;
 import com.auratrade.platform.time.MarketZones;
 import com.auratrade.platform.time.ReplayMarketClock;
 import jakarta.annotation.PreDestroy;
@@ -57,8 +56,8 @@ public final class SimulationRuntime {
   private static final long MAX_OBSERVATIONS = 3600;
   private final Clock clock;
   private final ReplayMarketClock marketClock;
-  private final FullMarketReplay fullMarketReplay;
-  private FullMarketReplay.Session fullSession;
+  private final FullMarketReplayPort fullMarketReplay;
+  private FullMarketReplayPort.Session fullSession;
   private long canonicalPublished;
   private long canonicalExpired;
   private long canonicalInvalidated;
@@ -146,7 +145,7 @@ public final class SimulationRuntime {
       SimulationIdentityStore identities,
       ApplicationEventPublisher events,
       ReplayMarketClock marketClock,
-      FullMarketReplay fullMarketReplay) {
+      FullMarketReplayPort fullMarketReplay) {
     this.clock = clock;
     this.marketClock = marketClock;
     this.fullMarketReplay = fullMarketReplay;
@@ -358,7 +357,7 @@ public final class SimulationRuntime {
         error,
         replaySource,
         replayDate,
-        fullSession == null ? replay.size() : FullMarketReplay.MINUTES,
+        fullSession == null ? replay.size() : FullMarketReplayPort.MINUTES,
         marketClock.currentOrNull(),
         fullSession != null,
         canonicalPublished,
@@ -491,7 +490,7 @@ public final class SimulationRuntime {
   }
 
   private void advanceFullMarket() {
-    for (int i = 0; i < speed && replayIndex < FullMarketReplay.MINUTES; i++) {
+    for (int i = 0; i < speed && replayIndex < FullMarketReplayPort.MINUTES; i++) {
       var result = fullMarketReplay.evaluate(fullSession, replayIndex);
       replayIndex++;
       observations++;
@@ -500,7 +499,7 @@ public final class SimulationRuntime {
       canonicalExpired += result.expired();
       canonicalInvalidated += result.invalidated();
     }
-    if (replayIndex == FullMarketReplay.MINUTES) state = State.COMPLETED;
+    if (replayIndex == FullMarketReplayPort.MINUTES) state = State.COMPLETED;
   }
 
   private void advanceReplay() {

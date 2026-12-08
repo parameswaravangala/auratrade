@@ -113,7 +113,9 @@ export function RecommendationActivityPanel({ simulation = false }: { simulation
     <section className="oc-panel" aria-label="Recommendation activity">
       <header className="oc-panel-head">
         <h2>Recommendation lifecycle</h2>
-        <span className="oc-meta">{simulation ? "HISTORICAL REPLAY · RESEARCH ONLY" : "RESEARCH ONLY"} · Latest 100 events</span>
+        <span className="oc-meta">
+          {simulation ? "HISTORICAL REPLAY · RESEARCH ONLY" : "RESEARCH ONLY"} · Latest 100 events
+        </span>
       </header>
       <div className="oc-panel-body">
         {activity.isPending && <p role="status">Loading recommendation events…</p>}

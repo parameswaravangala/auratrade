@@ -4,7 +4,6 @@ import com.auratrade.context.JdbcNewsEventContextProvider;
 import com.auratrade.context.JdbcPointInTimeContextRepository;
 import com.auratrade.context.PointInTimeContextProvider;
 import com.auratrade.platform.time.MarketZones;
-import com.auratrade.regime.RegimeSnapshotRepository;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -219,12 +218,73 @@ public final class SimulationMasterData {
         .optional();
   }
 
-  public RegimeSnapshotRepository.Snapshot regimeEvidence(long id) {
-    return new RegimeSnapshotRepository(master)
-        .revisions(id).stream()
-            .filter(s -> s.id() == id)
-            .findFirst()
-            .orElseThrow(() -> new IllegalArgumentException("Master regime evidence unavailable"));
+  public record RegimeEvidence(
+      long id,
+      String methodology,
+      String version,
+      String symbol,
+      String candleSource,
+      String adjustment,
+      LocalDate session,
+      String state,
+      String unknownReason,
+      boolean complete,
+      int barsUsed,
+      LocalDate dataAsOf,
+      List<LocalDate> missingSessions,
+      long readSeq,
+      Instant maxBarIngestedAt,
+      String inputHash,
+      Instant computedAt,
+      String featuresJson) {}
+
+  public RegimeEvidence regimeEvidence(long id) {
+    return master
+        .sql(
+            """
+            select s.id,s.methodology_id,s.methodology_version,i.trading_symbol,
+                   s.candle_source,s.adjustment,s.session_date,s.state,s.unknown_reason,
+                   s.complete,s.bars_used,s.data_as_of,s.missing_sessions,s.read_seq,
+                   s.max_bar_ingested_at,s.input_hash,s.computed_at,s.features::text
+            from regime_snapshot s join instrument i on i.id=s.index_instrument_id
+            where s.id=:id
+            """)
+        .param("id", id)
+        .query((rs, n) -> {
+          var missing = new java.util.ArrayList<LocalDate>();
+          var array = rs.getArray(13);
+          if (array != null) {
+            try {
+              for (Object value : (Object[]) array.getArray()) {
+                missing.add(LocalDate.parse(value.toString()));
+              }
+            } finally {
+              array.free();
+            }
+          }
+          Timestamp ingested = rs.getTimestamp(15);
+          return new RegimeEvidence(
+              rs.getLong(1),
+              rs.getString(2),
+              rs.getString(3),
+              rs.getString(4),
+              rs.getString(5),
+              rs.getString(6),
+              rs.getObject(7, LocalDate.class),
+              rs.getString(8),
+              rs.getString(9),
+              rs.getBoolean(10),
+              rs.getInt(11),
+              rs.getObject(12, LocalDate.class),
+              List.copyOf(missing),
+              rs.getLong(14),
+              ingested == null ? null : ingested.toInstant(),
+              rs.getString(16),
+              rs.getTimestamp(17).toInstant(),
+              rs.getString(18));
+        })
+        .optional()
+        .orElseThrow(() -> new IllegalArgumentException("Master regime evidence unavailable"));
   }
 
   public List<PriceAdjustments.Factor> adjustmentFactors(long instrumentId, Instant asOf) {

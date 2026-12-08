@@ -1,5 +1,6 @@
 package com.auratrade.intelligence;
 
+import com.auratrade.marketdata.FullMarketReplayPort;
 import com.auratrade.marketdata.Interval;
 import com.auratrade.marketdata.LiveCandleUpdate;
 import com.auratrade.marketdata.SimulationMasterData;
@@ -18,11 +19,13 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Pins a historical session and invokes the same canonical research pipeline as live mode. */
 @Service
 @Profile("simulation")
-public class FullMarketReplay {
+public class FullMarketReplay implements FullMarketReplayPort {
   private final SimulationMasterData master;
   private final JdbcClient jdbc;
   private final TradingCalendar calendar;
@@ -51,9 +54,7 @@ public class FullMarketReplay {
     this.regimes = regimes;
   }
 
-  public static final int MINUTES = 375;
-
-  public static final class Session {
+  public static final class Session implements FullMarketReplayPort.Session {
     private final LocalDate date;
     private final Instant open;
     private final List<IntradayWindowReader.Member> members;
@@ -83,8 +84,7 @@ public class FullMarketReplay {
     }
   }
 
-  public record Step(int published, int expired, int invalidated) {}
-
+  @Override
   @Transactional
   public Session prepare(LocalDate date) {
     Instant open = date.atTime(9, 15).atZone(MarketZones.IST).toInstant();
@@ -155,7 +155,7 @@ public class FullMarketReplay {
         .single();
   }
 
-  private void pinRegime(RegimeSnapshotRepository.Snapshot source, LocalDate date) {
+  private void pinRegime(SimulationMasterData.RegimeEvidence source, LocalDate date) {
     long index =
         jdbc.sql(
                 """
@@ -169,7 +169,9 @@ public class FullMarketReplay {
             .param("date", date)
             .query(Long.class)
             .single();
-    Map<String, Object> features = new HashMap<>(source.features());
+    Map<String, Object> features =
+        new HashMap<>(
+            JsonMapper.builder().build().readValue(source.featuresJson(), new TypeReference<>() {}));
     features.put("replayMasterSnapshotId", source.id());
     features.put("replayMasterReadSeq", source.readSeq());
     var reading =
@@ -202,7 +204,11 @@ public class FullMarketReplay {
             source.computedAt()));
   }
 
-  public Step evaluate(Session session, int minute) {
+  @Override
+  public Step evaluate(FullMarketReplayPort.Session prepared, int minute) {
+    if (!(prepared instanceof Session session)) {
+      throw new IllegalArgumentException("Invalid replay session");
+    }
     var window = session.window(minute);
     clock.advanceTo(window.start().plusSeconds(60));
     int expired = expiry.reconcile();
