@@ -37,6 +37,7 @@ CREATE TABLE recommendation_revision (
   schema_version INT NOT NULL DEFAULT 1 CHECK (schema_version = 1),
   research_only BOOLEAN NOT NULL DEFAULT TRUE CHECK (research_only),
   calibration TEXT NOT NULL DEFAULT 'UNCALIBRATED' CHECK (calibration = 'UNCALIBRATED'),
+  rank_in_run INT CHECK (rank_in_run > 0),
   warnings JSONB NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(warnings) = 'array'),
   PRIMARY KEY (recommendation_id, revision),
   UNIQUE (recommendation_id, event_key),
@@ -91,7 +92,7 @@ BEGIN
        OR NEW.observed_at < prev.observed_at OR NEW.published_at < prev.published_at
        OR NEW.session_date < prev.session_date
        OR NEW.state NOT IN ('PUBLISHED', 'TRIGGERED', 'EXPIRED', 'WITHDRAWN', 'INVALIDATED', 'STALE')
-       OR NEW.change_reason <> CASE WHEN NEW.state = 'PUBLISHED' THEN 'MATERIAL_CHANGE' ELSE NEW.state END THEN
+       OR NEW.change_reason <> (CASE WHEN NEW.state = 'PUBLISHED' THEN 'MATERIAL_CHANGE' ELSE NEW.state END) THEN
       RAISE EXCEPTION 'invalid recommendation revision sequence or transition';
     END IF;
   END IF;
