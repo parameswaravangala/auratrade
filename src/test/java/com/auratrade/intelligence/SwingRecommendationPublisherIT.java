@@ -453,6 +453,29 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
         .isEqualTo(1L);
   }
 
+  @Test
+  void radarOverviewPreservesPublishedPlanAfterWithdrawal() {
+    long first = run("1", "COMPLETED", "100", "PASSED");
+    long id = publisher.publish(first, instrument).recommendationId();
+    run("2", "COMPLETED", "100", "FAILED");
+    var lifecycle =
+        new SwingRecommendationLifecycle(
+            jdbc,
+            new TransactionTemplate(transactions),
+            Clock.fixed(Instant.parse("2026-01-05T15:01:00Z"), ZoneOffset.UTC));
+    assertThat(lifecycle.reconcile(10).revised()).isEqualTo(1);
+
+    var reader = new CurrentRecommendationReader(jdbc);
+    assertThat(reader.recent("SWING", "PUBLISHED", 10)).isEmpty();
+    var result = reader.recent("SWING", "WITHDRAWN", 10).getFirst();
+    assertThat(result.id()).isEqualTo(id);
+    assertThat(result.revision()).isEqualTo(2);
+    assertThat(result.planRevision()).isEqualTo(1);
+    assertThat(json.readTree(result.targetPricesJson()).get(0).decimalValue())
+        .isEqualByComparingTo("110");
+    assertThat(reader.recent("INTRADAY", "ALL", 10)).isEmpty();
+  }
+
   private SwingResearchRuntime swingRuntime() {
     return new SwingResearchRuntime(
         jdbc,
