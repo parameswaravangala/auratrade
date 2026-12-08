@@ -711,9 +711,7 @@ public class RegimeSnapshotService implements AutoCloseable {
                 reading.dataAsOf(),
                 false,
                 reading.missingSessions(),
-                Map.of(
-                    "missingCalendarYear", missingCalendarYear,
-                    "expectedSessions", expected.size()));
+                Map.of("missingCalendarYear", missingCalendarYear, "expectedSessions", expected.size()));
         // Distinguish calendar-blocked readings from complete shorter windows with identical bars.
         hash = RegimeInputHash.digest(hash + "\nmissing_calendar_year=" + missingCalendarYear);
       }

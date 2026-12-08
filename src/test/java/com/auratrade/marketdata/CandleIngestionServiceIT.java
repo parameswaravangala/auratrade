@@ -154,14 +154,13 @@ class CandleIngestionServiceIT extends PostgresIntegrationTest {
         .ingest(
             "ACMECOOK", Interval.DAY, LocalDate.parse("2026-01-23"), LocalDate.parse("2026-01-23"));
 
-    assertThatThrownBy(
-            () ->
-                jdbc.sql(
-                        """
-                        update candle
-                        set history_confirmed_at = ingested_at + interval '1 second'
-                        """)
-                    .update())
+    assertThatThrownBy(() ->
+            jdbc.sql(
+                    """
+                    update candle
+                    set history_confirmed_at = ingested_at + interval '1 second'
+                    """)
+                .update())
         .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class)
         .hasMessageContaining("candle_history_confirmation_shape");
 
@@ -178,14 +177,13 @@ class CandleIngestionServiceIT extends PostgresIntegrationTest {
             """)
         .update();
 
-    assertThatThrownBy(
-            () ->
-                jdbc.sql(
-                        """
-                        update candle set history_confirmed_at = ingested_at
-                        where bar_interval = 'MINUTE_1'
-                        """)
-                    .update())
+    assertThatThrownBy(() ->
+            jdbc.sql(
+                    """
+                    update candle set history_confirmed_at = ingested_at
+                    where bar_interval = 'MINUTE_1'
+                    """)
+                .update())
         .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class)
         .hasMessageContaining("candle_history_confirmation_shape");
     assertThat(storedCount()).isEqualTo(2);

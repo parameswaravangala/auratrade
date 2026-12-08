@@ -90,5 +90,4 @@ public class RegimeSnapshotJob implements ScheduledJob {
         0,
         sessions.size() + " sessions stored; " + unknown + " UNKNOWN readings");
   }
-
 }

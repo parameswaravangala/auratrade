@@ -159,7 +159,10 @@ describe("V2 opportunity radar", () => {
     expect(await within(detail).findByText("₹101.25")).toBeInTheDocument();
     expect(within(detail).getByText(/09:35 IST/)).toBeInTheDocument();
     expect(await screen.findByText("Feed status unavailable")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Intraday Opportunities" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Intraday Opportunities" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
     expect(screen.queryByRole("region", { name: "Swing opportunities" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /NOVA|PAST/ })).not.toBeInTheDocument();
     expect(requestedScope).toBe("true");

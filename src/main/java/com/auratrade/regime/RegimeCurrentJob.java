@@ -23,8 +23,7 @@ public class RegimeCurrentJob implements ScheduledJob {
   private final JobRunRepository runs;
   private final JobRunner runner;
 
-  public RegimeCurrentJob(
-      RegimeSnapshotService service, JobRunRepository runs, JobRunner runner) {
+  public RegimeCurrentJob(RegimeSnapshotService service, JobRunRepository runs, JobRunner runner) {
     this.service = service;
     this.runs = runs;
     this.runner = runner;

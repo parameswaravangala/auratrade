@@ -15,8 +15,7 @@ class RegimeLookbackTest {
 
   @Test
   void early2019CanUseHistoryStartingIn2018WithoutRequesting2017() {
-    var window =
-        RegimeLookback.coveredWindow(calendar, LocalDate.of(2019, 1, 1), 1000);
+    var window = RegimeLookback.coveredWindow(calendar, LocalDate.of(2019, 1, 1), 1000);
     assertThat(window.start()).isEqualTo(LocalDate.of(2018, 1, 1));
     assertThat(window.missingYear()).isEqualTo(2017);
     assertThat(window.requiredMissingYear(LocalDate.of(2018, 1, 1))).isNull();
@@ -25,15 +24,13 @@ class RegimeLookbackTest {
 
   @Test
   void olderStoredHistoryCannotBeSilentlyDiscarded() {
-    var window =
-        RegimeLookback.coveredWindow(calendar, LocalDate.of(2019, 1, 1), 1000);
+    var window = RegimeLookback.coveredWindow(calendar, LocalDate.of(2019, 1, 1), 1000);
     assertThat(window.requiredMissingYear(LocalDate.of(2017, 12, 29))).isEqualTo(2017);
   }
 
   @Test
   void shorterMethodologyIsIndependentOfLongerMethodology() {
-    var window =
-        RegimeLookback.coveredWindow(calendar, LocalDate.of(2019, 1, 1), 200);
+    var window = RegimeLookback.coveredWindow(calendar, LocalDate.of(2019, 1, 1), 200);
     assertThat(window.missingYear()).isNull();
     assertThat(window.requiredMissingYear(LocalDate.of(2017, 12, 29))).isNull();
   }
@@ -47,8 +44,7 @@ class RegimeLookbackTest {
 
   @Test
   void noHistoryAndFutureFirstBarRemainUnevaluableByTheMethodology() {
-    var window =
-        RegimeLookback.coveredWindow(calendar, LocalDate.of(2019, 1, 1), 1000);
+    var window = RegimeLookback.coveredWindow(calendar, LocalDate.of(2019, 1, 1), 1000);
     assertThat(window.requiredMissingYear(null)).isNull();
     assertThat(window.startFor(null)).isEqualTo(window.start());
     assertThat(window.startFor(LocalDate.of(2019, 2, 1))).isEqualTo(LocalDate.of(2019, 2, 1));
