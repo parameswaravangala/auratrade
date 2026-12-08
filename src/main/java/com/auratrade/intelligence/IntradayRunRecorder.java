@@ -71,9 +71,7 @@ class IntradayRunRecorder {
     List<Recorded> result = new ArrayList<>();
     for (var descriptor : IntradayDescriptors.all()) {
       List<Evaluated> rows =
-          evaluated.stream()
-              .filter(e -> e.outcome().strategyId().equals(descriptor.id()))
-              .toList();
+          evaluated.stream().filter(e -> e.outcome().strategyId().equals(descriptor.id())).toList();
       result.add(store(window, descriptor, rows, started));
     }
     return List.copyOf(result);
@@ -94,7 +92,8 @@ class IntradayRunRecorder {
         descriptorJson,
         parameters,
         started);
-    int covered = (int) rows.stream().filter(e -> !e.outcome().status().equals("NOT_EVALUATED")).count();
+    int covered =
+        (int) rows.stream().filter(e -> !e.outcome().status().equals("NOT_EVALUATED")).count();
     int passed = (int) rows.stream().filter(e -> e.outcome().status().equals("PASSED")).count();
     int count = window.members().size();
     BigDecimal coverage =
@@ -161,7 +160,8 @@ class IntradayRunRecorder {
                     e.member().instrumentId(),
                     e.member().symbol(),
                     e.outcome().status(),
-                    BigDecimal.valueOf(e.outcome().plan() == null ? 0 : e.outcome().plan().ruleScore()),
+                    BigDecimal.valueOf(
+                        e.outcome().plan() == null ? 0 : e.outcome().plan().ruleScore()),
                     e.outcome().explanation(),
                     json.writeValueAsString(List.of(e.outcome().explanation())),
                     e.outcome().plan() == null ? null : json.writeValueAsString(e.outcome().plan()),
@@ -243,7 +243,8 @@ class IntradayRunRecorder {
   private static String hash(String value) {
     try {
       return HexFormat.of()
-          .formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
+          .formatHex(
+              MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
     } catch (NoSuchAlgorithmException impossible) {
       throw new IllegalStateException(impossible);
     }

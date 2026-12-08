@@ -37,11 +37,7 @@ final class IntradayWindowController {
   record Evaluation(String symbol, long instrumentId, IntradayWindowEvaluator.Outcome outcome) {}
 
   record Preview(
-      Instant windowStart,
-      int members,
-      int mapped,
-      int covered,
-      List<Evaluation> outcomes) {}
+      Instant windowStart, int members, int mapped, int covered, List<Evaluation> outcomes) {}
 
   @PostMapping("/api/v1/operations/intraday-evaluation")
   List<IntradayRunRecorder.Recorded> record(@RequestParam Instant windowStart) {
@@ -65,7 +61,8 @@ final class IntradayWindowController {
         || !calendar.covers(date.getYear())
         || !calendar.isTradingDay(date)
         || calendar.isSpecialSession(date)) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Completed regular session required");
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST, "Completed regular session required");
     }
   }
 
@@ -77,7 +74,8 @@ final class IntradayWindowController {
         || !calendar.covers(date.getYear())
         || !calendar.isTradingDay(date)
         || calendar.isSpecialSession(date)) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Completed regular session required");
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST, "Completed regular session required");
     }
     IntradayWindowReader.Window window;
     try {

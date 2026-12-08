@@ -61,10 +61,7 @@ final class RecommendationActivityController {
   }
 
   record DecisionTrace(
-      String evaluationJson,
-      String runJson,
-      String strategyJson,
-      String marketEvidenceJson) {}
+      String evaluationJson, String runJson, String strategyJson, String marketEvidenceJson) {}
 
   @GetMapping("/{id}/revisions/{revision}/trace")
   DecisionTrace trace(@PathVariable long id, @PathVariable int revision) {

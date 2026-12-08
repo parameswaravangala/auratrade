@@ -68,19 +68,21 @@ final class IntradayWindowReader {
               members.computeIfAbsent(
                   isin, key -> new Member(key, symbol, instrumentId, new ArrayList<>()));
           if (instrumentId != null && rs.getTimestamp(4) != null) {
-            member.history().add(
-                new LiveCandleUpdate(
-                    instrumentId,
-                    Interval.MINUTE_1,
-                    new Candle(
-                        rs.getTimestamp(4).toInstant(),
-                        rs.getBigDecimal(5),
-                        rs.getBigDecimal(6),
-                        rs.getBigDecimal(7),
-                        rs.getBigDecimal(8),
-                        rs.getLong(9)),
-                    true,
-                    rs.getBoolean(10)));
+            member
+                .history()
+                .add(
+                    new LiveCandleUpdate(
+                        instrumentId,
+                        Interval.MINUTE_1,
+                        new Candle(
+                            rs.getTimestamp(4).toInstant(),
+                            rs.getBigDecimal(5),
+                            rs.getBigDecimal(6),
+                            rs.getBigDecimal(7),
+                            rs.getBigDecimal(8),
+                            rs.getLong(9)),
+                        true,
+                        rs.getBoolean(10)));
           }
           return isin;
         })

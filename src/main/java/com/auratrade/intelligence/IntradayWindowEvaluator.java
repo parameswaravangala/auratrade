@@ -47,10 +47,7 @@ final class IntradayWindowEvaluator {
             signals,
             latest),
         outcome(
-            IntradayDescriptors.VWAP_RECLAIM,
-            IntradaySignal.Type.VWAP_RECLAIM,
-            signals,
-            latest));
+            IntradayDescriptors.VWAP_RECLAIM, IntradaySignal.Type.VWAP_RECLAIM, signals, latest));
   }
 
   private static Outcome outcome(
