@@ -30,7 +30,10 @@ const rowsSchema = z.array(
 
 const price = z.union([z.number(), z.string()]).transform(Number).refine(Number.isFinite);
 const planSchema = z.object({
-  entry: z.union([price, z.object({ trigger: price, maxPrice: price.optional(), type: z.string().optional() })]),
+  entry: z.union([
+    price,
+    z.object({ trigger: price, maxPrice: price.optional(), type: z.string().optional() }),
+  ]),
   stop: price,
   maxEntry: price.optional(),
   maxHoldSessions: z.number().optional(),
@@ -114,7 +117,9 @@ export function CanonicalRecommendationsPanel({ style }: { style: "SWING" | "INT
                 {plan && entry !== undefined ? (
                   <>
                     <p>
-                      {typeof plan.entry !== "number" && plan.entry.type === "NEXT_OPEN" ? "Entry reference" : "Entry"}{" "}
+                      {typeof plan.entry !== "number" && plan.entry.type === "NEXT_OPEN"
+                        ? "Entry reference"
+                        : "Entry"}{" "}
                       {formatPrice(entry)}
                       {cap !== undefined ? ` · cap ${formatPrice(cap)}` : ""}
                     </p>
@@ -125,7 +130,9 @@ export function CanonicalRecommendationsPanel({ style }: { style: "SWING" | "INT
                     <small>
                       Plan revision {row.planRevision}
                       {plan.ruleScore !== undefined ? ` · rule score ${String(plan.ruleScore)}` : ""}
-                      {plan.maxHoldSessions !== undefined ? ` · max hold ${String(plan.maxHoldSessions)} sessions` : ""}
+                      {plan.maxHoldSessions !== undefined
+                        ? ` · max hold ${String(plan.maxHoldSessions)} sessions`
+                        : ""}
                     </small>
                   </>
                 ) : (
@@ -151,7 +158,9 @@ export function CanonicalRecommendationsPanel({ style }: { style: "SWING" | "INT
           );
         })}
       </div>
-      {rows.length === 100 && <p className="or-panel-note">Showing the latest 100 matching recommendations.</p>}
+      {rows.length === 100 && (
+        <p className="or-panel-note">Showing the latest 100 matching recommendations.</p>
+      )}
     </section>
   );
 }
