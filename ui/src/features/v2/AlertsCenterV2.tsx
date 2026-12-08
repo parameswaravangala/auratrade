@@ -19,8 +19,8 @@ export function AlertsCenterV2() {
       <section className="oc-panel" aria-label="Notification inbox">
         <div className="oc-panel-body">
           <p className="oc-muted">
-            Account and platform notifications from the authenticated inbox. Market recommendation alerts are not
-            yet connected.
+            Account and platform notifications from the authenticated inbox. Market recommendation alerts are
+            not yet connected.
           </p>
           <label>
             <input
