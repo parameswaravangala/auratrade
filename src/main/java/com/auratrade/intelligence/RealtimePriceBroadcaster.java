@@ -102,7 +102,8 @@ final class RealtimePriceBroadcaster {
                     && recommendationVersions.getOrDefault(target.id(), -1L)
                         != recommendationVersion
                     && connections.send(
-                        target, users,
+                        target,
+                        users,
                         SseEmitter.event().name("recommendations.changed").data("{}"))) {
                   recommendationVersions.put(target.id(), recommendationVersion);
                 }
