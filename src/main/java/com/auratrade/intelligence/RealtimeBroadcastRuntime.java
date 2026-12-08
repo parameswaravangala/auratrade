@@ -38,6 +38,7 @@ final class RealtimeBroadcastRuntime {
   int connectionCount() {
     return connections.size();
   }
+
   private final ScheduledExecutorService executor =
       Executors.newSingleThreadScheduledExecutor(
           Thread.ofPlatform().daemon().name("realtime-prices").factory());
