@@ -40,7 +40,9 @@ public final class MarketReactionBenchmark {
 
   public record AsOfResult(Instant decisionAt, boolean horizonElapsed, Result reaction) {}
 
-  /** Restricts reaction evidence to the decision boundary; an elapsed horizon is not data coverage. */
+  /**
+   * Restricts reaction evidence to the decision boundary; an elapsed horizon is not data coverage.
+   */
   public static AsOfResult evaluateAsOf(
       UUID traceId,
       Instant eventAt,
