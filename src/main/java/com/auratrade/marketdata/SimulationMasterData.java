@@ -3,6 +3,8 @@ package com.auratrade.marketdata;
 import com.auratrade.context.JdbcNewsEventContextProvider;
 import com.auratrade.context.JdbcPointInTimeContextRepository;
 import com.auratrade.context.PointInTimeContextProvider;
+import com.auratrade.news.MarketReactionBenchmark;
+import com.auratrade.news.RecordedMarketReactionReader;
 import com.auratrade.platform.time.MarketZones;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -422,6 +424,11 @@ public final class SimulationMasterData {
         .query((rs, n) ->
             new PriceAdjustments.Factor(rs.getObject(1, LocalDate.class), rs.getBigDecimal(2)))
         .list();
+  }
+
+  public List<MarketReactionBenchmark.Sample> reactionSamples(
+      String isin, Instant from, Instant decisionAt, String source) {
+    return RecordedMarketReactionReader.read(master, isin, from, decisionAt, source);
   }
 
   public List<PointInTimeContextProvider.Evidence> newsAt(String subject, Instant asOf) {
