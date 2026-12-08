@@ -18,6 +18,7 @@ export const simulationStatusSchema = z.object({
   fullMarket: z.boolean().optional(),
   canonicalPublished: z.number().int().optional(),
   canonicalExpired: z.number().int().optional(),
+  canonicalInvalidated: z.number().int().optional(),
   researchPlans: z.array(
     z.object({
       instrumentId: z.number(),

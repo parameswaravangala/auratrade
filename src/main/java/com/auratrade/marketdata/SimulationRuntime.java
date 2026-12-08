@@ -49,7 +49,8 @@ public final class SimulationRuntime {
       Instant marketTime,
       boolean fullMarket,
       long canonicalPublished,
-      long canonicalExpired) {}
+      long canonicalExpired,
+      long canonicalInvalidated) {}
 
   public record PlanAlert(long id, long opportunityId, String eventType, Instant marketAt) {}
 
@@ -60,6 +61,7 @@ public final class SimulationRuntime {
   private FullMarketReplay.Session fullSession;
   private long canonicalPublished;
   private long canonicalExpired;
+  private long canonicalInvalidated;
   private final JdbcClient jdbc;
   private final SimulationMasterData master;
   private final TradingCalendar calendar;
@@ -200,6 +202,7 @@ public final class SimulationRuntime {
     fullSession = null;
     canonicalPublished = 0;
     canonicalExpired = 0;
+    canonicalInvalidated = 0;
     syntheticInstrumentId = syntheticId;
     source = new SimulationTickSource(syntheticId, baseline, start, nextScenario);
     replay = List.of();
@@ -288,6 +291,7 @@ public final class SimulationRuntime {
     replayIndex = 0;
     canonicalPublished = 0;
     canonicalExpired = 0;
+    canonicalInvalidated = 0;
     publishedOpportunities = 0;
     activeBreakoutId = null;
     error = null;
@@ -358,7 +362,8 @@ public final class SimulationRuntime {
         marketClock.currentOrNull(),
         fullSession != null,
         canonicalPublished,
-        canonicalExpired);
+        canonicalExpired,
+        canonicalInvalidated);
   }
 
   private void persistPlan(long opportunityId, IntradayResearchPlan plan) {
@@ -493,6 +498,7 @@ public final class SimulationRuntime {
       completedCandles += 500;
       canonicalPublished += result.published();
       canonicalExpired += result.expired();
+      canonicalInvalidated += result.invalidated();
     }
     if (replayIndex == FullMarketReplay.MINUTES) state = State.COMPLETED;
   }

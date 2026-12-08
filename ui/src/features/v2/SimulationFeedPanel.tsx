@@ -289,6 +289,7 @@ export function SimulationFeedPanel() {
                 <progress max={data.replayTotal || 375} value={data.observations} aria-label="Market session progress" />
                 <h3>Canonical recommendations: {data.canonicalPublished ?? 0}</h3>
                 <h3>Expired recommendations: {data.canonicalExpired ?? 0}</h3>
+                <h3>Invalidated recommendations: {data.canonicalInvalidated ?? 0}</h3>
                 <p>Actual recorded research results. Tick triggers and replay performance are not yet available.</p>
                 <RecommendationActivityPanel simulation />
               </>

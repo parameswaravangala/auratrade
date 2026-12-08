@@ -23,29 +23,40 @@ class IntradayInvalidationService {
   }
 
   int reconcile() {
+    return reconcile("UPSTOX_LIVE");
+  }
+
+  int reconcileReplay() {
+    return reconcile("UPSTOX");
+  }
+
+  private int reconcile(String source) {
     Instant now = clock.instant();
     List<Long> ids =
         jdbc.sql(
                 """
                 select h.id from recommendation h
                 cross join lateral (
-                  select state,valid_until from recommendation_revision
+                  select state,valid_until,run_id from recommendation_revision
                   where recommendation_id=h.id order by revision desc limit 1
                 ) p
+                join intraday_run_window w on w.run_id=p.run_id
                 where h.style='INTRADAY' and p.state='PUBLISHED' and p.valid_until>:now
-                order by h.id limit 100
+                  and w.candle_source=:source
+                order by h.id
                 """)
             .param("now", Timestamp.from(now))
+            .param("source", source)
             .query(Long.class)
             .list();
     int revised = 0;
     for (long id : ids) {
-      if (Boolean.TRUE.equals(transactions.execute(tx -> invalidate(id, now)))) revised++;
+      if (Boolean.TRUE.equals(transactions.execute(tx -> invalidate(id, now, source)))) revised++;
     }
     return revised;
   }
 
-  private boolean invalidate(long id, Instant now) {
+  private boolean invalidate(long id, Instant now, String source) {
     jdbc.sql("select id from recommendation where id=:id and style='INTRADAY' for update")
         .param("id", id)
         .query(Long.class)
@@ -56,23 +67,36 @@ class IntradayInvalidationService {
                   select * from recommendation_revision
                   where recommendation_id=:id order by revision desc limit 1
                 ), observation as (
-                  select p.*,w.candle_source,c.ts+interval '1 minute' as close_time,
-                         c.close as close_price,q.recorded_at
+                  select p.*,w.candle_source,b.ts+interval '1 minute' as close_time,
+                         b.close as close_price,b.recorded_at
                   from prior p
                   join intraday_run_window w on w.run_id=p.run_id
                   join strategy_evaluation e on e.run_id=p.run_id
                     and e.instrument_id=p.instrument_id
-                  join candle c on c.instrument_id=p.instrument_id
-                    and c.bar_interval='MINUTE_1' and c.source=w.candle_source
-                  join candle_quality q on q.instrument_id=c.instrument_id
-                    and q.bar_interval=c.bar_interval and q.source=c.source and q.ts=c.ts
-                  where p.state='PUBLISHED' and p.valid_until>:now
-                    and c.ts>=p.published_at
-                    and c.ts+interval '1 minute'<p.valid_until
-                    and c.ts+interval '1 minute'<=q.recorded_at and q.recorded_at<=:now
-                    and q.volume_complete and c.close>0
-                    and c.close<(e.trade_plan->>'invalidation')::numeric
-                  order by c.ts limit 1
+                  cross join lateral (
+                    select c.ts,c.close,q.recorded_at
+                    from candle c join candle_quality q on q.instrument_id=c.instrument_id
+                      and q.bar_interval=c.bar_interval and q.source=c.source and q.ts=c.ts
+                    where :source='UPSTOX_LIVE' and c.instrument_id=p.instrument_id
+                      and c.bar_interval='MINUTE_1' and c.source=:source and q.volume_complete
+                      and c.ts>=p.published_at and c.ts<:now
+                    union all
+                    select pin.candle_time,pin.close,pin.observed_at
+                    from intraday_evaluation_evidence pin
+                    join intraday_run_window replay on replay.run_id=pin.run_id
+                    join strategy_run s on s.id=pin.run_id
+                    where :source='UPSTOX' and replay.candle_source=:source
+                      and replay.membership_date=p.session_date and s.status='COMPLETED'
+                      and pin.instrument_id=p.instrument_id and pin.volume_complete
+                      and pin.candle_time>=p.published_at and pin.candle_time<:now
+                      and s.completed_at<=:now
+                  ) b
+                  where p.state='PUBLISHED' and p.valid_until>:now and w.candle_source=:source
+                    and b.ts>=p.published_at
+                    and b.ts+interval '1 minute'<p.valid_until
+                    and b.ts+interval '1 minute'<=b.recorded_at and b.recorded_at<=:now
+                    and b.close>0 and b.close<(e.trade_plan->>'invalidation')::numeric
+                  order by b.ts,b.recorded_at limit 1
                 ), evidence as (
                   insert into recommendation_market_evidence
                     (recommendation_id,evaluated_revision,provider,source_event_key,
@@ -80,7 +104,7 @@ class IntradayInvalidationService {
                      source_verified,coverage_complete,decision,reason)
                   select recommendation_id,revision,candle_source,close_time::text,
                          'MINUTE_CLOSE',close_time,recorded_at,:now,close_price,
-                         true,true,'INVALIDATED','Completed live minute below setup invalidation level'
+                         true,true,'INVALIDATED','Completed minute below setup invalidation level'
                   from observation
                   returning id,recommendation_id
                 )
@@ -93,11 +117,13 @@ class IntradayInvalidationService {
                        encode(sha256(convert_to('market:'||e.id::text,'UTF8')),'hex'),
                        o.rank_in_run,o.warnings,
                        jsonb_build_object('reason','MINUTE_CLOSE_BELOW_INVALIDATION',
-                         'previousRevision',o.revision,'entryTriggerAssessed',false),e.id
+                         'previousRevision',o.revision,'entryTriggerAssessed',false,
+                         'historicalReplay',:source='UPSTOX'),e.id
                 from observation o join evidence e on e.recommendation_id=o.recommendation_id
                 """)
             .param("id", id)
             .param("now", Timestamp.from(now))
+            .param("source", source)
             .update()
         == 1;
   }

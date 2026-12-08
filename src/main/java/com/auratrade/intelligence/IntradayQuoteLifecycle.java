@@ -107,11 +107,13 @@ class IntradayQuoteLifecycle {
                   from prior p join intraday_run_window w on w.run_id=p.run_id
                   join strategy_evaluation e on e.run_id=p.run_id
                     and e.instrument_id=p.instrument_id
-                  join instrument i on i.id=p.instrument_id
                   where p.state='PUBLISHED' and p.valid_until>:now
                     and p.published_at<=:observed and w.candle_source='UPSTOX_LIVE'
                     and (:stale or (
-                      i.provider_key=:key and :price>= (e.trade_plan->>'entry')::numeric
+                      exists (select 1 from instrument_provider_key k
+                        where k.instrument_id=p.instrument_id and k.provider='UPSTOX'
+                          and k.provider_key=:key and p.session_date between k.first_seen_on and k.last_seen_on)
+                      and :price>= (e.trade_plan->>'entry')::numeric
                       and :price<= (e.trade_plan->>'maxEntry')::numeric))
                 ), evidence as (
                   insert into recommendation_market_evidence

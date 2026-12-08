@@ -29,6 +29,7 @@ public class FullMarketReplay {
   private final ReplayMarketClock clock;
   private final IntradayResearchPipeline pipeline;
   private final IntradayExpiryService expiry;
+  private final IntradayInvalidationService invalidation;
   private final RegimeSnapshotRepository regimes;
 
   FullMarketReplay(
@@ -38,6 +39,7 @@ public class FullMarketReplay {
       ReplayMarketClock clock,
       IntradayResearchPipeline pipeline,
       IntradayExpiryService expiry,
+      IntradayInvalidationService invalidation,
       RegimeSnapshotRepository regimes) {
     this.master = master;
     this.jdbc = jdbc;
@@ -45,6 +47,7 @@ public class FullMarketReplay {
     this.clock = clock;
     this.pipeline = pipeline;
     this.expiry = expiry;
+    this.invalidation = invalidation;
     this.regimes = regimes;
   }
 
@@ -80,7 +83,7 @@ public class FullMarketReplay {
     }
   }
 
-  public record Step(int published, int expired) {}
+  public record Step(int published, int expired, int invalidated) {}
 
   @Transactional
   public Session prepare(LocalDate date) {
@@ -207,6 +210,7 @@ public class FullMarketReplay {
         pipeline.evaluateWindow(window).stream()
             .mapToInt(IntradayResearchPipeline.Result::published)
             .sum();
-    return new Step(published, expired);
+    int invalidated = invalidation.reconcileReplay();
+    return new Step(published, expired, invalidated);
   }
 }
