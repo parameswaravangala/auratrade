@@ -11,7 +11,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.stereotype.Component;
 
-/** Dedicated read-only master connection. Never registers as the application's primary DataSource. */
+/**
+ * Dedicated read-only master connection. Never registers as the application's primary DataSource.
+ */
 @Component
 @Profile("simulation")
 final class SimulationMasterData {
@@ -34,7 +36,8 @@ final class SimulationMasterData {
     source.setConnectionProperties(properties);
     master = JdbcClient.create(source);
     boolean safe =
-        master.sql(
+        master
+            .sql(
                 """
                 select current_database()='auratrade'
                   and current_user='aura_simulation_reader'
@@ -53,14 +56,21 @@ final class SimulationMasterData {
                 """)
             .query(Boolean.class)
             .single();
-    if (!safe) throw new IllegalStateException("Simulation master must use a read-only database role");
+    if (!safe)
+      throw new IllegalStateException("Simulation master must use a read-only database role");
   }
 
-  record Selection(long instrumentId, String symbol, LocalDate date, String source,
-      int minuteBars, int dailyBars) {}
+  record Selection(
+      long instrumentId,
+      String symbol,
+      LocalDate date,
+      String source,
+      int minuteBars,
+      int dailyBars) {}
 
   Selection available(String symbol, LocalDate date) {
-    return master.sql(
+    return master
+        .sql(
             """
             select i.id,i.trading_symbol,c.source,count(*)::int,
                    (select count(*)::int from candle d where d.instrument_id=i.id
@@ -78,13 +88,14 @@ final class SimulationMasterData {
         .param("open", Timestamp.from(date.atTime(9, 15).atZone(MarketZones.IST).toInstant()))
         .param("end", Timestamp.from(date.atTime(15, 30).atZone(MarketZones.IST).toInstant()))
         .query((rs, n) ->
-            new Selection(rs.getLong(1), rs.getString(2), date, rs.getString(3),
-                rs.getInt(4), rs.getInt(5)))
+            new Selection(
+                rs.getLong(1), rs.getString(2), date, rs.getString(3), rs.getInt(4), rs.getInt(5)))
         .list()
         .stream()
         .filter(s -> s.source().equals("UPSTOX"))
         .findFirst()
-        .orElseThrow(() -> new IllegalArgumentException("Complete UPSTOX session not in master data"));
+        .orElseThrow(
+            () -> new IllegalArgumentException("Complete UPSTOX session not in master data"));
   }
 
   List<Candle> minutes(long instrumentId, LocalDate date, String source) {

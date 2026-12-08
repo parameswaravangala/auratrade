@@ -199,8 +199,8 @@ export function SimulationFeedPanel() {
         {historicalImport.data && (
           <p role="status">
             Available in master database: {historicalImport.data.symbol} · {historicalImport.data.date} ·{" "}
-            {historicalImport.data.minuteBars} minute candles · {historicalImport.data.dailyBars} EOD
-            candle · {historicalImport.data.source}
+            {historicalImport.data.minuteBars} minute candles · {historicalImport.data.dailyBars} EOD candle ·{" "}
+            {historicalImport.data.source}
           </p>
         )}
         <label>

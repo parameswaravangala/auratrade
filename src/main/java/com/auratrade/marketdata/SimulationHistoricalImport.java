@@ -15,8 +15,7 @@ class SimulationHistoricalImport {
   private final TradingCalendar calendar;
   private final Clock clock;
 
-  SimulationHistoricalImport(
-      SimulationMasterData master, TradingCalendar calendar, Clock clock) {
+  SimulationHistoricalImport(SimulationMasterData master, TradingCalendar calendar, Clock clock) {
     this.master = master;
     this.calendar = calendar;
     this.clock = clock;
