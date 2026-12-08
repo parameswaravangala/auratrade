@@ -50,7 +50,9 @@ function EquityCurve({ points }: { points: z.infer<typeof schema>["result"]["equ
     .join(" ");
   return (
     <figure>
-      <figcaption>Minute-close equity · {money(low)} – {money(high)}</figcaption>
+      <figcaption>
+        Minute-close equity · {money(low)} – {money(high)}
+      </figcaption>
       <svg viewBox="0 0 600 120" role="img" aria-label="Historical minute-close equity curve">
         <path d={path} fill="none" stroke="currentColor" strokeWidth="2" />
       </svg>
@@ -128,7 +130,9 @@ export function ReplayCapitalPanel({ session }: { session: string }) {
               <dd>{money(result.marketEquity)}</dd>
               <dt>Minute-close maximum drawdown</dt>
               <dd>
-                {result.marketDrawdownPct === null ? "Unavailable" : result.marketDrawdownPct.toFixed(2) + "%"}
+                {result.marketDrawdownPct === null
+                  ? "Unavailable"
+                  : result.marketDrawdownPct.toFixed(2) + "%"}
               </dd>
               <dt>Book equity (not marked to market)</dt>
               <dd>{money(result.bookEquity)}</dd>

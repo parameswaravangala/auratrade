@@ -107,7 +107,8 @@ public final class ReplayCapitalModel {
     Map<Instant, Map<Long, BigDecimal>> prices = new HashMap<>();
     for (var mark : marks) {
       if (mark.price() != null && mark.price().signum() > 0) {
-        prices.computeIfAbsent(mark.at(), ignored -> new HashMap<>())
+        prices
+            .computeIfAbsent(mark.at(), ignored -> new HashMap<>())
             .put(mark.instrumentId(), mark.price());
       }
     }
@@ -163,7 +164,8 @@ public final class ReplayCapitalModel {
           cash = cash.add(value).subtract(fee);
           reserved = reserved.subtract(position.value());
           costs = costs.add(fee);
-          pnl = pnl.add(value.subtract(position.value()).subtract(position.buyCost()).subtract(fee));
+          pnl =
+              pnl.add(value.subtract(position.value()).subtract(position.buyCost()).subtract(fee));
           positions.remove(event.recommendationId());
           instruments.remove(position.instrument());
           closed++;
@@ -195,7 +197,9 @@ public final class ReplayCapitalModel {
         marketPeak = marketPeak.max(marketEquity);
         marketDrawdown =
             marketDrawdown.max(
-                marketPeak.subtract(marketEquity).multiply(BigDecimal.valueOf(100))
+                marketPeak
+                    .subtract(marketEquity)
+                    .multiply(BigDecimal.valueOf(100))
                     .divide(marketPeak, MC));
       }
     }

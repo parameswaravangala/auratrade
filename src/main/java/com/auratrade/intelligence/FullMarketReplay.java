@@ -7,6 +7,7 @@ import com.auratrade.marketdata.SimulationMasterData;
 import com.auratrade.marketdata.TradingCalendar;
 import com.auratrade.platform.time.MarketZones;
 import com.auratrade.platform.time.ReplayMarketClock;
+import com.auratrade.regime.HistoricalRegimeReconstruction;
 import com.auratrade.regime.RegimeReading;
 import com.auratrade.regime.RegimeSnapshotRepository;
 import java.time.Instant;
@@ -35,6 +36,7 @@ public class FullMarketReplay implements FullMarketReplayPort {
   private final IntradayInvalidationService invalidation;
   private final RegimeSnapshotRepository regimes;
   private final ReplayPlanOutcomes outcomes;
+  private final HistoricalRegimeReconstruction reconstruction;
 
   FullMarketReplay(
       SimulationMasterData master,
@@ -45,7 +47,8 @@ public class FullMarketReplay implements FullMarketReplayPort {
       IntradayExpiryService expiry,
       IntradayInvalidationService invalidation,
       RegimeSnapshotRepository regimes,
-      ReplayPlanOutcomes outcomes) {
+      ReplayPlanOutcomes outcomes,
+      HistoricalRegimeReconstruction reconstruction) {
     this.master = master;
     this.jdbc = jdbc;
     this.calendar = calendar;
@@ -55,6 +58,7 @@ public class FullMarketReplay implements FullMarketReplayPort {
     this.invalidation = invalidation;
     this.regimes = regimes;
     this.outcomes = outcomes;
+    this.reconstruction = reconstruction;
   }
 
   public static final class Session implements FullMarketReplayPort.Session {
@@ -104,12 +108,21 @@ public class FullMarketReplay implements FullMarketReplayPort {
     if (universe.members().stream().anyMatch(m -> m.instrumentId() == null)) {
       throw new IllegalArgumentException("Incomplete historical instrument mapping");
     }
-    var snapshot =
-        master
-            .priorRegime(calendar.previousTradingDay(date), open)
-            .filter(r -> r.complete() && !r.state().equals("UNKNOWN"))
-            .orElseThrow(() -> new IllegalArgumentException("Prior regime unavailable at open"));
-    var evidence = master.regimeEvidence(snapshot.id());
+    var prior = calendar.previousTradingDay(date);
+    var snapshot = master.priorRegime(prior, open);
+    if (snapshot.isPresent()) {
+      var recorded = snapshot.orElseThrow();
+      if (!recorded.complete() || recorded.state().equals("UNKNOWN")) {
+        throw new IllegalArgumentException("Recorded prior regime incomplete or unknown");
+      }
+      pinRegime(master.regimeEvidence(recorded.id()), date);
+    } else {
+      var rebuilt = reconstruction.reconstruct(prior, open);
+      if (!rebuilt.reading().complete() || rebuilt.reading().state().equals("UNKNOWN")) {
+        throw new IllegalArgumentException("Insufficient known NIFTY EOD history for prior regime");
+      }
+      pinReconstructed(rebuilt, date, open);
+    }
     Map<Long, List<com.auratrade.marketdata.Candle>> bars = new HashMap<>();
     for (var bar : master.window(universe, open.plusSeconds((MINUTES - 1L) * 60))) {
       bars.computeIfAbsent(bar.instrumentId(), ignored -> new ArrayList<>()).add(bar.candle());
@@ -134,7 +147,6 @@ public class FullMarketReplay implements FullMarketReplayPort {
               .toList();
       members.add(new IntradayWindowReader.Member(member.isin(), member.symbol(), id, updates));
     }
-    pinRegime(evidence, date);
     return new Session(date, open, members);
   }
 
@@ -158,8 +170,8 @@ public class FullMarketReplay implements FullMarketReplayPort {
         .single();
   }
 
-  private void pinRegime(SimulationMasterData.RegimeEvidence source, LocalDate date) {
-    long index =
+  private long localIndex(LocalDate date) {
+    return
         jdbc.sql(
                 """
                 insert into instrument(exchange,trading_symbol,series,segment,instrument_type,
@@ -172,11 +184,16 @@ public class FullMarketReplay implements FullMarketReplayPort {
             .param("date", date)
             .query(Long.class)
             .single();
+  }
+
+  private void pinRegime(SimulationMasterData.RegimeEvidence source, LocalDate date) {
+    long index = localIndex(date);
     Map<String, Object> features =
         new HashMap<>(
             JsonMapper.builder()
                 .build()
                 .readValue(source.featuresJson(), new TypeReference<>() {}));
+    features.put("replayRegimeProvenance", "RECORDED");
     features.put("replayMasterSnapshotId", source.id());
     features.put("replayMasterReadSeq", source.readSeq());
     var reading =
@@ -207,6 +224,27 @@ public class FullMarketReplay implements FullMarketReplayPort {
             null,
             null,
             source.computedAt()));
+  }
+
+  private void pinReconstructed(
+      HistoricalRegimeReconstruction.Result result, LocalDate date, Instant open) {
+    long seq = jdbc.sql("select nextval('regime_read_seq')").query(Long.class).single();
+    regimes.insert(
+        new RegimeSnapshotRepository.Insert(
+            "nifty-trend",
+            "1.0.0",
+            localIndex(date),
+            "NIFTY",
+            "UPSTOX",
+            "ADJUSTED",
+            result.session(),
+            result.reading(),
+            seq,
+            result.maxIngestedAt(),
+            result.inputHash(),
+            null,
+            null,
+            open));
   }
 
   @Override

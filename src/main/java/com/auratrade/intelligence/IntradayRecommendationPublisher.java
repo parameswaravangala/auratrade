@@ -30,6 +30,7 @@ class IntradayRecommendationPublisher {
               select s.id as run_id,s.strategy_id,s.strategy_version,s.session_date,
                      e.instrument_id,e.trade_plan,w.window_start,p.observed_at,
                      g.id as regime_id,g.state as regime_state,g.session_date as regime_session,
+                     g.features->>'replayRegimeProvenance' as regime_provenance,
                      row_number() over(order by e.score desc,e.symbol,e.instrument_id) as rank
               from strategy_run s
               join intraday_run_window w on w.run_id=s.id
@@ -68,10 +69,13 @@ class IntradayRecommendationPublisher {
                    e.window_start,e.observed_at,:now,
                    (e.trade_plan->>'validUntil')::timestamptz,'NEW',
                    encode(sha256(convert_to(e.run_id::text||':'||e.instrument_id::text,'UTF8')),'hex'),
-                   e.rank::int,'["UNCALIBRATED","PRIOR_EOD_REGIME"]'::jsonb,
+                   e.rank::int,'["UNCALIBRATED","PRIOR_EOD_REGIME"]'::jsonb ||
+                     case when e.regime_provenance='RECONSTRUCTED_KNOWN_INPUTS'
+                       then '["RECONSTRUCTED_REGIME"]'::jsonb else '[]'::jsonb end,
                    jsonb_build_object('source','INTRADAY_WINDOW','researchOnly',true,
                      'regimeSnapshotId',e.regime_id,'regimeState',e.regime_state,
-                     'regimeSession',e.regime_session,'regimePolicy','PRIOR_EOD_LONG_GATE_V1')
+                     'regimeSession',e.regime_session,'regimePolicy','PRIOR_EOD_LONG_GATE_V1',
+                     'regimeProvenance',coalesce(e.regime_provenance,'RECORDED'))
             from headers h join eligible e on e.instrument_id=h.instrument_id
             returning recommendation_id,instrument_id,rank_in_run
             """)

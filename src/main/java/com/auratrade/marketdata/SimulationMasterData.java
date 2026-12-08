@@ -218,6 +218,59 @@ public final class SimulationMasterData {
         .optional();
   }
 
+  /** Current stored versions only, restricted to bars ingested before the replay boundary. */
+  public CandleSeriesReader.IndexHistory knownIndexHistory(
+      LocalDate from, LocalDate to, Instant asOf) {
+    long id =
+        master
+            .sql(
+                """
+                select id from instrument
+                where exchange='NSE' and segment='INDEX' and trading_symbol='NIFTY'
+                """)
+            .query(Long.class)
+            .single();
+    var bars =
+        master
+            .sql(
+                """
+                select ts,open,high,low,close,volume,ingested_at
+                from candle
+                where instrument_id=:id and source='UPSTOX' and bar_interval='DAY'
+                  and ts>=:from and ts<:until and ingested_at<=:asOf
+                order by ts
+                """)
+            .param("id", id)
+            .param("from", Timestamp.from(from.atStartOfDay(MarketZones.IST).toInstant()))
+            .param("until", Timestamp.from(to.plusDays(1).atStartOfDay(MarketZones.IST).toInstant()))
+            .param("asOf", Timestamp.from(asOf))
+            .query((rs, n) ->
+                new CandleSeriesReader.RegimeBar(
+                    new Candle(
+                        rs.getTimestamp(1).toInstant(),
+                        rs.getBigDecimal(2),
+                        rs.getBigDecimal(3),
+                        rs.getBigDecimal(4),
+                        rs.getBigDecimal(5),
+                        rs.getLong(6)),
+                    rs.getTimestamp(7).toInstant()))
+            .list();
+    var first =
+        master
+            .sql(
+                """
+                select min((ts at time zone 'Asia/Kolkata')::date)
+                from candle where instrument_id=:id and source='UPSTOX'
+                  and bar_interval='DAY' and ts<:until
+                """)
+            .param("id", id)
+            .param("until", Timestamp.from(to.plusDays(1).atStartOfDay(MarketZones.IST).toInstant()))
+            .query(LocalDate.class)
+            .optional()
+            .orElse(null);
+    return new CandleSeriesReader.IndexHistory(id, "INDEX", "NIFTY", first, bars);
+  }
+
   public record RegimeEvidence(
       long id,
       String methodology,
