@@ -441,8 +441,7 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
                 .query(String.class)
                 .single())
         .isEqualTo("/v2/alerts?recommendation=" + recommendation);
-    var dispatcher =
-        new RecommendationEventDispatcher(new RecommendationOutboxQueue(jdbc), sink);
+    var dispatcher = new RecommendationEventDispatcher(new RecommendationOutboxQueue(jdbc), sink);
     assertThat(dispatcher.dispatch(10, 60).acknowledged()).isEqualTo(1);
     assertThat(dispatcher.dispatch(10, 60).claimed()).isZero();
     assertThat(
