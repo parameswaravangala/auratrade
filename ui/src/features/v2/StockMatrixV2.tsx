@@ -134,13 +134,25 @@ export function StockMatrixV2() {
         <span>
           {rows.length} matching · {discovery.data?.length ?? 0} constituents loaded
         </span>
-        <button type="button" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>
+        <button
+          type="button"
+          disabled={currentPage === 0}
+          onClick={() => {
+            setPage(currentPage - 1);
+          }}
+        >
           Previous
         </button>
         <span>
           Page {currentPage + 1} / {lastPage + 1}
         </span>
-        <button type="button" disabled={currentPage === lastPage} onClick={() => setPage(currentPage + 1)}>
+        <button
+          type="button"
+          disabled={currentPage === lastPage}
+          onClick={() => {
+            setPage(currentPage + 1);
+          }}
+        >
           Next
         </button>
       </section>
