@@ -1042,7 +1042,7 @@ export function useNotifications() {
   return useQuery({
     queryKey: notificationsKey,
     queryFn: ({ signal }) => getJson("/api/v1/notifications", Inbox, { signal }),
-    refetchInterval: 60_000,
+    refetchInterval: 5_000,
   });
 }
 
