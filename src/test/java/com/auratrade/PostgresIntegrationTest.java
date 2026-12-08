@@ -59,7 +59,7 @@ public abstract class PostgresIntegrationTest {
         .update();
     jdbc.sql("TRUNCATE regime_snapshot, regime_fill_preview RESTART IDENTITY").update();
     jdbc.sql(
-            "TRUNCATE recommendation_market_evidence, recommendation_revision, recommendation, strategy_evaluation, strategy_run, strategy_version RESTART IDENTITY")
+            "TRUNCATE recommendation_outbox, recommendation_market_evidence, recommendation_revision, recommendation, strategy_evaluation, strategy_run, strategy_version RESTART IDENTITY")
         .update();
   }
 
@@ -81,7 +81,7 @@ public abstract class PostgresIntegrationTest {
     jdbc.sql("ALTER TABLE strategy_evaluation DISABLE TRIGGER strategy_evaluation_no_truncate")
         .update();
     jdbc.sql(
-            "TRUNCATE recommendation_market_evidence, recommendation_revision, recommendation, strategy_evaluation, strategy_run, strategy_version RESTART IDENTITY")
+            "TRUNCATE recommendation_outbox, recommendation_market_evidence, recommendation_revision, recommendation, strategy_evaluation, strategy_run, strategy_version RESTART IDENTITY")
         .update();
     jdbc.sql(
             "ALTER TABLE strategy_evaluation ADD CONSTRAINT strategy_evaluation_instrument_id_fkey "
