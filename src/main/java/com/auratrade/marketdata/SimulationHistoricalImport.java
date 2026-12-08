@@ -31,7 +31,12 @@ class SimulationHistoricalImport {
     this.clock = clock;
   }
 
-  record Result(long instrumentId, String symbol, LocalDate date, String source, int minuteBars,
+  record Result(
+      long instrumentId,
+      String symbol,
+      LocalDate date,
+      String source,
+      int minuteBars,
       int dailyBars) {}
 
   Result load(String symbol, LocalDate date) {
@@ -42,13 +47,14 @@ class SimulationHistoricalImport {
         || !calendar.covers(date.getYear())
         || !calendar.isTradingDay(date)
         || calendar.isSpecialSession(date)) {
-      throw new IllegalArgumentException("A symbol and historical regular trading session are required");
+      throw new IllegalArgumentException(
+          "A symbol and historical regular trading session are required");
     }
     var target =
-        candles.shareTarget("NSE", symbol.strip().toUpperCase(java.util.Locale.ROOT), provider.name())
+        candles
+            .shareTarget("NSE", symbol.strip().toUpperCase(java.util.Locale.ROOT), provider.name())
             .orElseThrow(() -> new IllegalArgumentException("Instrument master mapping unavailable"));
-    List<Candle> minutes =
-        provider.candles(target.providerKey(), Interval.MINUTE_1, date, date);
+    List<Candle> minutes = provider.candles(target.providerKey(), Interval.MINUTE_1, date, date);
     SimulationRuntime.validateReplay(
         minutes, date.atTime(9, 15).atZone(MarketZones.IST).toInstant());
     List<Candle> daily = provider.candles(target.providerKey(), Interval.DAY, date, date);
@@ -65,7 +71,12 @@ class SimulationHistoricalImport {
       candles.upsert(target.instrumentId(), Interval.MINUTE_1, provider.name(), minutes, now);
       candles.upsert(target.instrumentId(), Interval.DAY, provider.name(), daily, now);
     });
-    return new Result(target.instrumentId(), target.tradingSymbol(), date, provider.name(),
-        minutes.size(), daily.size());
+    return new Result(
+        target.instrumentId(),
+        target.tradingSymbol(),
+        date,
+        provider.name(),
+        minutes.size(),
+        daily.size());
   }
 }

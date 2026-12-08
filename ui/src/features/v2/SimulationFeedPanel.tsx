@@ -7,12 +7,22 @@ import { scenarios, scenarioSchema, simulationEndpoint, simulationStatusSchema }
 
 type Command = "replay" | "start" | "pause" | "resume" | "stop";
 
+const importSchema = z.object({
+  instrumentId: z.number().int().positive(),
+  symbol: z.string(),
+  date: z.string(),
+  source: z.string(),
+  minuteBars: z.number().int(),
+  dailyBars: z.number().int(),
+});
+
 export function SimulationFeedPanel() {
   const client = useQueryClient();
   const [instrumentId, setInstrumentId] = useState("1");
   const [baseline, setBaseline] = useState("100");
   const [scenario, setScenario] = useState<z.infer<typeof scenarioSchema>>("BREAKOUT");
   const [speed, setSpeed] = useState(10);
+  const [importSymbol, setImportSymbol] = useState("");
   const [replayDate, setReplayDate] = useState("");
   const [replaySource, setReplaySource] = useState("");
   const key = ["operations", "simulation"] as const;
@@ -38,6 +48,19 @@ export function SimulationFeedPanel() {
     onSuccess: async (value) => {
       client.setQueryData(key, value);
       await client.invalidateQueries({ queryKey: key });
+    },
+  });
+  const historicalImport = useMutation({
+    mutationFn: () =>
+      getJson(simulationEndpoint + "/import", importSchema, {
+        method: "POST",
+        contentType: "application/json",
+        body: JSON.stringify({ symbol: importSymbol.trim(), date: replayDate }),
+      }),
+    onSuccess: (value) => {
+      setInstrumentId(String(value.instrumentId));
+      setReplayDate(value.date);
+      setReplaySource(value.source);
     },
   });
   if (status.error instanceof ApiError && [403, 404].includes(status.error.status)) {
@@ -145,6 +168,42 @@ export function SimulationFeedPanel() {
           />
         </label>
         <label>
+          Historical stock symbol
+          <input
+            value={importSymbol}
+            disabled={active || historicalImport.isPending}
+            placeholder="RELIANCE, INFY, TCS"
+            onChange={(event) => {
+              setImportSymbol(event.target.value);
+            }}
+          />
+        </label>
+        <button
+          type="button"
+          className="oc-btn"
+          disabled={
+            !data ||
+            active ||
+            command.isPending ||
+            historicalImport.isPending ||
+            !replayDate ||
+            !importSymbol.trim()
+          }
+          onClick={() => {
+            historicalImport.mutate();
+          }}
+        >
+          {historicalImport.isPending ? "Importing historical candles…" : "Import historical session"}
+        </button>
+        {historicalImport.isError && <p role="alert">{historicalImport.error.message}</p>}
+        {historicalImport.data && (
+          <p role="status">
+            Imported {historicalImport.data.symbol} · {historicalImport.data.date} ·{" "}
+            {historicalImport.data.minuteBars} minute candles · {historicalImport.data.dailyBars} EOD
+            candle · {historicalImport.data.source}
+          </p>
+        )}
+        <label>
           Stored candle source
           <input
             value={replaySource}
@@ -165,6 +224,7 @@ export function SimulationFeedPanel() {
               disabled={
                 !data ||
                 command.isPending ||
+                historicalImport.isPending ||
                 (action === "start" && (active || !valid)) ||
                 (action === "replay" &&
                   (active ||
