@@ -250,8 +250,8 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
 
     assertThat(assessment.assess(id, 1, plan, observation(false), Duration.ofSeconds(30)))
         .isFalse();
-    assertThatThrownBy(() ->
-            assessment.assess(id, 1, plan("101"), observation(true), Duration.ofSeconds(30)))
+    assertThatThrownBy(
+            () -> assessment.assess(id, 1, plan("101"), observation(true), Duration.ofSeconds(30)))
         .hasMessageContaining("supplied plan differs");
     assertThat(count("recommendation_market_evidence")).isZero();
     assertThat(count("recommendation_revision")).isEqualTo(1);
