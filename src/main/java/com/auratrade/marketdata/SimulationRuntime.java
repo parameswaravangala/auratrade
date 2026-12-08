@@ -43,6 +43,8 @@ public final class SimulationRuntime {
   private final Clock clock;
   private final JdbcClient jdbc;
   private final IntradayOpportunityRepository opportunities;
+  private final IntradayOpportunityService lifecycle;
+  private Long activeBreakoutId;
   private long publishedOpportunities;
   private String error;
   private final ScheduledExecutorService executor =
@@ -63,9 +65,36 @@ public final class SimulationRuntime {
   private IntradaySignalEngine newDetector() {
     return new IntradaySignalEngine(event -> {
       if (event instanceof IntradaySignal signal) {
-        if (opportunities.save(
-            signal, signal.candleTime().atZone(MarketZones.IST).toLocalDate(), clock.instant())) {
-          publishedOpportunities++;
+        if (signal.type() == IntradaySignal.Type.FAILED_BREAKOUT) {
+          if (activeBreakoutId != null) {
+            var current = opportunities.findById(activeBreakoutId).orElseThrow();
+            if (java.util.Set.of("DISCOVERED", "QUALIFIED", "CONFIRMED").contains(current.state())) {
+              lifecycle.transition(
+                  current.id(), current.state(), "INVALIDATED", "simulation",
+                  signal.rationale());
+            }
+            activeBreakoutId = null;
+          }
+        } else {
+          if (opportunities.save(
+              signal, signal.candleTime().atZone(MarketZones.IST).toLocalDate(),
+              clock.instant())) {
+            publishedOpportunities++;
+          }
+          if (signal.type() == IntradaySignal.Type.OPENING_RANGE_BREAKOUT) {
+            activeBreakoutId =
+                jdbc.sql(
+                        """
+                        select id from intraday_opportunity
+                        where instrument_id = :instrument and signal_type = :type
+                          and candle_time = :time
+                        """)
+                    .param("instrument", signal.instrumentId())
+                    .param("type", signal.type().name())
+                    .param("time", java.sql.Timestamp.from(signal.candleTime()))
+                    .query(Long.class)
+                    .single();
+          }
         }
         signals.add(signal);
       }
@@ -73,10 +102,12 @@ public final class SimulationRuntime {
   }
 
   public SimulationRuntime(
-      Clock clock, JdbcClient jdbc, IntradayOpportunityRepository opportunities) {
+      Clock clock, JdbcClient jdbc, IntradayOpportunityRepository opportunities,
+      IntradayOpportunityService lifecycle) {
     this.clock = clock;
     this.jdbc = jdbc;
     this.opportunities = opportunities;
+    this.lifecycle = lifecycle;
     executor.scheduleWithFixedDelay(this::advanceSafely, 1, 1, TimeUnit.SECONDS);
   }
 
@@ -115,6 +146,7 @@ public final class SimulationRuntime {
             .single();
     source = new SimulationTickSource(syntheticId, baseline, start, nextScenario);
     publishedOpportunities = 0;
+    activeBreakoutId = null;
     error = null;
     scenario = nextScenario;
     speed = nextSpeed;
