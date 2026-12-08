@@ -40,8 +40,20 @@ export function SimulationFeedPanel() {
       await client.invalidateQueries({ queryKey: key });
     },
   });
-  if (status.error instanceof ApiError && status.error.status === 404) return null;
-  if (status.error instanceof ApiError && status.error.status === 403) return null;
+  if (status.error instanceof ApiError && [403, 404].includes(status.error.status)) {
+    return (
+      <section className="oc-panel oc-span-12" aria-label="Simulation unavailable">
+        <div className="oc-panel-body">
+          <h2>Simulation unavailable</h2>
+          <p role="status">
+            {status.error.status === 403
+              ? "An authorized owner account is required."
+              : "Launch the backend with the simulation profile and its isolated database."}
+          </p>
+        </div>
+      </section>
+    );
+  }
   const data = status.data;
   const active = data?.state === "RUNNING" || data?.state === "PAUSED";
   const valid =

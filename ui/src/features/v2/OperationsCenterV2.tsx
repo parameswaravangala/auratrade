@@ -20,7 +20,6 @@ import {
 import type { OperationsOverview, OpsLevel } from "@/api/schemas";
 import { duration, fmt, istWhen, relative } from "./jobs-format";
 import { AnswerView, OpsCopilotPanel } from "./OpsCopilotPanel";
-import { SimulationFeedPanel } from "./SimulationFeedPanel";
 import "./operations-center-v2.css";
 
 type Overview = OperationsOverview;
@@ -869,7 +868,6 @@ export function OperationsCenterV2() {
           <StatusBlock o={o} />
           <Kpis o={o} />
           <RealtimeDiagnosticsPanel />
-          <SimulationFeedPanel />
           <IntelligenceLatencyPanel />
           <IntelligenceFeedsPanel />
           <InstrumentNewsPanel />

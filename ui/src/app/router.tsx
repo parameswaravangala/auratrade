@@ -17,6 +17,7 @@ import { OpportunityRadar } from "@/features/opportunities/OpportunityRadar";
 import { OpportunityRadar as OpportunityRadarV2 } from "@/features/v2/OpportunityRadarV2";
 import { DecisionDeskV2 } from "@/features/v2/DecisionDeskV2";
 import { AlertsCenterV2 } from "@/features/v2/AlertsCenterV2";
+import { MarketSimulationV2 } from "@/features/v2/MarketSimulationV2";
 import { OperationsCenterV2 } from "@/features/v2/OperationsCenterV2";
 import { OwnerConsoleV2 } from "@/features/v2/OwnerConsoleV2";
 import { PaperTradingV2 } from "@/features/v2/PaperTradingV2";
@@ -158,6 +159,12 @@ const v2OperationsRoute = createRoute({
   component: OperationsCenterV2,
 });
 
+const v2SimulationRoute = createRoute({
+  getParentRoute: () => v2LayoutRoute,
+  path: "/v2/market-simulation",
+  component: MarketSimulationV2,
+});
+
 const v2AccountsRoute = createRoute({
   getParentRoute: () => v2LayoutRoute,
   path: "/v2/accounts",
@@ -296,6 +303,7 @@ const routeTree = rootRoute.addChildren([
     v2OpportunitiesRoute,
     v2PaperRoute,
     v2OperationsRoute,
+    v2SimulationRoute,
     v2AlertsRoute,
     v2AccountsRoute,
     v2DecisionDeskRoute,

@@ -27,6 +27,7 @@ export const V2_NAVIGATION = [
   { icon: ClipboardCheck, label: "Decision Desk", to: "/v2/decision-desk" as const },
   { icon: Gauge, label: "Data Health", to: "/v2/dashboard" as const },
   { icon: Server, label: "Operations Center", to: "/v2/operations" as const },
+  { icon: FlaskConical, label: "Market Simulation", to: "/v2/market-simulation" as const },
   { icon: Activity, label: "Market Intelligence", to: undefined },
   { icon: Grid3X3, label: "Stock Matrix", to: "/v2/stock-matrix" as const },
   { icon: ListOrdered, label: "Stock Scanner", to: "/v2/scanner" as const },
