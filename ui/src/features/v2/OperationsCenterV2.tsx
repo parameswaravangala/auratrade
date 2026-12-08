@@ -303,16 +303,27 @@ function RealtimeDiagnosticsPanel() {
       {data && !query.isError && (
         <>
           <dl className="oc-facts">
-            <dt>Active streams</dt><dd>{fmt(data.connections)}</dd>
-            <dt>Busy streams</dt><dd>{fmt(data.delivery.busy)}</dd>
-            <dt>Accepted tasks</dt><dd>{fmt(data.delivery.accepted)}</dd>
-            <dt>Completed tasks</dt><dd>{fmt(data.delivery.completed)}</dd>
-            <dt>Skipped busy cycles</dt><dd>{fmt(data.delivery.skipped)}</dd>
-            <dt>Rejected tasks</dt><dd>{fmt(data.delivery.rejected)}</dd>
-            <dt>Failed tasks</dt><dd>{fmt(data.delivery.failed)}</dd>
-            <dt>Unacknowledged recommendation events</dt><dd>{fmt(data.pendingRecommendationEvents)}</dd>
+            <dt>Active streams</dt>
+            <dd>{fmt(data.connections)}</dd>
+            <dt>Busy streams</dt>
+            <dd>{fmt(data.delivery.busy)}</dd>
+            <dt>Accepted tasks</dt>
+            <dd>{fmt(data.delivery.accepted)}</dd>
+            <dt>Completed tasks</dt>
+            <dd>{fmt(data.delivery.completed)}</dd>
+            <dt>Skipped busy cycles</dt>
+            <dd>{fmt(data.delivery.skipped)}</dd>
+            <dt>Rejected tasks</dt>
+            <dd>{fmt(data.delivery.rejected)}</dd>
+            <dt>Failed tasks</dt>
+            <dd>{fmt(data.delivery.failed)}</dd>
+            <dt>Unacknowledged recommendation events</dt>
+            <dd>{fmt(data.pendingRecommendationEvents)}</dd>
           </dl>
-          <p className="oc-muted">Counters reset on process restart. Completed tasks do not prove browser receipt. Recommendation refresh hints do not acknowledge the durable outbox.</p>
+          <p className="oc-muted">
+            Counters reset on process restart. Completed tasks do not prove browser receipt. Recommendation
+            refresh hints do not acknowledge the durable outbox.
+          </p>
         </>
       )}
     </Panel>
