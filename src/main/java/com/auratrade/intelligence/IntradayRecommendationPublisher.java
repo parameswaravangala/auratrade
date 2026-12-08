@@ -1,0 +1,75 @@
+package com.auratrade.intelligence;
+
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Explicit research publication from a fresh, fully covered stored intraday run. */
+@Service
+class IntradayRecommendationPublisher {
+  private final JdbcClient jdbc;
+  private final Clock clock;
+
+  IntradayRecommendationPublisher(JdbcClient jdbc, Clock clock) {
+    this.jdbc = jdbc;
+    this.clock = clock;
+  }
+
+  record Published(long recommendationId, long instrumentId, int rank) {}
+
+  @Transactional
+  public List<Published> publish(long runId) {
+    Instant now = clock.instant();
+    return jdbc.sql(
+            """
+            with ranked as (
+              select s.id as run_id,s.strategy_id,s.strategy_version,s.session_date,
+                     e.instrument_id,e.trade_plan,w.window_start,p.observed_at,
+                     row_number() over(order by e.score desc,e.symbol,e.instrument_id) as rank
+              from strategy_run s
+              join intraday_run_window w on w.run_id=s.id
+              join strategy_evaluation e on e.run_id=s.id
+              join intraday_evaluation_evidence p
+                on p.run_id=e.run_id and p.instrument_id=e.instrument_id
+              where s.id=:run and s.status='COMPLETED' and s.coverage_pct=100
+                and s.universe_count=500 and s.covered_count=500
+                and s.completed_at<=:now and w.window_end<=:now
+                and w.window_end+interval '2 minutes'>=:now
+                and e.evaluation_status='PASSED'
+            ), eligible as (
+              select * from ranked where rank<=5
+                and (trade_plan->>'validUntil')::timestamptz>:now
+            ), headers as (
+              insert into recommendation
+                (strategy_id,strategy_version,instrument_id,style,signal_session,
+                 signal_type,setup_key,first_published_at)
+              select strategy_id,strategy_version,instrument_id,'INTRADAY',session_date,
+                     trade_plan->>'signalType',
+                     (trade_plan->>'signalType')||':'||session_date::text,:now
+              from eligible
+              on conflict (strategy_id,strategy_version,instrument_id,setup_key) do nothing
+              returning id,instrument_id
+            )
+            insert into recommendation_revision
+              (recommendation_id,revision,run_id,instrument_id,state,session_date,
+               candle_time,observed_at,published_at,valid_until,change_reason,event_key,
+               rank_in_run,warnings,lifecycle_evidence)
+            select h.id,1,e.run_id,e.instrument_id,'PUBLISHED',e.session_date,
+                   e.window_start,e.observed_at,:now,
+                   (e.trade_plan->>'validUntil')::timestamptz,'NEW',
+                   encode(sha256(convert_to(e.run_id::text||':'||e.instrument_id::text,'UTF8')),'hex'),
+                   e.rank::int,'["UNCALIBRATED","REGIME_NOT_FILTERED"]'::jsonb,
+                   jsonb_build_object('source','INTRADAY_WINDOW','researchOnly',true)
+            from headers h join eligible e on e.instrument_id=h.instrument_id
+            returning recommendation_id,instrument_id,rank_in_run
+            """)
+        .param("run", runId)
+        .param("now", Timestamp.from(now))
+        .query((rs, n) -> new Published(rs.getLong(1), rs.getLong(2), rs.getInt(3)))
+        .list();
+  }
+}

@@ -19,16 +19,19 @@ final class IntradayWindowController {
   private final TradingCalendar calendar;
   private final Clock clock;
   private final IntradayRunRecorder recorder;
+  private final IntradayRecommendationPublisher publisher;
 
   IntradayWindowController(
       IntradayWindowReader reader,
       TradingCalendar calendar,
       Clock clock,
-      IntradayRunRecorder recorder) {
+      IntradayRunRecorder recorder,
+      IntradayRecommendationPublisher publisher) {
     this.reader = reader;
     this.calendar = calendar;
     this.clock = clock;
     this.recorder = recorder;
+    this.publisher = publisher;
   }
 
   record Evaluation(String symbol, long instrumentId, IntradayWindowEvaluator.Outcome outcome) {}
@@ -48,6 +51,11 @@ final class IntradayWindowController {
     } catch (IllegalArgumentException failure) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, failure.getMessage());
     }
+  }
+
+  @PostMapping("/api/v1/operations/intraday-evaluation/publish")
+  List<IntradayRecommendationPublisher.Published> publish(@RequestParam long runId) {
+    return publisher.publish(runId);
   }
 
   private void validateWindow(Instant windowStart) {
