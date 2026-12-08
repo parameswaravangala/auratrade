@@ -61,6 +61,7 @@ final class RecommendationPolicy {
     return switch (style) {
       case SWING -> state == State.PUBLISHED;
       case INTRADAY -> state == State.CANDIDATE;
+      default -> false;
     };
   }
 
@@ -79,8 +80,7 @@ final class RecommendationPolicy {
     if (fractionOfRisk.signum() <= 0 || topN < 1 || intradayInterval.isNegative()) {
       throw new IllegalArgumentException("invalid revision policy");
     }
-    if (next.observedAt().isBefore(previous.observedAt())
-        || !active(style, previous.state())) {
+    if (next.observedAt().isBefore(previous.observedAt()) || !active(style, previous.state())) {
       return Decision.REJECTED;
     }
     if (previous.state() != next.state()) {
@@ -111,6 +111,7 @@ final class RecommendationPolicy {
     return switch (style) {
       case SWING -> state == State.PUBLISHED;
       case INTRADAY -> state == State.CANDIDATE || state == State.CONFIRMED;
+      default -> false;
     };
   }
 
@@ -126,6 +127,7 @@ final class RecommendationPolicy {
       case INTRADAY ->
           (from == State.CANDIDATE && to == State.CONFIRMED)
               || (from == State.CONFIRMED && to == State.TRIGGERED);
+      default -> false;
     };
   }
 
