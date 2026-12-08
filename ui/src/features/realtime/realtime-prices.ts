@@ -218,6 +218,10 @@ export class RealtimePrices {
     if (!this.running && this.connection) void this.reconcile();
   }
 
+  private resumePending(): void {
+    if (this.pending && this.connection && this.retry === undefined) void this.reconcile();
+  }
+
   private async reconcile(): Promise<void> {
     const connection = this.connection;
     if (!connection || this.running) return;
@@ -265,7 +269,7 @@ export class RealtimePrices {
       }
     } finally {
       this.running = false;
-      if (this.pending && this.connection && this.retry === undefined) void this.reconcile();
+      this.resumePending();
     }
   }
 }
