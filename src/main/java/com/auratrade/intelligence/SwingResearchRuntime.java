@@ -61,8 +61,7 @@ final class SwingResearchRuntime {
       if (!calendar.covers(today.getYear())) return;
       if (calendar.isSpecialSession(today)) return;
       LocalDate session =
-          calendar.isTradingDay(today)
-                  && !now.toLocalTime().isBefore(TradingCalendar.SESSION_CLOSE)
+          calendar.isTradingDay(today) && !now.toLocalTime().isBefore(TradingCalendar.SESSION_CLOSE)
               ? today
               : calendar.previousTradingDay(today);
       if (calendar.isSpecialSession(session)) return;
