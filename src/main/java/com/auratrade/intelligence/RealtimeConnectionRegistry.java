@@ -17,7 +17,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-/** Bounded session-scoped stream registry. Private account subscriptions are explicitly authorized. */
+/**
+ * Bounded session-scoped stream registry. Private account subscriptions are explicitly authorized.
+ */
 @Component
 @ConditionalOnProperty(name = "auratrade.realtime.enabled", havingValue = "true")
 final class RealtimeConnectionRegistry {
@@ -107,8 +109,7 @@ final class RealtimeConnectionRegistry {
     if (!accounts(target).contains(accountId)) {
       return false;
     }
-    var actor = users.find(target.userId())
-        .filter(u -> u.active() && !u.mustChangePassword());
+    var actor = users.find(target.userId()).filter(u -> u.active() && !u.mustChangePassword());
     if (actor.isEmpty() || !access.allowedFor(accountId, target.userId(), actor.get().role())) {
       return false;
     }
