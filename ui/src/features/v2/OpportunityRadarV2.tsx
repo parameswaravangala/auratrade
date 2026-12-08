@@ -1,3 +1,4 @@
+import { SimulationResearchPanel } from "./SimulationResearchPanel";
 import { useInstrumentInterest } from "@/features/realtime/realtime-context";
 import { RealtimePriceLabel } from "@/features/realtime/RealtimePriceLabel";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -734,6 +735,7 @@ function IntradayRadar() {
 
   return (
     <section aria-label="Intraday opportunities">
+      <SimulationResearchPanel mode="plans" />
       <div className="or-horizon-summary">
         <div>
           <h2>Intraday opportunities</h2>
