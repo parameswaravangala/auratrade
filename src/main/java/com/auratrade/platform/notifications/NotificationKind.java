@@ -21,5 +21,7 @@ public enum NotificationKind {
   /** A committed research recommendation revision, not an execution instruction. */
   RECOMMENDATION_REVISED,
   /** A sampled quote is approaching a research entry; no trigger is confirmed. */
-  RECOMMENDATION_ENTRY_NEAR
+  RECOMMENDATION_ENTRY_NEAR,
+  /** Negative observed market reaction associated with material news; research only. */
+  RECOMMENDATION_NEWS_RISK
 }
