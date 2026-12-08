@@ -11,6 +11,8 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { z } from "zod";
+import { useContext, useEffect } from "react";
+import { RealtimeContext } from "@/features/realtime/realtime-context";
 import { getJson, signIn } from "./client";
 import {
   ScreenRadarComparison,
@@ -362,14 +364,47 @@ export function usePaperPerformance(id: number | undefined) {
 
 /** Live mark-to-market for held instruments, refreshed independently of the slower paper ledger. */
 export function usePaperLiveValuation(id: number | undefined) {
-  return useQuery({
+  const realtime = useContext(RealtimeContext);
+  const queryClient = useQueryClient();
+  const query = useQuery({
     queryKey: ["paper", "live-valuation", id ?? 0] as const,
     queryFn: ({ signal }) =>
       getJson(`${PAPER}/accounts/${String(id)}/live-valuation`, PaperLiveValuation, { signal }),
     enabled: id !== undefined,
+    // Retain polling for ledger changes, stale marks and disconnected streams.
     refetchInterval: 2_000,
     retry: false,
   });
+  const instruments = (query.data?.holdings ?? [])
+    .map((holding) => holding.instrumentId)
+    .sort((a, b) => a - b)
+    .join(",");
+  useEffect(() => {
+    if (!realtime || id === undefined || !instruments) return;
+    const ids = instruments.split(",").map(Number);
+    const key = ["paper", "live-valuation", id] as const;
+    const signature = () => JSON.stringify(ids.map((instrumentId) => realtime.get(instrumentId)));
+    let previous = signature();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const unsubscribe = realtime.subscribe(() => {
+      const current = signature();
+      if (current === previous) return;
+      previous = current;
+      if (timer !== undefined) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        // The server remains authoritative; never calculate private P&L from display quotes.
+        if (queryClient.isFetching({ queryKey: key, exact: true }) === 0) {
+          void queryClient.invalidateQueries({ queryKey: key, exact: true });
+        }
+      }, 1000);
+    });
+    return () => {
+      unsubscribe();
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }, [realtime, id, instruments, queryClient]);
+  return query;
 }
 
 /** The account's newest orders in every status, for the decision log. */
