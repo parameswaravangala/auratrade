@@ -94,8 +94,7 @@ final class SwingDailyCloseLifecycle {
             .query(LocalDate.class)
             .single();
     if (!calendar.nextTradingDay(signal).equals(session)) return false;
-    Instant open =
-        session.atTime(TradingCalendar.SESSION_OPEN).atZone(MarketZones.IST).toInstant();
+    Instant open = session.atTime(TradingCalendar.SESSION_OPEN).atZone(MarketZones.IST).toInstant();
     Instant close =
         session.atTime(TradingCalendar.SESSION_CLOSE).atZone(MarketZones.IST).toInstant();
     var evidence =
