@@ -1,6 +1,8 @@
 package com.auratrade.intelligence;
 
 import com.auratrade.marketdata.LiveQuoteCache;
+import com.auratrade.paperbroker.AccountAccess;
+import com.auratrade.paperbroker.PaperLiveValuationService;
 import com.auratrade.platform.security.AppUserRepository;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
@@ -45,10 +47,13 @@ final class RealtimeBroadcastRuntime {
       LiveQuoteCache cache,
       Clock clock,
       AppUserRepository users,
-      JdbcClient jdbc) {
+      JdbcClient jdbc,
+      AccountAccess access,
+      PaperLiveValuationService valuation) {
     this.connections = connections;
     this.jdbc = jdbc;
-    broadcaster = new RealtimePriceBroadcaster(connections, cache, clock, users, delivery);
+    broadcaster =
+        new RealtimePriceBroadcaster(connections, cache, clock, users, delivery, access, valuation);
   }
 
   @PostConstruct
