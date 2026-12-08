@@ -684,3 +684,28 @@
   flex-wrap: wrap;
   margin-bottom: 0;
 }
+
+.oc-inbox-severity {
+  display: inline-block;
+  padding: 2px 6px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.oc-inbox-info {
+  color: #7fb9ef;
+}
+
+.oc-inbox-warning {
+  color: #e9b65b;
+}
+
+.oc-inbox-high {
+  color: #f4a261;
+}
+
+.oc-inbox-critical {
+  color: #ff7875;
+}
