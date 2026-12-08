@@ -17,5 +17,7 @@ public enum NotificationKind {
   /** The owner reset an account this user holds (ADR 0085). */
   ACCOUNT_RESET,
   /** A new strategy version is available for an account. */
-  STRATEGY_VERSION_AVAILABLE
+  STRATEGY_VERSION_AVAILABLE,
+  /** A committed research recommendation revision, not an execution instruction. */
+  RECOMMENDATION_REVISED
 }
