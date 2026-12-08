@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -72,6 +73,9 @@ class IntradayRunRecorder {
       Instant decisionAt,
       String availability,
       List<PointInTimeContextProvider.Evidence> evidence) {}
+
+  record MaterialEvent(
+      String source, String recordId, String eventType, String materiality, Instant availableAt) {}
 
   @Transactional(isolation = Isolation.REPEATABLE_READ)
   public List<Recorded> record(Instant start, String source) {
@@ -152,6 +156,33 @@ class IntradayRunRecorder {
                     ? "PARTIAL"
                     : "AVAILABLE";
     return new CandidateNews(decisionAt, availability, eligible);
+  }
+
+  /** Source-declared materiality only; no sentiment inference or recommendation authority. */
+  static List<MaterialEvent> materialEvents(CandidateNews news, ObjectMapper json) {
+    Instant cutoff = news.decisionAt().minus(Duration.ofHours(24));
+    List<MaterialEvent> result = new ArrayList<>();
+    for (var evidence : news.evidence()) {
+      if (!"event-ledger-v1".equals(evidence.schemaVersion())
+          || !"VALID".equals(evidence.qualityStatus())
+          || evidence.sourceAvailableAt().isBefore(cutoff)) {
+        continue;
+      }
+      var payload = json.readTree(evidence.payloadJson());
+      String materiality = payload.path("materiality").asText();
+      String eventType = payload.path("eventType").asText();
+      if (("HIGH".equals(materiality) || "MEDIUM".equals(materiality))
+          && !eventType.isBlank()) {
+        result.add(
+            new MaterialEvent(
+                evidence.source(),
+                evidence.sourceRecordId(),
+                eventType,
+                materiality,
+                evidence.sourceAvailableAt()));
+      }
+    }
+    return List.copyOf(result);
   }
 
   private Recorded store(
@@ -315,7 +346,8 @@ class IntradayRunRecorder {
                     : Map.of(
                         "history", row.member().history(),
                         "outcome", row.outcome(),
-                        "candidateNews", row.news())))
+                        "candidateNews", row.news(),
+                        "materialEventsForReview", materialEvents(row.news(), json))))
         .update();
   }
 
