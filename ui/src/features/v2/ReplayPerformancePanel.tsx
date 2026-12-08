@@ -46,8 +46,8 @@ export function ReplayPerformancePanel({ session }: { session: string }) {
       </header>
       <div className="oc-panel-body">
         <p>
-          Independent modeled entries and exits, not portfolio returns. Costs and slippage are excluded.
-          Win rate uses resolved outcomes only; ambiguous and unresolved results are reported separately.
+          Independent modeled entries and exits, not portfolio returns. Costs and slippage are excluded. Win
+          rate uses resolved outcomes only; ambiguous and unresolved results are reported separately.
         </p>
         {performance.isPending && <p role="status">Loading research outcomes…</p>}
         {performance.isError && <p role="alert">Performance refresh failed.</p>}
