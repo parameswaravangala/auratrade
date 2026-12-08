@@ -14,6 +14,7 @@ export const simulationStatusSchema = z.object({
   replaySource: z.string().nullable(),
   replayDate: z.string().nullable(),
   replayTotal: z.number().int(),
+  marketTime: z.string().nullable().optional(),
   researchPlans: z.array(
     z.object({
       instrumentId: z.number(),

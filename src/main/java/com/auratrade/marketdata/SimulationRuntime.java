@@ -1,6 +1,7 @@
 package com.auratrade.marketdata;
 
 import com.auratrade.platform.time.MarketZones;
+import com.auratrade.platform.time.ReplayMarketClock;
 import jakarta.annotation.PreDestroy;
 import java.time.Clock;
 import java.time.Instant;
@@ -43,12 +44,14 @@ public final class SimulationRuntime {
       String error,
       String replaySource,
       LocalDate replayDate,
-      int replayTotal) {}
+      int replayTotal,
+      Instant marketTime) {}
 
   public record PlanAlert(long id, long opportunityId, String eventType, Instant marketAt) {}
 
   private static final long MAX_OBSERVATIONS = 3600;
   private final Clock clock;
+  private final ReplayMarketClock marketClock;
   private final JdbcClient jdbc;
   private final SimulationMasterData master;
   private final TradingCalendar calendar;
@@ -131,8 +134,10 @@ public final class SimulationRuntime {
       SimulationMasterData master,
       TradingCalendar calendar,
       SimulationIdentityStore identities,
-      ApplicationEventPublisher events) {
+      ApplicationEventPublisher events,
+      ReplayMarketClock marketClock) {
     this.clock = clock;
+    this.marketClock = marketClock;
     this.jdbc = jdbc;
     this.opportunities = opportunities;
     this.lifecycle = lifecycle;
@@ -201,6 +206,7 @@ public final class SimulationRuntime {
     detector = newDetector();
     completedCandles = 0;
     latestCompleted = null;
+    marketClock.begin(start);
     state = State.RUNNING;
     return status();
   }
@@ -245,6 +251,7 @@ public final class SimulationRuntime {
     replay = List.copyOf(stored);
     replaySource = provider;
     replayDate = date;
+    marketClock.begin(open);
     return status();
   }
 
@@ -297,7 +304,8 @@ public final class SimulationRuntime {
         error,
         replaySource,
         replayDate,
-        replay.size());
+        replay.size(),
+        marketClock.currentOrNull());
   }
 
   private void persistPlan(long opportunityId, IntradayResearchPlan plan) {
@@ -400,6 +408,7 @@ public final class SimulationRuntime {
     }
     for (int i = 0; i < speed && observations < MAX_OBSERVATIONS; i++) {
       latest = source.next();
+      marketClock.advanceTo(latest.eventTime());
       observations++;
       for (var update : candles.onTick(latest)) {
         if (update.completed()) {
@@ -423,6 +432,7 @@ public final class SimulationRuntime {
     // Speed is measured in historical minutes per wall-clock second, not fabricated ticks.
     for (int i = 0; i < speed && replayIndex < replay.size(); i++) {
       Candle bar = replay.get(replayIndex++);
+      marketClock.advanceTo(bar.ts().plusSeconds(60));
       observations++;
       completedCandles++;
       latestCompleted =
@@ -435,7 +445,7 @@ public final class SimulationRuntime {
               LiveCandleUpdate.Origin.REPLAY);
       detector.onCandle(latestCompleted);
       events.publishEvent(
-          new HistoricalCandleObserved(latestCompleted, replaySource, bar.ts().plusSeconds(60)));
+          new HistoricalCandleObserved(latestCompleted, replaySource, marketClock.instant()));
       updatePlans(bar);
     }
     if (replayIndex == replay.size()) {

@@ -3,8 +3,7 @@ package com.auratrade.marketdata;
 import java.time.Instant;
 
 /** Historical completed observation, released only when its market window closes. */
-public record HistoricalCandleObserved(
-    LiveCandleUpdate update, String source, Instant marketTime) {
+public record HistoricalCandleObserved(LiveCandleUpdate update, String source, Instant marketTime) {
   public HistoricalCandleObserved {
     if (update.origin() != LiveCandleUpdate.Origin.REPLAY
         || !update.completed()

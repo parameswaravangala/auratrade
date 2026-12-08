@@ -249,6 +249,7 @@ export function SimulationFeedPanel() {
             <p>
               {data.state} · {data.observations.toLocaleString()} observations · {data.speed}×
             </p>
+            {data.marketTime && <p>Virtual market time: {data.marketTime}</p>}
             {data.replaySource && (
               <p>
                 HISTORICAL REPLAY · {data.replayDate} · {data.replaySource} · {data.observations}/
