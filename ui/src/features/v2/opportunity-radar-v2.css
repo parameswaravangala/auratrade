@@ -2237,3 +2237,46 @@ a.or-analysis {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Canonical recommendations are distinct from discovery and experimental signals. */
+.or-canonical {
+  margin-bottom: 16px;
+}
+
+.or-canonical-rows {
+  display: grid;
+  gap: 8px;
+  padding: 0 12px 12px;
+}
+
+.or-canonical-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 12px;
+  border: 1px solid var(--or-border);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.or-canonical-row p {
+  margin: 5px 0;
+  overflow-wrap: anywhere;
+}
+
+.or-canonical-row small {
+  display: block;
+  color: var(--or-muted);
+}
+
+.or-canonical-warnings {
+  margin: 0;
+  padding-left: 18px;
+  color: #e9b65b;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 900px) {
+  .or-canonical-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
