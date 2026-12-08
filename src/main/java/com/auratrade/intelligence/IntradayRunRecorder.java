@@ -2,6 +2,7 @@ package com.auratrade.intelligence;
 
 import com.auratrade.marketdata.LiveCandleUpdate;
 import com.auratrade.marketdata.TradingCalendar;
+import com.auratrade.platform.time.MarketClock;
 import com.auratrade.strategy.IntradayDescriptors;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -9,7 +10,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.sql.Timestamp;
-import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -29,7 +29,7 @@ class IntradayRunRecorder {
   private final StrategyRunRepository runs;
   private final JdbcClient jdbc;
   private final ObjectMapper json;
-  private final Clock clock;
+  private final MarketClock clock;
   private final TradingCalendar calendar;
 
   IntradayRunRecorder(
@@ -37,7 +37,7 @@ class IntradayRunRecorder {
       StrategyRunRepository runs,
       JdbcClient jdbc,
       ObjectMapper json,
-      Clock clock,
+      MarketClock clock,
       TradingCalendar calendar) {
     this.reader = reader;
     this.runs = runs;
@@ -62,7 +62,20 @@ class IntradayRunRecorder {
     if (start.plusSeconds(60).isAfter(started)) {
       throw new IllegalArgumentException("Window has not closed");
     }
-    var window = reader.read(start, source);
+    return storeWindow(reader.read(start, source), started);
+  }
+
+  /** Accepts an already resolved window from an isolated historical datasource adapter. */
+  @Transactional(isolation = Isolation.REPEATABLE_READ)
+  public List<Recorded> recordWindow(IntradayWindowReader.Window window) {
+    Instant started = clock.instant();
+    if (window.start().plusSeconds(60).isAfter(started)) {
+      throw new IllegalArgumentException("Window has not closed");
+    }
+    return storeWindow(window, started);
+  }
+
+  private List<Recorded> storeWindow(IntradayWindowReader.Window window, Instant started) {
     if (window.members().isEmpty()) {
       throw new IllegalArgumentException("Current membership snapshot unavailable");
     }
@@ -70,7 +83,7 @@ class IntradayRunRecorder {
     for (var member : window.members()) {
       if (member.instrumentId() == null) continue;
       for (var outcome :
-          IntradayWindowEvaluator.evaluate(member.instrumentId(), start, member.history())) {
+          IntradayWindowEvaluator.evaluate(member.instrumentId(), window.start(), member.history())) {
         evaluated.add(new Evaluated(member, outcome));
       }
     }

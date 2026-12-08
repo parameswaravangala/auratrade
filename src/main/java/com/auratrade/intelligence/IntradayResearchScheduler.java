@@ -20,8 +20,7 @@ import org.springframework.stereotype.Component;
     havingValue = "true")
 class IntradayResearchScheduler {
   private static final Logger log = LoggerFactory.getLogger(IntradayResearchScheduler.class);
-  private final IntradayRunRecorder recorder;
-  private final IntradayRecommendationPublisher publisher;
+  private final IntradayResearchPipeline pipeline;
   private final TradingCalendar calendar;
   private final Clock clock;
   private final IntradayExpiryService expiry;
@@ -29,15 +28,13 @@ class IntradayResearchScheduler {
   private final IntradayQuoteLifecycle quoteLifecycle;
 
   IntradayResearchScheduler(
-      IntradayRunRecorder recorder,
-      IntradayRecommendationPublisher publisher,
+      IntradayResearchPipeline pipeline,
       TradingCalendar calendar,
       Clock clock,
       IntradayExpiryService expiry,
       IntradayInvalidationService invalidation,
       IntradayQuoteLifecycle quoteLifecycle) {
-    this.recorder = recorder;
-    this.publisher = publisher;
+    this.pipeline = pipeline;
     this.calendar = calendar;
     this.clock = clock;
     this.expiry = expiry;
@@ -81,15 +78,14 @@ class IntradayResearchScheduler {
       return;
     }
     try {
-      var runs = recorder.record(start, "UPSTOX_LIVE");
+      var runs = pipeline.evaluateLive(start, "UPSTOX_LIVE");
       for (var run : runs) {
         if ("COMPLETED".equals(run.status())) {
-          var published = publisher.publish(run.runId());
           log.info(
               "Intraday research {} run {} published {} recommendations",
               run.strategy(),
               run.runId(),
-              published.size());
+              run.published());
         } else {
           log.info(
               "Intraday research {} run {} has incomplete coverage", run.strategy(), run.runId());

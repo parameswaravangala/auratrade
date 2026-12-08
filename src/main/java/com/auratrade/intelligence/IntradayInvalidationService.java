@@ -1,7 +1,7 @@
 package com.auratrade.intelligence;
 
+import com.auratrade.platform.time.MarketClock;
 import java.sql.Timestamp;
-import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -13,9 +13,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 class IntradayInvalidationService {
   private final JdbcClient jdbc;
   private final TransactionTemplate transactions;
-  private final Clock clock;
+  private final MarketClock clock;
 
-  IntradayInvalidationService(JdbcClient jdbc, TransactionTemplate transactions, Clock clock) {
+  IntradayInvalidationService(JdbcClient jdbc, TransactionTemplate transactions, MarketClock clock) {
     this.jdbc = jdbc;
     this.transactions = transactions;
     this.clock = clock;

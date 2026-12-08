@@ -1,7 +1,7 @@
 package com.auratrade.intelligence;
 
+import com.auratrade.platform.time.MarketClock;
 import java.sql.Timestamp;
-import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -12,9 +12,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 class IntradayRecommendationPublisher {
   private final JdbcClient jdbc;
-  private final Clock clock;
+  private final MarketClock clock;
 
-  IntradayRecommendationPublisher(JdbcClient jdbc, Clock clock) {
+  IntradayRecommendationPublisher(JdbcClient jdbc, MarketClock clock) {
     this.jdbc = jdbc;
     this.clock = clock;
   }
