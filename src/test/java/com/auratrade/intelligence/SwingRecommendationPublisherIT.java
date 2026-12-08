@@ -151,18 +151,20 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
   void terminalRevisionDoesNotReopen() {
     long first = run("1", "COMPLETED", "100", "PASSED");
     var initial = publisher.publish(first, instrument);
+    long rejecting = run("2", "COMPLETED", "100", "FAILED");
     jdbc.sql(
             """
             insert into recommendation_revision
               (recommendation_id,revision,run_id,instrument_id,state,session_date,
                observed_at,published_at,valid_until,change_reason,event_key,rank_in_run,warnings)
-            select recommendation_id,2,run_id,instrument_id,'INVALIDATED',session_date,
-                   observed_at,published_at,valid_until,'INVALIDATED',repeat('a',64),rank_in_run,warnings
+            select recommendation_id,2,:rejecting,instrument_id,'WITHDRAWN',session_date,
+                   observed_at,published_at,valid_until,'WITHDRAWN',repeat('a',64),rank_in_run,warnings
             from recommendation_revision where recommendation_id=:id and revision=1
             """)
         .param("id", initial.recommendationId())
+        .param("rejecting", rejecting)
         .update();
-    long correction = run("2", "COMPLETED", "104", "PASSED");
+    long correction = run("3", "COMPLETED", "104", "PASSED");
 
     assertThat(publisher.publish(correction, instrument).changed()).isFalse();
     assertThat(count("recommendation_revision")).isEqualTo(2);
