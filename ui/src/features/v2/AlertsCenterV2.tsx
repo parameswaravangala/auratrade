@@ -9,7 +9,11 @@ export function AlertsCenterV2() {
   const inbox = useNotifications();
   const mark = useMarkNotificationsRead();
   const [unreadOnly, setUnreadOnly] = useState(false);
-  const items = (inbox.data?.items ?? []).filter((item) => !unreadOnly || item.readAt === null);
+  const [severity, setSeverity] = useState("ALL");
+  const items = (inbox.data?.items ?? []).filter(
+    (item) =>
+      (!unreadOnly || item.readAt === null) && (severity === "ALL" || item.severity === severity),
+  );
   return (
     <div className="oc">
       <header className="oc-top">
@@ -33,6 +37,21 @@ export function AlertsCenterV2() {
             />{" "}
             Unread only
           </label>
+          <label>
+            Severity{" "}
+            <select
+              value={severity}
+              onChange={(event) => {
+                setSeverity(event.target.value);
+              }}
+            >
+              <option value="ALL">All severities</option>
+              <option value="CRITICAL">Critical</option>
+              <option value="HIGH">High</option>
+              <option value="WARNING">Warning</option>
+              <option value="INFO">Information</option>
+            </select>
+          </label>
           <button
             type="button"
             className="oc-btn"
@@ -50,6 +69,9 @@ export function AlertsCenterV2() {
           <ul className="oc-list">
             {items.map((item) => (
               <li key={item.id} className="oc-alert">
+                <span className={`oc-inbox-severity oc-inbox-${item.severity.toLowerCase()}`}>
+                  {item.severity}
+                </span>{" "}
                 <strong>{item.kind.replaceAll("_", " ")}</strong>
                 <p>{item.message}</p>
                 <span className="oc-muted">{istWhen(item.createdAt)}</span>
