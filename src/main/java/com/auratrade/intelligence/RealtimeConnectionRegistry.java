@@ -94,14 +94,17 @@ final class RealtimeConnectionRegistry {
       connection = connections.get(target.id());
       if (connection == null
           || connection.userId() != target.userId()
-          || !subscriptions.instruments(target.id(), target.userId()).equals(target.instruments())) {
+          || !subscriptions
+              .instruments(target.id(), target.userId())
+              .equals(target.instruments())) {
         return;
       }
     }
     try {
       // Accessing an invalidated servlet session throws; never send after a failed check.
       connection.session().getCreationTime();
-      if (users.find(target.userId())
+      if (users
+          .find(target.userId())
           .filter(user -> user.active() && !user.mustChangePassword())
           .isEmpty()) {
         remove(target.id());

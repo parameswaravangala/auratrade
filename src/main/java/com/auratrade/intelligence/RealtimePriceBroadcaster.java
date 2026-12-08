@@ -21,7 +21,9 @@ final class RealtimePriceBroadcaster {
   private final Map<UUID, Map<Long, RealtimeQuoteSnapshot.Price>> previous = new HashMap<>();
 
   RealtimePriceBroadcaster(
-      RealtimeConnectionRegistry connections, LiveQuoteCache cache, Clock clock,
+      RealtimeConnectionRegistry connections,
+      LiveQuoteCache cache,
+      Clock clock,
       AppUserRepository users) {
     this.connections = connections;
     this.quotes = new RealtimeQuoteSnapshot(cache, clock);
@@ -39,7 +41,8 @@ final class RealtimePriceBroadcaster {
     previous.keySet().retainAll(active);
     Map<Long, RealtimeQuoteSnapshot.Price> current =
         quotes.read(union).stream()
-            .collect(Collectors.toMap(RealtimeQuoteSnapshot.Price::instrumentId, Function.identity()));
+            .collect(
+                Collectors.toMap(RealtimeQuoteSnapshot.Price::instrumentId, Function.identity()));
     for (var target : targets) {
       var old = previous.getOrDefault(target.id(), Map.of());
       Map<Long, RealtimeQuoteSnapshot.Price> next = new HashMap<>();
@@ -56,7 +59,8 @@ final class RealtimePriceBroadcaster {
         connections.send(target, users, SseEmitter.event().name("snapshot.required").data("{}"));
       }
       if (!changed.isEmpty()) {
-        connections.send(target, users, SseEmitter.event().name("market.quotes.updated").data(changed));
+        connections.send(
+            target, users, SseEmitter.event().name("market.quotes.updated").data(changed));
       } else if (!lost) {
         connections.send(target, users, SseEmitter.event().comment("heartbeat"));
       }
