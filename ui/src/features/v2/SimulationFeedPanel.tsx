@@ -1,0 +1,173 @@
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { z } from "zod";
+import { ApiError, getJson } from "@/api/client";
+
+const endpoint = "/api/v1/operations/simulation";
+const scenarios = ["BREAKOUT", "BREAKDOWN", "SIDEWAYS", "VOLUME_SPIKE"] as const;
+const scenarioSchema = z.enum(scenarios);
+const statusSchema = z.object({
+  state: z.enum(["STOPPED", "RUNNING", "PAUSED", "COMPLETED"]),
+  scenario: scenarioSchema.nullable(),
+  speed: z.number(),
+  observations: z.number(),
+  latest: z
+    .object({
+      instrumentId: z.number(),
+      providerKey: z.string(),
+      eventTime: z.string(),
+      lastPrice: z.number(),
+      cumulativeVolume: z.number().nullable(),
+    })
+    .nullable(),
+});
+type Command = "start" | "pause" | "resume" | "stop";
+
+export function SimulationFeedPanel() {
+  const client = useQueryClient();
+  const [instrumentId, setInstrumentId] = useState("1");
+  const [baseline, setBaseline] = useState("100");
+  const [scenario, setScenario] = useState<z.infer<typeof scenarioSchema>>("BREAKOUT");
+  const [speed, setSpeed] = useState(10);
+  const key = ["operations", "simulation"] as const;
+  const status = useQuery({
+    queryKey: key,
+    queryFn: ({ signal }) => getJson(endpoint, statusSchema, { signal }),
+    retry: false,
+    refetchInterval: (query) => (query.state.status === "error" ? false : 1000),
+  });
+  const command = useMutation({
+    mutationFn: (action: Command) =>
+      getJson(endpoint + "/" + action, statusSchema, {
+        method: "POST",
+        contentType: "application/json",
+        body: JSON.stringify(
+          action === "start"
+            ? { instrumentId: Number(instrumentId), baseline: Number(baseline), scenario, speed }
+            : {},
+        ),
+      }),
+    onSuccess: async (value) => {
+      client.setQueryData(key, value);
+      await client.invalidateQueries({ queryKey: key });
+    },
+  });
+  if (status.error instanceof ApiError && status.error.status === 404) return null;
+  if (status.error instanceof ApiError && status.error.status === 403) return null;
+  const data = status.data;
+  const active = data?.state === "RUNNING" || data?.state === "PAUSED";
+  const valid =
+    Number.isSafeInteger(Number(instrumentId)) &&
+    Number(instrumentId) > 0 &&
+    Number.isFinite(Number(baseline)) &&
+    Number(baseline) > 0;
+  return (
+    <section className="oc-panel oc-span-12" aria-label="Simulation feed control">
+      <header className="oc-panel-head">
+        <h2>Simulation feed control</h2>
+        <span className="oc-meta">SIMULATED · observation preview only</span>
+      </header>
+      <div className="oc-panel-body">
+        <p>
+          Synthetic observations are isolated from live prices. Candle processing, strategy evaluation and
+          recommendation publication are not connected yet.
+        </p>
+        {status.isError && <p role="alert">{status.error.message}</p>}
+        {command.isError && <p role="alert">{command.error.message}</p>}
+        <label>
+          Instrument ID
+          <input
+            type="number"
+            min="1"
+            value={instrumentId}
+            disabled={active}
+            onChange={(event) => {
+              setInstrumentId(event.target.value);
+            }}
+          />
+        </label>
+        <label>
+          Starting price
+          <input
+            type="number"
+            min="0.01"
+            step="0.01"
+            value={baseline}
+            disabled={active}
+            onChange={(event) => {
+              setBaseline(event.target.value);
+            }}
+          />
+        </label>
+        <label>
+          Scenario
+          <select
+            value={scenario}
+            disabled={active}
+            onChange={(event) => {
+              const parsed = scenarioSchema.safeParse(event.target.value);
+              if (parsed.success) setScenario(parsed.data);
+            }}
+          >
+            {scenarios.map((item) => (
+              <option key={item} value={item}>
+                {item.replaceAll("_", " ")}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Playback speed
+          <select
+            value={speed}
+            disabled={active}
+            onChange={(event) => {
+              setSpeed(Number(event.target.value));
+            }}
+          >
+            {[1, 5, 10, 50, 100].map((item) => (
+              <option key={item} value={item}>
+                {item}×
+              </option>
+            ))}
+          </select>
+        </label>
+        <div>
+          {(["start", "pause", "resume", "stop"] as const).map((action) => (
+            <button
+              key={action}
+              type="button"
+              className="oc-btn"
+              disabled={
+                !data ||
+                command.isPending ||
+                (action === "start" && (active || !valid)) ||
+                (action === "pause" && data.state !== "RUNNING") ||
+                (action === "resume" && data.state !== "PAUSED") ||
+                (action === "stop" && !active)
+              }
+              onClick={() => {
+                command.mutate(action);
+              }}
+            >
+              {action}
+            </button>
+          ))}
+        </div>
+        {data && (
+          <div aria-live="polite">
+            <p>
+              {data.state} · {data.observations.toLocaleString()} observations · {data.speed}×
+            </p>
+            {data.latest && (
+              <p>
+                {data.latest.providerKey} · ₹{data.latest.lastPrice.toFixed(2)} · {data.latest.eventTime} ·
+                Volume {data.latest.cumulativeVolume?.toLocaleString() ?? "unavailable"}
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
