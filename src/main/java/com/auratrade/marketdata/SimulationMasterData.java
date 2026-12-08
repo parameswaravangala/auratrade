@@ -357,7 +357,8 @@ public final class SimulationMasterData {
             """)
         .param("id", instrumentId)
         .param("from", Timestamp.from(from.atStartOfDay(MarketZones.IST).toInstant()))
-        .param("until", Timestamp.from(through.plusDays(1).atStartOfDay(MarketZones.IST).toInstant()))
+        .param(
+            "until", Timestamp.from(through.plusDays(1).atStartOfDay(MarketZones.IST).toInstant()))
         .param("asOf", Timestamp.from(asOf))
         .query((rs, n) ->
             new Candle(
