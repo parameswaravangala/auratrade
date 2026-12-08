@@ -5,7 +5,7 @@ import { ApiError, getJson } from "@/api/client";
 
 import { scenarios, scenarioSchema, simulationEndpoint, simulationStatusSchema } from "./simulation-schema";
 
-type Command = "start" | "pause" | "resume" | "stop";
+type Command = "replay" | "start" | "pause" | "resume" | "stop";
 
 export function SimulationFeedPanel() {
   const client = useQueryClient();
@@ -13,6 +13,8 @@ export function SimulationFeedPanel() {
   const [baseline, setBaseline] = useState("100");
   const [scenario, setScenario] = useState<z.infer<typeof scenarioSchema>>("BREAKOUT");
   const [speed, setSpeed] = useState(10);
+  const [replayDate, setReplayDate] = useState("");
+  const [replaySource, setReplaySource] = useState("");
   const key = ["operations", "simulation"] as const;
   const status = useQuery({
     queryKey: key,
@@ -28,7 +30,9 @@ export function SimulationFeedPanel() {
         body: JSON.stringify(
           action === "start"
             ? { instrumentId: Number(instrumentId), baseline: Number(baseline), scenario, speed }
-            : {},
+            : action === "replay"
+              ? { instrumentId: Number(instrumentId), date: replayDate, source: replaySource.trim(), speed }
+              : {},
         ),
       }),
     onSuccess: async (value) => {
@@ -117,8 +121,31 @@ export function SimulationFeedPanel() {
             ))}
           </select>
         </label>
+        <label>
+          Historical trading date
+          <input
+            type="date"
+            value={replayDate}
+            disabled={active}
+            onChange={(event) => {
+              setReplayDate(event.target.value);
+            }}
+          />
+        </label>
+        <label>
+          Stored candle source
+          <input
+            value={replaySource}
+            disabled={active}
+            onChange={(event) => {
+              setReplaySource(event.target.value);
+            }}
+            placeholder="Exact source in simulation database"
+          />
+        </label>
+        <p>Replay uses stored one-minute candles; speed is candles per second.</p>
         <div>
-          {(["start", "pause", "resume", "stop"] as const).map((action) => (
+          {(["start", "replay", "pause", "resume", "stop"] as const).map((action) => (
             <button
               key={action}
               type="button"
@@ -127,6 +154,12 @@ export function SimulationFeedPanel() {
                 !data ||
                 command.isPending ||
                 (action === "start" && (active || !valid)) ||
+                (action === "replay" &&
+                  (active ||
+                    !Number.isSafeInteger(Number(instrumentId)) ||
+                    Number(instrumentId) <= 0 ||
+                    !replayDate ||
+                    !replaySource.trim())) ||
                 (action === "pause" && data.state !== "RUNNING") ||
                 (action === "resume" && data.state !== "PAUSED") ||
                 (action === "stop" && !active)
@@ -135,7 +168,7 @@ export function SimulationFeedPanel() {
                 command.mutate(action);
               }}
             >
-              {action}
+              {action === "start" ? "Start synthetic" : action === "replay" ? "Replay history" : action}
             </button>
           ))}
         </div>
@@ -144,6 +177,12 @@ export function SimulationFeedPanel() {
             <p>
               {data.state} · {data.observations.toLocaleString()} observations · {data.speed}×
             </p>
+            {data.replaySource && (
+              <p>
+                HISTORICAL REPLAY · {data.replayDate} · {data.replaySource} · {data.observations}/
+                {data.replayTotal} candles
+              </p>
+            )}
             {data.latest && (
               <p>
                 {data.latest.providerKey} · ₹{data.latest.lastPrice.toFixed(2)} · {data.latest.eventTime} ·
