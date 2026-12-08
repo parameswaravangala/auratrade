@@ -59,7 +59,9 @@ export function StockMatrixV2() {
           Search stocks
           <input
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => {
+              setSearch(event.target.value);
+            }}
             placeholder="Symbol or company"
           />
         </label>
@@ -79,7 +81,12 @@ export function StockMatrixV2() {
             ))}
           </select>
         </label>
-        <button type="button" onClick={() => setAscending(!ascending)}>
+        <button
+          type="button"
+          onClick={() => {
+            setAscending(!ascending);
+          }}
+        >
           {ascending ? "Ascending" : "Descending"}
         </button>
         <span>{rows.length} shown · maximum 100 discovery candidates</span>
