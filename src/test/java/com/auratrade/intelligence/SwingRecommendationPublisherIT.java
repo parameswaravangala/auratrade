@@ -359,6 +359,46 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
     assertThat(retried.attempt()).isEqualTo(2);
   }
 
+  @Test
+  void dispatcherAcknowledgesSuccessfulDeliveryAndDoesNotRepeatIt() {
+    long run = run("1", "COMPLETED", "100", "PASSED");
+    long id = publisher.publish(run, instrument).recommendationId();
+    var seen = new java.util.ArrayList<String>();
+    var dispatcher =
+        new RecommendationEventDispatcher(
+            new RecommendationOutboxQueue(jdbc), (rec, rev) -> seen.add(rec + ":" + rev));
+
+    var result = dispatcher.dispatch(10, 60);
+    assertThat(result.claimed()).isEqualTo(1);
+    assertThat(result.acknowledged()).isEqualTo(1);
+    assertThat(result.retried()).isZero();
+    assertThat(result.leaseLost()).isZero();
+    assertThat(dispatcher.dispatch(10, 60).claimed()).isZero();
+    assertThat(seen).containsExactly(id + ":1");
+  }
+
+  @Test
+  void dispatcherRetriesFailedDeliveryWithoutLosingEvent() {
+    long run = run("1", "COMPLETED", "100", "PASSED");
+    publisher.publish(run, instrument);
+    var queue = new RecommendationOutboxQueue(jdbc);
+    var failing =
+        new RecommendationEventDispatcher(
+            queue,
+            (rec, rev) -> {
+              throw new IllegalStateException("synthetic transport failure");
+            });
+
+    var failed = failing.dispatch(1, 60);
+    assertThat(failed.claimed()).isEqualTo(1);
+    assertThat(failed.retried()).isEqualTo(1);
+    assertThat(failed.acknowledged()).isZero();
+    jdbc.sql("update recommendation_outbox set next_attempt_at=now()-interval '1 second'").update();
+    var recovered = new RecommendationEventDispatcher(queue, (rec, rev) -> {});
+    assertThat(recovered.dispatch(1, 60).acknowledged()).isEqualTo(1);
+    assertThat(queue.claim(1, 60)).isEmpty();
+  }
+
   private SwingObservationAssessment assessment() {
     return new SwingObservationAssessment(
         jdbc,
