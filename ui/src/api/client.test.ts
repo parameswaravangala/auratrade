@@ -40,3 +40,4 @@ describe("getJson", () => {
     );
   });
 });
+// AT-32 draft-only publication smoke test. Do not merge.
