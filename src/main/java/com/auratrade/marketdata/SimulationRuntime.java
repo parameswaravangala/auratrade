@@ -12,6 +12,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import org.springframework.context.annotation.Profile;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 /** Bounded playback preview. Deliberately not connected to the production event publisher. */
@@ -22,7 +23,8 @@ public final class SimulationRuntime {
     STOPPED,
     RUNNING,
     PAUSED,
-    COMPLETED
+    COMPLETED,
+    FAILED
   }
 
   public record Status(
@@ -33,10 +35,16 @@ public final class SimulationRuntime {
       LiveMarketTick latest,
       long completedCandles,
       LiveCandleUpdate latestCompleted,
-      List<IntradaySignal> signals) {}
+      List<IntradaySignal> signals,
+      long publishedOpportunities,
+      String error) {}
 
   private static final long MAX_OBSERVATIONS = 3600;
   private final Clock clock;
+  private final JdbcClient jdbc;
+  private final IntradayOpportunityRepository opportunities;
+  private long publishedOpportunities;
+  private String error;
   private final ScheduledExecutorService executor =
       Executors.newSingleThreadScheduledExecutor(
           Thread.ofPlatform().daemon().name("simulation-preview").factory());
@@ -54,13 +62,22 @@ public final class SimulationRuntime {
 
   private IntradaySignalEngine newDetector() {
     return new IntradaySignalEngine(event -> {
-      if (event instanceof IntradaySignal signal) signals.add(signal);
+      if (event instanceof IntradaySignal signal) {
+        if (opportunities.save(
+            signal, signal.candleTime().atZone(MarketZones.IST).toLocalDate(), clock.instant())) {
+          publishedOpportunities++;
+        }
+        signals.add(signal);
+      }
     });
   }
 
-  public SimulationRuntime(Clock clock) {
+  public SimulationRuntime(
+      Clock clock, JdbcClient jdbc, IntradayOpportunityRepository opportunities) {
     this.clock = clock;
-    executor.scheduleWithFixedDelay(this::advance, 1, 1, TimeUnit.SECONDS);
+    this.jdbc = jdbc;
+    this.opportunities = opportunities;
+    executor.scheduleWithFixedDelay(this::advanceSafely, 1, 1, TimeUnit.SECONDS);
   }
 
   public synchronized Status start(
@@ -77,7 +94,28 @@ public final class SimulationRuntime {
             .atTime(LocalTime.of(9, 15))
             .atZone(MarketZones.IST)
             .toInstant();
-    source = new SimulationTickSource(instrumentId, baseline, start, nextScenario);
+    // A fresh synthetic identity per run avoids replay collisions and real-stock confusion.
+    if (instrumentId <= 0 || !Double.isFinite(baseline) || baseline <= 0 || nextScenario == null) {
+      throw new IllegalArgumentException("Invalid simulation parameters");
+    }
+    String symbol = "SIM-" + java.util.UUID.randomUUID();
+    LocalDate date = start.atZone(MarketZones.IST).toLocalDate();
+    long syntheticId =
+        jdbc.sql(
+                """
+                insert into instrument (exchange, trading_symbol, series, segment, instrument_type,
+                    name, tick_size, lot_size, first_seen_on, last_seen_on)
+                values ('SIMULATION', :symbol, 'EQ', 'EQ', 'EQ', :name, 0.01, 1, :date, :date)
+                returning id
+                """)
+            .param("symbol", symbol)
+            .param("name", "SIMULATED " + nextScenario.name() + " reference " + instrumentId)
+            .param("date", date)
+            .query(Long.class)
+            .single();
+    source = new SimulationTickSource(syntheticId, baseline, start, nextScenario);
+    publishedOpportunities = 0;
+    error = null;
     scenario = nextScenario;
     speed = nextSpeed;
     observations = 0;
@@ -110,7 +148,17 @@ public final class SimulationRuntime {
   public synchronized Status status() {
     return new Status(
         state, scenario, speed, observations, latest, completedCandles, latestCompleted,
-        List.copyOf(signals));
+        List.copyOf(signals), publishedOpportunities, error);
+  }
+
+  private synchronized void advanceSafely() {
+    try {
+      advance();
+    } catch (RuntimeException failure) {
+      state = State.FAILED;
+      error = "Simulation processing failed: " + failure.getClass().getSimpleName();
+      source = null;
+    }
   }
 
   synchronized void advance() {
