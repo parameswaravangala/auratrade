@@ -48,6 +48,11 @@ public final class LiveQuoteCache {
     }
   }
 
+  /** Latest normalized observation, retaining provider identity for research consumers. */
+  public java.util.Optional<LiveMarketTick> observation(long instrumentId) {
+    return java.util.Optional.ofNullable(latest.get(instrumentId));
+  }
+
   /** Returns only requested instruments; callers cannot enumerate the entire cache. */
   public List<Quote> quotes(Collection<Long> instrumentIds) {
     Instant now = clock.instant();

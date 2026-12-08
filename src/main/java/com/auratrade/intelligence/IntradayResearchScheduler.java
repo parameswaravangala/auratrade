@@ -26,6 +26,7 @@ class IntradayResearchScheduler {
   private final Clock clock;
   private final IntradayExpiryService expiry;
   private final IntradayInvalidationService invalidation;
+  private final IntradayQuoteLifecycle quoteLifecycle;
 
   IntradayResearchScheduler(
       IntradayRunRecorder recorder,
@@ -33,13 +34,25 @@ class IntradayResearchScheduler {
       TradingCalendar calendar,
       Clock clock,
       IntradayExpiryService expiry,
-      IntradayInvalidationService invalidation) {
+      IntradayInvalidationService invalidation,
+      IntradayQuoteLifecycle quoteLifecycle) {
     this.recorder = recorder;
     this.publisher = publisher;
     this.calendar = calendar;
     this.clock = clock;
     this.expiry = expiry;
     this.invalidation = invalidation;
+    this.quoteLifecycle = quoteLifecycle;
+  }
+
+  @Scheduled(fixedDelay = 1000)
+  void reconcileQuotes() {
+    try {
+      int count = quoteLifecycle.reconcile();
+      if (count > 0) log.info("Revised {} intraday recommendations from live observations", count);
+    } catch (RuntimeException failure) {
+      log.error("Intraday quote reconciliation failed", failure);
+    }
   }
 
   // Expiry also runs outside the trading session and after a restart.
