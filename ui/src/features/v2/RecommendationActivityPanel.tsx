@@ -33,6 +33,68 @@ const historySchema = z.array(
   }),
 );
 
+const traceSchema = z.object({
+  evaluationJson: z.string(),
+  runJson: z.string(),
+  strategyJson: z.string(),
+  marketEvidenceJson: z.string().nullable(),
+});
+
+function prettyEvidence(value: string) {
+  try {
+    return JSON.stringify(JSON.parse(value), null, 2);
+  } catch {
+    return value;
+  }
+}
+
+function DecisionTrace({ id, revision }: { id: number; revision: number }) {
+  const [open, setOpen] = useState(false);
+  const trace = useQuery({
+    queryKey: ["recommendation-history", id, revision, "trace"],
+    queryFn: ({ signal }) =>
+      getJson("/api/v1/recommendations/" + id + "/revisions/" + revision + "/trace", traceSchema, {
+        signal,
+      }),
+    enabled: open,
+  });
+  return (
+    <div>
+      <button
+        type="button"
+        className="oc-btn"
+        onClick={() => {
+          setOpen(!open);
+        }}
+      >
+        {open ? "Hide decision trace" : "Inspect decision trace"}
+      </button>
+      {open && (
+        <section aria-label="Stored strategy decision trace">
+          {trace.isPending && <p role="status">Loading stored decision trace…</p>}
+          {trace.isError && <p role="alert">Decision trace unavailable.</p>}
+          {trace.data && (
+            <>
+              <h4>Strategy version and parameters</h4>
+              <pre>{prettyEvidence(trace.data.strategyJson)}</pre>
+              <h4>Run provenance, coverage and regime references</h4>
+              <pre>{prettyEvidence(trace.data.runJson)}</pre>
+              <h4>Evaluation, conditions and trade plan</h4>
+              <pre>{prettyEvidence(trace.data.evaluationJson)}</pre>
+              <h4>Lifecycle market evidence</h4>
+              <pre>
+                {trace.data.marketEvidenceJson
+                  ? prettyEvidence(trace.data.marketEvidenceJson)
+                  : "No linked market observation recorded."}
+              </pre>
+            </>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}
+
 export function RecommendationActivityPanel() {
   const [selected, setSelected] = useState<number | null>(null);
   const activity = useQuery({
@@ -95,6 +157,7 @@ export function RecommendationActivityPanel() {
                 <p>Published {istWhen(revision.publishedAt)}</p>
                 <p>Valid until {istWhen(revision.validUntil)}</p>
                 <p>Market evidence ID: {revision.marketEvidenceId ?? "Not recorded"}</p>
+                <DecisionTrace id={selected} revision={revision.revision} />
                 <details>
                   <summary>Stored lifecycle evidence and warnings</summary>
                   <pre>{revision.lifecycleEvidenceJson}</pre>
