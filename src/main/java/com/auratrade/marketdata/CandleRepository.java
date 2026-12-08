@@ -152,7 +152,7 @@ public class CandleRepository {
                                 && interval == Interval.DAY
                                 && c.tradingDate()
                                     .isBefore(ingestedAt.atZone(MarketZones.IST).toLocalDate())
-                            ? Timestamp.from(ingestedAt)
+                            ? ingestedAt.atOffset(java.time.ZoneOffset.UTC)
                             : null,
                         java.sql.Types.TIMESTAMP_WITH_TIMEZONE))
             .toArray(SqlParameterSource[]::new);
