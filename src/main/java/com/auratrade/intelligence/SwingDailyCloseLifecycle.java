@@ -15,7 +15,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** Assess a confirmed previous-session daily close, never a provisional EOD snapshot or fill. */
+/** Assess confirmed opening and closing prices, never a provisional EOD snapshot or fill. */
 @Component
 @Profile("!simulation")
 @ConditionalOnProperty(
@@ -74,11 +74,86 @@ final class SwingDailyCloseLifecycle {
             .list();
     int revised = 0;
     for (long id : active) {
+      if (Boolean.TRUE.equals(transactions.execute(tx -> confirmOpening(id, session, now)))) {
+        revised++;
+        continue;
+      }
       if (Boolean.TRUE.equals(transactions.execute(tx -> invalidate(id, session, close, now)))) {
         revised++;
       }
     }
     return revised;
+  }
+
+  /** Only the first eligible session's confirmed open can establish this delayed observation. */
+  private boolean confirmOpening(long id, LocalDate session, Instant now) {
+    LocalDate signal =
+        jdbc.sql(
+                "select signal_session from recommendation where id=:id and style='SWING' for update")
+            .param("id", id)
+            .query(LocalDate.class)
+            .single();
+    if (!calendar.nextTradingDay(signal).equals(session)) return false;
+    Instant open =
+        session.atTime(TradingCalendar.SESSION_OPEN).atZone(MarketZones.IST).toInstant();
+    Instant close =
+        session.atTime(TradingCalendar.SESSION_CLOSE).atZone(MarketZones.IST).toInstant();
+    var evidence =
+        jdbc.sql(
+                """
+                insert into recommendation_market_evidence
+                  (recommendation_id,evaluated_revision,provider,source_event_key,
+                   observation_kind,observed_at,received_at,assessed_at,price,
+                   source_verified,coverage_complete,decision,reason)
+                select h.id,p.revision,s.provider,
+                  'confirmed-session-open:'||b.ts::text||':'||b.ingested_at::text,
+                  'SESSION_OPEN',:open,b.history_confirmed_at,:now,b.open,true,true,
+                  'TRIGGERED','Delayed historical confirmation of first-session opening price; not a fill'
+                from recommendation h
+                cross join lateral (
+                  select * from recommendation_revision
+                  where recommendation_id=h.id order by revision desc limit 1
+                ) p
+                join strategy_run s on s.id=p.run_id
+                join strategy_evaluation e on e.run_id=p.run_id
+                  and e.instrument_id=p.instrument_id
+                join instrument i on i.id=h.instrument_id
+                join candle b on b.instrument_id=h.instrument_id and b.bar_interval='DAY'
+                  and b.source=s.provider and b.ts=:dayStart
+                where h.id=:id and h.style='SWING' and p.state='PUBLISHED'
+                  and p.published_at<=:open and p.valid_until>:now
+                  and i.exchange='NSE' and i.segment='EQ'
+                  and b.history_confirmed_at=b.ingested_at
+                  and b.history_confirmed_at>=:close and b.history_confirmed_at<=:now
+                  and b.open>0 and b.volume>0
+                  and b.open>(e.trade_plan->>'stop')::numeric
+                  and b.open<=(e.trade_plan->'entry'->>'maxPrice')::numeric
+                  and (e.trade_plan->'entry'->>'type'='NEXT_OPEN'
+                    or (e.trade_plan->'entry'->>'type'='BUY_STOP'
+                      and b.open>=(e.trade_plan->'entry'->>'trigger')::numeric))
+                  and exists (
+                    select 1 from job_run j where j.job_name='price-adjustments'
+                      and j.status='SUCCEEDED' and j.window_to>=:session
+                      and j.finished_at<=:now)
+                  and not exists (
+                    select 1 from price_adjustment a where a.instrument_id=h.instrument_id
+                      and a.candle_source=b.source and a.ex_date>h.signal_session
+                      and a.ex_date<=:session and a.status<>'REJECTED')
+                returning id
+                """)
+            .param("id", id)
+            .param("session", session)
+            .param("dayStart", Timestamp.from(session.atStartOfDay(MarketZones.IST).toInstant()))
+            .param("open", Timestamp.from(open))
+            .param("close", Timestamp.from(close))
+            .param("now", Timestamp.from(now))
+            .query(Long.class)
+            .optional();
+    if (evidence.isEmpty()) return false;
+    if (!writer.append(id, evidence.get())) {
+      throw new IllegalStateException("Swing opening observation transition rejected");
+    }
+    return true;
   }
 
   private boolean invalidate(long id, LocalDate session, Instant close, Instant now) {
