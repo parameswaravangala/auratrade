@@ -3,10 +3,10 @@ package com.auratrade.intelligence;
 import com.auratrade.context.NewsEventContextProvider;
 import com.auratrade.context.PointInTimeContextProvider;
 import com.auratrade.marketdata.LiveCandleUpdate;
+import com.auratrade.marketdata.RecordedMarketReactionReader;
 import com.auratrade.marketdata.SimulationMasterData;
 import com.auratrade.marketdata.TradingCalendar;
 import com.auratrade.news.MarketReactionBenchmark;
-import com.auratrade.news.RecordedMarketReactionReader;
 import com.auratrade.platform.time.MarketClock;
 import com.auratrade.strategy.IntradayDescriptors;
 import java.math.BigDecimal;
@@ -189,6 +189,12 @@ class IntradayRunRecorder {
         historical
             ? master.getObject().reactionSamples(isin, from, decisionAt, source)
             : RecordedMarketReactionReader.read(jdbc, isin, from, decisionAt, source);
+    var benchmarkSamples =
+        samples.stream()
+            .map(s ->
+                new MarketReactionBenchmark.Sample(
+                    s.observedAt(), s.securityPrice(), s.benchmarkPrice()))
+            .toList();
     var reactions =
         events.stream()
             .map(event ->
@@ -198,7 +204,7 @@ class IntradayRunRecorder {
                     decisionAt,
                     horizon,
                     BigDecimal.valueOf(100),
-                    samples))
+                    benchmarkSamples))
             .toList();
     return new CandidateNews(decisionAt, bounded.availability(), bounded.evidence(), reactions);
   }
