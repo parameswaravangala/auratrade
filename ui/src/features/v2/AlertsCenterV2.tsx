@@ -54,7 +54,9 @@ export function AlertsCenterV2() {
                 <p>{item.message}</p>
                 <span className="oc-muted">{istWhen(item.createdAt)}</span>
                 {item.link && (
-                  <a href={item.link} className="oc-btn">Open details</a>
+                  <a href={item.link} className="oc-btn">
+                    Open details
+                  </a>
                 )}
                 {item.readAt === null && (
                   <button
