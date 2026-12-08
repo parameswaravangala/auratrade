@@ -640,9 +640,9 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
 
   private static String intradayPlan(int entry, int cap, int stop, int target) {
     return """
-        {"signalType":"VWAP_RECLAIM","validUntil":"2026-01-06T04:16:00Z",
-         "entry":%d,"maxEntry":%d,"stop":%d,"target":%d,"invalidation":96}
-        """
+    {"signalType":"VWAP_RECLAIM","validUntil":"2026-01-06T04:16:00Z",
+     "entry":%d,"maxEntry":%d,"stop":%d,"target":%d,"invalidation":96}
+    """
         .formatted(entry, cap, stop, target);
   }
 
