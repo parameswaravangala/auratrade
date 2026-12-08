@@ -7,6 +7,7 @@ import com.auratrade.context.PointInTimeContextProvider.TimestampQuality;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
 class IntradayCandidateNewsTest {
   private static final Instant DECISION = Instant.parse("2026-12-01T04:00:00Z");
@@ -46,6 +47,42 @@ class IntradayCandidateNewsTest {
     var result = IntradayRunRecorder.boundedNews(DECISION, List.of());
     assertThat(result.availability()).isEqualTo("UNAVAILABLE");
     assertThat(result.evidence()).isEmpty();
+  }
+
+  @Test
+  void selectsRecentDeclaredMaterialityForResearchReviewOnly() {
+    var high = event("high", "HIGH", BEFORE);
+    var medium = event("medium", "MEDIUM", BEFORE);
+    var low = event("low", "LOW", BEFORE);
+    var old = event("old", "HIGH", DECISION.minusSeconds(86401));
+    var future = event("future", "HIGH", AFTER);
+    var news =
+        IntradayRunRecorder.boundedNews(DECISION, List.of(high, medium, low, old, future));
+    var events = IntradayRunRecorder.materialEvents(news, new ObjectMapper());
+    assertThat(events)
+        .extracting(IntradayRunRecorder.MaterialEvent::recordId)
+        .containsExactly("high", "medium");
+  }
+
+  private static Evidence event(String id, String materiality, Instant at) {
+    String payload =
+        "{\"eventType\":\"FINANCIAL_RESULTS\",\"materiality\":\"" + materiality + "\"}";
+    return new Evidence(
+        "TEST",
+        id,
+        1,
+        at,
+        at,
+        at,
+        at,
+        null,
+        at,
+        TimestampQuality.VERIFIED,
+        "event-ledger-v1",
+        payload,
+        "{}",
+        false,
+        "VALID");
   }
 
   private static Evidence evidence(
