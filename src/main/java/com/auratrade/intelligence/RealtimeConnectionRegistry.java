@@ -66,6 +66,10 @@ final class RealtimeConnectionRegistry {
     subscriptions.replace(id, userId, instruments);
   }
 
+  synchronized Set<Long> instruments(UUID id, long userId) {
+    return subscriptions.instruments(id, userId);
+  }
+
   synchronized int size() {
     return connections.size();
   }
