@@ -1829,6 +1829,8 @@ export const NotificationKind = z.enum([
   "ACCOUNT_PAUSED",
   "ACCOUNT_CLOSED",
   "STRATEGY_VERSION_AVAILABLE",
+  "ACCOUNT_RESET",
+  "RECOMMENDATION_REVISED",
 ]);
 export const UserNotification = z.object({
   id: z.number().int(),
