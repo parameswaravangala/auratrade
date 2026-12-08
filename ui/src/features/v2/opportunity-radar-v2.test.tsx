@@ -104,7 +104,7 @@ describe("V2 opportunity radar", () => {
     expect(within(detail).getByRole("heading", { name: "ACME" })).toBeInTheDocument();
     expect(within(detail).getByText("Close above 50-day average")).toBeInTheDocument();
     expect(within(detail).queryByText("₹101.25")).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Swing" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Swing Opportunities" })).toHaveAttribute("aria-current", "page");
     expect(screen.queryByRole("region", { name: "Intraday opportunities" })).not.toBeInTheDocument();
     expect(intradayRequests).toBe(0);
 
@@ -129,7 +129,7 @@ describe("V2 opportunity radar", () => {
     const list = screen.getByRole("region", { name: "Candidate list" });
     expect(within(list).getByText("ZETA")).toBeInTheDocument();
     expect(within(list).getByText("-2.00%")).toBeInTheDocument();
-    await user.click(screen.getByRole("link", { name: "Intraday" }));
+    await user.click(screen.getByRole("link", { name: "Intraday Opportunities" }));
     expect(await screen.findByText("No intraday signals this session.")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Candidate list" })).not.toBeInTheDocument();
   });
@@ -159,7 +159,7 @@ describe("V2 opportunity radar", () => {
     expect(await within(detail).findByText("₹101.25")).toBeInTheDocument();
     expect(within(detail).getByText(/09:35 IST/)).toBeInTheDocument();
     expect(await screen.findByText("Feed status unavailable")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Intraday" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Intraday Opportunities" })).toHaveAttribute("aria-current", "page");
     expect(screen.queryByRole("region", { name: "Swing opportunities" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /NOVA|PAST/ })).not.toBeInTheDocument();
     expect(requestedScope).toBe("true");
