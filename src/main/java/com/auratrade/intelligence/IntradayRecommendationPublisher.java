@@ -29,13 +29,19 @@ class IntradayRecommendationPublisher {
             with ranked as (
               select s.id as run_id,s.strategy_id,s.strategy_version,s.session_date,
                      e.instrument_id,e.trade_plan,w.window_start,p.observed_at,
+                     g.id as regime_id,g.state as regime_state,g.session_date as regime_session,
                      row_number() over(order by e.score desc,e.symbol,e.instrument_id) as rank
               from strategy_run s
               join intraday_run_window w on w.run_id=s.id
               join strategy_evaluation e on e.run_id=s.id
               join intraday_evaluation_evidence p
                 on p.run_id=e.run_id and p.instrument_id=e.instrument_id
-              where s.id=:run and s.status='COMPLETED' and s.coverage_pct=100
+              join regime_snapshot g on s.regime_snapshot_ids @> jsonb_build_array(g.id)
+              where g.methodology_id='nifty-trend' and g.methodology_version='1.0.0'
+                and g.complete and g.computed_at<=s.started_at and g.session_date<s.session_date
+                and (g.state='BULLISH' or
+                     (g.state='SIDEWAYS' and s.strategy_id='vwap-reclaim'))
+                and s.id=:run and s.status='COMPLETED' and s.coverage_pct=100
                 and s.universe_count=500 and s.covered_count=500
                 and s.completed_at<=:now and w.window_end<=:now
                 and w.window_end+interval '2 minutes'>=:now
@@ -62,8 +68,10 @@ class IntradayRecommendationPublisher {
                    e.window_start,e.observed_at,:now,
                    (e.trade_plan->>'validUntil')::timestamptz,'NEW',
                    encode(sha256(convert_to(e.run_id::text||':'||e.instrument_id::text,'UTF8')),'hex'),
-                   e.rank::int,'["UNCALIBRATED","REGIME_NOT_FILTERED"]'::jsonb,
-                   jsonb_build_object('source','INTRADAY_WINDOW','researchOnly',true)
+                   e.rank::int,'["UNCALIBRATED","PRIOR_EOD_REGIME"]'::jsonb,
+                   jsonb_build_object('source','INTRADAY_WINDOW','researchOnly',true,
+                     'regimeSnapshotId',e.regime_id,'regimeState',e.regime_state,
+                     'regimeSession',e.regime_session,'regimePolicy','PRIOR_EOD_LONG_GATE_V1')
             from headers h join eligible e on e.instrument_id=h.instrument_id
             returning recommendation_id,instrument_id,rank_in_run
             """)

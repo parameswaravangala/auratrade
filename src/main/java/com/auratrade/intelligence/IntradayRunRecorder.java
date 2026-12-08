@@ -1,6 +1,7 @@
 package com.auratrade.intelligence;
 
 import com.auratrade.marketdata.LiveCandleUpdate;
+import com.auratrade.marketdata.TradingCalendar;
 import com.auratrade.strategy.IntradayDescriptors;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -29,23 +30,28 @@ class IntradayRunRecorder {
   private final JdbcClient jdbc;
   private final ObjectMapper json;
   private final Clock clock;
+  private final TradingCalendar calendar;
 
   IntradayRunRecorder(
       IntradayWindowReader reader,
       StrategyRunRepository runs,
       JdbcClient jdbc,
       ObjectMapper json,
-      Clock clock) {
+      Clock clock,
+      TradingCalendar calendar) {
     this.reader = reader;
     this.runs = runs;
     this.jdbc = jdbc;
     this.json = json;
     this.clock = clock;
+    this.calendar = calendar;
   }
 
   record Ranked(long instrumentId, String symbol, int score, int rank) {}
 
   record Recorded(long runId, String strategy, String status, List<Ranked> topFive) {}
+
+  private record PriorRegime(long id, long readSeq, String state, boolean complete) {}
 
   private record Evaluated(
       IntradayWindowReader.Member member, IntradayWindowEvaluator.Outcome outcome) {}
@@ -103,6 +109,23 @@ class IntradayRunRecorder {
     String universeJson =
         json.writeValueAsString(
             window.members().stream().map(m -> m.isin() + ":" + m.instrumentId()).toList());
+    var priorSession = calendar.previousTradingDay(window.session());
+    var regime =
+        jdbc.sql(
+                """
+                select s.id,s.read_seq,s.state,s.complete
+                from regime_snapshot s join instrument i on i.id=s.index_instrument_id
+                where s.methodology_id='nifty-trend' and s.methodology_version='1.0.0'
+                  and s.session_date=:session and s.computed_at<=:now
+                  and i.exchange='NSE' and i.trading_symbol='NIFTY'
+                  and s.candle_source='UPSTOX'
+                order by s.read_seq desc limit 1
+                """)
+            .param("session", priorSession)
+            .param("now", Timestamp.from(started))
+            .query((rs, n) ->
+                new PriorRegime(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getBoolean(4)))
+            .optional();
     String inputs =
         json.writeValueAsString(
             Map.of(
@@ -110,7 +133,8 @@ class IntradayRunRecorder {
                 "source", window.source(),
                 "universeHash", hash(universeJson),
                 "candleHash", hash(json.writeValueAsString(window.members())),
-                "regimePolicy", "NONE_UNCALIBRATED"));
+                "regimePolicy", "PRIOR_EOD_LONG_GATE_V1",
+                "regimeSnapshotId", regime.map(PriorRegime::id).orElse(0L)));
     String inputHash = hash(inputs);
     String key = hash(descriptor.ref() + "|" + inputHash);
     List<Ranked> ranked = rank(rows);
@@ -131,8 +155,8 @@ class IntradayRunRecorder {
                     count,
                     hash(universeJson),
                     window.session(),
-                    0L,
-                    "[]",
+                    regime.map(PriorRegime::readSeq).orElse(0L),
+                    json.writeValueAsString(regime.stream().map(PriorRegime::id).toList()),
                     inputs,
                     inputHash,
                     key,
