@@ -31,6 +31,7 @@ class IntradayRecommendationPublisher {
                      e.instrument_id,e.trade_plan,w.window_start,p.observed_at,
                      g.id as regime_id,g.state as regime_state,g.session_date as regime_session,
                      g.features->>'replayRegimeProvenance' as regime_provenance,
+                     p.evidence->'candidateNews' as candidate_news,
                      row_number() over(order by e.score desc,e.symbol,e.instrument_id) as rank
               from strategy_run s
               join intraday_run_window w on w.run_id=s.id
@@ -71,11 +72,18 @@ class IntradayRecommendationPublisher {
                    encode(sha256(convert_to(e.run_id::text||':'||e.instrument_id::text,'UTF8')),'hex'),
                    e.rank::int,'["UNCALIBRATED","PRIOR_EOD_REGIME"]'::jsonb ||
                      case when e.regime_provenance='RECONSTRUCTED_KNOWN_INPUTS'
-                       then '["RECONSTRUCTED_REGIME"]'::jsonb else '[]'::jsonb end,
+                       then '["RECONSTRUCTED_REGIME"]'::jsonb else '[]'::jsonb end ||
+                     case coalesce(e.candidate_news->>'availability','UNAVAILABLE')
+                       when 'AVAILABLE' then '[]'::jsonb
+                       when 'PARTIAL' then '["NEWS_CONTEXT_PARTIAL"]'::jsonb
+                       when 'STALE' then '["NEWS_CONTEXT_STALE"]'::jsonb
+                       else '["NEWS_CONTEXT_UNAVAILABLE"]'::jsonb end,
                    jsonb_build_object('source','INTRADAY_WINDOW','researchOnly',true,
                      'regimeSnapshotId',e.regime_id,'regimeState',e.regime_state,
                      'regimeSession',e.regime_session,'regimePolicy','PRIOR_EOD_LONG_GATE_V1',
-                     'regimeProvenance',coalesce(e.regime_provenance,'RECORDED'))
+                     'regimeProvenance',coalesce(e.regime_provenance,'RECORDED'),
+                     'newsContextAvailability',coalesce(e.candidate_news->>'availability','UNAVAILABLE'),
+                     'newsDecisionAt',e.candidate_news->>'decisionAt')
             from headers h join eligible e on e.instrument_id=h.instrument_id
             returning recommendation_id,instrument_id,rank_in_run
             """)
