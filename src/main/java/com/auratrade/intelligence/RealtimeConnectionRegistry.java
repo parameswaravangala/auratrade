@@ -121,7 +121,8 @@ final class RealtimeConnectionRegistry {
         || !access.allowedFor(accountId, target.userId(), actor.get().role())) {
       return false;
     }
-    return send(target, users, SseEmitter.event().name("portfolio.valuation.updated").data(payload));
+    return send(
+        target, users, SseEmitter.event().name("portfolio.valuation.updated").data(payload));
   }
 
   synchronized List<Target> targets() {
