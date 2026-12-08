@@ -32,16 +32,20 @@ public final class SimulationTickSource {
   public synchronized LiveMarketTick next() {
     long step = sequence++;
     double progress = Math.min(step, 120L) / 120.0;
+    double breakoutProgress = Math.min(Math.max(step - 899L, 0L), 120L) / 120.0;
     double change =
         switch (scenario) {
-          case BREAKOUT -> 0.04 * progress;
+          case BREAKOUT -> 0.001 * progress + 0.04 * breakoutProgress;
           case BREAKDOWN -> -0.04 * progress;
           case SIDEWAYS, VOLUME_SPIKE -> 0.001 * Math.sin(step * 0.2);
         };
-    volume = Math.addExact(volume, scenario == Scenario.VOLUME_SPIKE && step >= 30 ? 5000 : 100);
+    boolean spike =
+        (scenario == Scenario.VOLUME_SPIKE && step >= 30)
+            || (scenario == Scenario.BREAKOUT && step >= 900 && step < 1020);
+    volume = Math.addExact(volume, spike ? 5000 : 100);
     Instant time = start.plusSeconds(step);
     return new LiveMarketTick(
-        instrumentId, "SIMULATION:" + instrumentId, time, time, time,
-        baseline * (1 + change), volume);
+        instrumentId, "SIMULATION:" + instrumentId, time, time, time, baseline * (1 + change),
+        volume);
   }
 }
