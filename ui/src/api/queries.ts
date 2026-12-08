@@ -388,8 +388,7 @@ export function usePaperLiveValuation(id: number | undefined) {
     pushed &&
     snapshot &&
     pushed.accountId === id &&
-    Date.parse(pushed.asOf) > Date.parse(snapshot.asOf) &&
-    Date.now() - Date.parse(pushed.asOf) <= 6_000
+    Date.parse(pushed.asOf) > Date.parse(snapshot.asOf)
       ? pushed
       : snapshot;
   return { ...query, data };
