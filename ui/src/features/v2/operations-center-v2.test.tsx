@@ -144,6 +144,7 @@ describe("Operations Center", () => {
       }),
     );
     renderApp("/v2/operations");
+    await userEvent.setup().click(await screen.findByRole("button", { name: /Reviews & policy/ }));
     const panel = await screen.findByRole("region", { name: "Source availability review" });
     const user = userEvent.setup();
     await user.click(await within(panel).findByText("Fixture publisher · Synthetic release"));
@@ -176,6 +177,7 @@ describe("Operations Center", () => {
       ),
     );
     renderApp("/v2/operations");
+    await userEvent.setup().click(await screen.findByRole("button", { name: /Data & feeds/ }));
     const panel = await screen.findByRole("region", { name: "Upstox instrument news" });
     const link = await within(panel).findByRole("link", { name: "Synthetic market headline" });
     expect(link).toHaveAttribute("href", "https://upstox.com/news/fixture/");
@@ -198,6 +200,7 @@ describe("Operations Center", () => {
       }),
     );
     renderApp("/v2/operations");
+    await userEvent.setup().click(await screen.findByRole("button", { name: /Data & feeds/ }));
     const panel = await screen.findByRole("region", { name: "India headline CPI" });
     fireEvent.change(within(panel).getByLabelText("Reference month"), { target: { value: "2026-10" } });
     await userEvent.click(within(panel).getByRole("button", { name: "Fetch CPI" }));
@@ -238,6 +241,7 @@ describe("Operations Center", () => {
       }),
     );
     renderApp("/v2/operations");
+    await userEvent.setup().click(await screen.findByRole("button", { name: /Reviews & policy/ }));
     const user = userEvent.setup();
     await user.click(await screen.findByText(/Fixture source · Review required/));
     await user.click(screen.getByRole("button", { name: "Claim draft" }));
@@ -270,6 +274,7 @@ describe("Operations Center", () => {
       ),
     );
     renderApp("/v2/operations");
+    await userEvent.setup().click(await screen.findByRole("button", { name: /Reviews & policy/ }));
     const user = userEvent.setup();
     const control = await screen.findByRole("checkbox", { name: "Allow provisional event previews" });
     expect(control).not.toBeChecked();
@@ -307,8 +312,13 @@ describe("Operations Center", () => {
         name: "Progress of backfill",
       }),
     ).toHaveAttribute("aria-valuenow", "40");
-    expect(screen.getByText("512 MB of 4,096 MB")).toBeInTheDocument();
     expect(screen.getByText("eod-candles failed in 5 s")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Resources" })).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: /System health/ }));
+    expect(await screen.findByText("512 MB of 4,096 MB")).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Alerts" })).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: /Overview/ }));
+    expect(await screen.findByRole("region", { name: "Alerts" })).toBeVisible();
   });
 
   it("filters alerts and runs the inspected job", async () => {
@@ -378,6 +388,7 @@ describe("Operations Center", () => {
       }),
     );
     renderApp("/v2/operations");
+    await userEvent.setup().click(await screen.findByRole("button", { name: /Ask Aura/ }));
     const user = userEvent.setup();
 
     const panel = await screen.findByRole("region", { name: "Ops copilot" });
