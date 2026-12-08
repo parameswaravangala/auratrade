@@ -353,8 +353,7 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
                 .query(Boolean.class)
                 .single())
         .isTrue();
-    jdbc.sql("update recommendation_outbox set next_attempt_at=now()-interval '1 second'")
-        .update();
+    jdbc.sql("update recommendation_outbox set next_attempt_at=now()-interval '1 second'").update();
     var retried = queue.claim(1, 60).getFirst();
     assertThat(retried.id()).isEqualTo(event.id());
     assertThat(retried.attempt()).isEqualTo(2);
