@@ -475,6 +475,40 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
     assertThat(reader.recent("INTRADAY", "ALL", 10)).isEmpty();
   }
 
+  @Test
+  void swingFeedGapClosesEntryMonitoringAndCreatesOneWarningEvent() {
+    long run = run("1", "COMPLETED", "100", "PASSED");
+    long id = publisher.publish(run, instrument).recommendationId();
+    var gaps = new com.auratrade.marketdata.MarketDataGapRegistry();
+    var monitor =
+        new SwingFeedGapLifecycle(
+            jdbc,
+            new TransactionTemplate(transactions),
+            gaps,
+            new TradingCalendar(Set.of(), Set.of(), Set.of(2026)),
+            Clock.fixed(Instant.parse("2026-01-06T04:00:02Z"), ZoneOffset.UTC));
+
+    assertThat(monitor.reconcile()).isZero();
+    gaps.mark(instrument);
+    assertThat(monitor.reconcile()).isEqualTo(1);
+    assertThat(monitor.reconcile()).isZero();
+    var stale = new CurrentRecommendationReader(jdbc).recent("SWING", "STALE", 10).getFirst();
+    assertThat(stale.id()).isEqualTo(id);
+    assertThat(stale.revision()).isEqualTo(2);
+    assertThat(stale.warningsJson()).contains("MARKET_DATA_GAP");
+    assertThat(
+            jdbc.sql(
+                    """
+                    select not source_verified and not coverage_complete and price is null
+                    from recommendation_market_evidence where recommendation_id=:id
+                    """)
+                .param("id", id)
+                .query(Boolean.class)
+                .single())
+        .isTrue();
+    assertThat(count("recommendation_outbox")).isEqualTo(2);
+  }
+
   private SwingResearchRuntime swingRuntime() {
     return new SwingResearchRuntime(
         jdbc,
