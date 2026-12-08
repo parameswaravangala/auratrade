@@ -1,5 +1,6 @@
 package com.auratrade.intelligence;
 
+import com.auratrade.paperbroker.AccountAccess;
 import com.auratrade.platform.security.CurrentUser;
 import java.util.Set;
 import java.util.UUID;
@@ -19,13 +20,34 @@ import org.springframework.web.server.ResponseStatusException;
 class RealtimeSubscriptionController {
   private final RealtimeConnectionRegistry connections;
   private final JdbcClient jdbc;
+  private final AccountAccess access;
 
-  RealtimeSubscriptionController(RealtimeConnectionRegistry connections, JdbcClient jdbc) {
+  RealtimeSubscriptionController(
+      RealtimeConnectionRegistry connections, JdbcClient jdbc, AccountAccess access) {
     this.connections = connections;
     this.jdbc = jdbc;
+    this.access = access;
   }
 
   record Interest(Set<Long> instrumentIds) {}
+
+  record AccountInterest(Set<Long> accountIds) {}
+
+  @PutMapping("/api/v1/events/subscriptions/{connectionId}/accounts")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void replaceAccounts(@PathVariable UUID connectionId, @RequestBody AccountInterest interest) {
+    long userId = CurrentUser.require().id();
+    Set<Long> ids = interest.accountIds();
+    if (ids == null || ids.size() > 4 || ids.stream().anyMatch(id -> id == null || id <= 0)) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "invalid account interest");
+    }
+    ids.forEach(id -> access.require(id, AccountAccess.Action.VIEW));
+    try {
+      connections.replaceAccounts(connectionId, userId, ids);
+    } catch (IllegalArgumentException failure) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown connection");
+    }
+  }
 
   @PutMapping("/api/v1/events/subscriptions/{connectionId}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
