@@ -32,7 +32,7 @@ jobs:
       - name: Install Chromium test dependencies
         run: |
           python3 -m venv "$RUNNER_TEMP/browser-venv"
-          "$RUNNER_TEMP/browser-venv/bin/pip" install playwright==1.51.1 bcrypt==4.3.0
+          "$RUNNER_TEMP/browser-venv/bin/pip" install playwright==1.65.3 bcrypt==4.3.0
           "$RUNNER_TEMP/browser-venv/bin/python" -m playwright install --with-deps chromium
       - name: Build backend and frontend
         run: |
