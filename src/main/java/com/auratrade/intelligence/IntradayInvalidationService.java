@@ -15,8 +15,7 @@ class IntradayInvalidationService {
   private final TransactionTemplate transactions;
   private final Clock clock;
 
-  IntradayInvalidationService(
-      JdbcClient jdbc, TransactionTemplate transactions, Clock clock) {
+  IntradayInvalidationService(JdbcClient jdbc, TransactionTemplate transactions, Clock clock) {
     this.jdbc = jdbc;
     this.transactions = transactions;
     this.clock = clock;

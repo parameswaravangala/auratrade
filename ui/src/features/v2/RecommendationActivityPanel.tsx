@@ -53,7 +53,7 @@ function DecisionTrace({ id, revision }: { id: number; revision: number }) {
   const trace = useQuery({
     queryKey: ["recommendation-history", id, revision, "trace"],
     queryFn: ({ signal }) =>
-      getJson("/api/v1/recommendations/" + id + "/revisions/" + revision + "/trace", traceSchema, {
+      getJson(`/api/v1/recommendations/${String(id)}/revisions/${String(revision)}/trace`, traceSchema, {
         signal,
       }),
     enabled: open,
