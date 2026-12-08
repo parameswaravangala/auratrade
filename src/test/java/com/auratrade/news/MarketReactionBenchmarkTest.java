@@ -84,6 +84,32 @@ class MarketReactionBenchmarkTest {
     assertThat(stale.outcome()).isEqualTo(Outcome.NO_BASELINE);
   }
 
+  @Test
+  void asOfAssessmentExcludesFutureReactionAndDistinguishesAnOpenHorizon() {
+    var observations = List.of(sample(0, 100, 100), sample(60, 96, 99));
+    var early =
+        MarketReactionBenchmark.evaluateAsOf(
+            TRACE,
+            EVENT,
+            EVENT.plusSeconds(30),
+            Duration.ofMinutes(1),
+            BigDecimal.valueOf(150),
+            observations);
+    var later =
+        MarketReactionBenchmark.evaluateAsOf(
+            TRACE,
+            EVENT,
+            EVENT.plusSeconds(60),
+            Duration.ofMinutes(1),
+            BigDecimal.valueOf(150),
+            observations);
+    assertThat(early.horizonElapsed()).isFalse();
+    assertThat(early.reaction().outcome()).isEqualTo(Outcome.NO_POST_EVENT_OBSERVATION);
+    assertThat(later.horizonElapsed()).isTrue();
+    assertThat(later.reaction().outcome()).isEqualTo(Outcome.MATERIAL_MOVE);
+    assertThat(later.reaction().abnormalMoveBps()).isEqualByComparingTo("-300");
+  }
+
   private static Sample sample(long seconds, long security, long benchmark) {
     return new Sample(
         EVENT.plusSeconds(seconds), BigDecimal.valueOf(security), BigDecimal.valueOf(benchmark));
