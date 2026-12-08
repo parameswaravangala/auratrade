@@ -98,8 +98,24 @@ final class SimulationMasterData {
             () -> new IllegalArgumentException("Complete UPSTOX session not in master data"));
   }
 
+  record Identity(long id, String symbol, String isin) {}
+
+  Identity identity(long instrumentId) {
+    return master
+        .sql(
+            """
+            select id,trading_symbol,isin from instrument
+            where id=:id and exchange='NSE' and series='EQ' and isin is not null
+            """)
+        .param("id", instrumentId)
+        .query((rs, n) -> new Identity(rs.getLong(1), rs.getString(2), rs.getString(3)))
+        .optional()
+        .orElseThrow(() -> new IllegalArgumentException("Master instrument identity unavailable"));
+  }
+
   List<Candle> minutes(long instrumentId, LocalDate date, String source) {
-    return master.sql(
+    return master
+        .sql(
             """
             select c.ts,c.open,c.high,c.low,c.close,c.volume
             from candle c join instrument i on i.id=c.instrument_id

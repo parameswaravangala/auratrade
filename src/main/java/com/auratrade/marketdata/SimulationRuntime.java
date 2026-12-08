@@ -50,6 +50,8 @@ public final class SimulationRuntime {
   private final Clock clock;
   private final JdbcClient jdbc;
   private final SimulationMasterData master;
+  private final TradingCalendar calendar;
+  private final SimulationIdentityStore identities;
   private final IntradayOpportunityRepository opportunities;
   private final IntradayOpportunityService lifecycle;
   private Long activeBreakoutId;
@@ -124,12 +126,16 @@ public final class SimulationRuntime {
       JdbcClient jdbc,
       IntradayOpportunityRepository opportunities,
       IntradayOpportunityService lifecycle,
-      SimulationMasterData master) {
+      SimulationMasterData master,
+      TradingCalendar calendar,
+      SimulationIdentityStore identities) {
     this.clock = clock;
     this.jdbc = jdbc;
     this.opportunities = opportunities;
     this.lifecycle = lifecycle;
     this.master = master;
+    this.calendar = calendar;
+    this.identities = identities;
     executor.scheduleWithFixedDelay(this::advanceSafely, 1, 1, TimeUnit.SECONDS);
   }
 
@@ -208,6 +214,12 @@ public final class SimulationRuntime {
       throw new IllegalArgumentException(
           "A historical instrument, source and past date are required");
     }
+    if (!calendar.covers(date.getYear())
+        || !calendar.isTradingDay(date)
+        || calendar.isSpecialSession(date)) {
+      throw new IllegalArgumentException("Replay requires a covered regular trading session");
+    }
+    var identity = master.identity(instrumentId);
     Instant open = date.atTime(9, 15).atZone(MarketZones.IST).toInstant();
     List<Candle> stored = master.minutes(instrumentId, date, provider);
     validateReplay(stored, open);
@@ -216,6 +228,14 @@ public final class SimulationRuntime {
         stored.getFirst().open().doubleValue(),
         SimulationTickSource.Scenario.SIDEWAYS,
         nextSpeed);
+    try {
+      identities.bind(syntheticInstrumentId, identity, date, provider, clock.instant());
+    } catch (RuntimeException failure) {
+      state = State.FAILED;
+      source = null;
+      error = "Unable to persist historical replay identity";
+      throw failure;
+    }
     source = null;
     scenario = null;
     replay = List.copyOf(stored);
