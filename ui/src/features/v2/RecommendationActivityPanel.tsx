@@ -33,6 +33,47 @@ const historySchema = z.array(
   }),
 );
 
+const impactSchema = z.array(
+  z.object({
+    revision: z.number(),
+    traceId: z.string(),
+    direction: z.string(),
+    runId: z.number(),
+    decisionAt: z.string(),
+  }),
+);
+
+function ImpactReviewHistory({ id }: { id: number }) {
+  const reviews = useQuery({
+    queryKey: ["recommendation-history", id, "impact-reviews"],
+    queryFn: ({ signal }) =>
+      getJson(`/api/v1/recommendations/${String(id)}/impact-reviews`, impactSchema, { signal }),
+    refetchInterval: 5000,
+  });
+  return (
+    <section aria-label="Material news impact reviews">
+      <h4>Material news impact reviews</h4>
+      <p>Observed benchmark-adjusted reactions, not confirmed causation or trade instructions.</p>
+      {reviews.isPending && <p role="status">Loading impact reviews…</p>}
+      {reviews.isError && <p role="alert">Impact evidence unavailable.</p>}
+      {reviews.isSuccess && reviews.data.length === 0 && <p>No material impact reviews recorded.</p>}
+      <ul className="oc-list">
+        {reviews.data?.map((review) => (
+          <li key={`${String(review.revision)}:${review.traceId}:${review.direction}`}>
+            <strong>
+              {review.direction === "NEGATIVE" ? "Negative reaction · review risk" : "Positive reaction"}
+            </strong>
+            <p>
+              Revision {review.revision} · Run #{review.runId} · {istWhen(review.decisionAt)}
+            </p>
+            <small>Event trace {review.traceId}</small>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 const traceSchema = z.object({
   evaluationJson: z.string(),
   runJson: z.string(),
@@ -151,6 +192,7 @@ export function RecommendationActivityPanel({ simulation = false }: { simulation
         {selected !== null && (
           <section aria-label="Recommendation decision history">
             <h3>Recommendation #{selected}</h3>
+            <ImpactReviewHistory id={selected} />
             {history.isPending && <p role="status">Loading decision evidence…</p>}
             {history.isError && <p role="alert">Decision evidence unavailable.</p>}
             {history.data?.map((revision) => (
