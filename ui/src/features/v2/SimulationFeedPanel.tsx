@@ -7,11 +7,13 @@ const endpoint = "/api/v1/operations/simulation";
 const scenarios = ["BREAKOUT", "BREAKDOWN", "SIDEWAYS", "VOLUME_SPIKE"] as const;
 const scenarioSchema = z.enum(scenarios);
 const statusSchema = z.object({
-  state: z.enum(["STOPPED", "RUNNING", "PAUSED", "COMPLETED"]),
+  state: z.enum(["STOPPED", "RUNNING", "PAUSED", "COMPLETED", "FAILED"]),
   scenario: scenarioSchema.nullable(),
   speed: z.number(),
   observations: z.number(),
   completedCandles: z.number().int(),
+  publishedOpportunities: z.number().int(),
+  error: z.string().nullable(),
   latestCompleted: z.object({
     interval: z.string(),
     volumeComplete: z.boolean(),
@@ -91,7 +93,8 @@ export function SimulationFeedPanel() {
       <div className="oc-panel-body">
         <p>
           Synthetic observations run through the actual candle and intraday signal engines.
-          Durable recommendations and alerts are not connected yet.
+          Detected opportunities are stored in the simulation database. Qualified recommendations and alerts
+          are not connected yet.
         </p>
         {status.isError && <p role="alert">{status.error.message}</p>}
         {command.isError && <p role="alert">{command.error.message}</p>}
@@ -186,7 +189,9 @@ export function SimulationFeedPanel() {
                 Volume {data.latest.cumulativeVolume?.toLocaleString() ?? "unavailable"}
               </p>
             )}
+            {data.error && <p role="alert">{data.error}</p>}
             <h3>Completed candles: {data.completedCandles}</h3>
+            <h3>Persisted research opportunities: {data.publishedOpportunities}</h3>
             {data.latestCompleted && (
               <dl className="oc-facts">
                 <dt>Latest closed 1-minute candle</dt>
@@ -214,7 +219,7 @@ export function SimulationFeedPanel() {
                 <p>{signal.candleTime} · ₹{signal.close.toFixed(2)}</p>
                 <p>Rule score {signal.score}/100 · Relative volume {signal.relativeVolume.toFixed(2)}×</p>
                 <p>{signal.rationale}</p>
-                <small>Simulated research candidate — not a published recommendation.</small>
+                <small>Simulated research candidate — not a qualified recommendation.</small>
               </section>
             ))}
           </div>
