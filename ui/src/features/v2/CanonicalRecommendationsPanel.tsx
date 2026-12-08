@@ -425,11 +425,12 @@ export function CanonicalRecommendationsPanel({ style }: { style: "SWING" | "INT
   const market = useMarketOverview();
   const [returnView, setReturnView] = useState<Exclude<View, "analysis">>("radar");
   const lifecycle = view === "lifecycle" || (view === "analysis" && returnView === "lifecycle");
+  const historyView = lifecycle || view === "analysis";
   const query = useQuery({
-    queryKey: ["canonical-recommendations", style, lifecycle ? "ALL" : "PUBLISHED"],
+    queryKey: ["canonical-recommendations", style, historyView ? "ALL" : "PUBLISHED"],
     queryFn: ({ signal }) =>
       getJson(
-        `/api/v1/recommendations/current?style=${style}&state=${lifecycle ? "ALL" : "PUBLISHED"}`,
+        `/api/v1/recommendations/current?style=${style}&state=${historyView ? "ALL" : "PUBLISHED"}`,
         rowsSchema,
         { signal },
       ),
@@ -456,8 +457,13 @@ export function CanonicalRecommendationsPanel({ style }: { style: "SWING" | "INT
         ? [...filtered].sort((a, b) => a.symbol.localeCompare(b.symbol))
         : filtered;
   const visible = view === "radar" ? ordered.slice(0, 5) : ordered;
-  const selected = visible.find((row) => row.id === selectedId) ?? visible[0];
-  useInstrumentInterest(visible.map((row) => row.instrumentId));
+  const selected =
+    view === "analysis"
+      ? rows.find((row) => row.id === selectedId)
+      : (visible.find((row) => row.id === selectedId) ?? visible[0]);
+  useInstrumentInterest(
+    view === "analysis" ? (selected ? [selected.instrumentId] : []) : visible.map((row) => row.instrumentId),
+  );
   const label = style === "SWING" ? "Swing" : "Intraday";
   function switchView(next: Exclude<View, "analysis">) {
     setView(next);
@@ -550,7 +556,7 @@ export function CanonicalRecommendationsPanel({ style }: { style: "SWING" | "INT
       {query.isError && (
         <p role="alert">Recommendation service unavailable. Last successfully loaded records may be shown.</p>
       )}
-      {view === "analysis" && selected ? (
+      {view === "analysis" ? (
         <>
           <button
             type="button"
@@ -561,13 +567,17 @@ export function CanonicalRecommendationsPanel({ style }: { style: "SWING" | "INT
           >
             <ArrowLeft size={16} /> Back to {returnView === "lifecycle" ? "lifecycle" : "recommendations"}
           </button>
-          <Detail
-            row={selected}
-            full
-            open={() => {
-              setView("analysis");
-            }}
-          />
+          {selected ? (
+            <Detail
+              row={selected}
+              full
+              open={() => {
+                setView("analysis");
+              }}
+            />
+          ) : (
+            <p className="rw-empty">Selected recommendation unavailable in the current result set.</p>
+          )}
         </>
       ) : (
         <>
