@@ -153,7 +153,7 @@ class IntradayRunRecorder {
             from recommendation h
             cross join lateral (
               select * from recommendation_revision where recommendation_id=h.id
-                and published_at<=:decision order by revision desc limit 1
+                and published_at<:decision order by revision desc limit 1
             ) p
             join intraday_run_window w on w.run_id=p.run_id
             where h.style='INTRADAY' and p.state='PUBLISHED' and p.valid_until>:decision
@@ -254,6 +254,29 @@ class IntradayRunRecorder {
       }
     }
     return List.copyOf(result);
+  }
+
+  record ImpactReview(long recommendationId, int revision, String direction, UUID traceId) {}
+
+  /** Observed post-publication material moves warrant review, not automatic state changes. */
+  static List<ImpactReview> impactReviews(CandidateNews news, List<ActiveSetup> setups) {
+    List<ImpactReview> reviews = new ArrayList<>();
+    for (var setup : setups) {
+      for (var assessment : news.reactions()) {
+        var reaction = assessment.reaction();
+        if (reaction.outcome() == MarketReactionBenchmark.Outcome.MATERIAL_MOVE
+            && reaction.marketReactionAt().isAfter(setup.publishedAt())
+            && !reaction.marketReactionAt().isAfter(news.decisionAt())) {
+          reviews.add(
+              new ImpactReview(
+                  setup.recommendationId(),
+                  setup.revision(),
+                  reaction.abnormalMoveBps().signum() < 0 ? "NEGATIVE" : "POSITIVE",
+                  reaction.traceId()));
+        }
+      }
+    }
+    return List.copyOf(reviews);
   }
 
   private Recorded store(
@@ -421,7 +444,8 @@ class IntradayRunRecorder {
                         "outcome", row.outcome(),
                         "candidateNews", row.news(),
                         "materialEventsForReview", materialEvents(row.news(), json),
-                        "activeSetupsForReview", row.activeSetups())))
+                        "activeSetupsForReview", row.activeSetups(),
+                        "impactReviews", impactReviews(row.news(), row.activeSetups()))))
         .update();
   }
 
