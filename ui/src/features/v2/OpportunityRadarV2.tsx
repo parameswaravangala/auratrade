@@ -230,6 +230,11 @@ function SwingRadar() {
   const selected = selectedSymbol
     ? (candidates.find((candidate) => candidate.symbol === selectedSymbol) ?? null)
     : (visible[0] ?? null);
+  useInstrumentInterest(
+    [...visible, ...(selected ? [selected] : [])].flatMap((c) =>
+      c.instrumentId === undefined ? [] : [c.instrumentId],
+    ),
+  );
   const regime = selection.data?.regime;
   const skipped = Object.entries(discovery.data?.skipped ?? {}).filter(([, n]) => n > 0);
 
@@ -549,6 +554,7 @@ function SwingRadar() {
                         >
                           {c.symbol}
                         </button>
+                        <RealtimePriceLabel instrumentId={c.instrumentId} />
                       </td>
                       <td>{num(c.discoveryScore, 1)}</td>
                       <td>{pct(c.return20d)}</td>
@@ -623,6 +629,7 @@ function CandidateDetail({ candidate: c }: { candidate: Candidate }) {
         <div>
           <h2>{c.symbol}</h2>
           <p>{c.name}</p>
+          <RealtimePriceLabel instrumentId={c.instrumentId} />
         </div>
         <span>NSE</span>
       </div>

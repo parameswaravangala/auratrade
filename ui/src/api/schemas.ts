@@ -716,6 +716,7 @@ export const DiscoveryView = z.object({
   discovered: z.number().int(),
   candidates: z.array(
     z.object({
+      instrumentId: z.number().int().positive().optional(),
       symbol: z.string(),
       name: z.string(),
       discoveryScore: z.number(),

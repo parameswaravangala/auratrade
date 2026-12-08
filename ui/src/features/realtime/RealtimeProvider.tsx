@@ -13,7 +13,5 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       store.stop();
     };
   }, [enabled, store]);
-  return (
-    <RealtimeContext.Provider value={enabled ? store : null}>{children}</RealtimeContext.Provider>
-  );
+  return <RealtimeContext.Provider value={enabled ? store : null}>{children}</RealtimeContext.Provider>;
 }

@@ -98,6 +98,7 @@ class DiscoveryDevController {
 
   private static CandidateView candidate(DiscoveryScorer.Result c) {
     return new CandidateView(
+        c.instrumentId(),
         c.symbol(),
         c.name(),
         c.discoveryScore(),
@@ -131,6 +132,7 @@ class DiscoveryDevController {
   record PatternRuleView(String id, String rule) {}
 
   record CandidateView(
+      long instrumentId,
       String symbol,
       String name,
       BigDecimal discoveryScore,
