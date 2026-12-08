@@ -19,10 +19,15 @@ import org.springframework.web.server.ResponseStatusException;
 class SimulationController {
   private final SimulationRuntime runtime;
   private final AppUserRepository users;
+  private final SimulationHistoricalImport historicalImport;
 
-  SimulationController(SimulationRuntime runtime, AppUserRepository users) {
+  SimulationController(
+      SimulationRuntime runtime,
+      AppUserRepository users,
+      SimulationHistoricalImport historicalImport) {
     this.runtime = runtime;
     this.users = users;
+    this.historicalImport = historicalImport;
   }
 
   record Start(
@@ -51,6 +56,18 @@ class SimulationController {
   }
 
   record Replay(long instrumentId, java.time.LocalDate date, String source, int speed) {}
+
+  record HistoricalImport(String symbol, java.time.LocalDate date) {}
+
+  @PostMapping("/import")
+  SimulationHistoricalImport.Result importHistory(@RequestBody HistoricalImport request) {
+    authorize();
+    try {
+      return historicalImport.load(request.symbol(), request.date());
+    } catch (IllegalArgumentException failure) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, failure.getMessage());
+    }
+  }
 
   @PostMapping("/replay")
   SimulationRuntime.Status replay(@RequestBody Replay request) {
