@@ -17,7 +17,8 @@ class NotificationSeverityTest {
             Notifications.severity(
                 NotificationKind.RECOMMENDATION_REVISED, "PUBLISHED", "MATERIAL_CHANGE"))
         .isEqualTo(Notifications.Severity.WARNING);
-    assertThat(Notifications.severity(NotificationKind.RECOMMENDATION_REVISED, "EXPIRED", "EXPIRED"))
+    assertThat(
+            Notifications.severity(NotificationKind.RECOMMENDATION_REVISED, "EXPIRED", "EXPIRED"))
         .isEqualTo(Notifications.Severity.INFO);
     assertThat(Notifications.severity(NotificationKind.RECOMMENDATION_NEWS_RISK, null, null))
         .isEqualTo(Notifications.Severity.HIGH);
