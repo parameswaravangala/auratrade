@@ -1,0 +1,63 @@
+name: engineering-queue-dispatcher
+
+on:
+  workflow_run:
+    workflows: ["ci", "browser-e2e"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Open, explicitly opted-in PR to reconcile"
+        required: true
+        type: number
+      dry_run:
+        description: "Inspect without publishing a wake-up comment"
+        default: true
+        type: boolean
+  pull_request:
+    paths:
+      - ".github/workflows/engineering-queue-dispatcher.yml"
+      - "scripts/engineering/**"
+
+permissions: {}
+
+jobs:
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts/engineering -p 'test_*.py'
+
+  dispatch:
+    if: >-
+      (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository) ||
+      (github.event_name == 'workflow_dispatch' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    concurrency:
+      group: engineering-dispatch-${{ github.event.workflow_run.head_sha || inputs.pr_number }}
+      cancel-in-progress: false
+    steps:
+      # workflow_run's GITHUB_SHA is on the default branch. Never check out the upstream PR.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: python3 scripts/engineering/dispatch_ci.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENGINEERING_PR: ${{ inputs.pr_number }}
+          ENGINEERING_DRY_RUN: ${{ inputs.dry_run }}
