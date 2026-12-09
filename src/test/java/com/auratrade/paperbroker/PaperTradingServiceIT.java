@@ -49,6 +49,7 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
   @Autowired TradingCalendar calendar;
   @Autowired PlatformTransactionManager transactions;
   @Autowired JdbcClient jdbc;
+  @Autowired AccountExecutionPolicy executionPolicy;
 
   private List<LocalDate> days;
   private LocalDate d; // breakout session
@@ -148,6 +149,54 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
             d,
             true,
             "ACTIVE"));
+  }
+
+  @Test
+  void previewPolicyIsExplicitAndSuppressesLegacyEntryProposals() {
+    var acc = account(at(ist(d, 20, 0)));
+    var original = executionPolicy.get(acc.id());
+    assertThat(original.tradingStyle()).isEqualTo(AccountExecutionPolicy.Style.SWING);
+    assertThat(original.entrySource()).isEqualTo(AccountExecutionPolicy.EntrySource.LEGACY_SCREEN);
+    assertThat(original.revision()).isZero();
+
+    var preview =
+        executionPolicy.change(
+            acc.id(),
+            AccountExecutionPolicy.Style.INTRADAY,
+            AccountExecutionPolicy.EntrySource.RECOMMENDATION_PREVIEW,
+            original.revision(),
+            "policy-test");
+    assertThat(preview.revision()).isEqualTo(1);
+    assertThat(executionPolicy.get(acc.id())).isEqualTo(preview);
+    assertThatThrownBy(() ->
+            executionPolicy.change(
+                acc.id(),
+                AccountExecutionPolicy.Style.SWING,
+                AccountExecutionPolicy.EntrySource.LEGACY_SCREEN,
+                0,
+                "policy-test"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("refresh and retry");
+    var processed = at(ist(d, 20, 15)).process(acc.id(), d);
+    assertThat(processed.entriesProposed()).isZero();
+    assertThat(repo.orders(acc.id(), "PROPOSED", 10)).isEmpty();
+    assertThat(at(ist(d, 20, 16)).autoApprove(acc.id())).isZero();
+  }
+
+  @Test
+  void policyCannotChangeWhileLegacyOrderAwaitsDecision() {
+    var acc = account(at(ist(d, 20, 0)));
+    assertThat(at(ist(d, 20, 15)).process(acc.id(), d).entriesProposed()).isEqualTo(1);
+    assertThatThrownBy(() ->
+            executionPolicy.change(
+                acc.id(),
+                AccountExecutionPolicy.Style.INTRADAY,
+                AccountExecutionPolicy.EntrySource.RECOMMENDATION_PREVIEW,
+                0,
+                "policy-test"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("open orders");
+    assertThat(executionPolicy.get(acc.id()).revision()).isZero();
   }
 
   @Test

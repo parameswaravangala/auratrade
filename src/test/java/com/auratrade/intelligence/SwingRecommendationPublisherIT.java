@@ -5,6 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.auratrade.PostgresIntegrationTest;
 import com.auratrade.marketdata.TradingCalendar;
+import com.auratrade.paperbroker.AccountExecutionPolicy;
+import com.auratrade.paperbroker.RecommendationDecisionPreview;
+import com.auratrade.platform.audit.AuditLog;
 import com.auratrade.strategy.TradePlan;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -31,6 +34,8 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
   @Autowired JdbcClient jdbc;
   @Autowired PlatformTransactionManager transactions;
   @Autowired ObjectMapper json;
+  @Autowired AccountExecutionPolicy executionPolicy;
+  @Autowired AuditLog audit;
 
   private long instrument;
   private SwingRecommendationPublisher publisher;
@@ -259,6 +264,61 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
         .hasMessageContaining("supplied plan differs");
     assertThat(count("recommendation_market_evidence")).isZero();
     assertThat(count("recommendation_revision")).isEqualTo(1);
+  }
+
+  @Test
+  void accountPreviewPinsLatestResearchRevisionWithoutCreatingOrders() {
+    long run = run("1", "COMPLETED", "100", "PASSED");
+    long recommendation = publisher.publish(run, instrument).recommendationId();
+    long account =
+        jdbc.sql(
+                """
+                insert into paper_account(name,screen,initial_capital,cash,max_positions,
+                    risk_per_trade,max_position,atr_multiple,max_hold_sessions,regime_filter,
+                    slippage_bps,go_live_criteria,started_on,created_at)
+                values ('preview-fixture','52w-high-breakout',100000,100000,5,
+                    0.01,0.20,2,10,false,5,'fixture','2026-01-05',now())
+                returning id
+                """)
+            .query(Long.class)
+            .single();
+    var policy =
+        executionPolicy.change(
+            account,
+            AccountExecutionPolicy.Style.SWING,
+            AccountExecutionPolicy.EntrySource.RECOMMENDATION_PREVIEW,
+            0,
+            "preview-fixture");
+    var time =
+        new java.util.concurrent.atomic.AtomicReference<>(Instant.parse("2026-01-05T15:01:00Z"));
+    var preview = new RecommendationDecisionPreview(jdbc, executionPolicy, audit, time::get);
+    var first = preview.evaluate(account, "preview-fixture");
+    assertThat(first.policyRevision()).isEqualTo(policy.revision());
+    assertThat(first.decisions()).hasSize(1);
+    assertThat(first.decisions().getFirst().candidate().recommendationId()).isEqualTo(recommendation);
+    assertThat(first.decisions().getFirst().candidate().revision()).isEqualTo(1);
+    assertThat(first.decisions().getFirst().outcome()).isEqualTo("ELIGIBLE_FOR_FURTHER_REVIEW");
+    assertThat(count("paper_order")).isZero();
+
+    assertThat(
+            marketWriter("2026-01-06T04:00:02Z")
+                .append(recommendation, marketEvidence(recommendation)))
+        .isTrue();
+    time.set(Instant.parse("2026-01-06T04:00:03Z"));
+    var next = preview.evaluate(account, "preview-fixture");
+    assertThat(next.decisions()).hasSize(1);
+    assertThat(next.decisions().getFirst().candidate().revision()).isEqualTo(2);
+    assertThat(next.decisions().getFirst().reason()).isEqualTo("NOT_PUBLISHED");
+    assertThat(count("paper_order")).isZero();
+    assertThat(
+            jdbc.sql(
+                    """
+                    select count(*) from audit_event
+                    where actor='preview-fixture' and action='RECOMMENDATION_DECISION_PREVIEW'
+                    """)
+                .query(Long.class)
+                .single())
+        .isEqualTo(2);
   }
 
   @Test
