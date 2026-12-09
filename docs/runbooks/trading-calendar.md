@@ -87,3 +87,22 @@ and extend NseCalendarFileTest with independently verified trading-day counts an
 Coverage warnings are also checked daily at 08:00 IST when platform job schedules are enabled,
 including if the service stays running across the year boundary. Future years must still be reviewed
 against the official NSE equity circular; expiry monitoring is automatic, holiday activation is not.
+
+### Alternative evidence: official NIFTY 50 daily index CSV
+
+Use https://www.niftyindices.com/reports/historical-data (Historical Index Data, NIFTY 50,
+1 January to 31 December of the year under review, CSV format). Save the export outside git.
+If the report omits Index Name, verify the selected index manually. For example:
+
+```bash
+python scripts/calendar/verify-calendar-year.py 2014 scripts/calendar/nse-2014-2017-candidates.csv data/nifty50-2014.csv --index-csv
+python -m unittest discover -s scripts/calendar -p 'test_verify_calendar_year.py'
+```
+
+The CSV adapter rejects duplicate/out-of-year dates, non-NIFTY-50 named rows, invalid closing values,
+and implausible annual/monthly coverage. An absent row is not proof of closure: verify all
+mismatches and source completeness independently before adding COVERS. Keep source exports outside git.
+
+2014 exception research (not final verified coverage):
+- 22 March special trading: [NSE annual report](https://nsearchives.nseindia.com/global/content/about_us/NSEIL_Annual_Report_2014.pdf), [CSE notice](https://www.cse-india.com/upload/CSE%20Notices%20%26%20Circulars/2014/Notice200314_4.htm).
+- 24 April and 15 October election closures: [broker circular index, April](https://zerodha.com/marketintel/circulars/?page=62), [October](https://zerodha.com/marketintel/circulars/?page=61). Obtain original circulars and reconcile actual sessions before activating the year.
