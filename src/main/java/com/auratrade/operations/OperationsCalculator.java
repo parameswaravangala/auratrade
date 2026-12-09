@@ -42,7 +42,7 @@ final class OperationsCalculator {
           "instrument-master",
           "eod-candles",
           "price-adjustments",
-          "regime-snapshot",
+          "regime-current",
           "discovery-ranking",
           "paper-trading",
           "shadow-paper",
@@ -342,7 +342,7 @@ final class OperationsCalculator {
         .filter(c ->
             c.name().equals("Regime snapshots") && c.level() != Level.OK && c.level() != Level.OFF)
         .forEach(c ->
-            out.add(new Alert(c.level(), "Regime snapshots", c.detail(), "regime-snapshot", null)));
+            out.add(new Alert(c.level(), "Regime snapshots", c.detail(), "regime-current", null)));
     if (!failedExecutions.isEmpty()) {
       ExecutionJobView latest = failedExecutions.getFirst();
       out.add(

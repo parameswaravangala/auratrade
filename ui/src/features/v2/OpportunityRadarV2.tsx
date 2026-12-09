@@ -1,3 +1,7 @@
+import { CanonicalRecommendationsPanel } from "./CanonicalRecommendationsPanel";
+import { SimulationResearchPanel } from "./SimulationResearchPanel";
+import { useInstrumentInterest } from "@/features/realtime/realtime-context";
+import { RealtimePriceLabel } from "@/features/realtime/RealtimePriceLabel";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Activity, ChevronRight, Filter, Radar, RefreshCw, ShieldAlert, Target, Zap } from "lucide-react";
@@ -104,6 +108,7 @@ export function OpportunityRadar() {
           </div>
           <div>
             <h1>Opportunity Radar</h1>
+            <p>Strategy recommendations, trade plans and lifecycle intelligence</p>
           </div>
         </div>
         <nav className="or-horizons" aria-label="Trading horizon">
@@ -112,17 +117,21 @@ export function OpportunityRadar() {
             search={{ horizon: "swing" }}
             aria-current={horizon === "swing" ? "page" : undefined}
           >
-            Swing
+            Swing Opportunities
           </Link>
           <Link
             to="/v2/opportunities"
             search={{ horizon: "intraday" }}
             aria-current={horizon === "intraday" ? "page" : undefined}
           >
-            Intraday
+            Intraday Opportunities
           </Link>
         </nav>
-        {horizon === "swing" ? <SwingRadar /> : <IntradayRadar />}
+        <CanonicalRecommendationsPanel key={horizon} style={horizon === "swing" ? "SWING" : "INTRADAY"} />
+        <details className="rw-discovery">
+          <summary>Explore discovery candidates and raw research signals</summary>
+          {horizon === "swing" ? <SwingRadar /> : <IntradayRadar />}
+        </details>
       </main>
     </div>
   );
@@ -228,6 +237,11 @@ function SwingRadar() {
   const selected = selectedSymbol
     ? (candidates.find((candidate) => candidate.symbol === selectedSymbol) ?? null)
     : (visible[0] ?? null);
+  useInstrumentInterest(
+    [...visible, ...(selected ? [selected] : [])].flatMap((c) =>
+      c.instrumentId === undefined ? [] : [c.instrumentId],
+    ),
+  );
   const regime = selection.data?.regime;
   const skipped = Object.entries(discovery.data?.skipped ?? {}).filter(([, n]) => n > 0);
 
@@ -547,6 +561,7 @@ function SwingRadar() {
                         >
                           {c.symbol}
                         </button>
+                        <RealtimePriceLabel instrumentId={c.instrumentId} />
                       </td>
                       <td>{num(c.discoveryScore, 1)}</td>
                       <td>{pct(c.return20d)}</td>
@@ -621,6 +636,7 @@ function CandidateDetail({ candidate: c }: { candidate: Candidate }) {
         <div>
           <h2>{c.symbol}</h2>
           <p>{c.name}</p>
+          <RealtimePriceLabel instrumentId={c.instrumentId} />
         </div>
         <span>NSE</span>
       </div>
@@ -716,6 +732,7 @@ function IntradayRadar() {
       (state === "ALL" || (state === "ACTIVE" ? ACTIVE_STATES.has(effective) : state === effective))
     );
   });
+  useInstrumentInterest(visible.map((signal) => signal.instrumentId));
   const selected = visible.find((signal) => signal.id === selectedId) ?? visible[0];
   const context = useIntradayOpportunityContext(selected?.id ?? null);
   const status = feed.isError ? undefined : feed.data;
@@ -724,6 +741,7 @@ function IntradayRadar() {
 
   return (
     <section aria-label="Intraday opportunities">
+      <SimulationResearchPanel mode="plans" />
       <div className="or-horizon-summary">
         <div>
           <h2>Intraday opportunities</h2>
@@ -847,6 +865,7 @@ function IntradayRadar() {
                     <small>
                       {stateFor(signal)} · score {num(signal.score, 1)}
                     </small>
+                    <RealtimePriceLabel instrumentId={signal.instrumentId} />
                   </span>
                   <ChevronRight size={15} />
                 </button>

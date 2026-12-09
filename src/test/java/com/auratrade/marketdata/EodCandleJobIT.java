@@ -155,8 +155,13 @@ class EodCandleJobIT extends PostgresIntegrationTest {
     var outcome = job(s, 0.25, List.of()).execute(FRIDAY);
 
     assertThat(stored()).isEqualTo(1);
-    assertThat(outcome.failed()).isEqualTo(1);
-    assertThat(outcome.detail()).contains("SHARE3 (validation)");
+    assertThat(outcome.ok()).isEqualTo(1);
+    assertThat(outcome.failed()).isEqualTo(3);
+    assertThat(outcome.detail())
+        .contains(
+            "SHARE3 (validation)",
+            "SHARE1 (missing last-session snapshot)",
+            "SHARE2 (missing last-session snapshot)");
   }
 
   @Test
@@ -358,6 +363,15 @@ class EodCandleJobIT extends PostgresIntegrationTest {
     assertThat(outcome.failed()).isEqualTo(2);
     assertThat(outcome.detail()).contains("SHARE2 (validation)", "SHARE3 (BadResponse)");
     assertThat(stored()).isEqualTo(2);
+  }
+
+  @Test
+  void missingLastSessionHistoryIsPartialEvenAboveCoverageThreshold() {
+    provider.script.put("K1", "none");
+    var outcome = job(0.5).execute(FRIDAY);
+    assertThat(outcome.ok()).isEqualTo(3);
+    assertThat(outcome.failed()).isEqualTo(1);
+    assertThat(outcome.detail()).contains("SHARE1 (missing last-session history)");
   }
 
   @Test

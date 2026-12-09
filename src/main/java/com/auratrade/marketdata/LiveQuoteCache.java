@@ -29,10 +29,16 @@ public final class LiveQuoteCache {
 
   @EventListener
   public void onTick(LiveMarketTick tick) {
+    if (tick.eventTime().isAfter(tick.receivedAt()) || tick.receivedAt().isAfter(clock.instant())) {
+      return;
+    }
     latest.compute(
         tick.instrumentId(),
         (id, previous) ->
-            previous == null || !tick.receivedAt().isBefore(previous.receivedAt())
+            previous == null
+                    || tick.eventTime().isAfter(previous.eventTime())
+                    || (tick.eventTime().equals(previous.eventTime())
+                        && !tick.receivedAt().isBefore(previous.receivedAt()))
                 ? tick
                 : previous);
     if (latest.size() > MAX_CACHED_INSTRUMENTS) {
@@ -40,6 +46,11 @@ public final class LiveQuoteCache {
           .min(Comparator.comparing(entry -> entry.getValue().receivedAt()))
           .ifPresent(entry -> latest.remove(entry.getKey(), entry.getValue()));
     }
+  }
+
+  /** Latest normalized observation, retaining provider identity for research consumers. */
+  public java.util.Optional<LiveMarketTick> observation(long instrumentId) {
+    return java.util.Optional.ofNullable(latest.get(instrumentId));
   }
 
   /** Returns only requested instruments; callers cannot enumerate the entire cache. */

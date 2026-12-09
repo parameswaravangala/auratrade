@@ -14,6 +14,7 @@ import com.auratrade.paperbroker.PaperRepository.Account;
 import com.auratrade.paperbroker.PaperRepository.Order;
 import com.auratrade.paperbroker.PaperRepository.Position;
 import com.auratrade.platform.audit.AuditLog;
+import com.auratrade.platform.autonomy.AutonomySwitches;
 import com.auratrade.platform.security.CurrentUser;
 import com.auratrade.platform.time.MarketZones;
 import com.auratrade.screener.Screen;
@@ -212,16 +213,25 @@ public class PaperTradingService {
     if (limitPrice != null && limitPrice.signum() <= 0) {
       throw new IllegalArgumentException("limit price must be positive");
     }
-    // ADR 0079: a closed account is read-only; only an ACTIVE account takes new positions.
-    String accountStatus = repo.account(o.accountId()).map(Account::status).orElse("CLOSED");
-    if (accountStatus.equals("CLOSED")) {
-      throw new IllegalStateException("the account is closed; its orders are read-only");
-    }
-    if (approve && o.side().equals("BUY") && !accountStatus.equals("ACTIVE")) {
-      throw new IllegalStateException(
-          "the account is " + accountStatus + "; it takes no new positions");
-    }
     return tx.execute(status -> {
+      boolean automatic = approve && AUTONOMOUS.equals(by);
+      // The master fence precedes the account row lock, as it does in setAccount(true).
+      boolean masterEnabled = !automatic || AutonomySwitches.lockMasterForDecision(jdbc);
+      String accountStatus = repo.lockStatus(o.accountId()).orElse("CLOSED");
+      if (accountStatus.equals("CLOSED")) {
+        throw new IllegalStateException("the account is closed; its orders are read-only");
+      }
+      if (approve && o.side().equals("BUY") && !accountStatus.equals("ACTIVE")) {
+        throw new IllegalStateException(
+            "the account is " + accountStatus + "; it takes no new positions");
+      }
+      if (automatic
+          && (!automaticAllowed(o.accountId(), accountStatus, masterEnabled)
+              || ("BUY".equals(o.side())
+                  && !AccountExecutionPolicy.legacyEntries(jdbc, o.accountId())))) {
+        throw new IllegalStateException(
+            "automatic approval is disabled by account policy or switches");
+      }
       if (!repo.decide(
           orderId,
           "PROPOSED",
@@ -518,13 +528,18 @@ public class PaperTradingService {
 
   /**
    * Approves every PROPOSED order of an account that is autonomous (ADR 0076), within the same
-   * decision window as a person: an order whose window has closed is left to expire. The caller
-   * checks the switches; this only decides.
+   * decision window as a person: an order whose window has closed is left to expire. The caller may
+   * check the switches early; each decision also rechecks them transactionally.
    *
    * @return how many orders were approved
    */
   public int autoApprove(long accountId) {
-    List<Long> ids = repo.orders(accountId, "PROPOSED", 500).stream().map(Order::id).toList();
+    boolean legacy = AccountExecutionPolicy.legacyEntries(jdbc, accountId);
+    List<Long> ids =
+        repo.orders(accountId, "PROPOSED", 500).stream()
+            .filter(o -> legacy || "SELL".equals(o.side()))
+            .map(Order::id)
+            .toList();
     if (ids.isEmpty()) {
       return 0;
     }
@@ -532,6 +547,12 @@ public class PaperTradingService {
         decideAll(ids, true, AUTONOMOUS, "approved automatically: autonomy switches on").stream()
             .filter(Outcome::ok)
             .count();
+  }
+
+  private boolean automaticAllowed(long accountId, String status, boolean masterEnabled) {
+    return masterEnabled
+        && "ACTIVE".equals(status)
+        && AutonomySwitches.accountEnabledForDecision(jdbc, accountId);
   }
 
   // ---- reviews (possible corporate actions)
@@ -714,6 +735,7 @@ public class PaperTradingService {
       return false;
     }
     return tx.execute(status -> {
+      boolean masterEnabled = AutonomySwitches.lockMasterForDecision(jdbc);
       Order candidate = repo.order(orderId).orElse(null);
       if (candidate == null || repo.lockStatus(candidate.accountId()).isEmpty()) {
         return false;
@@ -742,6 +764,10 @@ public class PaperTradingService {
 
       Account stored = repo.account(o.accountId()).orElseThrow();
       boolean buy = o.side().equals("BUY");
+      if (AUTONOMOUS.equals(o.decidedBy())
+          && !automaticAllowed(stored.id(), stored.status(), masterEnabled)) {
+        return false;
+      }
       if (!stored.active()
           || (buy
               ? !stored.acceptsEntries()
@@ -808,6 +834,7 @@ public class PaperTradingService {
   }
 
   private SessionResult processInTx(long accountId, LocalDate d) {
+    boolean masterEnabled = AutonomySwitches.lockMasterForDecision(jdbc);
     repo.lockStatus(accountId).orElseThrow();
     Account stored = repo.account(accountId).orElseThrow();
     // ADR 0079 slice 5: the settings version effective on this session, not the latest edit.
@@ -837,6 +864,14 @@ public class PaperTradingService {
     int unfilled = 0;
     int reviews = 0;
     for (Order o : approved) {
+      if ((AUTONOMOUS.equals(o.decidedBy())
+              && !automaticAllowed(accountId, stored.status(), masterEnabled))
+          || ("BUY".equals(o.side()) && !stored.acceptsEntries())
+          || !stored.active()) {
+        repo.markUnfilled(o.id(), "account status or autonomy no longer permits execution");
+        unfilled++;
+        continue;
+      }
       if (o.sessionLimit()) {
         repo.markUnfilled(o.id(), "no qualifying live limit fill before session close");
         unfilled++;
@@ -956,6 +991,8 @@ public class PaperTradingService {
     String note = null;
     if (!a.acceptsEntries()) {
       note = "account " + a.status().toLowerCase(java.util.Locale.ROOT) + ": no new entries";
+    } else if (!AccountExecutionPolicy.legacyEntries(jdbc, accountId)) {
+      note = "recommendation preview policy: legacy entry generation disabled";
     } else if (a.regimeFilter() && !regimeAllows(source, d)) {
       note = "regime filter: Nifty 50 not above its 200-session average; no new entries";
     } else {
@@ -1105,7 +1142,10 @@ public class PaperTradingService {
     Account stored = repo.account(accountId).orElseThrow();
     Account a =
         repo.settingsFor(accountId, d).map(v -> v.settings().applyTo(stored)).orElse(stored);
-    return RadarEntries.isRadar(a.screen()) && a.acceptsEntries() && radar.top(d, 1).isEmpty();
+    return AccountExecutionPolicy.legacyEntries(jdbc, accountId)
+        && RadarEntries.isRadar(a.screen())
+        && a.acceptsEntries()
+        && radar.top(d, 1).isEmpty();
   }
 
   /** The first session some active account has not processed yet, if any. */

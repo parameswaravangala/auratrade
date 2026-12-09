@@ -121,6 +121,16 @@ public class AccountAccess {
 
   private boolean allowed(long accountId) {
     SignedInUser u = CurrentUser.require();
+    return allowedFor(accountId, u.id(), u.role());
+  }
+
+  /**
+   * Background read authorization; caller must obtain the current role from the user repository.
+   */
+  public boolean allowedFor(long accountId, long userId, Role role) {
+    if (userId <= 0 || role == null) {
+      return false;
+    }
     Optional<Optional<Long>> row =
         jdbc.sql("select holder_user_id from paper_account where id = :id")
             .param("id", accountId)
@@ -129,6 +139,6 @@ public class AccountAccess {
     if (row.isEmpty()) {
       return false;
     }
-    return u.role() == Role.OWNER || row.get().filter(h -> h == u.id()).isPresent();
+    return role == Role.OWNER || row.get().filter(h -> h == userId).isPresent();
   }
 }

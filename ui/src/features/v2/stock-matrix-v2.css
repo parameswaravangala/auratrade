@@ -1,0 +1,59 @@
+.smx-root {
+  display: grid;
+  gap: 16px;
+}
+.smx-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+}
+.smx-controls label {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+}
+.smx-controls input,
+.smx-controls select,
+.smx-root button {
+  background: transparent;
+  color: inherit;
+  border: 1px solid #64748b;
+  border-radius: 6px;
+  padding: 8px 12px;
+}
+.smx-controls select option {
+  color: #111827;
+  background: #fff;
+}
+.smx-table {
+  overflow-x: auto;
+}
+.smx-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.smx-table th,
+.smx-table td {
+  text-align: left;
+  padding: 10px;
+  border-bottom: 1px solid #64748b55;
+}
+.smx-table th {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.smx-table td {
+  font-size: 13px;
+}
+.smx-table td:first-child small {
+  display: block;
+  opacity: 0.75;
+}
+.smx-table td:first-child a {
+  font-weight: 600;
+}
+.smx-table tr:hover td {
+  background: #64748b15;
+}

@@ -6,4 +6,23 @@ public record LiveCandleUpdate(
     Interval interval,
     Candle candle,
     boolean completed,
-    boolean volumeComplete) {}
+    boolean volumeComplete,
+    Origin origin) {
+  public enum Origin {
+    LIVE,
+    REPLAY
+  }
+
+  public LiveCandleUpdate(
+      long instrumentId,
+      Interval interval,
+      Candle candle,
+      boolean completed,
+      boolean volumeComplete) {
+    this(instrumentId, interval, candle, completed, volumeComplete, Origin.LIVE);
+  }
+
+  public LiveCandleUpdate {
+    java.util.Objects.requireNonNull(origin, "origin");
+  }
+}

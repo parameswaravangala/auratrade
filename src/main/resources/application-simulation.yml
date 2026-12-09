@@ -1,0 +1,31 @@
+# Standalone local research profile. Never combine with dev or prod.
+spring:
+  datasource:
+    url: jdbc:postgresql://127.0.0.1:5434/auratrade_simulation
+    username: aura_simulation
+    password: ${SIMULATION_DB_PASSWORD}
+
+server:
+  address: 127.0.0.1
+  port: 8081
+
+auratrade:
+  security:
+    local-guard:
+      allowed-origins: http://localhost:5174,http://127.0.0.1:5174,http://localhost:8081,http://127.0.0.1:8081
+  simulation:
+    master:
+      url: jdbc:postgresql://127.0.0.1:5433/auratrade
+      username: aura_simulation_reader
+      password: ${SIMULATION_MASTER_PASSWORD}
+  jobs:
+    enabled: false
+  marketdata:
+    upstox:
+      stream:
+        enabled: false
+      recovery:
+        enabled: false
+  realtime:
+    enabled: true
+    broadcast-enabled: true

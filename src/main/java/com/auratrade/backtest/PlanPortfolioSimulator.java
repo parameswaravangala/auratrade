@@ -407,29 +407,15 @@ final class PlanPortfolioSimulator {
   /** Whole shares from the risk budget and the position cap, reduced until cash covers costs. */
   static long sizeFor(
       TradePlan plan, BigDecimal price, BigDecimal equity, BigDecimal cash, Settings s) {
-    BigDecimal riskPerShare = plan.riskPerShare();
-    long byRisk =
-        equity
-            .multiply(s.riskPerTrade(), MC)
-            .divide(riskPerShare, MC)
-            .setScale(0, RoundingMode.DOWN)
-            .longValueExact();
-    long byCap =
-        equity
-            .multiply(s.maxPositionFraction(), MC)
-            .divide(price, MC)
-            .setScale(0, RoundingMode.DOWN)
-            .longValueExact();
-    long qty = Math.min(byRisk, byCap);
-    qty = Math.min(qty, cash.divide(price, MC).setScale(0, RoundingMode.DOWN).longValueExact());
-    while (qty > 0) {
-      BigDecimal value = price.multiply(BigDecimal.valueOf(qty), MC);
-      if (value.add(s.costs().buyCost(value)).compareTo(cash) <= 0) {
-        break;
-      }
-      qty--;
-    }
-    return Math.max(qty, 0);
+    return PositionSizing.wholeShares(
+        plan.riskPerShare(),
+        price,
+        equity,
+        cash,
+        s.riskPerTrade(),
+        s.maxPositionFraction(),
+        s.costs()::buyCost,
+        MC);
   }
 
   private static TradeEvidence evidence(

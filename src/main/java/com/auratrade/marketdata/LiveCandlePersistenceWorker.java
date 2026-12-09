@@ -66,7 +66,7 @@ public final class LiveCandlePersistenceWorker implements SmartLifecycle, Health
 
   @EventListener
   public void onCandle(LiveCandleUpdate update) {
-    if (!update.completed()) return;
+    if (!update.completed() || update.origin() != LiveCandleUpdate.Origin.LIVE) return;
     if (!queue.offer(update)) {
       overflows.incrementAndGet();
       gaps.mark(update.instrumentId());

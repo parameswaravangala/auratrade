@@ -62,3 +62,28 @@ holiday). If the normal PR and deploy cannot land in time:
 
 If a holiday is missed entirely, candles for that day will be absent and the validator will raise
 MISSING_TRADING_DAY warnings for the following day. Add the holiday, restart, and re-run the check.
+
+## Reconcile 2014–2017 historical coverage (regime warm-up)
+
+The annual circular transcription in `scripts/calendar/nse-2014-2017-candidates.csv` is **not**
+loaded by the runtime. It deliberately contains no COVERS rows: amendments and actual session
+records still need reconciliation. Sources are NSE/CMTR/25326, /28337, /31297 and /33746.
+For older years the probe supports the legacy Capital Market archive path. Do not interpret all
+404s as a holiday calendar: an unavailable historical archive can produce false closures.
+
+For each year, run from Git Bash, for example:
+
+```bash
+bash scripts/calendar/probe-nse-trading-days.sh 2017-01-01 2017-12-31 days-2017.csv
+python scripts/calendar/verify-calendar-year.py 2017 scripts/calendar/nse-2014-2017-candidates.csv days-2017.csv
+````
+
+The verifier requires exactly one observation for every calendar day, rejects unknown HTTP responses
+and implausible archive coverage, and reports every discrepancy. Review each mismatch against an
+exchange amendment and actual NIFTY daily history. It never writes the production calendar or
+adds COVERS. Once the year is fully reconciled, update the runtime CSV with sources, add COVERS,
+and extend NseCalendarFileTest with independently verified trading-day counts and exception dates.
+
+Coverage warnings are also checked daily at 08:00 IST when platform job schedules are enabled,
+including if the service stays running across the year boundary. Future years must still be reviewed
+against the official NSE equity circular; expiry monitoring is automatic, holiday activation is not.

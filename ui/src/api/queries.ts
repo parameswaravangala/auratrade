@@ -11,6 +11,8 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { z } from "zod";
+import { useContext, useEffect, useSyncExternalStore } from "react";
+import { RealtimeContext } from "@/features/realtime/realtime-context";
 import { getJson, signIn } from "./client";
 import {
   ScreenRadarComparison,
@@ -362,15 +364,37 @@ export function usePaperPerformance(id: number | undefined) {
 
 /** Live mark-to-market for held instruments, refreshed independently of the slower paper ledger. */
 export function usePaperLiveValuation(id: number | undefined) {
-  return useQuery({
+  const realtime = useContext(RealtimeContext);
+  const pushed = useSyncExternalStore(
+    realtime?.subscribe ?? emptyValuationSubscribe,
+    () => (id === undefined ? undefined : realtime?.getValuation(id)),
+    () => undefined,
+  );
+  useEffect(() => {
+    if (realtime && id !== undefined) return realtime.registerAccount(id);
+  }, [realtime, id]);
+  const query = useQuery({
     queryKey: ["paper", "live-valuation", id ?? 0] as const,
     queryFn: ({ signal }) =>
       getJson(`${PAPER}/accounts/${String(id)}/live-valuation`, PaperLiveValuation, { signal }),
     enabled: id !== undefined,
+    // Keep the authenticated REST snapshot as a recovery and access-check path.
     refetchInterval: 2_000,
     retry: false,
   });
+  const snapshot = query.data;
+  const data =
+    !query.isError &&
+    pushed &&
+    snapshot &&
+    pushed.accountId === id &&
+    Date.parse(pushed.asOf) > Date.parse(snapshot.asOf)
+      ? pushed
+      : snapshot;
+  return { ...query, data };
 }
+
+const emptyValuationSubscribe = () => () => {};
 
 /** The account's newest orders in every status, for the decision log. */
 export function usePaperOrders(id: number | undefined, limit = 50) {
@@ -1018,7 +1042,7 @@ export function useNotifications() {
   return useQuery({
     queryKey: notificationsKey,
     queryFn: ({ signal }) => getJson("/api/v1/notifications", Inbox, { signal }),
-    refetchInterval: 60_000,
+    refetchInterval: 5_000,
   });
 }
 

@@ -11,7 +11,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   server: {
-    port: 5173,
+    port: backend === "http://127.0.0.1:8081" ? 5174 : 5173,
     strictPort: true,
     // Same origin in the browser: Vite forwards API calls, so the backend needs no CORS.
     proxy: {

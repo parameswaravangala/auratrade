@@ -49,6 +49,7 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
   @Autowired TradingCalendar calendar;
   @Autowired PlatformTransactionManager transactions;
   @Autowired JdbcClient jdbc;
+  @Autowired AccountExecutionPolicy executionPolicy;
 
   private List<LocalDate> days;
   private LocalDate d; // breakout session
@@ -95,10 +96,11 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
 
   @BeforeEach
   void setUp() {
+    jdbc.sql("update autonomy_master set enabled=false").update();
     jdbc.sql(
-            "truncate discovery_ranking, discovery_run, price_adjustment, strategy_lifecycle_event, strategy_lifecycle, specialist_operator_review, market_intelligence_shadow_review, market_intelligence_assessment, market_intelligence_event, market_intelligence_source_document, intraday_opportunity_transition, intraday_opportunity, paper_review, "
+            "truncate simulation_plan_alert, simulation_research_plan, discovery_ranking, discovery_run, price_adjustment, strategy_lifecycle_event, strategy_lifecycle, specialist_operator_review, market_intelligence_shadow_review, market_intelligence_assessment, market_intelligence_event, market_intelligence_source_document, intraday_opportunity_transition, intraday_opportunity, paper_review, "
                 + "paper_equity, paper_signal_snapshot, paper_trade, paper_position, paper_order, "
-                + "paper_account_settings, paper_account_event, paper_account, candle_quality, candle, backfill_item, backfill_request, "
+                + "paper_account_settings, paper_account_event, paper_account_execution_policy, paper_account, candle_quality, candle, backfill_item, backfill_request, "
                 + "autonomy_switch_event, paper_account_autonomy, watchlist_item, watchlist, instrument_alias, instrument_provider_key, instrument restart identity")
         .update();
     long id =
@@ -151,10 +153,64 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
   }
 
   @Test
+  void previewPolicyIsExplicitAndSuppressesLegacyEntryProposals() {
+    var acc = account(at(ist(d, 20, 0)));
+    var original = executionPolicy.get(acc.id());
+    assertThat(original.tradingStyle()).isEqualTo(AccountExecutionPolicy.Style.SWING);
+    assertThat(original.entrySource()).isEqualTo(AccountExecutionPolicy.EntrySource.LEGACY_SCREEN);
+    assertThat(original.revision()).isZero();
+
+    var preview =
+        executionPolicy.change(
+            acc.id(),
+            AccountExecutionPolicy.Style.INTRADAY,
+            AccountExecutionPolicy.EntrySource.RECOMMENDATION_PREVIEW,
+            original.revision(),
+            "policy-test");
+    assertThat(preview.revision()).isEqualTo(1);
+    assertThat(executionPolicy.get(acc.id())).isEqualTo(preview);
+    assertThatThrownBy(() ->
+            executionPolicy.change(
+                acc.id(),
+                AccountExecutionPolicy.Style.SWING,
+                AccountExecutionPolicy.EntrySource.LEGACY_SCREEN,
+                0,
+                "policy-test"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("refresh and retry");
+    var processed = at(ist(d, 20, 15)).process(acc.id(), d);
+    assertThat(processed.entriesProposed()).isZero();
+    assertThat(repo.orders(acc.id(), "PROPOSED", 10)).isEmpty();
+    assertThat(at(ist(d, 20, 16)).autoApprove(acc.id())).isZero();
+  }
+
+  @Test
+  void policyCannotChangeWhileLegacyOrderAwaitsDecision() {
+    var acc = account(at(ist(d, 20, 0)));
+    assertThat(at(ist(d, 20, 15)).process(acc.id(), d).entriesProposed()).isEqualTo(1);
+    assertThatThrownBy(() ->
+            executionPolicy.change(
+                acc.id(),
+                AccountExecutionPolicy.Style.INTRADAY,
+                AccountExecutionPolicy.EntrySource.RECOMMENDATION_PREVIEW,
+                0,
+                "policy-test"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("open orders");
+    assertThat(executionPolicy.get(acc.id()).revision()).isZero();
+  }
+
+  @Test
   void anAutonomousAccountApprovesItsOwnProposalsOnlyInsideTheWindow() {
     var acc = account(at(ist(d, 20, 0)));
     at(ist(d, 20, 15)).process(acc.id(), d);
     var buy = repo.orders(acc.id(), "PROPOSED", 10).get(0);
+
+    assertThat(at(ist(d, 20, 16)).autoApprove(acc.id())).isZero();
+    var sw = switches(ist(d, 20, 16));
+    sw.setMaster(true, "owner", null);
+    assertThat(at(ist(d, 20, 16)).autoApprove(acc.id())).isZero();
+    sw.setAccount(acc.id(), true, "owner", null);
 
     // After 09:15 IST on the fill date nobody, autonomous or not, can approve it.
     assertThat(at(ist(n1, 9, 15)).autoApprove(acc.id())).isZero();
@@ -165,6 +221,38 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     assertThat(approved.status()).isEqualTo("APPROVED");
     assertThat(approved.decidedBy()).isEqualTo(PaperTradingService.AUTONOMOUS);
     assertThat(at(ist(d, 20, 17)).autoApprove(acc.id())).isZero();
+  }
+
+  @Test
+  void disablingAccountWithdrawsAutomaticApprovalAndPreventsStaleReapproval() {
+    var buy = proposedBuy();
+    var sw = switches(ist(n1, 8, 0));
+    sw.setMaster(true, "owner", null);
+    sw.setAccount(buy.accountId(), true, "owner", null);
+    assertThat(at(ist(n1, 8, 0)).autoApprove(buy.accountId())).isEqualTo(1);
+    sw.setAccount(buy.accountId(), false, "owner", null);
+    assertThat(repo.order(buy.id()).orElseThrow().status()).isEqualTo("PROPOSED");
+    assertThat(repo.order(buy.id()).orElseThrow().decidedBy()).isNull();
+    assertThat(at(ist(n1, 8, 1)).autoApprove(buy.accountId())).isZero();
+    assertThat(at(ist(n1, 9, 16)).fillDuringSession(buy.id(), n1, opening(n1), null)).isFalse();
+    assertThat(repo.positions(buy.accountId())).isEmpty();
+    // Manual approval is still a separate explicit decision.
+    at(ist(n1, 8, 2)).decide(buy.id(), true, "owner", null);
+    assertThat(at(ist(n1, 9, 16)).fillDuringSession(buy.id(), n1, opening(n1), null)).isTrue();
+  }
+
+  @Test
+  void staleAutomaticApprovalCannotFillWithMasterOffEvenWithoutEventListener() {
+    var buy = proposedBuy();
+    var sw = switches(ist(n1, 8, 0));
+    sw.setMaster(true, "owner", null);
+    sw.setAccount(buy.accountId(), true, "owner", null);
+    assertThat(at(ist(n1, 8, 0)).autoApprove(buy.accountId())).isEqualTo(1);
+    // This fixture intentionally omits the platform event listener to exercise the fill fence.
+    sw.setMaster(false, "owner", null);
+    assertThat(at(ist(n1, 9, 16)).fillDuringSession(buy.id(), n1, opening(n1), null)).isFalse();
+    assertThat(at(ist(n1, 20, 15)).process(buy.accountId(), n1).filled()).isZero();
+    assertThat(repo.positions(buy.accountId())).isEmpty();
   }
 
   @Test
@@ -377,6 +465,9 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
   @Test
   void autonomousApprovalBecomesAHoldingDuringTheSessionAndReconcilesOnce() {
     var buy = proposedBuy();
+    var sw = switches(ist(n1, 8, 0));
+    sw.setMaster(true, "owner", null);
+    sw.setAccount(buy.accountId(), true, "owner", null);
     assertThat(at(ist(n1, 8, 0)).autoApprove(buy.accountId())).isEqualTo(1);
     Instant now = ist(n1, 9, 16);
     var paper = at(now);

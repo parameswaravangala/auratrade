@@ -33,6 +33,28 @@ class LiveQuoteCacheTest {
   }
 
   @Test
+  void delayedOlderMarketObservationCannotOverwriteNewerPrice() {
+    LiveQuoteCache cache = new LiveQuoteCache(Clock.fixed(NOW.plusSeconds(10), ZoneOffset.UTC));
+    cache.onTick(new LiveMarketTick(7, "TEST", NOW, NOW, NOW, 125.5, 100L));
+    cache.onTick(
+        new LiveMarketTick(
+            7, "TEST", NOW.minusSeconds(5), NOW.minusSeconds(5), NOW.plusSeconds(2), 120, 90L));
+
+    assertThat(cache.quotes(List.of(7L)).getFirst().lastPrice()).isEqualTo(125.5);
+  }
+
+  @Test
+  void rejectsFutureAndUnorderedTimestamps() {
+    LiveQuoteCache cache = new LiveQuoteCache(Clock.fixed(NOW, ZoneOffset.UTC));
+    cache.onTick(
+        new LiveMarketTick(
+            7, "TEST", NOW.plusSeconds(1), NOW.plusSeconds(1), NOW.plusSeconds(2), 120, 100L));
+    cache.onTick(new LiveMarketTick(8, "TEST", NOW, NOW, NOW.minusSeconds(1), 125, 100L));
+
+    assertThat(cache.quotes(List.of(7L, 8L))).isEmpty();
+  }
+
+  @Test
   void doesNotReturnUnknownInstruments() {
     LiveQuoteCache cache = new LiveQuoteCache(Clock.fixed(NOW, ZoneOffset.UTC));
     assertThat(cache.quotes(List.of(7L, 8L))).isEmpty();

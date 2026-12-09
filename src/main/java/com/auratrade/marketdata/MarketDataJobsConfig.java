@@ -133,6 +133,8 @@ class MarketDataJobsConfig {
     private final EodCandleJob eod;
     private final BackfillJob backfill;
     private final PriceAdjustmentJob adjustments;
+    private final TradingCalendar calendar;
+    private final Clock clock;
     private final org.springframework.context.ApplicationEventPublisher events;
 
     Triggers(
@@ -142,14 +144,26 @@ class MarketDataJobsConfig {
         EodCandleJob eod,
         BackfillJob backfill,
         PriceAdjustmentJob adjustments,
+        TradingCalendar calendar,
+        Clock clock,
         org.springframework.context.ApplicationEventPublisher events) {
       this.runner = runner;
       this.events = events;
       this.adjustments = adjustments;
+      this.calendar = calendar;
+      this.clock = clock;
       this.instruments = instruments;
       this.nifty500 = nifty500;
       this.eod = eod;
       this.backfill = backfill;
+    }
+
+    /** Detect approaching calendar expiry even when the application runs without restarting. */
+    @Scheduled(cron = "0 0 8 * * *", zone = "Asia/Kolkata")
+    void calendarCoverage() {
+      var today = LocalDate.now(clock.withZone(com.auratrade.platform.time.MarketZones.IST));
+      var calendarAlerts = LoggerFactory.getLogger("com.auratrade.marketdata.CalendarAlerts");
+      CalendarCoverageCheck.alerts(calendar, today).forEach(calendarAlerts::warn);
     }
 
     /** Takes the next batch of any open backfill; does nothing when none is open. */

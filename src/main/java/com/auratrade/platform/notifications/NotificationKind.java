@@ -17,5 +17,13 @@ public enum NotificationKind {
   /** The owner reset an account this user holds (ADR 0085). */
   ACCOUNT_RESET,
   /** A new strategy version is available for an account. */
-  STRATEGY_VERSION_AVAILABLE
+  STRATEGY_VERSION_AVAILABLE,
+  /** A committed research recommendation revision, not an execution instruction. */
+  RECOMMENDATION_REVISED,
+  /** A sampled quote is approaching a research entry; no trigger is confirmed. */
+  RECOMMENDATION_ENTRY_NEAR,
+  /** Negative observed market reaction associated with material news; research only. */
+  RECOMMENDATION_NEWS_RISK,
+  /** The recorded EOD regime differs from the setup's pinned regime. */
+  RECOMMENDATION_REGIME_CHANGED
 }

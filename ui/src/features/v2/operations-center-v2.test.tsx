@@ -110,6 +110,47 @@ function backend(data: OperationsOverview = OVERVIEW) {
 }
 
 describe("Operations Center", () => {
+  it("shows verified coverage and flags the missing next year without guessing sessions", async () => {
+    backend({
+      ...OVERVIEW,
+      alerts: [
+        ...OVERVIEW.alerts,
+        {
+          level: "FAIL",
+          title: "regime-snapshot failed",
+          detail: "CalendarNotCoveredException: No trading calendar loaded for 2017",
+          source: "regime-snapshot",
+          at: null,
+        },
+      ],
+    });
+    server.use(
+      http.get("*/api/v1/calendar/coverage", () =>
+        HttpResponse.json({
+          exchange: "NSE",
+          timezone: "Asia/Kolkata",
+          coveredYears: [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026],
+          firstDate: "2018-01-01",
+          lastDate: "2026-12-31",
+          today: "2026-12-03",
+          todayCovered: true,
+          todayIsTradingDay: true,
+          lastClosedSession: "2026-12-02",
+          nextSession: null,
+          nextYearCovered: false,
+          coverageWarning: "2027 calendar missing",
+          years: [],
+        }),
+      ),
+    );
+    renderApp("/v2/operations");
+    const panel = await screen.findByRole("region", { name: "Trading Calendar Health" });
+    expect(await within(panel).findByText(/Load the verified NSE 2027 calendar/)).toBeVisible();
+    expect(within(panel).getByText(/Missing historical years: 2014, 2015, 2016, 2017/)).toBeVisible();
+    expect(within(panel).getByText("Unknown")).toBeVisible();
+    expect(within(panel).getByText("regime-snapshot failed")).toBeVisible();
+  });
+
   it("records a documented IST release on a revised source trace", async () => {
     backend();
     const path = "*/api/v1/operations/intelligence/availability";

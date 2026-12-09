@@ -1,0 +1,74 @@
+name: browser-e2e
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  chromium:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: maven
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Install Chromium test dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/browser-venv"
+          "$RUNNER_TEMP/browser-venv/bin/pip" install playwright==1.65.3 bcrypt==4.3.0
+          "$RUNNER_TEMP/browser-venv/bin/python" -m playwright install --with-deps chromium
+      - name: Build backend and frontend
+        run: |
+          ./mvnw -B -DskipTests package
+          npm --prefix ui ci
+          npm --prefix ui run build
+      - name: Run isolated authenticated browser acceptance
+        run: |
+          mkdir -p browser-evidence
+          PY="$RUNNER_TEMP/browser-venv/bin/python"
+          export E2E_PASSWORD="$("$PY" -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          echo "::add-mask::$E2E_PASSWORD"
+          export AURATRADE_OWNER_USERNAME=browser-owner
+          export AURATRADE_OWNER_PASSWORD_HASH="$("$PY" -c 'import os,bcrypt; print(bcrypt.hashpw(os.environ["E2E_PASSWORD"].encode(),bcrypt.gensalt(rounds=12)).decode())')"
+          echo "::add-mask::$AURATRADE_OWNER_PASSWORD_HASH"
+          docker compose -p aura-browser-test up -d --wait db
+          java -jar target/auratrade-*.jar --spring.profiles.active=dev --auratrade.jobs.enabled=false --auratrade.marketdata.upstox.stream.enabled=false >browser-evidence/backend.log 2>&1 &
+          for attempt in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:8080/actuator/health | grep -q '"UP"'; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8080/actuator/health | grep -q '"UP"'
+          npm --prefix ui run dev -- --host 127.0.0.1 >browser-evidence/frontend.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:5173/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:5173/ >/dev/null
+          "$PY" scripts/e2e/recommendation_browser.py
+      - name: Stop disposable database
+        if: always()
+        run: docker compose -p aura-browser-test down -v
+      - name: Upload screenshots, browser trace and application logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: recommendation-browser-evidence
+          path: browser-evidence/
+          retention-days: 7

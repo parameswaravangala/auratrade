@@ -135,6 +135,87 @@ class CandleIngestionServiceIT extends PostgresIntegrationTest {
   }
 
   @Test
+  void historyConfirmationSkipsExistingPartitionScansButChecksNewWrites() {
+    assertThat(
+            jdbc.sql(
+                    """
+                    select convalidated
+                    from pg_constraint
+                    where conrelid = 'candle'::regclass
+                      and conname = 'candle_history_confirmation_shape'
+                    """)
+                .query(Boolean.class)
+                .single())
+        .isFalse();
+
+    var alpha = new FakeProvider("ALPHA");
+    alpha.next = List.of(day("2026-01-23", "100"));
+    service(alpha)
+        .ingest(
+            "ACMECOOK", Interval.DAY, LocalDate.parse("2026-01-23"), LocalDate.parse("2026-01-23"));
+
+    assertThatThrownBy(() ->
+            jdbc.sql(
+                    """
+                    update candle
+                    set history_confirmed_at = ingested_at + interval '1 second'
+                    """)
+                .update())
+        .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class)
+        .hasMessageContaining("candle_history_confirmation_shape");
+
+    jdbc.sql("update candle set history_confirmed_at = null").update();
+    assertThat(storedCount()).isEqualTo(1);
+
+    jdbc.sql(
+            """
+            insert into candle (instrument_id, bar_interval, ts, open, high, low, close,
+                                volume, source, ingested_at)
+            select instrument_id, 'MINUTE_1', '2026-01-23T04:00:00Z'::timestamptz,
+                   open, high, low, close, volume, source, ingested_at
+            from candle where bar_interval = 'DAY'
+            """)
+        .update();
+
+    assertThatThrownBy(() ->
+            jdbc.sql(
+                    """
+                    update candle set history_confirmed_at = ingested_at
+                    where bar_interval = 'MINUTE_1'
+                    """)
+                .update())
+        .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class)
+        .hasMessageContaining("candle_history_confirmation_shape");
+    assertThat(storedCount()).isEqualTo(2);
+  }
+
+  @Test
+  void confirmedHistoryCannotBeDowngradedByProvisionalSnapshot() {
+    var alpha = new FakeProvider("ALPHA");
+    LocalDate session = LocalDate.parse("2026-01-23");
+    alpha.next = List.of(day("2026-01-23", "100"));
+    service(alpha).ingest("ACMECOOK", Interval.DAY, session, session);
+    var target = candles.shareTarget("NSE", "ACMECOOK", "ALPHA").orElseThrow();
+    candles.upsert(
+        target.instrumentId(),
+        Interval.DAY,
+        "ALPHA",
+        List.of(day("2026-01-23", "90")),
+        clock.instant().plusSeconds(60));
+    assertThat(service(alpha).stored("ACMECOOK", Interval.DAY, session, session).getFirst().close())
+        .isEqualByComparingTo("100");
+    assertThat(
+            jdbc.sql("select history_confirmed_at is not null from candle")
+                .query(Boolean.class)
+                .single())
+        .isTrue();
+    alpha.next = List.of(day("2026-01-23", "101"));
+    service(alpha).ingest("ACMECOOK", Interval.DAY, session, session);
+    assertThat(service(alpha).stored("ACMECOOK", Interval.DAY, session, session).getFirst().close())
+        .isEqualByComparingTo("101");
+  }
+
+  @Test
   void twoProvidersKeepSeparateHistoriesForTheSameDays() {
     var alpha = new FakeProvider("ALPHA");
     var beta = new FakeProvider("BETA");

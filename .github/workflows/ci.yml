@@ -26,6 +26,12 @@ jobs:
           cache: maven
       - name: Format check
         run: ./mvnw -B spotless:check
+      - name: Show Spotless fix on failure
+        if: failure()
+        run: |
+          ./mvnw -B spotless:apply
+          git --no-pager diff --stat
+          git --no-pager diff
       - name: Build, unit and integration tests, coverage
         run: ./mvnw -B verify
       - name: Upload coverage report

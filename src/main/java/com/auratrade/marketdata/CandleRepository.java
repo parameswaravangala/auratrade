@@ -122,6 +122,16 @@ public class CandleRepository {
       String source,
       List<Candle> candles,
       Instant ingestedAt) {
+    upsert(instrumentId, interval, source, candles, ingestedAt, false);
+  }
+
+  void upsert(
+      long instrumentId,
+      Interval interval,
+      String source,
+      List<Candle> candles,
+      Instant ingestedAt,
+      boolean historicalResponse) {
     SqlParameterSource[] params =
         candles.stream()
             .map(c ->
@@ -135,16 +145,27 @@ public class CandleRepository {
                     .addValue("l", c.low())
                     .addValue("c", c.close())
                     .addValue("v", c.volume())
-                    .addValue("ingested", Timestamp.from(ingestedAt)))
+                    .addValue("ingested", Timestamp.from(ingestedAt))
+                    .addValue(
+                        "confirmed",
+                        historicalResponse
+                                && interval == Interval.DAY
+                                && c.tradingDate()
+                                    .isBefore(ingestedAt.atZone(MarketZones.IST).toLocalDate())
+                            ? ingestedAt.atOffset(java.time.ZoneOffset.UTC)
+                            : null,
+                        java.sql.Types.TIMESTAMP_WITH_TIMEZONE))
             .toArray(SqlParameterSource[]::new);
     batch.batchUpdate(
         """
         insert into candle (instrument_id, bar_interval, source, ts, open, high, low, close, volume,
-                            ingested_at)
-        values (:id, :interval, :source, :ts, :o, :h, :l, :c, :v, :ingested)
+                            ingested_at,history_confirmed_at)
+        values (:id, :interval, :source, :ts, :o, :h, :l, :c, :v, :ingested,:confirmed)
         on conflict (instrument_id, bar_interval, source, ts) do update set
           open = excluded.open, high = excluded.high, low = excluded.low, close = excluded.close,
-          volume = excluded.volume, ingested_at = excluded.ingested_at
+          volume = excluded.volume, ingested_at = excluded.ingested_at,
+          history_confirmed_at = excluded.history_confirmed_at
+        where candle.history_confirmed_at is null or excluded.history_confirmed_at is not null
         """,
         params);
   }

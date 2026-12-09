@@ -153,7 +153,7 @@ public class CandleIngestionService {
                   List.of()));
           continue;
         }
-        out.put(t, store(t, Interval.DAY, session, session, List.of(bar)));
+        out.put(t, store(t, Interval.DAY, session, session, List.of(bar), false));
       }
     }
     return out;
@@ -162,7 +162,12 @@ public class CandleIngestionService {
   public Result ingest(
       CandleRepository.Target target, Interval interval, LocalDate from, LocalDate to) {
     return store(
-        target, interval, from, to, provider.candles(target.providerKey(), interval, from, to));
+        target,
+        interval,
+        from,
+        to,
+        provider.candles(target.providerKey(), interval, from, to),
+        true);
   }
 
   private Result store(
@@ -170,7 +175,8 @@ public class CandleIngestionService {
       Interval interval,
       LocalDate from,
       LocalDate to,
-      List<Candle> raw) {
+      List<Candle> raw,
+      boolean historicalResponse) {
     String tradingSymbol = target.tradingSymbol();
     CandleValidator.Cleaned cleaned = validator.dropPlaceholderBars(interval, raw);
     List<Candle> fetched = cleaned.kept();
@@ -189,7 +195,13 @@ public class CandleIngestionService {
           provider.name(),
           report.issues());
     } else {
-      candles.upsert(target.instrumentId(), interval, provider.name(), fetched, clock.instant());
+      candles.upsert(
+          target.instrumentId(),
+          interval,
+          provider.name(),
+          fetched,
+          clock.instant(),
+          historicalResponse);
       stored = fetched.size();
     }
     return new Result(

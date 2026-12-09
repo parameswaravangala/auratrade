@@ -143,7 +143,8 @@ public class RegimeSnapshotRepository {
         .param("dataAsOf", r.reading().dataAsOf())
         .param("missing", sqlArray(r.reading().missingSessions()))
         .param("readSeq", r.readSeq())
-        .param("ingested", r.maxBarIngestedAt())
+        .param(
+            "ingested", r.maxBarIngestedAt() == null ? null : Timestamp.from(r.maxBarIngestedAt()))
         .param("hash", r.inputHash())
         .param("schema", RegimeInputHash.SCHEMA)
         .param("supersedes", r.supersedesId())

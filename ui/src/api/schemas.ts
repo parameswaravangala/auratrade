@@ -716,6 +716,7 @@ export const DiscoveryView = z.object({
   discovered: z.number().int(),
   candidates: z.array(
     z.object({
+      instrumentId: z.number().int().positive().optional(),
       symbol: z.string(),
       name: z.string(),
       discoveryScore: z.number(),
@@ -1828,10 +1829,16 @@ export const NotificationKind = z.enum([
   "ACCOUNT_PAUSED",
   "ACCOUNT_CLOSED",
   "STRATEGY_VERSION_AVAILABLE",
+  "ACCOUNT_RESET",
+  "RECOMMENDATION_REVISED",
+  "RECOMMENDATION_ENTRY_NEAR",
+  "RECOMMENDATION_NEWS_RISK",
+  "RECOMMENDATION_REGIME_CHANGED",
 ]);
 export const UserNotification = z.object({
   id: z.number().int(),
   kind: z.string(),
+  severity: z.enum(["INFO", "WARNING", "HIGH", "CRITICAL"]).default("INFO"),
   message: z.string(),
   link: z.string().nullable(),
   createdAt: z.string(),

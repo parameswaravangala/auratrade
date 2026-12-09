@@ -475,6 +475,20 @@ public class RegimeSnapshotService implements AutoCloseable {
             .count();
   }
 
+  /** The current-session job has its own run cursor, but uses the same fenced writer lease. */
+  public int executeCurrentSession(LocalDate session) {
+    String owner = "regime-current-" + UUID.randomUUID();
+    acquire(owner);
+    try {
+      return (int)
+          storeSession(session, owner, null, null, false).calculations().stream()
+              .filter(c -> "UNKNOWN".equals(c.reading().state()))
+              .count();
+    } finally {
+      release(owner);
+    }
+  }
+
   private StoredSession storeSession(
       LocalDate session,
       String owner,
@@ -643,20 +657,16 @@ public class RegimeSnapshotService implements AutoCloseable {
       throw new IllegalArgumentException("not a trading session: " + session);
     int maxBars =
         methodologies.all().stream().mapToInt(m -> m.inputs().maxBars()).max().orElseThrow();
-    LocalDate earliest = session;
-    for (int i = 1; i < maxBars; i++) earliest = calendar.previousTradingDay(earliest);
+    LocalDate earliest = RegimeLookback.coveredWindow(calendar, session, maxBars).start();
     IndexHistory history =
         candles
             .regimeIndex(provider.name(), "NIFTY", earliest, session)
             .orElseThrow(() -> new IllegalStateException("NSE INDEX NIFTY instrument is missing"));
     List<Calculation> results = new ArrayList<>();
     for (RegimeMethodology method : methodologies.all()) {
-      LocalDate start = session;
-      for (int i = 1; i < method.inputs().maxBars(); i++)
-        start = calendar.previousTradingDay(start);
-      if (history.firstDate() != null && history.firstDate().isAfter(start))
-        start = history.firstDate();
-      LocalDate windowStart = start;
+      var window = RegimeLookback.coveredWindow(calendar, session, method.inputs().maxBars());
+      LocalDate windowStart = window.startFor(history.firstDate());
+      Integer missingCalendarYear = window.requiredMissingYear(history.firstDate());
       List<LocalDate> expected = calendar.tradingDaysBetween(windowStart, session);
       List<RegimeBar> bars =
           history.bars().stream()
@@ -690,6 +700,25 @@ public class RegimeSnapshotService implements AutoCloseable {
       java.time.Instant maxIngested =
           barsUsed.stream().map(RegimeBar::ingestedAt).max(Comparator.naturalOrder()).orElse(null);
       String hash = RegimeInputHash.calculate(method, data, history.segment(), barsUsed);
+      if (missingCalendarYear != null) {
+        reading =
+            new RegimeReading(
+                "UNKNOWN",
+                "Trading calendar not covered for " + missingCalendarYear,
+                null,
+                "UNCALIBRATED",
+                reading.barsUsed(),
+                reading.dataAsOf(),
+                false,
+                reading.missingSessions(),
+                Map.of(
+                    "missingCalendarYear",
+                    missingCalendarYear,
+                    "expectedSessions",
+                    expected.size()));
+        // Distinguish calendar-blocked readings from complete shorter windows with identical bars.
+        hash = RegimeInputHash.digest(hash + "\nmissing_calendar_year=" + missingCalendarYear);
+      }
       results.add(new Calculation(method, data, reading, hash, maxIngested));
     }
     return new SessionCalculation(session, List.copyOf(results));
