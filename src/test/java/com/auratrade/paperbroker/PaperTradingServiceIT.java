@@ -234,13 +234,11 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     assertThat(repo.order(buy.id()).orElseThrow().status()).isEqualTo("PROPOSED");
     assertThat(repo.order(buy.id()).orElseThrow().decidedBy()).isNull();
     assertThat(at(ist(n1, 8, 1)).autoApprove(buy.accountId())).isZero();
-    assertThat(at(ist(n1, 9, 16)).fillDuringSession(buy.id(), n1, opening(n1), null))
-        .isFalse();
+    assertThat(at(ist(n1, 9, 16)).fillDuringSession(buy.id(), n1, opening(n1), null)).isFalse();
     assertThat(repo.positions(buy.accountId())).isEmpty();
     // Manual approval is still a separate explicit decision.
     at(ist(n1, 8, 2)).decide(buy.id(), true, "owner", null);
-    assertThat(at(ist(n1, 9, 16)).fillDuringSession(buy.id(), n1, opening(n1), null))
-        .isTrue();
+    assertThat(at(ist(n1, 9, 16)).fillDuringSession(buy.id(), n1, opening(n1), null)).isTrue();
   }
 
   @Test
@@ -252,8 +250,7 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     assertThat(at(ist(n1, 8, 0)).autoApprove(buy.accountId())).isEqualTo(1);
     // This fixture intentionally omits the platform event listener to exercise the fill fence.
     sw.setMaster(false, "owner", null);
-    assertThat(at(ist(n1, 9, 16)).fillDuringSession(buy.id(), n1, opening(n1), null))
-        .isFalse();
+    assertThat(at(ist(n1, 9, 16)).fillDuringSession(buy.id(), n1, opening(n1), null)).isFalse();
     assertThat(at(ist(n1, 20, 15)).process(buy.accountId(), n1).filled()).isZero();
     assertThat(repo.positions(buy.accountId())).isEmpty();
   }
