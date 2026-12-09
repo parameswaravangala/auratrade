@@ -56,17 +56,20 @@ class IntradayRecoveryIntegrityTest {
   @Test
   void noRecoveryWindowOnUnverifiedClosedOrSpecialSessions() {
     var date = LocalDate.of(2026, 12, 8);
-    assertThat(IntradayRecoveryWindow.at(
-            new TradingCalendar(Set.of(), Set.of(), Set.of()), OPEN.plusSeconds(60)))
+    assertThat(
+            IntradayRecoveryWindow.at(
+                new TradingCalendar(Set.of(), Set.of(), Set.of()), OPEN.plusSeconds(60)))
         .isEmpty();
-    assertThat(IntradayRecoveryWindow.at(
-            new TradingCalendar(Set.of(date), Set.of(), Set.of(2026)), OPEN.plusSeconds(60)))
+    assertThat(
+            IntradayRecoveryWindow.at(
+                new TradingCalendar(Set.of(date), Set.of(), Set.of(2026)), OPEN.plusSeconds(60)))
         .isEmpty();
-    assertThat(IntradayRecoveryWindow.at(
-            new TradingCalendar(Set.of(), Set.of(date), Set.of(2026)), OPEN.plusSeconds(60)))
+    assertThat(
+            IntradayRecoveryWindow.at(
+                new TradingCalendar(Set.of(), Set.of(date), Set.of(2026)), OPEN.plusSeconds(60)))
         .isEmpty();
-    assertThat(IntradayRecoveryWindow.at(
-            new TradingCalendar(Set.of(), Set.of(), Set.of(2026)), OPEN))
+    assertThat(
+            IntradayRecoveryWindow.at(new TradingCalendar(Set.of(), Set.of(), Set.of(2026)), OPEN))
         .isEmpty();
   }
 
@@ -78,7 +81,6 @@ class IntradayRecoveryIntegrityTest {
   }
 
   private static Candle bar(Instant ts) {
-    return new Candle(
-        ts, BigDecimal.TEN, BigDecimal.TEN, BigDecimal.TEN, BigDecimal.TEN, 100);
+    return new Candle(ts, BigDecimal.TEN, BigDecimal.TEN, BigDecimal.TEN, BigDecimal.TEN, 100);
   }
 }

@@ -105,8 +105,7 @@ public final class UpstoxIntradayCandleRecovery implements SmartLifecycle {
     }
   }
 
-  private void recoverInstrument(
-      MarketDataGapRegistry.Claim claim, IntradayRecoveryWindow window) {
+  private void recoverInstrument(MarketDataGapRegistry.Claim claim, IntradayRecoveryWindow window) {
     long instrumentId = claim.instrumentId();
     String providerKey = feed.providerKey(instrumentId);
     if (providerKey == null) {
