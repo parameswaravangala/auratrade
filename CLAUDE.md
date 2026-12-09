@@ -3,6 +3,7 @@
 AI-assisted trading research platform for Indian equities (NSE). Phase 1 is research, playbooks and paper trading only. Solo project. No live orders, and no paid data or LLM spend yet.
 
 ## Working with me
+- For active engineering work, read `docs/execution-queue.md` first. Resume the highest-priority eligible item, maintain its evidence and status, and preserve unfinished tasks. Follow the queue protocol rather than inventing a new plan at each handoff.
 - I am an experienced Java and Spring Boot developer, new to Python and to agentic AI. Explain AI concepts briefly with Java and Spring analogies. Do not assume Python.
 - Act as architect: raise alternatives and trade-offs before building. (We once built our own LLM gateway without comparing LiteLLM first; see ADR 0009.)
 - Work in small, verified steps. Run the build yourself and fix failures instead of asking me to paste errors.

@@ -21,6 +21,8 @@ Manual paper actions still have existing swing semantics; preview is not an intr
 
 ## Consolidated priority backlog: autonomous execution and market readiness
 
+Historical planning snapshot; live ordering and progress are maintained in [the execution queue](../execution-queue.md).
+
 All priorities below are implementation priorities, not permission to activate live trading.
 Committed changes require CI and runtime acceptance; historical coverage requires independent NSE
 evidence. Do not restart calendar-blocked jobs with guessed holiday dates.

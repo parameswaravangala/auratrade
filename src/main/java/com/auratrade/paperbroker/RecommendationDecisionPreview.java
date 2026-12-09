@@ -107,7 +107,8 @@ public class RecommendationDecisionPreview {
                     rs.getBoolean(16)))
             .list();
     var preview =
-        new Preview(UUID.randomUUID(), accountId, policy.revision(), now, classify(candidates, now));
+        new Preview(
+            UUID.randomUUID(), accountId, policy.revision(), now, classify(candidates, now));
     audit.record(
         actor,
         "RECOMMENDATION_DECISION_PREVIEW",
@@ -138,7 +139,8 @@ public class RecommendationDecisionPreview {
     if (!"PUBLISHED".equals(c.state())) return "NOT_PUBLISHED";
     if (!c.validUntil().isAfter(now)) return "EXPIRED";
     if (c.publishedAt().isAfter(now) || c.observedAt().isAfter(now)) return "FUTURE_EVIDENCE";
-    if (!"COMPLETED".equals(c.runStatus()) || c.coverage().compareTo(BigDecimal.valueOf(100)) != 0) {
+    if (!"COMPLETED".equals(c.runStatus())
+        || c.coverage().compareTo(BigDecimal.valueOf(100)) != 0) {
       return "INCOMPLETE_RUN";
     }
     if (!"PASSED".equals(c.evaluationStatus())) return "EVALUATION_NOT_PASSED";

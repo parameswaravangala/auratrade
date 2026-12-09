@@ -42,7 +42,11 @@ class AccountExecutionPolicyController {
       throw new IllegalArgumentException("expected revision is required");
     }
     return policies.change(
-        id, body.tradingStyle(), body.entrySource(), body.expectedRevision(), CurrentUser.username());
+        id,
+        body.tradingStyle(),
+        body.entrySource(),
+        body.expectedRevision(),
+        CurrentUser.username());
   }
 
   @PostMapping("/preview")

@@ -68,11 +68,10 @@ class RecommendationDecisionPreviewTest {
 
   @Test
   void legacyCannotBeConfiguredForIntraday() {
-    assertThatThrownBy(
-            () ->
-                AccountExecutionPolicy.validate(
-                    AccountExecutionPolicy.Style.INTRADAY,
-                    AccountExecutionPolicy.EntrySource.LEGACY_SCREEN))
+    assertThatThrownBy(() ->
+            AccountExecutionPolicy.validate(
+                AccountExecutionPolicy.Style.INTRADAY,
+                AccountExecutionPolicy.EntrySource.LEGACY_SCREEN))
         .isInstanceOf(IllegalArgumentException.class);
   }
 }

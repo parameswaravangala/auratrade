@@ -1,0 +1,97 @@
+# AuraTrade engineering execution queue
+
+Owner directive, 2026-12-09: maintain one durable ordered queue; select the next eligible item
+without waiting for another instruction. Preserve unfinished work and evidence across chats,
+agents, branches and interruptions. This file is the active sequencing ledger; Jira remains
+the work-item tracker, and docs/backlog.md remains the larger product backlog. Do not create a
+second independent priority list. Existing Jira references are reused, not duplicated.
+
+## Queue protocol
+
+1. Read this file and the linked Jira/PR/CI evidence before choosing work. Refresh the branch
+   head, check open PRs and avoid concurrent edits. On a ref conflict, reread before proceeding.
+2. Resume an in-progress item or its failed acceptance check first. P0 build, data integrity,
+   safety and production-readiness regressions take precedence over new features.
+3. Otherwise choose the first READY item in the ordered table whose prerequisites are satisfied.
+   Priority order P0, P1, P2; preserve relative order within a priority unless a written reason
+   and dependency justify a change. User-requested priority is not silently downgraded.
+4. Record newly discovered issues with a permanent Q ID, severity, prerequisites, evidence and
+   acceptance criteria. Never drop or renumber a task. A true urgent blocker can preempt work;
+   record the reason and keep the interrupted item with its original state.
+5. One implementation item at a time by default. Mark IN_PROGRESS before starting substantive
+   changes; use the same commit for code, tests and queue progress where practicable. Once code is
+   committed mark VERIFYING, not DONE. If CI is running, inspect other independent READY work
+   without pushing changes that repeatedly cancel active CI. If CI fails, fix the actual failure.
+6. DONE requires acceptance criteria, passing required CI on the exact relevant head, runtime
+   evidence where needed, and merge/acceptance as appropriate. Record commit, PR, CI run and
+   test evidence. Never equate a commit or a synthetic browser run with live-feed acceptance.
+7. BLOCKED requires a concrete external dependency, an unblock condition and the next independent
+   ready item. WAITING_CI is not DONE. DEFERRED preserves work outside the current delivery scope.
+   Recheck blockers at each execution cycle. Do not ask the owner to select the next normal item.
+8. Keep a dated append-only progress log below. Write one concise report per meaningful cycle:
+   completed evidence, active item, blocker, next ID. Keep existing tasks even if they are obsolete;
+   supersede only with an explicit replacement reference.
+9. Keep recommendation publication research-only, use existing paper broker and explicit controls;
+   never enable real-money trading, spend money, bypass branch protection, delete market data,
+   force-push, or mark incomplete exchange-calendar coverage as verified.
+10. Automated workers may inspect, implement, test, update the queue and commit to a review branch
+    using normal repository governance. Do not merge or activate trading without required approvals.
+    If another agent is working, do not take over its item without a verified handoff.
+
+## Active execution order
+
+Baseline: PR #196 (AT-18-recommendation-policy); separate redesign PR #197. Latest inspected
+CI run 48194791139 failed Java formatting; browser run 48194791194 passed. Calendar remains
+2018–2026. All below remain open unless independently verified. Q IDs are stable.
+
+| ID | Priority | State | Work / source | Prerequisite or blocker | Acceptance gate |
+| --- | --- | --- | --- | --- | --- |
+| Q-001 | P0 | VERIFYING | Restore PR #196 green CI; latest format failure | Exact formatter patch applied with queue creation | All required CI green; review any new failures |
+| Q-002 | P0 | VERIFYING | Regime historical lookback (f1e9842) | Q-001 | Boundary and missing candle/calendar integration tests; no guessed days; explicit UNKNOWN |
+| Q-003 | P0 | READY | Extend verified NSE calendar through 2014 (B-026, 9293adb) | Official session evidence; candidate file is not runtime data | Reconcile 2014–17 circulars/amendments/special sessions and actual sessions; verify counts and activate only confirmed years |
+| Q-004 | P0 | VERIFYING | Account style and recommendation preview (c5cfbbc; AT-13) | Q-001 | Policy migration, authorization, legacy compatibility, immutable candidate lineage, no preview orders; integration tests |
+| Q-005 | P0 | READY | Verify automatic 1-minute candle recovery (AT-29) | Q-001; inspect existing implementation first | Detect gaps, bounded recovery, deduplication, restart and outage tests |
+| Q-006 | P0 | READY | Verify automatic EOD candle recovery (AT-33; V62) | Q-001; inspect existing implementation first | Confirm history provenance, partial/missing sessions, bounded catch-up; migration performance evidence |
+| Q-007 | P0 | READY | Approval/pause/close and kill-switch races (AT-19) | Q-004 | Atomic account/approval/fill checks; no new risk after shutdown; concurrent integration tests |
+| Q-008 | P0 | READY | Recommendation-to-paper-order intent and immutable lineage (AT-13) | Q-004, Q-007 | Pin revision and strategy; recheck expiry, session, triggers, warnings; idempotent intent, no active execution yet |
+| Q-009 | P0 | READY | Capital allocation and portfolio risk | Q-008 | Cash and risk reservation, exposure, drawdown and duplicate checks; concurrency and cost/gap tests |
+| Q-010 | P0 | READY | Real-time protective stop and target management | Q-008, Q-009 | Fresh tick guards, stop/target and gap behavior, restart recovery, no duplicate fills |
+| Q-011 | P0 | READY | Intraday mandatory square-off | Q-010 | No silent overnight carry; expiry/session-end and stale-feed escalation tests |
+| Q-012 | P0 | READY | Paper-only autonomous execution activation | Q-005–Q-011; verified current data | Explicit opt-in, strategy allowlist, regime and account policy, fill-time revalidation; switches fail closed |
+| Q-013 | P0 | BLOCKED | Founder Upstox live feed and persistence acceptance (AT-12) | Owner runtime access and provider credentials | Actual timestamped NIFTY 500 live data and durable recovery evidence; no secrets in logs |
+| Q-014 | P0 | READY | End-to-end recommendation, alert, warning, lifecycle and autonomous paper acceptance (AT-25, AT-26, AT-28, AT-32) | Q-012; Q-013 for live acceptance | Browser, backend and restart tests for both styles, accepted/rejected decisions, exits, reconciliation and audit; live versus synthetic evidence separated |
+| Q-015 | P1 | VERIFYING | Current vs historical regime jobs (494f423) | Q-001, Q-002 | Independent cursors, latest-first readiness, shared lease, failure isolation and restart test |
+| Q-016 | P1 | BLOCKED | Official NSE 2027 calendar (SCRUM-9) | Official equity circular not verified | Verify source, amendments and special sessions; load and test 2027; no estimates |
+| Q-017 | P1 | READY | Automatic calendar maintenance (9293adb) | Q-003; Q-016 only for 2027 activation | Daily expiry warning, official publication monitoring, verified ingestion/review workflow; distinguish missing coverage |
+| Q-018 | P1 | VERIFYING | Calendar health and Operations Center redesign (0395643, PR #197, AT-11) | Q-001; reconcile PR #197 without losing calendar panel | UI and desktop browser acceptance; data source and affected jobs visible; no fake data |
+| Q-019 | P1 | READY | Multi-strategy selection and conflict resolution | Q-008, Q-009 | Explicit versioned allowlist; independent top fives; no score-as-probability; evidence-based ranking and duplicate conflict tests |
+| Q-020 | P1 | READY | Autonomous trading UI and account controls | Q-004, Q-008 | Clear style, mode, decision evidence, pending intents and risk; accessible V2 browser validation |
+| Q-021 | P1 | READY | News-driven position management | Q-010; validated source evidence (AT-15) | Stale/unverified news cannot cause execution; warning, decision attribution and escalation tests |
+| Q-022 | P1 | READY | Daily decision and performance evaluation | Q-014 | Journal of decisions, skipped opportunities, costs, realised outcomes and attribution |
+| Q-023 | P2 | READY | Feedback learning and controlled strategy optimization | Q-022 | Holdout/replay evaluation, auditable versioning and explicit policy review; no self-promotion into execution |
+| Q-024 | P2 | DEFERRED | Provider-agnostic real-money broker readiness | Separate owner authorization after paper validation | Separate design, compliance and safety review; no live order activation in current phase |
+| Q-025 | P0 | DEFERRED | Historical simulation and missed-opportunity evaluation (AT-16) | Owner previously prioritized actual end-to-end implementation; resume after Q-014 or explicit change | Preserve virtual clock, historical NIFTY 500 membership, regime, corporate actions, historical news/events, unified pipeline, full-market replay, performance evaluation; inspect already-built slices |
+
+Notes: Q-003 can be worked independently when source evidence is available. Q-015 is P1 by
+owner instruction; if a current-readiness regression is found, record a distinct P0 blocker.
+READY with unmet prerequisites is not selectable. VERIFYING with unmet prerequisites is
+waiting, not done. Q-014 synthetic acceptance can be completed before Q-013, but live acceptance
+remains blocked. Calendar publication watch is already scheduled separately.
+
+## Existing Jira portfolio (preserved, not replaced)
+
+[Open AT issues ordered by priority and rank](https://parameswara-vangala.atlassian.net/issues?jql=project%20%3D%20AT%20AND%20statusCategory%20!%3D%20Done%20ORDER%20BY%20priority%20DESC%2C%20Rank%20ASC).
+Existing P0 gate reviews AT-21, AT-23, AT-25, AT-26 remain open; reconcile them with actual
+acceptance evidence instead of declaring them complete. Other open stories: AT-1, AT-2, AT-3,
+AT-4, AT-5, AT-6, AT-7, AT-8, AT-9, AT-10, AT-11, AT-14, AT-15, AT-17, AT-18, AT-20,
+AT-22, AT-24, AT-27, AT-28, AT-30, AT-31, AT-32. These retain their Jira priorities and
+are not silently discarded; reconcile detailed scope and dependencies before promoting to
+the active queue. See docs/backlog.md and the Phase 0 backlog reconciliation for older B/SCRUM
+items. Preserve the owner's separate simulation scope and V2-only development rule.
+
+## Progress log
+
+- 2026-12-09: Queue initialized from current roadmap, open Jira AT issues and PR evidence.
+  Q-001 selected first. Exact Spotless diff from run 48194791139 applied to three files;
+  new CI is required. Browser success on the previous head does not prove new regression tests.
+  Q-002, Q-004, Q-015 and Q-018 retain committed-but-unverified status.
