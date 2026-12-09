@@ -157,6 +157,27 @@ class AccountAccessIT extends PostgresIntegrationTest {
   }
 
   @Test
+  void executionPolicyAndPreviewAreOwnerOnly() throws Exception {
+    String path = "/api/v1/owner/accounts/" + account + "/execution-policy";
+    String change =
+        """
+        {"tradingStyle":"INTRADAY","entrySource":"RECOMMENDATION_PREVIEW","expectedRevision":0}
+        """;
+    for (var browser : List.of(asHolder, asOther)) {
+      assertThat(browser.get(path).statusCode()).isEqualTo(403);
+      assertThat(browser.postJson(path, change).statusCode()).isEqualTo(403);
+      assertThat(browser.postJson(path + "/preview", "{}").statusCode()).isEqualTo(403);
+    }
+    var before = asOwner.get(path);
+    assertThat(before.statusCode()).isEqualTo(200);
+    assertThat(before.body()).contains("LEGACY_SCREEN", "SWING", "\"revision\":0");
+    // The fixture contains an approved order; a valid owner request must still be rejected.
+    assertThat(asOwner.postJson(path, change).statusCode()).isEqualTo(409);
+    assertThat(asOwner.get(path).body()).contains("\"revision\":0", "LEGACY_SCREEN");
+    assertThat(asOwner.postJson(path + "/preview", "{}").statusCode()).isEqualTo(409);
+  }
+
+  @Test
   void turningThePlatformSwitchOffTurnsAccountsOffRevertsAutomaticApprovalsAndTellsHolders()
       throws Exception {
     assertThat(asOwner.postJson("/api/v1/owner/autonomy", "{\"enabled\":true}").statusCode())
