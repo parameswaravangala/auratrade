@@ -839,8 +839,10 @@ function TradingCalendarHealth({ overview }: { overview: Overview }) {
   const year = c ? Number(c.today.slice(0, 4)) : null;
   const missingHistory =
     c && year !== null
-      ? Array.from({ length: Math.max(0, year - CALENDAR_HISTORY_TARGET) }, (_, i) => CALENDAR_HISTORY_TARGET + i)
-          .filter((y) => !c.coveredYears.includes(y))
+      ? Array.from(
+          { length: Math.max(0, year - CALENDAR_HISTORY_TARGET) },
+          (_, i) => CALENDAR_HISTORY_TARGET + i,
+        ).filter((y) => !c.coveredYears.includes(y))
       : [];
   const affected = overview.alerts.filter((a) =>
     /calendar not covered|no trading calendar loaded|CalendarNotCoveredException/i.test(a.detail ?? ""),
@@ -851,7 +853,8 @@ function TradingCalendarHealth({ overview }: { overview: Overview }) {
       {coverage.isPending && <p className="oc-muted">Checking loaded calendar…</p>}
       {coverage.isError && (
         <p role="alert" className="oc-text-warn">
-          Calendar coverage could not be refreshed. {c ? "Showing the last available result." : "Coverage unknown."}
+          Calendar coverage could not be refreshed.{" "}
+          {c ? "Showing the last available result." : "Coverage unknown."}
         </p>
       )}
       {c && year !== null && (
@@ -891,9 +894,8 @@ function TradingCalendarHealth({ overview }: { overview: Overview }) {
           )}
           <p className="oc-muted">
             Historical target: {CALENDAR_HISTORY_TARGET}–{year}. Missing historical years:{" "}
-            {missingHistory.length ? missingHistory.join(", ") : "None"}.
-            {" "}Historical gaps may affect backtesting and regime warm-up; they do not automatically
-            block current recommendations.
+            {missingHistory.length ? missingHistory.join(", ") : "None"}. Historical gaps may affect
+            backtesting and regime warm-up; they do not automatically block current recommendations.
           </p>
           {c.coverageWarning && <p className="oc-muted">{c.coverageWarning}</p>}
           <details>
@@ -908,10 +910,14 @@ function TradingCalendarHealth({ overview }: { overview: Overview }) {
                     </summary>
                     <ul>
                       {y.holidays.map((d) => (
-                        <li key={d.date}>Closed · {d.date} · {d.name}</li>
+                        <li key={d.date}>
+                          Closed · {d.date} · {d.name}
+                        </li>
                       ))}
                       {y.specialSessions.map((d) => (
-                        <li key={d.date}>Special session · {d.date} · {d.name}</li>
+                        <li key={d.date}>
+                          Special session · {d.date} · {d.name}
+                        </li>
                       ))}
                     </ul>
                   </details>
@@ -932,7 +938,11 @@ function TradingCalendarHealth({ overview }: { overview: Overview }) {
         >
           Refresh calendar coverage
         </button>
-        <a href="https://www.nseindia.in/resources/exchange-communication-holidays" target="_blank" rel="noreferrer">
+        <a
+          href="https://www.nseindia.in/resources/exchange-communication-holidays"
+          target="_blank"
+          rel="noreferrer"
+        >
           Official NSE holidays
         </a>
       </div>
@@ -950,8 +960,8 @@ function TradingCalendarHealth({ overview }: { overview: Overview }) {
         </ul>
       )}
       <p className="oc-muted">
-        Recovery: verify official equity holidays and special sessions, update the configured calendar
-        file, restart the backend, then rerun affected jobs. Never mark an incomplete year as covered.
+        Recovery: verify official equity holidays and special sessions, update the configured calendar file,
+        restart the backend, then rerun affected jobs. Never mark an incomplete year as covered.
       </p>
     </Panel>
   );

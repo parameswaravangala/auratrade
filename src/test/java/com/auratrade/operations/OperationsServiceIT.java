@@ -81,7 +81,7 @@ class OperationsServiceIT extends PostgresIntegrationTest {
             "instrument-master",
             "eod-candles",
             "price-adjustments",
-            "regime-snapshot",
+            "regime-current",
             "discovery-ranking");
     assertThat(o.alerts())
         .extracting(OperationsOverview.Alert::title)

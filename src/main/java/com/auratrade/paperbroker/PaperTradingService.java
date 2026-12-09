@@ -524,7 +524,12 @@ public class PaperTradingService {
    * @return how many orders were approved
    */
   public int autoApprove(long accountId) {
-    List<Long> ids = repo.orders(accountId, "PROPOSED", 500).stream().map(Order::id).toList();
+    boolean legacy = AccountExecutionPolicy.legacyEntries(jdbc, accountId);
+    List<Long> ids =
+        repo.orders(accountId, "PROPOSED", 500).stream()
+            .filter(o -> legacy || "SELL".equals(o.side()))
+            .map(Order::id)
+            .toList();
     if (ids.isEmpty()) {
       return 0;
     }
@@ -956,6 +961,8 @@ public class PaperTradingService {
     String note = null;
     if (!a.acceptsEntries()) {
       note = "account " + a.status().toLowerCase(java.util.Locale.ROOT) + ": no new entries";
+    } else if (!AccountExecutionPolicy.legacyEntries(jdbc, accountId)) {
+      note = "recommendation preview policy: legacy entry generation disabled";
     } else if (a.regimeFilter() && !regimeAllows(source, d)) {
       note = "regime filter: Nifty 50 not above its 200-session average; no new entries";
     } else {
@@ -1105,7 +1112,10 @@ public class PaperTradingService {
     Account stored = repo.account(accountId).orElseThrow();
     Account a =
         repo.settingsFor(accountId, d).map(v -> v.settings().applyTo(stored)).orElse(stored);
-    return RadarEntries.isRadar(a.screen()) && a.acceptsEntries() && radar.top(d, 1).isEmpty();
+    return AccountExecutionPolicy.legacyEntries(jdbc, accountId)
+        && RadarEntries.isRadar(a.screen())
+        && a.acceptsEntries()
+        && radar.top(d, 1).isEmpty();
   }
 
   /** The first session some active account has not processed yet, if any. */
