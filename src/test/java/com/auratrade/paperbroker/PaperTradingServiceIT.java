@@ -98,7 +98,7 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     jdbc.sql(
             "truncate simulation_plan_alert, simulation_research_plan, discovery_ranking, discovery_run, price_adjustment, strategy_lifecycle_event, strategy_lifecycle, specialist_operator_review, market_intelligence_shadow_review, market_intelligence_assessment, market_intelligence_event, market_intelligence_source_document, intraday_opportunity_transition, intraday_opportunity, paper_review, "
                 + "paper_equity, paper_signal_snapshot, paper_trade, paper_position, paper_order, "
-                + "paper_account_settings, paper_account_event, paper_account, candle_quality, candle, backfill_item, backfill_request, "
+                + "paper_account_settings, paper_account_event, paper_account_execution_policy, paper_account, candle_quality, candle, backfill_item, backfill_request, "
                 + "autonomy_switch_event, paper_account_autonomy, watchlist_item, watchlist, instrument_alias, instrument_provider_key, instrument restart identity")
         .update();
     long id =

@@ -41,12 +41,13 @@ second independent priority list. Existing Jira references are reused, not dupli
 ## Active execution order
 
 Baseline: PR #196 (AT-18-recommendation-policy); separate redesign PR #197. Latest inspected
-CI run 48194791139 failed Java formatting; browser run 48194791194 passed. Calendar remains
+CI run 48195989737 passed formatting and all unit tests but failed paper integration setup;
+browser run 48195989739 passed. Calendar remains
 2018–2026. All below remain open unless independently verified. Q IDs are stable.
 
 | ID | Priority | State | Work / source | Prerequisite or blocker | Acceptance gate |
 | --- | --- | --- | --- | --- | --- |
-| Q-001 | P0 | VERIFYING | Restore PR #196 green CI; latest format failure | Exact formatter patch applied with queue creation | All required CI green; review any new failures |
+| Q-001 | P0 | VERIFYING | Restore PR #196 green CI; integration fixture repair | V63 FK-aware fixture cleanup committed; rerun required | All required CI green; review any new failures |
 | Q-002 | P0 | VERIFYING | Regime historical lookback (f1e9842) | Q-001 | Boundary and missing candle/calendar integration tests; no guessed days; explicit UNKNOWN |
 | Q-003 | P0 | READY | Extend verified NSE calendar through 2014 (B-026, 9293adb) | Official session evidence; candidate file is not runtime data | Reconcile 2014–17 circulars/amendments/special sessions and actual sessions; verify counts and activate only confirmed years |
 | Q-004 | P0 | VERIFYING | Account style and recommendation preview (c5cfbbc; AT-13) | Q-001 | Policy migration, authorization, legacy compatibility, immutable candidate lineage, no preview orders; integration tests |
@@ -95,3 +96,5 @@ items. Preserve the owner's separate simulation scope and V2-only development ru
   Q-001 selected first. Exact Spotless diff from run 48194791139 applied to three files;
   new CI is required. Browser success on the previous head does not prove new regression tests.
   Q-002, Q-004, Q-015 and Q-018 retain committed-but-unverified status.
+
+- 2026-12-09 05:59 IST: Q-001 engineering cycle. [CI 48195989737](https://github.com/parameswaravangala/auratrade/actions/runs/48195989737) passed formatting, 661 unit tests, frontend, Docker, security and dependency review. Integration suite: 222 tests, 29 setup errors, 1 skipped; all errors came from PaperTradingServiceIT truncating paper_account without its new V63 dependent table. Corrected the explicit disposable test fixture cleanup list; production constraints and data unchanged. RegimeLookbackTest (5), RegimeJobPlanningTest (5), RecommendationDecisionPreviewTest (3), OperationsServiceIT (1) and CandleIngestionServiceIT (6) passed on that head. [Browser 48195989739](https://github.com/parameswaravangala/auratrade/actions/runs/48195989739) passed. Q-001 remains VERIFYING until full CI passes on the repair. Next eligible verification after Q-001: Q-002; Q-003 remains next historical-calendar implementation. No task removed or marked DONE prematurely.
