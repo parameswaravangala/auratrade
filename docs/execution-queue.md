@@ -30,7 +30,7 @@ second independent priority list. Existing Jira references are reused, not dupli
 7. DONE requires acceptance criteria, passing required CI on the exact relevant head, runtime
    evidence where needed, and merge/acceptance as appropriate. Record commit, PR, CI run and
    test evidence. Never equate a commit or a synthetic browser run with live-feed acceptance.
-7. BLOCKED requires a concrete external dependency, an unblock condition and the next independent
+8. BLOCKED requires a concrete external dependency, an unblock condition and the next independent
    ready item. WAITING_CI is not DONE. DEFERRED preserves work outside the current delivery scope.
    Recheck blockers at each execution cycle. Do not ask the owner to select the next normal item.
 9. Keep a dated append-only progress log below. Write one concise report per meaningful cycle:
@@ -52,7 +52,7 @@ CI run 48196538653 and browser run 48196538610 passed on aeebedd. Calendar remai
 | ID | Priority | State | Work / source | Prerequisite or blocker | Acceptance gate |
 | --- | --- | --- | --- | --- | --- |
 | Q-001 | P0 | DONE | Restore PR #196 green CI | aeebedd; CI 48196538653 and browser 48196538610 passed | CI restoration only; PR merge and feature acceptance tracked separately |
-| Q-002 | P0 | VERIFYING | Regime historical lookback (f1e9842; V64 persistence fix) | New integration regression; CI pending | Boundary and missing candle/calendar integration tests; no guessed days; explicit UNKNOWN |
+| Q-002 | P0 | VERIFYING | Regime historical lookback (f1e9842; V64 persistence fix) | CI 48197442852 failed test formatting; formatter repair committed; new CI required | Boundary and missing candle/calendar integration tests; no guessed days; explicit UNKNOWN |
 | Q-003 | P0 | READY | Extend verified NSE calendar through 2014 (B-026, 9293adb) | Official session evidence; candidate file is not runtime data | Reconcile 2014–17 circulars/amendments/special sessions and actual sessions; verify counts and activate only confirmed years |
 | Q-004 | P0 | VERIFYING | Account style and recommendation preview (c5cfbbc; AT-13) | Q-001 | Policy migration, authorization, legacy compatibility, immutable candidate lineage, no preview orders; integration tests |
 | Q-005 | P0 | READY | Verify automatic 1-minute candle recovery (AT-29) | Q-001; inspect existing implementation first | Detect gaps, bounded recovery, deduplication, restart and outage tests |
@@ -104,3 +104,5 @@ items. Preserve the owner's separate simulation scope and V2-only development ru
 - 2026-12-09 05:59 IST: Q-001 engineering cycle. [CI 48195989737](https://github.com/parameswaravangala/auratrade/actions/runs/48195989737) passed formatting, 661 unit tests, frontend, Docker, security and dependency review. Integration suite: 222 tests, 29 setup errors, 1 skipped; all errors came from PaperTradingServiceIT truncating paper_account without its new V63 dependent table. Corrected the explicit disposable test fixture cleanup list; production constraints and data unchanged. RegimeLookbackTest (5), RegimeJobPlanningTest (5), RecommendationDecisionPreviewTest (3), OperationsServiceIT (1) and CandleIngestionServiceIT (6) passed on that head. [Browser 48195989739](https://github.com/parameswaravangala/auratrade/actions/runs/48195989739) passed. Q-001 remains VERIFYING until full CI passes on the repair. Next eligible verification after Q-001: Q-002; Q-003 remains next historical-calendar implementation. No task removed or marked DONE prematurely.
 
 - 2026-12-09: Q-001 completed: [CI 48196538653](https://github.com/parameswaravangala/auratrade/actions/runs/48196538653) and [browser 48196538610](https://github.com/parameswaravangala/auratrade/actions/runs/48196538610) passed on aeebedd. Immediately selected Q-002. Review found V35's completeness constraint rejects a calendar-blocked UNKNOWN when all known-session candles are present. V64 permits explicitly marked calendar-blocked UNKNOWN snapshots with complete=false while preserving normal checks. Added PostgreSQL service integration coverage using synthetic candles. Q-002 remains VERIFYING; do not mark it complete before new CI and acceptance evidence. Continue independent Q-003 source reconciliation if CI is pending. Worker policy now drains eligible items within each run; hourly schedule is fallback only.
+
+- 2026-12-09: Q-002 verification cycle: CI 48197442852 failed only Spotless on RegimeCalendarBoundaryIT; browser 48197442825, frontend, Docker and security passed. Applied the exact formatter diff without modifying assertions or production migration. Q-002 stays VERIFYING. Continue Q-003 source reconciliation independently; do not cancel active CI.

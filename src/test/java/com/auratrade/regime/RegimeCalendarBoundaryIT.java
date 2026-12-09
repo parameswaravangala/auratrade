@@ -104,7 +104,8 @@ class RegimeCalendarBoundaryIT extends PostgresIntegrationTest {
           .update();
       assertThat(service.executeCurrentSession(SESSION)).isEqualTo(1);
       var blocked =
-          service.current(NiftyTrendMethodology.ID, NiftyTrendMethodology.VERSION, SESSION, SOURCE)
+          service
+              .current(NiftyTrendMethodology.ID, NiftyTrendMethodology.VERSION, SESSION, SOURCE)
               .snapshot();
       assertThat(blocked.state()).isEqualTo("UNKNOWN");
       assertThat(blocked.complete()).isFalse();
@@ -113,7 +114,8 @@ class RegimeCalendarBoundaryIT extends PostgresIntegrationTest {
       assertThat(blocked.inputHash()).isNotEqualTo(complete.inputHash());
       assertThat(blocked.supersedesId()).isEqualTo(complete.id());
       assertThat(
-              service.current(
+              service
+                  .current(
                       NiftyAboveSma200Methodology.ID,
                       NiftyAboveSma200Methodology.VERSION,
                       SESSION,
@@ -122,8 +124,8 @@ class RegimeCalendarBoundaryIT extends PostgresIntegrationTest {
           .isEqualTo("EVALUATED");
       assertThat(service.executeCurrentSession(SESSION)).isEqualTo(1);
       assertThat(
-              service.current(
-                      NiftyTrendMethodology.ID, NiftyTrendMethodology.VERSION, SESSION, SOURCE)
+              service
+                  .current(NiftyTrendMethodology.ID, NiftyTrendMethodology.VERSION, SESSION, SOURCE)
                   .snapshot()
                   .id())
           .isEqualTo(blocked.id());
