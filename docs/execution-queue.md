@@ -22,33 +22,37 @@ second independent priority list. Existing Jira references are reused, not dupli
    changes; use the same commit for code, tests and queue progress where practicable. Once code is
    committed mark VERIFYING, not DONE. If CI is running, inspect other independent READY work
    without pushing changes that repeatedly cancel active CI. If CI fails, fix the actual failure.
-6. DONE requires acceptance criteria, passing required CI on the exact relevant head, runtime
+6. After each checkpoint, immediately reread and pick the next safe eligible task in the same
+   execution run; do not stop merely because one item was committed. While CI runs, perform
+   independent verification or nonconflicting work without cancelling active CI. Stop only when
+   no actionable work remains, external blockers prevent safe progress, or actual execution/tool
+   limits require a checkpoint. The hourly worker is a recovery mechanism, not a per-item limit.
+7. DONE requires acceptance criteria, passing required CI on the exact relevant head, runtime
    evidence where needed, and merge/acceptance as appropriate. Record commit, PR, CI run and
    test evidence. Never equate a commit or a synthetic browser run with live-feed acceptance.
 7. BLOCKED requires a concrete external dependency, an unblock condition and the next independent
    ready item. WAITING_CI is not DONE. DEFERRED preserves work outside the current delivery scope.
    Recheck blockers at each execution cycle. Do not ask the owner to select the next normal item.
-8. Keep a dated append-only progress log below. Write one concise report per meaningful cycle:
+9. Keep a dated append-only progress log below. Write one concise report per meaningful cycle:
    completed evidence, active item, blocker, next ID. Keep existing tasks even if they are obsolete;
    supersede only with an explicit replacement reference.
-9. Keep recommendation publication research-only, use existing paper broker and explicit controls;
+10. Keep recommendation publication research-only, use existing paper broker and explicit controls;
    never enable real-money trading, spend money, bypass branch protection, delete market data,
    force-push, or mark incomplete exchange-calendar coverage as verified.
-10. Automated workers may inspect, implement, test, update the queue and commit to a review branch
+11. Automated workers may inspect, implement, test, update the queue and commit to a review branch
     using normal repository governance. Do not merge or activate trading without required approvals.
     If another agent is working, do not take over its item without a verified handoff.
 
 ## Active execution order
 
 Baseline: PR #196 (AT-18-recommendation-policy); separate redesign PR #197. Latest inspected
-CI run 48195989737 passed formatting and all unit tests but failed paper integration setup;
-browser run 48195989739 passed. Calendar remains
+CI run 48196538653 and browser run 48196538610 passed on aeebedd. Calendar remains
 2018–2026. All below remain open unless independently verified. Q IDs are stable.
 
 | ID | Priority | State | Work / source | Prerequisite or blocker | Acceptance gate |
 | --- | --- | --- | --- | --- | --- |
-| Q-001 | P0 | VERIFYING | Restore PR #196 green CI; integration fixture repair | V63 FK-aware fixture cleanup committed; rerun required | All required CI green; review any new failures |
-| Q-002 | P0 | VERIFYING | Regime historical lookback (f1e9842) | Q-001 | Boundary and missing candle/calendar integration tests; no guessed days; explicit UNKNOWN |
+| Q-001 | P0 | DONE | Restore PR #196 green CI | aeebedd; CI 48196538653 and browser 48196538610 passed | CI restoration only; PR merge and feature acceptance tracked separately |
+| Q-002 | P0 | VERIFYING | Regime historical lookback (f1e9842; V64 persistence fix) | New integration regression; CI pending | Boundary and missing candle/calendar integration tests; no guessed days; explicit UNKNOWN |
 | Q-003 | P0 | READY | Extend verified NSE calendar through 2014 (B-026, 9293adb) | Official session evidence; candidate file is not runtime data | Reconcile 2014–17 circulars/amendments/special sessions and actual sessions; verify counts and activate only confirmed years |
 | Q-004 | P0 | VERIFYING | Account style and recommendation preview (c5cfbbc; AT-13) | Q-001 | Policy migration, authorization, legacy compatibility, immutable candidate lineage, no preview orders; integration tests |
 | Q-005 | P0 | READY | Verify automatic 1-minute candle recovery (AT-29) | Q-001; inspect existing implementation first | Detect gaps, bounded recovery, deduplication, restart and outage tests |
@@ -98,3 +102,5 @@ items. Preserve the owner's separate simulation scope and V2-only development ru
   Q-002, Q-004, Q-015 and Q-018 retain committed-but-unverified status.
 
 - 2026-12-09 05:59 IST: Q-001 engineering cycle. [CI 48195989737](https://github.com/parameswaravangala/auratrade/actions/runs/48195989737) passed formatting, 661 unit tests, frontend, Docker, security and dependency review. Integration suite: 222 tests, 29 setup errors, 1 skipped; all errors came from PaperTradingServiceIT truncating paper_account without its new V63 dependent table. Corrected the explicit disposable test fixture cleanup list; production constraints and data unchanged. RegimeLookbackTest (5), RegimeJobPlanningTest (5), RecommendationDecisionPreviewTest (3), OperationsServiceIT (1) and CandleIngestionServiceIT (6) passed on that head. [Browser 48195989739](https://github.com/parameswaravangala/auratrade/actions/runs/48195989739) passed. Q-001 remains VERIFYING until full CI passes on the repair. Next eligible verification after Q-001: Q-002; Q-003 remains next historical-calendar implementation. No task removed or marked DONE prematurely.
+
+- 2026-12-09: Q-001 completed: [CI 48196538653](https://github.com/parameswaravangala/auratrade/actions/runs/48196538653) and [browser 48196538610](https://github.com/parameswaravangala/auratrade/actions/runs/48196538610) passed on aeebedd. Immediately selected Q-002. Review found V35's completeness constraint rejects a calendar-blocked UNKNOWN when all known-session candles are present. V64 permits explicitly marked calendar-blocked UNKNOWN snapshots with complete=false while preserving normal checks. Added PostgreSQL service integration coverage using synthetic candles. Q-002 remains VERIFYING; do not mark it complete before new CI and acceptance evidence. Continue independent Q-003 source reconciliation if CI is pending. Worker policy now drains eligible items within each run; hourly schedule is fallback only.
