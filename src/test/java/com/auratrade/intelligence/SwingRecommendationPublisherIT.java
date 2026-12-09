@@ -295,7 +295,8 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
     var first = preview.evaluate(account, "preview-fixture");
     assertThat(first.policyRevision()).isEqualTo(policy.revision());
     assertThat(first.decisions()).hasSize(1);
-    assertThat(first.decisions().getFirst().candidate().recommendationId()).isEqualTo(recommendation);
+    assertThat(first.decisions().getFirst().candidate().recommendationId())
+        .isEqualTo(recommendation);
     assertThat(first.decisions().getFirst().candidate().revision()).isEqualTo(1);
     assertThat(first.decisions().getFirst().outcome()).isEqualTo("ELIGIBLE_FOR_FURTHER_REVIEW");
     assertThat(count("paper_order")).isZero();
