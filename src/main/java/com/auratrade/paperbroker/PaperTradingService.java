@@ -227,8 +227,10 @@ public class PaperTradingService {
       }
       if (automatic
           && (!automaticAllowed(o.accountId(), accountStatus, masterEnabled)
-              || ("BUY".equals(o.side()) && !AccountExecutionPolicy.legacyEntries(jdbc, o.accountId())))) {
-        throw new IllegalStateException("automatic approval is disabled by account policy or switches");
+              || ("BUY".equals(o.side())
+                  && !AccountExecutionPolicy.legacyEntries(jdbc, o.accountId())))) {
+        throw new IllegalStateException(
+            "automatic approval is disabled by account policy or switches");
       }
       if (!repo.decide(
           orderId,
@@ -526,8 +528,8 @@ public class PaperTradingService {
 
   /**
    * Approves every PROPOSED order of an account that is autonomous (ADR 0076), within the same
-   * decision window as a person: an order whose window has closed is left to expire. The caller
-   * may check the switches early; each decision also rechecks them transactionally.
+   * decision window as a person: an order whose window has closed is left to expire. The caller may
+   * check the switches early; each decision also rechecks them transactionally.
    *
    * @return how many orders were approved
    */
