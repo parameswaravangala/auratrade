@@ -141,24 +141,26 @@ public class AutonomySwitches {
   public Switch setAccount(long accountId, boolean enabled, String by, String note) {
     String who = who(by);
     Instant now = clock.instant();
-    String status =
-        jdbc.sql("select status from paper_account where id = :id")
-            .param("id", accountId)
-            .query(String.class)
-            .optional()
-            .orElseThrow(
-                () -> new IllegalArgumentException("no paper account has the id " + accountId));
-    // ADR 0079: only an ACTIVE account may trade on its own.
-    if (enabled && !status.equals("ACTIVE")) {
-      throw new IllegalStateException(
-          "The account is " + status + "; only an ACTIVE account can be autonomous.");
-    }
-    if (enabled && !master().enabled()) {
-      throw new IllegalStateException(
-          "The platform autonomy switch is off, so account switches are locked off. Ask the owner"
-              + " to turn it on first.");
-    }
     tx.executeWithoutResult(s -> {
+      // Enable takes the master lock first, then the account lock. Disable takes only the
+      // account lock so lifecycle transitions already holding that lock never invert the order.
+      boolean masterEnabled = !enabled || lockMasterForDecision(jdbc);
+      String status =
+          jdbc.sql("select status from paper_account where id = :id for update")
+              .param("id", accountId)
+              .query(String.class)
+              .optional()
+              .orElseThrow(
+                  () -> new IllegalArgumentException("no paper account has the id " + accountId));
+      if (enabled && !status.equals("ACTIVE")) {
+        throw new IllegalStateException(
+            "The account is " + status + "; only an ACTIVE account can be autonomous.");
+      }
+      if (!masterEnabled) {
+        throw new IllegalStateException(
+            "The platform autonomy switch is off, so account switches are locked off. Ask the owner"
+                + " to turn it on first.");
+      }
       jdbc.sql(
               """
               insert into paper_account_autonomy (account_id, enabled, changed_at,
@@ -182,8 +184,54 @@ public class AutonomySwitches {
           accountId,
           accountId,
           AuditLog.details("note", clean(note)));
+      if (!enabled) {
+        withdrawAutomaticApprovals(accountId, who);
+      }
     });
     return accounts().get(accountId);
+  }
+
+  /** Shared master fence; caller must hold a database transaction through the decision. */
+  public static boolean lockMasterForDecision(JdbcClient jdbc) {
+    return jdbc.sql("select enabled from autonomy_master for share").query(Boolean.class).single();
+  }
+
+  /** Account state and switch must be read while the caller holds the account row lock. */
+  public static boolean accountEnabledForDecision(JdbcClient jdbc, long accountId) {
+    return jdbc.sql(
+            """
+            select coalesce((select enabled from paper_account_autonomy where account_id=:id),
+                            false)
+            """)
+        .param("id", accountId)
+        .query(Boolean.class)
+        .single();
+  }
+
+  private void withdrawAutomaticApprovals(long accountId, String actor) {
+    String reason = "automatic approval withdrawn: account autonomy switched off";
+    List<Long> orders =
+        jdbc.sql(
+                """
+                update paper_order
+                set status='PROPOSED', decided_at=null, decided_by=null,
+                    approved_quantity=null, limit_price=null, status_note=:reason
+                where account_id=:id and status='APPROVED' and decided_by='autonomous'
+                returning id
+                """)
+            .param("id", accountId)
+            .param("reason", reason)
+            .query(Long.class)
+            .list();
+    for (long orderId : orders) {
+      audit.record(
+          actor,
+          "ORDER_RETURNED_TO_PROPOSED",
+          "PAPER_ORDER",
+          orderId,
+          accountId,
+          AuditLog.details("reason", reason));
+    }
   }
 
   /** Newest first. */
