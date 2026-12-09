@@ -186,8 +186,13 @@ public class EodCandleJob implements ScheduledJob {
           if (result.hasErrors()) {
             failed.add(share.tradingSymbol() + " (validation)");
             failedShares.add(share);
-          } else if (!snapshots && last.equals(result.newestDate())) {
-            withLastDay++;
+          } else if (!snapshots) {
+            if (last.equals(result.newestDate()) && result.stored() > 0) {
+              withLastDay++;
+            } else {
+              failed.add(share.tradingSymbol() + " (missing last-session history)");
+              failedShares.add(share);
+            }
           }
         } catch (ProviderException.Auth | ProviderException.RateLimited e) {
           throw e;
@@ -204,8 +209,10 @@ public class EodCandleJob implements ScheduledJob {
             failed.add(e.getKey().tradingSymbol() + " (validation)");
             failedShares.add(e.getKey());
           }
-        } else if (last.equals(e.getValue().newestDate())) {
+        } else if (last.equals(e.getValue().newestDate()) && e.getValue().stored() > 0) {
           withLastDay++;
+        } else if (failedShares.add(e.getKey())) {
+          failed.add(e.getKey().tradingSymbol() + " (missing last-session snapshot)");
         }
       }
     }

@@ -190,6 +190,32 @@ class CandleIngestionServiceIT extends PostgresIntegrationTest {
   }
 
   @Test
+  void confirmedHistoryCannotBeDowngradedByProvisionalSnapshot() {
+    var alpha = new FakeProvider("ALPHA");
+    LocalDate session = LocalDate.parse("2026-01-23");
+    alpha.next = List.of(day("2026-01-23", "100"));
+    service(alpha).ingest("ACMECOOK", Interval.DAY, session, session);
+    var target = candles.shareTarget("NSE", "ACMECOOK", "ALPHA").orElseThrow();
+    candles.upsert(
+        target.instrumentId(),
+        Interval.DAY,
+        "ALPHA",
+        List.of(day("2026-01-23", "90")),
+        clock.instant().plusSeconds(60));
+    assertThat(service(alpha).stored("ACMECOOK", Interval.DAY, session, session).getFirst().close())
+        .isEqualByComparingTo("100");
+    assertThat(
+            jdbc.sql("select history_confirmed_at is not null from candle")
+                .query(Boolean.class)
+                .single())
+        .isTrue();
+    alpha.next = List.of(day("2026-01-23", "101"));
+    service(alpha).ingest("ACMECOOK", Interval.DAY, session, session);
+    assertThat(service(alpha).stored("ACMECOOK", Interval.DAY, session, session).getFirst().close())
+        .isEqualByComparingTo("101");
+  }
+
+  @Test
   void twoProvidersKeepSeparateHistoriesForTheSameDays() {
     var alpha = new FakeProvider("ALPHA");
     var beta = new FakeProvider("BETA");

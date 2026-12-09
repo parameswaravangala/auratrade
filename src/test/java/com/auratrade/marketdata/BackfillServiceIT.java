@@ -41,6 +41,7 @@ class BackfillServiceIT extends PostgresIntegrationTest {
   final class ScriptedProvider implements MarketDataProvider {
     final Map<String, RuntimeException> fail = new HashMap<>();
     final Set<String> bad = new java.util.HashSet<>();
+    final Set<String> missing = new java.util.HashSet<>();
     int calls;
 
     @Override
@@ -59,6 +60,7 @@ class BackfillServiceIT extends PostgresIntegrationTest {
       if (fail.containsKey(key)) {
         throw fail.get(key);
       }
+      if (missing.contains(key)) return List.of();
       BigDecimal p = new BigDecimal("100");
       BigDecimal high = bad.contains(key) ? new BigDecimal("90") : new BigDecimal("101");
       if (interval == Interval.MINUTE_1) {
@@ -158,6 +160,27 @@ class BackfillServiceIT extends PostgresIntegrationTest {
     assertThat(status.firstFailures())
         .anyMatch(s -> s.startsWith("SHARE2: validation: OHLC_INCONSISTENT"))
         .anyMatch(s -> s.startsWith("SHARE1:"));
+  }
+
+  @Test
+  void singleSessionCorrectionRetriesEmptyHistoryAndNeverClaimsFalseSuccess() {
+    provider.missing.add("K1");
+    var created = service.create(TO, TO, List.of("EQ"));
+    var first = service.runBatch(10).orElseThrow();
+    assertThat(first.done()).isEqualTo(2);
+    assertThat(first.retrying()).isEqualTo(1);
+    assertThat(first.pending()).isEqualTo(1);
+    var second = service.runBatch(10).orElseThrow();
+    assertThat(second.failed()).isEqualTo(1);
+    var finished = service.status(created.id()).orElseThrow();
+    assertThat(finished.status()).isEqualTo("DONE_WITH_FAILURES");
+    assertThat(finished.firstFailures()).contains("SHARE1: missing requested daily history");
+    assertThat(storedCandles()).isEqualTo(2);
+    provider.missing.clear();
+    var repair = service.create(TO, TO, List.of("EQ"));
+    service.runBatch(10);
+    assertThat(service.status(repair.id()).orElseThrow().status()).isEqualTo("DONE");
+    assertThat(storedCandles()).isEqualTo(3);
   }
 
   @Test
