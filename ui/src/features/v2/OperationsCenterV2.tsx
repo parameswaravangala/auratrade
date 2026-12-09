@@ -132,7 +132,9 @@ function Pipeline({
           >
             <span className="oc-step-head">
               <Dot level={s.level} />
-              <span className="oc-job-name" title={s.job}>{s.job.replaceAll("-", " ")}</span>
+              <span className="oc-job-name" title={s.job}>
+                {s.job.replaceAll("-", " ")}
+              </span>
             </span>
             <span className="oc-step-state">{s.status.replaceAll("_", " ").toLowerCase()}</span>
             <span className="oc-muted">{s.schedule ?? "No schedule"}</span>
@@ -783,7 +785,10 @@ export function OperationsCenterV2() {
     pipelineRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   const o = q.data;
-  const autoPick = o?.pipeline.find((s) => s.level === "FAIL") ?? o?.pipeline.find((s) => s.level === "WARN") ?? o?.pipeline[0];
+  const autoPick =
+    o?.pipeline.find((s) => s.level === "FAIL") ??
+    o?.pipeline.find((s) => s.level === "WARN") ??
+    o?.pipeline[0];
   const step = o?.pipeline.find((s) => s.job === selected) ?? autoPick;
   const alerts = (o?.alerts ?? [])
     .filter((a) => alertFilter === "ALL" || a.level === alertFilter)
@@ -798,24 +803,41 @@ export function OperationsCenterV2() {
         <div>
           <div className="oc-crumb">PLATFORM MANAGEMENT</div>
           <h1>Operations Center</h1>
-          <p className="oc-intro">Monitor platform readiness, investigate failures and manage data collection.</p>
+          <p className="oc-intro">
+            Monitor platform readiness, investigate failures and manage data collection.
+          </p>
         </div>
         {o && (
           <div className="oc-top-meta">
             <span className={`oc-pill oc-pill-${o.status.toLowerCase()}`}>{o.status}</span>
-            <span className="oc-muted">Updated {istWhen(o.generatedAt)} · refresh every {o.counts.runningNow > 0 ? "10" : "30"} s</span>
+            <span className="oc-muted">
+              Updated {istWhen(o.generatedAt)} · refresh every {o.counts.runningNow > 0 ? "10" : "30"} s
+            </span>
           </div>
         )}
-        <button type="button" className="oc-btn oc-btn-quiet" disabled={q.isFetching} onClick={() => { void q.refetch(); }}>
+        <button
+          type="button"
+          className="oc-btn oc-btn-quiet"
+          disabled={q.isFetching}
+          onClick={() => {
+            void q.refetch();
+          }}
+        >
           {q.isFetching ? "Refreshing…" : "Refresh"}
         </button>
       </header>
 
       <nav className="oc-workspaces" aria-label="Operations workspaces">
         {WORKSPACES.map((w) => (
-          <button key={w.id} type="button" aria-pressed={workspace === w.id}
+          <button
+            key={w.id}
+            type="button"
+            aria-pressed={workspace === w.id}
             className={workspace === w.id ? "oc-workspace oc-workspace-on" : "oc-workspace"}
-            onClick={() => { setWorkspace(w.id); }}>
+            onClick={() => {
+              setWorkspace(w.id);
+            }}
+          >
             <strong>{w.label}</strong>
             <span>{w.detail}</span>
           </button>
@@ -823,7 +845,12 @@ export function OperationsCenterV2() {
       </nav>
 
       {q.isPending && <p className="oc-muted">Loading operations…</p>}
-      {q.isError && <p role="alert" className="oc-fetch-error">Operations overview unavailable: {q.error.message}{o && " · Showing the last available snapshot."}</p>}
+      {q.isError && (
+        <p role="alert" className="oc-fetch-error">
+          Operations overview unavailable: {q.error.message}
+          {o && " · Showing the last available snapshot."}
+        </p>
+      )}
 
       {o && (
         <div className="oc-grid">
@@ -831,153 +858,167 @@ export function OperationsCenterV2() {
             <>
               <StatusBlock o={o} />
               <Kpis o={o} />
-          <Panel title="Alerts" meta={`${failures} failures · ${warnings} warnings`} className="oc-span-7">
-            <div className="oc-filters" role="group" aria-label="Filter alerts">
-              {ALERT_FILTERS.map((f) => (
-                <button
-                  key={f}
-                  type="button"
-                  className={alertFilter === f ? "oc-chip oc-chip-on" : "oc-chip"}
-                  aria-pressed={alertFilter === f}
-                  onClick={() => {
-                    setAlertFilter(f);
-                  }}
-                >
-                  {f} {f === "ALL" ? o.alerts.length : o.alerts.filter((a) => a.level === f).length}
-                </button>
-              ))}
-            </div>
-            {alerts.length === 0 ? (
-              <p className="oc-muted">No alerts match this filter.</p>
-            ) : (
-              <ul className="oc-list" aria-label="Alerts list">
-                {alerts.map((a, i) => (
-                  <li key={`${a.title}-${i}`} className={`oc-alert oc-border-${a.level.toLowerCase()}`}>
-                    <div className="oc-alert-head">
-                      <span className={`oc-lvl oc-text-${a.level.toLowerCase()}`}>{LEVEL_WORD[a.level]}</span>
-                      <strong>{a.title}</strong>
-                    </div>
-                    {a.detail && <div className="oc-alert-detail oc-wrap">{a.detail}</div>}
-                    {a.at && <div className="oc-muted">{istWhen(a.at)}</div>}
-                    {o.pipeline.some((p) => p.job === a.source) && (
-                      <button
-                        type="button"
-                        className="oc-link"
-                        disabled={explain.isPending}
-                        onClick={() => {
-                          explainJob(a.source);
-                        }}
-                      >
-                        Explain {a.source}
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Panel>
-
-          <Panel title="Checks" meta={`${o.checksOk} of ${o.checksTotal} fine`} className="oc-span-5">
-            <ul className="oc-list oc-checks" aria-label="Checks list">
-              {checks.map((c) => (
-                <li key={c.name} title={c.detail ?? undefined}>
-                  <Dot level={c.level} />
-                  <div className="oc-check-info"><strong>{c.name}</strong>{c.detail && <span className="oc-muted">{c.detail}</span>}</div>
-                  <span className={`oc-check-lvl oc-text-${c.level.toLowerCase()}`}>
-                    {LEVEL_WORD[c.level]}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </Panel>
-
-          <Panel
-            title="Nightly pipeline"
-            meta={`Each step waits for the one before · session ${o.day} · times IST`}
-            className="oc-span-12"
-          >
-            <div ref={pipelineRef}>
-              <Pipeline steps={o.pipeline} selected={step?.job ?? null} onSelect={setSelected} />
-              {step && <Inspector step={step} explain={explain} />}
-            </div>
-          </Panel>
-
-          <Panel title="Active jobs" meta={`${o.counts.runningNow} running`} className="oc-span-7">
-            {o.active.length === 0 && <p className="oc-empty">No active or recently completed jobs reported.</p>}
-            {o.active.length > 0 && <table className="oc-table oc-jobs-table" aria-label="Active jobs">
-              <thead>
-                <tr>
-                  <th>Job</th>
-                  <th>State</th>
-                  <th>Progress</th>
-                  <th>Started</th>
-                </tr>
-              </thead>
-              <tbody>
-                {o.active.map((a) => (
-                  <tr key={`${a.kind}-${a.name}`}>
-                    <td>
-                      <span className="oc-mono">{a.name}</span>
-                      <div className="oc-muted oc-clip" title={a.detail ?? undefined}>
-                        {a.detail}
-                      </div>
-                    </td>
-                    <td>
-                      <Dot level={a.status === "RUNNING" || a.status === "QUEUED" ? "INFO" : a.level} />{" "}
-                      {a.status}
-                    </td>
-                    <td>
-                      {a.progress?.measurable && a.progress.percent !== null ? (
-                        <div className="oc-progress">
-                          <div
-                            className="oc-bar"
-                            role="progressbar"
-                            aria-label={`Progress of ${a.name}`}
-                            aria-valuemin={0}
-                            aria-valuemax={100}
-                            aria-valuenow={Math.round(a.progress.percent)}
-                          >
-                            <div style={{ width: `${Math.min(100, a.progress.percent)}%` }} />
-                          </div>
-                          <span className="oc-muted">
-                            {a.progress.percent.toFixed(1)}%
-                            {a.progress.estimatedFinish && (
-                              <> · done {relative(a.progress.estimatedFinish)}</>
-                            )}
+              <Panel
+                title="Alerts"
+                meta={`${failures} failures · ${warnings} warnings`}
+                className="oc-span-7"
+              >
+                <div className="oc-filters" role="group" aria-label="Filter alerts">
+                  {ALERT_FILTERS.map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      className={alertFilter === f ? "oc-chip oc-chip-on" : "oc-chip"}
+                      aria-pressed={alertFilter === f}
+                      onClick={() => {
+                        setAlertFilter(f);
+                      }}
+                    >
+                      {f} {f === "ALL" ? o.alerts.length : o.alerts.filter((a) => a.level === f).length}
+                    </button>
+                  ))}
+                </div>
+                {alerts.length === 0 ? (
+                  <p className="oc-muted">No alerts match this filter.</p>
+                ) : (
+                  <ul className="oc-list" aria-label="Alerts list">
+                    {alerts.map((a, i) => (
+                      <li key={`${a.title}-${i}`} className={`oc-alert oc-border-${a.level.toLowerCase()}`}>
+                        <div className="oc-alert-head">
+                          <span className={`oc-lvl oc-text-${a.level.toLowerCase()}`}>
+                            {LEVEL_WORD[a.level]}
                           </span>
+                          <strong>{a.title}</strong>
                         </div>
-                      ) : (
-                        <span className="oc-muted">{a.status === "RUNNING" ? "not measured" : "—"}</span>
-                      )}
-                    </td>
-                    <td className="oc-nowrap">
-                      {istWhen(a.startedAt)}
-                      <div className="oc-muted">{duration(a.seconds)}</div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>}
-          </Panel>
+                        {a.detail && <div className="oc-alert-detail oc-wrap">{a.detail}</div>}
+                        {a.at && <div className="oc-muted">{istWhen(a.at)}</div>}
+                        {o.pipeline.some((p) => p.job === a.source) && (
+                          <button
+                            type="button"
+                            className="oc-link"
+                            disabled={explain.isPending}
+                            onClick={() => {
+                              explainJob(a.source);
+                            }}
+                          >
+                            Explain {a.source}
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Panel>
 
-          <Panel title="Timeline" meta={`Today, ${o.day}`} className="oc-span-5">
-            {o.timeline.length === 0 ? (
-              <p className="oc-muted">No run yet today.</p>
-            ) : (
-              <ol className="oc-timeline" aria-label="Today's events">
-                {o.timeline.map((e, i) => (
-                  <li key={`${e.at ?? ""}-${i}`}>
-                    <span className="oc-mono oc-muted oc-time">
-                      {e.at ? istWhen(e.at).replace(" IST", "") : "—"}
-                    </span>
-                    <Dot level={e.level} />
-                    <span className="oc-wrap">{e.text}</span>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </Panel>
+              <Panel title="Checks" meta={`${o.checksOk} of ${o.checksTotal} fine`} className="oc-span-5">
+                <ul className="oc-list oc-checks" aria-label="Checks list">
+                  {checks.map((c) => (
+                    <li key={c.name} title={c.detail ?? undefined}>
+                      <Dot level={c.level} />
+                      <div className="oc-check-info">
+                        <strong>{c.name}</strong>
+                        {c.detail && <span className="oc-muted">{c.detail}</span>}
+                      </div>
+                      <span className={`oc-check-lvl oc-text-${c.level.toLowerCase()}`}>
+                        {LEVEL_WORD[c.level]}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </Panel>
 
+              <Panel
+                title="Nightly pipeline"
+                meta={`Each step waits for the one before · session ${o.day} · times IST`}
+                className="oc-span-12"
+              >
+                <div ref={pipelineRef}>
+                  <Pipeline steps={o.pipeline} selected={step?.job ?? null} onSelect={setSelected} />
+                  {step && <Inspector step={step} explain={explain} />}
+                </div>
+              </Panel>
+
+              <Panel title="Active jobs" meta={`${o.counts.runningNow} running`} className="oc-span-7">
+                {o.active.length === 0 && (
+                  <p className="oc-empty">No active or recently completed jobs reported.</p>
+                )}
+                {o.active.length > 0 && (
+                  <table className="oc-table oc-jobs-table" aria-label="Active jobs">
+                    <thead>
+                      <tr>
+                        <th>Job</th>
+                        <th>State</th>
+                        <th>Progress</th>
+                        <th>Started</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {o.active.map((a) => (
+                        <tr key={`${a.kind}-${a.name}`}>
+                          <td>
+                            <span className="oc-mono">{a.name}</span>
+                            <div className="oc-muted oc-clip" title={a.detail ?? undefined}>
+                              {a.detail}
+                            </div>
+                          </td>
+                          <td>
+                            <Dot level={a.status === "RUNNING" || a.status === "QUEUED" ? "INFO" : a.level} />{" "}
+                            {a.status}
+                          </td>
+                          <td>
+                            {a.progress?.measurable && a.progress.percent !== null ? (
+                              <div className="oc-progress">
+                                <div
+                                  className="oc-bar"
+                                  role="progressbar"
+                                  aria-label={`Progress of ${a.name}`}
+                                  aria-valuemin={0}
+                                  aria-valuemax={100}
+                                  aria-valuenow={Math.round(a.progress.percent)}
+                                >
+                                  <div style={{ width: `${Math.min(100, a.progress.percent)}%` }} />
+                                </div>
+                                <span className="oc-muted">
+                                  {a.progress.percent.toFixed(1)}%
+                                  {a.progress.estimatedFinish && (
+                                    <> · done {relative(a.progress.estimatedFinish)}</>
+                                  )}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="oc-muted">
+                                {a.status === "RUNNING" ? "not measured" : "—"}
+                              </span>
+                            )}
+                          </td>
+                          <td className="oc-nowrap">
+                            {istWhen(a.startedAt)}
+                            <div className="oc-muted">{duration(a.seconds)}</div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </Panel>
+
+              <Panel title="Timeline" meta={`Today, ${o.day}`} className="oc-span-5">
+                {o.timeline.length === 0 ? (
+                  <p className="oc-muted">No run yet today.</p>
+                ) : (
+                  <ol className="oc-timeline" aria-label="Today's events">
+                    {o.timeline.map((e, i) => (
+                      <li key={`${e.at ?? ""}-${i}`}>
+                        <span className="oc-mono oc-muted oc-time">
+                          {e.at ? istWhen(e.at).replace(" IST", "") : "—"}
+                        </span>
+                        <Dot level={e.level} />
+                        <span className="oc-wrap">{e.text}</span>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </Panel>
             </>
           )}
           {workspace === "data" && (
@@ -997,53 +1038,51 @@ export function OperationsCenterV2() {
           )}
           {workspace === "system" && (
             <>
-          <Panel title="Services" meta={`${o.services.length} watched`} className="oc-span-5">
-            <ul className="oc-list oc-services" aria-label="Services list">
-              {o.services.map((s) => (
-                <li key={s.name}>
-                  <Dot level={s.level} />
-                  <div>
-                    <div>{s.name}</div>
-                    <div className="oc-muted">
-                      {s.state}
-                      {s.detail && <> · {s.detail}</>}
-                    </div>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </Panel>
+              <Panel title="Services" meta={`${o.services.length} watched`} className="oc-span-5">
+                <ul className="oc-list oc-services" aria-label="Services list">
+                  {o.services.map((s) => (
+                    <li key={s.name}>
+                      <Dot level={s.level} />
+                      <div>
+                        <div>{s.name}</div>
+                        <div className="oc-muted">
+                          {s.state}
+                          {s.detail && <> · {s.detail}</>}
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </Panel>
 
-          <Panel
-            title="Resources"
-            meta={`Last ${Math.round(((o.resources[0]?.series.length ?? 0) * (o.resources[0]?.sampleSeconds ?? 30)) / 60)} min · this process`}
-            className="oc-span-7"
-          >
-            <ul className="oc-list oc-resources" aria-label="Resources list">
-              {o.resources.map((r) => (
-                <li key={r.name}>
-                  <div>
-                    <span className="oc-label">{r.name}</span>
-                    <div className="oc-res-value">{resourceValue(r)}</div>
-                  </div>
-                  <Sparkline r={r} />
-                </li>
-              ))}
-            </ul>
-          </Panel>
-
+              <Panel
+                title="Resources"
+                meta={`Last ${Math.round(((o.resources[0]?.series.length ?? 0) * (o.resources[0]?.sampleSeconds ?? 30)) / 60)} min · this process`}
+                className="oc-span-7"
+              >
+                <ul className="oc-list oc-resources" aria-label="Resources list">
+                  {o.resources.map((r) => (
+                    <li key={r.name}>
+                      <div>
+                        <span className="oc-label">{r.name}</span>
+                        <div className="oc-res-value">{resourceValue(r)}</div>
+                      </div>
+                      <Sparkline r={r} />
+                    </li>
+                  ))}
+                </ul>
+              </Panel>
             </>
           )}
           {workspace === "assistant" && (
             <>
-          <Panel
-            title="Ops copilot"
-            meta="Local model · reads this page's facts · read-only"
-            className="oc-span-12"
-          >
-            <OpsCopilotPanel />
-          </Panel>
-
+              <Panel
+                title="Ops copilot"
+                meta="Local model · reads this page's facts · read-only"
+                className="oc-span-12"
+              >
+                <OpsCopilotPanel />
+              </Panel>
             </>
           )}
           <footer className="oc-span-12 oc-notes">
