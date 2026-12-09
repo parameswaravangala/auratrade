@@ -165,6 +165,7 @@ public class CandleRepository {
           open = excluded.open, high = excluded.high, low = excluded.low, close = excluded.close,
           volume = excluded.volume, ingested_at = excluded.ingested_at,
           history_confirmed_at = excluded.history_confirmed_at
+        where candle.history_confirmed_at is null or excluded.history_confirmed_at is not null
         """,
         params);
   }

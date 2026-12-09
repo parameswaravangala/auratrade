@@ -188,6 +188,24 @@ public class BackfillService {
           repository.markItem(
               req.id(), item.instrumentId(), "FAILED", attempts, 0, "validation: " + codes, now());
           failed++;
+        } else if (req.interval() == Interval.DAY
+            && req.from().equals(req.to())
+            && calendar.isTradingDay(req.from())
+            && (result.stored() == 0 || !req.to().equals(result.newestDate()))) {
+          String status = attempts >= maxAttempts ? "FAILED" : "PENDING";
+          repository.markItem(
+              req.id(),
+              item.instrumentId(),
+              status,
+              attempts,
+              result.stored(),
+              "missing requested daily history",
+              now());
+          if (status.equals("FAILED")) {
+            failed++;
+          } else {
+            retrying++;
+          }
         } else {
           repository.markItem(
               req.id(), item.instrumentId(), "DONE", attempts, result.stored(), null, now());
