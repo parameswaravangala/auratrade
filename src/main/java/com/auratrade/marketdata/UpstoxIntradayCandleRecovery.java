@@ -1,13 +1,13 @@
 package com.auratrade.marketdata;
 
-import com.auratrade.platform.time.MarketZones;
 import java.math.BigDecimal;
 import java.net.URI;
+import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -18,7 +18,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.SmartLifecycle;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriUtils;
 import tools.jackson.databind.JsonNode;
@@ -40,7 +43,10 @@ public final class UpstoxIntradayCandleRecovery implements SmartLifecycle {
   private final CandleQualityRepository quality;
   private final MarketDataGapRegistry gaps;
   private final UpstoxMarketDataFeedClient feed;
-  private final RestClient http = RestClient.create();
+  private final TradingCalendar calendar;
+  private final CandleValidator validator;
+  private final TransactionTemplate transactions;
+  private final RestClient http;
   private final ScheduledExecutorService scheduler =
       Executors.newSingleThreadScheduledExecutor(task -> {
         Thread thread = new Thread(task, "upstox-intraday-recovery");
@@ -55,7 +61,10 @@ public final class UpstoxIntradayCandleRecovery implements SmartLifecycle {
       CandleRepository candles,
       CandleQualityRepository quality,
       MarketDataGapRegistry gaps,
-      UpstoxMarketDataFeedClient feed) {
+      UpstoxMarketDataFeedClient feed,
+      TradingCalendar calendar,
+      CandleValidator validator,
+      PlatformTransactionManager transactions) {
     this.token = token == null ? "" : token.trim();
     this.enabled = enabled;
     this.clock = clock;
@@ -63,6 +72,14 @@ public final class UpstoxIntradayCandleRecovery implements SmartLifecycle {
     this.quality = quality;
     this.gaps = gaps;
     this.feed = feed;
+    this.calendar = calendar;
+    this.validator = validator;
+    this.transactions = new TransactionTemplate(transactions);
+    Duration timeout = Duration.ofSeconds(15);
+    var factory =
+        new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(timeout).build());
+    factory.setReadTimeout(timeout);
+    this.http = RestClient.builder().requestFactory(factory).build();
   }
 
   @Override
@@ -75,11 +92,22 @@ public final class UpstoxIntradayCandleRecovery implements SmartLifecycle {
   }
 
   private void recoverSafely() {
-    if (!feed.isRunning() || gaps.size() == 0) return;
-    gaps.snapshot().stream().limit(MAX_INSTRUMENTS_PER_CYCLE).forEach(this::recoverInstrument);
+    try {
+      if (!feed.isRunning() || gaps.size() == 0) return;
+      if (IntradayRecoveryWindow.at(calendar, clock.instant()).isEmpty()) return;
+      for (var claim : gaps.nextBatch(MAX_INSTRUMENTS_PER_CYCLE)) {
+        var window = IntradayRecoveryWindow.at(calendar, clock.instant());
+        if (window.isEmpty()) break;
+        recoverInstrument(claim, window.get());
+      }
+    } catch (RuntimeException failure) {
+      log.warn("Intraday recovery cycle failed: {}", failure.getClass().getSimpleName());
+    }
   }
 
-  private void recoverInstrument(long instrumentId) {
+  private void recoverInstrument(
+      MarketDataGapRegistry.Claim claim, IntradayRecoveryWindow window) {
+    long instrumentId = claim.instrumentId();
     String providerKey = feed.providerKey(instrumentId);
     if (providerKey == null) {
       log.warn("Cannot reconcile instrument {}: no active Upstox provider key", instrumentId);
@@ -101,14 +129,14 @@ public final class UpstoxIntradayCandleRecovery implements SmartLifecycle {
       JsonNode rows = response == null ? null : response.path("data").path("candles");
       if (rows == null || !rows.isArray() || rows.isEmpty()) return;
 
-      Instant currentMinute =
-          clock.instant().atZone(MarketZones.IST).truncatedTo(ChronoUnit.MINUTES).toInstant();
       List<Candle> recovered = new ArrayList<>();
       for (JsonNode row : rows) {
-        if (!row.isArray() || row.size() < 6) continue;
+        if (!row.isArray() || row.size() < 6) {
+          throw new IllegalArgumentException("malformed recovery candle");
+        }
         Instant timestamp = OffsetDateTime.parse(row.get(0).asText()).toInstant();
-        // Never persist the currently forming minute as a completed recovery candle.
-        if (!timestamp.isBefore(currentMinute)) continue;
+        // Only accept aligned completed minutes from the requested regular session.
+        if (!window.contains(timestamp)) continue;
         recovered.add(
             new Candle(
                 timestamp,
@@ -116,28 +144,34 @@ public final class UpstoxIntradayCandleRecovery implements SmartLifecycle {
                 decimal(row.get(2)),
                 decimal(row.get(3)),
                 decimal(row.get(4)),
-                row.get(5).asLong()));
+                Long.parseLong(row.get(5).asText())));
       }
       recovered.sort(Comparator.comparing(Candle::ts));
-      if (recovered.isEmpty()) return;
+      if (recovered.isEmpty() || validator.validate(Interval.MINUTE_1, recovered).hasErrors()) {
+        return;
+      }
       Instant recordedAt = clock.instant();
-      candles.upsert(instrumentId, Interval.MINUTE_1, SOURCE, recovered, recordedAt);
       List<LiveCandleUpdate> qualityUpdates =
           recovered.stream()
               .map(candle ->
                   new LiveCandleUpdate(instrumentId, Interval.MINUTE_1, candle, true, true))
               .toList();
-      quality.upsert(instrumentId, Interval.MINUTE_1, SOURCE, qualityUpdates, recordedAt);
-      gaps.clear(instrumentId);
+      // Candle and quality metadata must commit together before acknowledging a gap.
+      transactions.executeWithoutResult(status -> {
+        candles.upsert(instrumentId, Interval.MINUTE_1, SOURCE, recovered, recordedAt);
+        quality.upsert(instrumentId, Interval.MINUTE_1, SOURCE, qualityUpdates, recordedAt);
+      });
+      boolean cleared = window.complete(recovered) && gaps.clear(claim);
       log.info(
-          "Reconciled {} completed 1m candles for instrument {} from Upstox",
+          "Stored {} recovered 1m candles for instrument {}; gap acknowledged={}",
           recovered.size(),
-          instrumentId);
+          instrumentId,
+          cleared);
     } catch (RuntimeException failure) {
       log.warn(
-          "Intraday REST reconciliation failed for instrument {}; it remains queued",
+          "Intraday REST reconciliation failed for instrument {}; it remains queued ({})",
           instrumentId,
-          failure);
+          failure.getClass().getSimpleName());
     }
   }
 
