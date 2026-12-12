@@ -63,8 +63,18 @@ final class JobsDashboardCalculator {
         LastTrigger lastTrigger,
         Owed owed,
         boolean isBackfill) {
-      this(name, purpose, cron, otherTriggers, runs, coveredThrough, lock, lastTrigger, owed,
-          isBackfill, true);
+      this(
+          name,
+          purpose,
+          cron,
+          otherTriggers,
+          runs,
+          coveredThrough,
+          lock,
+          lastTrigger,
+          owed,
+          isBackfill,
+          true);
     }
   }
 
