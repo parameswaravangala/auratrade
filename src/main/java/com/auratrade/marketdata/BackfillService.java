@@ -176,6 +176,11 @@ public class BackfillService {
 
   /** Read-only, bounded discovery. Does not contact the provider or create requests. */
   public Coverage discoverDailyGaps(LocalDate from, LocalDate to, List<String> series, int limit) {
+    validateCoverageRange(from, to, limit);
+    return discoverDailyGaps(from, to, ingestion.universe(series, limit));
+  }
+
+  private void validateCoverageRange(LocalDate from, LocalDate to, int limit) {
     checkRange(from, to);
     if (limit < 1 || limit > 500) {
       throw new IllegalArgumentException("coverage limit must be between 1 and 500");
@@ -183,9 +188,13 @@ public class BackfillService {
     if (from.plusYears(1).isBefore(to)) {
       throw new IllegalArgumentException("scan at most one year per request");
     }
+  }
+
+  private Coverage discoverDailyGaps(
+      LocalDate from, LocalDate to, List<CandleRepository.Target> targets) {
     List<LocalDate> expected = calendar.tradingDaysBetween(from, to);
     List<InstrumentCoverage> results = new java.util.ArrayList<>();
-    for (var target : ingestion.universe(series, limit)) {
+    for (var target : targets) {
       var observed = new java.util.HashSet<>(ingestion.storedDailyDates(target, from, to));
       List<Gap> gaps = new java.util.ArrayList<>();
       LocalDate start = null;
@@ -228,20 +237,23 @@ public class BackfillService {
       LocalDate from, LocalDate to, List<String> series, int limit) {
     String source = ingestion.providerName();
     refuseOpen(source, Interval.DAY);
-    Coverage coverage = discoverDailyGaps(from, to, series, limit);
-    for (InstrumentCoverage instrument : coverage.instruments()) {
-      for (Gap gap : instrument.gaps()) {
-        if (repository.hasAttemptedDailyRange(
-            source, instrument.instrumentId(), gap.from(), gap.to())) {
-          continue;
+    validateCoverageRange(from, to, limit);
+    // The limit bounds each scan page, not the universe. A completed first page must not starve
+    // later instruments. Use one snapshot of current targets for discovery and request creation.
+    List<CandleRepository.Target> targets = universe(series);
+    for (int offset = 0; offset < targets.size(); offset += limit) {
+      var page = targets.subList(offset, Math.min(offset + limit, targets.size()));
+      Coverage coverage = discoverDailyGaps(from, to, page);
+      for (int i = 0; i < page.size(); i++) {
+        var target = page.get(i);
+        for (Gap gap : coverage.instruments().get(i).gaps()) {
+          if (repository.hasAttemptedDailyRange(
+              source, target.instrumentId(), gap.from(), gap.to())) {
+            continue;
+          }
+          long id = createOne(source, Interval.DAY, gap.from(), gap.to(), series, List.of(target));
+          return status(id);
         }
-        var target =
-            ingestion.universe(series, limit).stream()
-                .filter(t -> t.instrumentId() == instrument.instrumentId())
-                .findFirst()
-                .orElseThrow(() -> new IllegalStateException("instrument universe changed"));
-        long id = createOne(source, Interval.DAY, gap.from(), gap.to(), series, List.of(target));
-        return status(id);
       }
     }
     return Optional.empty();
