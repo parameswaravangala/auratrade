@@ -1,6 +1,7 @@
 package com.auratrade.news;
 
 import com.auratrade.platform.time.MarketZones;
+import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -126,6 +127,22 @@ public class MarketIntelligenceTraceService {
 
   public record ReportUse(long reportId, LocalDate session, Instant recordedAt) {}
 
+  public record RiskUse(
+      long auditId,
+      long recommendationId,
+      int revision,
+      Instant decidedAt,
+      String outcome,
+      String reason,
+      RiskMarketEvidence marketEvidence) {}
+
+  public record RiskMarketEvidence(
+      String expectedDailySession,
+      String dailySession,
+      BigDecimal averageTradedValue,
+      BigDecimal minimumTradedValue,
+      String latestCompleteMinute) {}
+
   public record Trace(
       UUID traceId,
       String subject,
@@ -138,7 +155,8 @@ public class MarketIntelligenceTraceService {
       ReleaseEvidence validatedRelease,
       List<Advisory> advisories,
       List<EvaluationUse> evaluationUses,
-      List<ReportUse> reports) {}
+      List<ReportUse> reports,
+      List<RiskUse> riskDecisions) {}
 
   private static final String OBSERVATIONS =
       """
@@ -306,7 +324,8 @@ public class MarketIntelligenceTraceService {
                 trace.validatedRelease(),
                 advisories(traceId),
                 evaluationUses(traceId),
-                reports(traceId)));
+                reports(traceId),
+                riskUses(traceId)));
   }
 
   private static Trace detail(ResultSet row) throws SQLException {
@@ -405,7 +424,51 @@ public class MarketIntelligenceTraceService {
         releaseEvidence,
         List.of(),
         List.of(),
+        List.of(),
         List.of());
+  }
+
+  private List<RiskUse> riskUses(UUID traceId) {
+    return jdbc.sql(
+            """
+            select a.id, (a.details->>'decisionAt')::timestamptz as decided_at,
+                   (decision->'candidate'->>'recommendationId')::bigint as recommendation_id,
+                   (decision->'candidate'->>'revision')::int as revision,
+                   decision->>'outcome' as outcome, decision->>'reason' as reason,
+                   jsonb_typeof(decision->'marketEvidence') = 'object' as has_market_evidence,
+                   decision#>>'{marketEvidence,expectedDailySession}' as expected_session,
+                   decision#>>'{marketEvidence,dailySession}' as daily_session,
+                   (decision#>>'{marketEvidence,averageTradedValue}')::numeric as traded_value,
+                   (decision#>>'{marketEvidence,minimumTradedValue}')::numeric as minimum_value,
+                   decision#>>'{marketEvidence,latestCompleteMinute}' as latest_minute
+            from audit_event a
+            cross join lateral jsonb_array_elements(a.details->'preview'->'decisions') decision
+            where a.action = 'RECOMMENDATION_DECISION_PREVIEW'
+              and a.details @> jsonb_build_object('preview', jsonb_build_object('decisions',
+                    jsonb_build_array(jsonb_build_object('candidate',
+                    jsonb_build_object('validatedEventTraceIds', jsonb_build_array(cast(:trace as text)))))))
+              and decision->'candidate'->'validatedEventTraceIds' @> jsonb_build_array(cast(:trace as text))
+            order by decided_at desc, a.id desc, recommendation_id
+            limit 30
+            """)
+        .param("trace", traceId.toString())
+        .query((row, index) ->
+            new RiskUse(
+                row.getLong("id"),
+                row.getLong("recommendation_id"),
+                row.getInt("revision"),
+                time(row, "decided_at"),
+                row.getString("outcome"),
+                row.getString("reason"),
+                row.getBoolean("has_market_evidence")
+                    ? new RiskMarketEvidence(
+                        row.getString("expected_session"),
+                        row.getString("daily_session"),
+                        row.getBigDecimal("traded_value"),
+                        row.getBigDecimal("minimum_value"),
+                        row.getString("latest_minute"))
+                    : null))
+        .list();
   }
 
   private List<ReportUse> reports(UUID traceId) {

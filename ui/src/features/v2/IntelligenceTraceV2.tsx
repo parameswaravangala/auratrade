@@ -129,6 +129,27 @@ const detail = z.object({
   reports: z
     .array(z.object({ reportId: z.number(), session: z.string(), recordedAt: z.string() }))
     .default([]),
+  riskDecisions: z
+    .array(
+      z.object({
+        auditId: z.number(),
+        recommendationId: z.number(),
+        revision: z.number(),
+        decidedAt: z.string(),
+        outcome: z.string(),
+        reason: z.string(),
+        marketEvidence: z
+          .object({
+            expectedDailySession: stamp,
+            dailySession: stamp,
+            averageTradedValue: z.number().nullable(),
+            minimumTradedValue: z.number().nullable(),
+            latestCompleteMinute: stamp,
+          })
+          .nullish(),
+      }),
+    )
+    .default([]),
   advisories: z.array(
     z.object({
       recommendationId: z.number(),
@@ -428,6 +449,41 @@ function TraceDetail({ trace, preview }: { trace: z.infer<typeof detail>; previe
         </ul>
       ) : (
         <p>No evaluation has recorded this validated release.</p>
+      )}
+      <h3>Paper eligibility checks</h3>
+      {trace.riskDecisions.length ? (
+        <ul>
+          {trace.riskDecisions.map((decision) => (
+            <li
+              key={`${String(decision.auditId)}:${String(decision.recommendationId)}:${String(decision.revision)}`}
+            >
+              Recommendation {decision.recommendationId} · Revision {decision.revision} ·{" "}
+              {label(decision.outcome)} · {label(decision.reason)} · {when(decision.decidedAt)}
+              {decision.marketEvidence && (
+                <div>
+                  {decision.marketEvidence.expectedDailySession && (
+                    <div>
+                      Daily candle {decision.marketEvidence.dailySession ?? "unavailable"} · Expected{" "}
+                      {decision.marketEvidence.expectedDailySession}
+                    </div>
+                  )}
+                  {decision.marketEvidence.averageTradedValue !== null && (
+                    <div>
+                      Average traded value ₹
+                      {decision.marketEvidence.averageTradedValue.toLocaleString("en-IN")} · Minimum ₹
+                      {decision.marketEvidence.minimumTradedValue?.toLocaleString("en-IN")}
+                    </div>
+                  )}
+                  {decision.marketEvidence.latestCompleteMinute && (
+                    <div>Latest complete minute {when(decision.marketEvidence.latestCompleteMinute)}</div>
+                  )}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>No paper eligibility check has recorded this event.</p>
       )}
       <h3>End-of-day report evidence</h3>
       {trace.reports.length ? (

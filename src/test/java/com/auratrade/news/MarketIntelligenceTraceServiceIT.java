@@ -3,6 +3,7 @@ package com.auratrade.news;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.auratrade.PostgresIntegrationTest;
+import com.auratrade.platform.audit.AuditLog;
 import java.time.LocalDate;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -14,6 +15,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 class MarketIntelligenceTraceServiceIT extends PostgresIntegrationTest {
   @Autowired private JdbcClient jdbc;
   @Autowired private MarketIntelligenceTraceService traces;
+  @Autowired private AuditLog audit;
 
   @Test
   void distinguishesThePublisherRecordAndTheOperatorDecisionFromValidatedRelease() {
@@ -72,7 +74,56 @@ class MarketIntelligenceTraceServiceIT extends PostgresIntegrationTest {
         .param("draft", draft)
         .update();
 
+    var decisionAt = java.time.Instant.parse("2026-12-08T10:04:00Z");
+    audit.record(
+        "fixture-owner",
+        "RECOMMENDATION_DECISION_PREVIEW",
+        "PAPER_ACCOUNT",
+        "fixture",
+        null,
+        AuditLog.details(
+            "decisionAt", decisionAt.toString(),
+            "preview",
+                java.util.Map.of(
+                    "decisions",
+                    java.util.List.of(
+                        java.util.Map.of(
+                            "candidate",
+                            java.util.Map.of(
+                                "recommendationId",
+                                101L,
+                                "revision",
+                                2,
+                                "validatedEventTraceIds",
+                                java.util.List.of(trace.toString())),
+                            "outcome",
+                            "BLOCKED",
+                            "reason",
+                            "UNREVIEWED_WARNINGS"),
+                        java.util.Map.of(
+                            "candidate",
+                            java.util.Map.of(
+                                "recommendationId",
+                                303L,
+                                "revision",
+                                1,
+                                "validatedEventTraceIds",
+                                java.util.List.of(UUID.randomUUID().toString())),
+                            "outcome",
+                            "ELIGIBLE_FOR_FURTHER_REVIEW",
+                            "reason",
+                            "PAPER_PREVIEW_ONLY")))));
+
     var result = traces.find(trace).orElseThrow();
+    assertThat(result.riskDecisions())
+        .singleElement()
+        .satisfies(decision -> {
+          assertThat(decision.recommendationId()).isEqualTo(101);
+          assertThat(decision.revision()).isEqualTo(2);
+          assertThat(decision.decidedAt()).isEqualTo(decisionAt);
+          assertThat(decision.outcome()).isEqualTo("BLOCKED");
+          assertThat(decision.reason()).isEqualTo("UNREVIEWED_WARNINGS");
+        });
     assertThat(result.provenance().source()).isEqualTo("RBI");
     assertThat(result.provenance().publisherTime()).isNotNull();
     assertThat(result.provenance().sourceAvailableAt()).isNull();

@@ -186,6 +186,25 @@ describe("Event intelligence trace", () => {
                 },
               ]
             : [],
+          riskDecisions: published
+            ? [
+                {
+                  auditId: 19,
+                  recommendationId: 92,
+                  revision: 1,
+                  decidedAt: "2026-12-09T05:03:00Z",
+                  outcome: "BLOCKED",
+                  reason: "BELOW_MINIMUM_TRADED_VALUE",
+                  marketEvidence: {
+                    expectedDailySession: "2026-12-08",
+                    dailySession: "2026-12-08",
+                    averageTradedValue: 5000000,
+                    minimumTradedValue: 10000000,
+                    latestCompleteMinute: null,
+                  },
+                },
+              ]
+            : [],
           reports: published
             ? [{ reportId: 9, session: "2026-12-09", recordedAt: "2026-12-09T10:30:00Z" }]
             : [],
@@ -205,6 +224,8 @@ describe("Event intelligence trace", () => {
     expect(screen.getByText(/fixture-swing.*Run 41/)).toBeVisible();
     expect(screen.getByText(/Evaluation cutoff.*10:30:00 IST/)).toBeVisible();
     expect(screen.getByText(/Recommendation 92.*Published.*10:32:00 IST/)).toBeVisible();
+    expect(screen.getByText(/below minimum traded value.*10:33:00 IST/)).toBeVisible();
+    expect(screen.getByText(/Average traded value ₹50,00,000.*Minimum ₹1,00,00,000/)).toBeVisible();
     expect(screen.getByText(/Report 9.*Recorded.*16:00:00 IST/)).toBeVisible();
     expect(screen.queryByRole("button", { name: "Publish validated event" })).not.toBeInTheDocument();
   });
