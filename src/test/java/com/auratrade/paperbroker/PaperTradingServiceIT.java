@@ -17,6 +17,7 @@ import com.auratrade.marketdata.SessionBarProvider;
 import com.auratrade.marketdata.TradingCalendar;
 import com.auratrade.platform.time.MarketZones;
 import com.auratrade.screener.ScreenerService;
+import com.auratrade.strategy.TradePlan;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.Timestamp;
@@ -99,7 +100,7 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     jdbc.sql("update autonomy_master set enabled=false").update();
     jdbc.sql(
             "truncate simulation_plan_alert, simulation_research_plan, discovery_ranking, discovery_run, price_adjustment, strategy_lifecycle_event, strategy_lifecycle, specialist_operator_review, market_intelligence_shadow_review, market_intelligence_assessment, market_intelligence_event, market_intelligence_source_document, intraday_opportunity_transition, intraday_opportunity, paper_review, "
-                + "paper_equity, paper_signal_snapshot, paper_trade, paper_position, paper_order, "
+                + "paper_strategy_exit, paper_strategy_authorization, paper_equity, paper_signal_snapshot, paper_trade, paper_position, paper_order, "
                 + "paper_account_settings, paper_account_event, paper_account_execution_policy, paper_account, candle_quality, candle, backfill_item, backfill_request, "
                 + "autonomy_switch_event, paper_account_autonomy, watchlist_item, watchlist, instrument_alias, instrument_provider_key, instrument restart identity")
         .update();
@@ -567,6 +568,250 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
           assertThat(trade.totalReturnPct()).isNegative();
         });
     assertThat(at(ist(n3, 20, 15)).process(buy.accountId(), n3).filled()).isZero();
+  }
+
+  @Test
+  void authorizedPlanBooksATargetAndThenAStopWithLinkedPaperActivity() {
+    long baseline =
+        jdbc.sql("select coalesce(max(id), 0) from audit_event").query(Long.class).single();
+    var buy = proposedBuy();
+    long run = storePlan(buy.instrumentId(), plan(TradePlan.EntryType.BUY_STOP, false));
+    var approval = at(ist(n1, 8, 0));
+    assertThat(approval.strategyChoices(buy.id()))
+        .singleElement()
+        .satisfies(choice -> {
+          assertThat(choice.runId()).isEqualTo(run);
+          assertThat(choice.version()).isEqualTo("1.0.0");
+          assertThat(choice.maxShares()).isGreaterThanOrEqualTo(10);
+        });
+    assertThatThrownBy(() -> approval.decide(buy.id(), true, "owner", null, 10L, null, run + 1))
+        .isInstanceOf(IllegalArgumentException.class);
+    approval.decide(buy.id(), true, "owner", "Authorize the exact swing plan", 10L, null, run);
+    storeProviderKey(buy.instrumentId());
+    assertThat(repo.sessionOrders(n1, provider.name()))
+        .singleElement()
+        .satisfies(row -> assertThat(row.buyTrigger()).isEqualByComparingTo("106"));
+    Instant entryTime = ist(n1, 10, 0);
+    var entry = at(entryTime);
+    assertThat(entry.fillDuringSession(buy.id(), n1, opening(n1), null)).isFalse();
+    assertThat(
+            entry.fillDuringSession(
+                buy.id(), n1, opening(n1), liveTrade(buy.instrumentId(), 110, entryTime, 2)))
+        .isFalse();
+    var qualifying = liveTrade(buy.instrumentId(), 106, entryTime, 1);
+    assertThat(entry.fillDuringSession(buy.id(), n1, opening(n1), qualifying)).isTrue();
+    assertThat(entry.fillDuringSession(buy.id(), n1, opening(n1), qualifying)).isFalse();
+    assertThat(entry.watchedPlanPositions(n1))
+        .singleElement()
+        .satisfies(watch -> assertThat(watch.target()).isEqualByComparingTo("111"));
+
+    Instant targetTime = ist(n1, 10, 5);
+    var target = at(targetTime);
+    target.fillStrategyExits(
+        buy.id(), n1, "ACME-test", opening(n1), liveTrade(buy.instrumentId(), 112, targetTime, 61));
+    assertThat(repo.positions(buy.accountId()))
+        .singleElement()
+        .satisfies(position -> assertThat(position.quantity()).isEqualTo(10));
+    var hitTarget = liveTrade(buy.instrumentId(), 112, targetTime, 1);
+    target.fillStrategyExits(buy.id(), n1, "ACME-test", opening(n1), hitTarget);
+    target.fillStrategyExits(buy.id(), n1, "ACME-test", opening(n1), hitTarget);
+    assertThat(repo.positions(buy.accountId()))
+        .singleElement()
+        .satisfies(position -> assertThat(position.quantity()).isEqualTo(5));
+
+    Instant stopTime = ist(n1, 10, 6);
+    var stop = at(stopTime);
+    var hitStop = liveTrade(buy.instrumentId(), 99, stopTime, 1);
+    var f1 =
+        java.util.concurrent.CompletableFuture.runAsync(
+            () -> stop.fillStrategyExits(buy.id(), n1, "ACME-test", opening(n1), hitStop));
+    var f2 =
+        java.util.concurrent.CompletableFuture.runAsync(
+            () -> stop.fillStrategyExits(buy.id(), n1, "ACME-test", opening(n1), hitStop));
+    java.util.concurrent.CompletableFuture.allOf(f1, f2).join();
+    assertThat(repo.positions(buy.accountId())).isEmpty();
+    assertThat(repo.trades(buy.accountId()))
+        .hasSize(2)
+        .allSatisfy(trade -> assertThat(trade.quantity()).isEqualTo(5));
+    assertThat(repo.trades(buy.accountId()))
+        .extracting(PaperRepository.Trade::exitReason)
+        .containsExactlyInAnyOrder("TARGET", "STOP");
+    assertThat(
+            repo.trades(buy.accountId()).stream()
+                .filter(t -> t.exitReason().equals("STOP"))
+                .findFirst()
+                .orElseThrow()
+                .exitPrice())
+        .isEqualByComparingTo("98.9505");
+    var activity =
+        new com.auratrade.platform.audit.AuditLog(jdbc, Clock.fixed(stopTime, ZoneOffset.UTC));
+    assertThat(
+            activity.paperActivity(buy.accountId(), n1).stream()
+                .filter(event -> event.id() > baseline && event.action().equals("ORDER_FILLED")))
+        .extracting(event -> event.details().get("basis"))
+        .containsExactlyInAnyOrder("STRATEGY_ENTRY_TRADE", "STRATEGY_TARGET", "STRATEGY_STOP");
+    var performance =
+        new PaperPerformanceService(
+                repo, reader, provider, screener, Clock.fixed(stopTime, ZoneOffset.UTC))
+            .performance(buy.accountId());
+    assertThat(performance.criteria())
+        .filteredOn(criterion -> criterion.id().equals("decided-before-open"))
+        .singleElement()
+        .satisfies(criterion ->
+            assertThat(criterion.current())
+                .isEqualTo("1 of 1 decided in time · 2 exits covered by entry approvals"));
+  }
+
+  @Test
+  void anExplicitPlanOnAnAutonomousAccountUsesTheCompletedCloseAndNextEligibleOpen() {
+    var buy = proposedBuy();
+    long run = storePlan(buy.instrumentId(), plan(TradePlan.EntryType.NEXT_OPEN, true));
+    var sw = switches(ist(n1, 8, 0));
+    sw.setMaster(true, "owner", null);
+    sw.setAccount(buy.accountId(), true, "owner", null);
+    at(ist(n1, 8, 1)).decide(buy.id(), true, "owner", null, 10L, null, run);
+    assertThat(at(ist(n1, 9, 16)).fillDuringSession(buy.id(), n1, opening(n1), null)).isTrue();
+    storeProviderKey(buy.instrumentId());
+    Instant midday = ist(n1, 12, 0);
+    at(midday)
+        .fillStrategyExits(
+            buy.id(), n1, "ACME-test", opening(n1), liveTrade(buy.instrumentId(), 104, midday, 1));
+    assertThat(repo.positions(buy.accountId())).hasSize(1);
+    assertThat(repo.trades(buy.accountId())).isEmpty();
+
+    Instant afterClose = ist(n1, 20, 15);
+    assertThat(at(afterClose).process(buy.accountId(), n1).exitsProposed()).isZero();
+    var activity =
+        new com.auratrade.platform.audit.AuditLog(jdbc, Clock.fixed(afterClose, ZoneOffset.UTC));
+    assertThat(activity.paperActivity(buy.accountId(), n1))
+        .extracting(com.auratrade.platform.audit.AuditLog.Entry::action)
+        .contains("PAPER_TRIGGERED");
+    var exit = at(ist(n2, 9, 16));
+    jdbc.sql("update paper_account set status = 'PAUSED' where id = :id")
+        .param("id", buy.accountId())
+        .update();
+    exit.fillStrategyExits(buy.id(), n2, "ACME-test", opening(n2), null);
+    assertThat(repo.positions(buy.accountId())).hasSize(1);
+    jdbc.sql("update paper_account set status = 'ACTIVE' where id = :id")
+        .param("id", buy.accountId())
+        .update();
+    exit.fillStrategyExits(buy.id(), n2, "ACME-test", opening(n1), null);
+    assertThat(repo.positions(buy.accountId())).hasSize(1);
+    exit.fillStrategyExits(buy.id(), n2, "ACME-test", opening(n2), null);
+    assertThat(repo.positions(buy.accountId())).isEmpty();
+    assertThat(repo.trades(buy.accountId()))
+        .singleElement()
+        .satisfies(trade -> {
+          assertThat(trade.exitReason()).isEqualTo("INVALIDATED");
+          assertThat(trade.quantity()).isEqualTo(10);
+          assertThat(trade.exitPrice()).isEqualByComparingTo("104.9475");
+        });
+  }
+
+  @Test
+  void buyStopEntryWaitsAcrossItsApprovedWindowWithoutReconstructingAFillFromDailyHigh() {
+    var buy = proposedBuy();
+    long run = storePlan(buy.instrumentId(), plan(TradePlan.EntryType.BUY_STOP, false));
+    at(ist(n1, 8, 0)).decide(buy.id(), true, "owner", null, 10L, null, run);
+    storeProviderKey(buy.instrumentId());
+    assertThat(at(ist(n1, 20, 15)).process(buy.accountId(), n1).filled()).isZero();
+    assertThat(repo.order(buy.id()).orElseThrow().status()).isEqualTo("APPROVED");
+    assertThat(repo.activityOrders(buy.accountId(), n2))
+        .extracting(PaperRepository.Order::id)
+        .contains(buy.id());
+    assertThat(repo.hasOpenOrder(buy.accountId(), buy.instrumentId(), n2)).isTrue();
+    Instant time = ist(n2, 10, 0);
+    var paper = at(time);
+    assertThat(
+            paper.fillDuringSession(
+                buy.id(), n2, opening(n2), liveTrade(buy.instrumentId(), 106, time, 1)))
+        .isTrue();
+    assertThat(repo.order(buy.id()).orElseThrow().fillDate()).isEqualTo(n2);
+    assertThat(paper.process(buy.accountId(), n2).filled()).isZero();
+    var log = new com.auratrade.platform.audit.AuditLog(jdbc, Clock.fixed(time, ZoneOffset.UTC));
+    assertThat(log.paperActivity(buy.accountId(), n1))
+        .anySatisfy(event -> {
+          assertThat(event.action()).isEqualTo("ORDER_APPROVED");
+          assertThat(event.details()).containsEntry("strategyRunId", (int) run);
+        });
+    assertThat(repo.positions(buy.accountId()))
+        .singleElement()
+        .satisfies(p -> assertThat(p.entryDate()).isEqualTo(n2));
+  }
+
+  private static TradePlan plan(TradePlan.EntryType entry, boolean invalidate) {
+    return new TradePlan(
+        new TradePlan.Entry(entry, BigDecimal.valueOf(106), BigDecimal.valueOf(108), 2),
+        BigDecimal.valueOf(101),
+        "fixture initial stop",
+        List.of(new TradePlan.Target(BigDecimal.ONE, new BigDecimal("0.5"))),
+        new TradePlan.TrailingRule.None(),
+        invalidate
+            ? new TradePlan.Invalidation.CloseBelow(new BigDecimal("106.50"), "close lost support")
+            : new TradePlan.Invalidation.None(),
+        5);
+  }
+
+  private long storePlan(long instrumentId, TradePlan plan) {
+    jdbc.sql(
+            """
+            insert into strategy_version
+              (strategy_id, version, name, description, descriptor, parameters, registered_at)
+            values ('paper-fixture', '1.0.0', 'Fixture', 'Tests', '{"style":"SWING"}', '{}', :completed)
+            """)
+        .param("completed", java.sql.Timestamp.from(ist(d, 17, 0)))
+        .update();
+    long run =
+        jdbc.sql(
+                """
+                insert into strategy_run
+                  (strategy_id, strategy_version, session_date, status, provider, universe_scope,
+                   universe_count, universe_hash, data_as_of, regime_read_seq, canonical_inputs, input_hash,
+                   idempotency_key, evaluation_count, covered_count, passed_count, partial_count, failed_count,
+                   not_evaluated_count, skipped_count, error_count, coverage_pct, app_version, started_at,
+                   completed_at)
+                values ('paper-fixture', '1.0.0', :date, 'COMPLETED', :provider, 'ALL_EQ',
+                  1, repeat('0', 64), :date, 0, '{}', repeat('0', 64), repeat('1', 64),
+                  1, 1, 1, 0, 0, 0, 0, 0, 100, 'fixture', :completed, :completed)
+                returning id
+                """)
+            .param("date", d)
+            .param("provider", provider.name())
+            .param("completed", java.sql.Timestamp.from(ist(d, 17, 0)))
+            .query(Long.class)
+            .single();
+    jdbc.sql(
+            """
+            insert into strategy_evaluation
+              (run_id, instrument_id, symbol, evaluation_status, score, explanation, trade_plan)
+            values (:run, :instrument, 'ACME', 'PASSED', 85, 'fixture', cast(:plan as jsonb))
+            """)
+        .param("run", run)
+        .param("instrument", instrumentId)
+        .param(
+            "plan",
+            tools.jackson.databind.json.JsonMapper.builder().build().writeValueAsString(plan))
+        .update();
+    return run;
+  }
+
+  private void storeProviderKey(long instrumentId) {
+    jdbc.sql(
+            """
+            insert into instrument_provider_key
+              (provider, provider_key, instrument_id, first_seen_on, last_seen_on)
+            values (:provider, 'ACME-test', :instrument, :date, :date)
+            """)
+        .param("provider", provider.name())
+        .param("instrument", instrumentId)
+        .param("date", d)
+        .update();
+  }
+
+  private static LiveMarketTick liveTrade(
+      long instrument, double price, Instant now, long ageSeconds) {
+    Instant observed = now.minusSeconds(ageSeconds);
+    return new LiveMarketTick(instrument, "ACME-test", observed, observed, now, price, null);
   }
 
   private static Candle opening(LocalDate date) {

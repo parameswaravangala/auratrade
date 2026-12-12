@@ -442,8 +442,16 @@ public final class PaperPerformance {
 
     long decided = 0;
     long onTime = 0;
+    long authorizedExits = 0;
     for (Order o : orders) {
       if (o.status().equals("PROPOSED")) {
+        continue;
+      }
+      if ("SELL".equals(o.side())
+          && "paper-strategy".equals(o.decidedBy())
+          && o.fillBasis() != null
+          && o.fillBasis().startsWith("STRATEGY_")) {
+        authorizedExits++;
         continue;
       }
       decided++;
@@ -463,7 +471,10 @@ public final class PaperPerformance {
                     + " of "
                     + decided
                     + " decided in time"
-                    + (late > 0 ? ", " + late + " expired or late" : ""),
+                    + (late > 0 ? ", " + late + " expired or late" : "")
+                    + (authorizedExits > 0
+                        ? " · " + authorizedExits + " exits covered by entry approvals"
+                        : ""),
             decided == 0 ? null : progress(BigDecimal.valueOf(onTime), BigDecimal.valueOf(decided)),
             late > 0 ? Status.NOT_MET : finished && decided > 0 ? Status.MET : Status.IN_PROGRESS));
     return List.copyOf(out);

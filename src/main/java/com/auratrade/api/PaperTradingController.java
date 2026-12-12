@@ -221,18 +221,38 @@ class PaperTradingController {
    * @param quantity optional, BUY only: 1 up to the proposed quantity
    * @param limitPrice optional: most to pay on a BUY, least to accept on a SELL
    */
-  record Decision(String note, Long quantity, BigDecimal limitPrice) {}
+  record Decision(String note, Long quantity, BigDecimal limitPrice, Long strategyRunId) {}
+
+  @GetMapping("/orders/{id}/strategy-plans")
+  List<PaperTradingService.PlanChoice> strategyPlans(@PathVariable long id) {
+    access.requireOrder(id, AccountAccess.Action.DECIDE);
+    return paper.strategyChoices(id);
+  }
 
   @PostMapping("/orders/{id}/approve")
   PaperRepository.Order approve(@PathVariable long id, @RequestBody Decision d) {
     access.requireOrder(id, AccountAccess.Action.DECIDE);
-    return paper.decide(id, true, CurrentUser.username(), d.note(), d.quantity(), d.limitPrice());
+    return paper.decide(
+        id,
+        true,
+        CurrentUser.username(),
+        d.note(),
+        d.quantity(),
+        d.limitPrice(),
+        d.strategyRunId());
   }
 
   @PostMapping("/orders/{id}/reject")
   PaperRepository.Order reject(@PathVariable long id, @RequestBody Decision d) {
     access.requireOrder(id, AccountAccess.Action.DECIDE);
-    return paper.decide(id, false, CurrentUser.username(), d.note(), d.quantity(), d.limitPrice());
+    return paper.decide(
+        id,
+        false,
+        CurrentUser.username(),
+        d.note(),
+        d.quantity(),
+        d.limitPrice(),
+        d.strategyRunId());
   }
 
   record BulkDecision(List<Long> orderIds, boolean approve, String note) {}

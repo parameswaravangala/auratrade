@@ -426,6 +426,32 @@ export function usePaperSignalSnapshots(id: number | undefined) {
   });
 }
 
+const paperStrategyPlans = z.array(
+  z.object({
+    runId: z.number(),
+    strategy: z.string(),
+    version: z.string(),
+    entryRule: z.enum(["BUY_STOP", "NEXT_OPEN"]),
+    entry: z.number(),
+    entryCap: z.number(),
+    stop: z.number(),
+    targets: z.array(z.number()),
+    invalidation: z.number().nullable(),
+    holdSessions: z.number(),
+    lastEntrySession: z.string(),
+    maxShares: z.number(),
+  }),
+);
+
+export function usePaperStrategyPlans(orderId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: [...keys.paper, "strategy-plans", orderId],
+    queryFn: ({ signal }) =>
+      getJson(`${PAPER}/orders/${String(orderId)}/strategy-plans`, paperStrategyPlans, { signal }),
+    enabled,
+  });
+}
+
 export type Decision = {
   orderId: number;
   approve: boolean;
@@ -434,6 +460,7 @@ export type Decision = {
   quantity?: number;
   /** BUY: highest acceptable fill; SELL: lowest. */
   limitPrice?: number;
+  strategyRunId?: number;
 };
 
 /**
@@ -450,6 +477,7 @@ export function useDecide() {
           note: d.note,
           ...(d.quantity !== undefined && { quantity: d.quantity }),
           ...(d.limitPrice !== undefined && { limitPrice: d.limitPrice }),
+          ...(d.strategyRunId !== undefined && { strategyRunId: d.strategyRunId }),
         }),
         contentType: "application/json",
       }),

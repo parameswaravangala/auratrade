@@ -164,7 +164,20 @@ public class AccountReset {
                       'signalSnapshots', (select coalesce(jsonb_agg(to_jsonb(t)
                                               order by t.paper_order_id), '[]')
                                           from paper_signal_snapshot t
-                                          where t.account_id = :account))
+                                          where t.account_id = :account),
+                      'strategyAuthorizations', (
+                        select coalesce(jsonb_agg(to_jsonb(p) order by p.entry_order_id), '[]')
+                        from paper_strategy_authorization p
+                        join paper_order o on o.id = p.entry_order_id
+                        where o.account_id = :account
+                      ),
+                      'strategyExits', (
+                        select coalesce(jsonb_agg(to_jsonb(e)
+                          order by e.trigger_at, e.entry_order_id, e.rule_key), '[]')
+                        from paper_strategy_exit e
+                        join paper_order o on o.id = e.entry_order_id
+                        where o.account_id = :account
+                      ))
                 returning id
                 """)
             .param("account", accountId)

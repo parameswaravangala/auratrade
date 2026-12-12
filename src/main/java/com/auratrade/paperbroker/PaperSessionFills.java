@@ -5,18 +5,20 @@ import com.auratrade.marketdata.LiveMarketTick;
 import com.auratrade.marketdata.MarketDataProvider;
 import com.auratrade.marketdata.SessionBarProvider;
 import com.auratrade.marketdata.TradingCalendar;
+import com.auratrade.paperbroker.PaperPlanSelection.WatchedPosition;
 import com.auratrade.paperbroker.PaperRepository.SessionOrder;
 import com.auratrade.platform.time.MarketZones;
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -39,6 +41,12 @@ final class PaperSessionFills {
   private final Map<Long, Instant> newest = new ConcurrentHashMap<>();
   private volatile Map<Long, List<SessionOrder>> limitOrders = Map.of();
 
+  private record ExitTrigger(long entry, boolean stop) {}
+
+  private final Map<ExitTrigger, LiveMarketTick> exitTriggers = new ConcurrentHashMap<>();
+  private final Map<Long, Instant> newestExit = new ConcurrentHashMap<>();
+  private volatile Map<Long, List<WatchedPosition>> planPositions = Map.of();
+
   // Only the scheduled worker accesses these snapshots.
   private final Map<String, Candle> openings = new HashMap<>();
   private Instant retryOpeningAt = Instant.MIN;
@@ -59,8 +67,18 @@ final class PaperSessionFills {
 
   @EventListener
   public void onTick(LiveMarketTick tick) {
+    Instant now = clock.instant();
+    if (!PaperTradingService.freshPaperTick(tick, now)
+        || !calendar.covers(tick.eventTime().atZone(MarketZones.IST).getYear())
+        || !calendar.isWithinSession(tick.eventTime())) {
+      return;
+    }
+    List<WatchedPosition> held = planPositions.get(tick.instrumentId());
+    if (held != null) {
+      newestExit.compute(tick.instrumentId(), (id, previous) -> captureExit(tick, held, previous));
+    }
     List<SessionOrder> waiting = limitOrders.get(tick.instrumentId());
-    if (waiting == null || !PaperTradingService.freshPaperTick(tick, clock.instant())) {
+    if (waiting == null) {
       return;
     }
     newest.compute(
@@ -76,12 +94,15 @@ final class PaperSessionFills {
             }
             int bps = order.buy() ? order.slippageBps() : -order.slippageBps();
             BigDecimal price =
-                BigDecimal.valueOf(tick.lastPrice())
-                    .multiply(BigDecimal.ONE.add(BigDecimal.valueOf(bps).movePointLeft(4)))
-                    .setScale(4, RoundingMode.HALF_UP);
-            if (order.buy()
-                ? price.compareTo(order.limit()) <= 0
-                : price.compareTo(order.limit()) >= 0) {
+                PaperPlanTriggers.executionPrice(BigDecimal.valueOf(tick.lastPrice()), bps);
+            boolean meetsRule =
+                order.strategyManaged()
+                    ? BigDecimal.valueOf(tick.lastPrice()).compareTo(order.buyTrigger()) >= 0
+                        && price.compareTo(order.limit()) <= 0
+                    : order.buy()
+                        ? price.compareTo(order.limit()) <= 0
+                        : price.compareTo(order.limit()) >= 0;
+            if (meetsRule) {
               triggers.compute(
                   order.id(),
                   (key, existing) ->
@@ -95,6 +116,32 @@ final class PaperSessionFills {
         });
   }
 
+  private Instant captureExit(LiveMarketTick tick, List<WatchedPosition> held, Instant previous) {
+    if (previous != null && !tick.eventTime().isAfter(previous)) {
+      return previous;
+    }
+    BigDecimal price = BigDecimal.valueOf(tick.lastPrice());
+    for (WatchedPosition position : held) {
+      if (!position.providerKey().equals(tick.providerKey())) {
+        continue;
+      }
+      boolean stop = price.compareTo(position.stop()) <= 0;
+      if (stop
+          || (position.target() != null
+              && PaperPlanTriggers.executionPrice(price, -position.slippageBps())
+                      .compareTo(position.target())
+                  >= 0)) {
+        exitTriggers.compute(
+            new ExitTrigger(position.entryOrderId(), stop),
+            (key, existing) ->
+                existing != null && PaperTradingService.freshPaperTick(existing, clock.instant())
+                    ? existing
+                    : tick);
+      }
+    }
+    return tick.eventTime();
+  }
+
   @Scheduled(fixedDelayString = "${auratrade.jobs.paper-trading.live-delay-ms:2000}")
   public void fillApproved() {
     Instant now = clock.instant();
@@ -106,6 +153,9 @@ final class PaperSessionFills {
       limitOrders = Map.of();
       triggers.clear();
       newest.clear();
+      planPositions = Map.of();
+      exitTriggers.clear();
+      newestExit.clear();
       return;
     }
     if (!today.equals(openingDate)) {
@@ -116,38 +166,72 @@ final class PaperSessionFills {
     List<SessionOrder> pending = orders.sessionOrders(today, provider.name());
     limitOrders =
         pending.stream()
-            .filter(order -> order.limit() != null)
+            .filter(order ->
+                order.strategyManaged() ? order.buyTrigger() != null : order.limit() != null)
             .collect(Collectors.groupingBy(SessionOrder::instrumentId));
     newest.keySet().retainAll(limitOrders.keySet());
     triggers.keySet().retainAll(pending.stream().map(SessionOrder::id).collect(Collectors.toSet()));
+    List<WatchedPosition> positions = paper.watchedPlanPositions(today);
+    planPositions =
+        positions.stream().collect(Collectors.groupingBy(WatchedPosition::instrumentId));
+    newestExit.keySet().retainAll(planPositions.keySet());
+    var activeEntries =
+        positions.stream().map(WatchedPosition::entryOrderId).collect(Collectors.toSet());
+    exitTriggers.keySet().removeIf(key -> !activeEntries.contains(key.entry()));
     if (!now.isBefore(retryOpeningAt)) {
       retryOpeningAt = now.plusSeconds(15);
-      fetchOpenings(snapshots, today, pending);
+      fetchOpenings(
+          snapshots,
+          today,
+          Stream.concat(
+              pending.stream().map(SessionOrder::providerKey),
+              positions.stream().map(WatchedPosition::providerKey)));
+    }
+    for (WatchedPosition position : positions) {
+      fillExits(position, today);
     }
     for (SessionOrder order : pending) {
       Candle open = openings.get(order.providerKey());
       if (open == null) {
         continue;
       }
-      LiveMarketTick tick = order.limit() == null ? null : triggers.remove(order.id());
-      if (order.limit() == null || tick != null) {
-        try {
+      LiveMarketTick tick = triggers.remove(order.id());
+      try {
+        if (order.strategyManaged()) {
+          if (!paper.fillDuringSession(order.id(), today, open, null) && tick != null) {
+            paper.fillDuringSession(order.id(), today, open, tick);
+          }
+        } else if (order.limit() == null || tick != null) {
           paper.fillDuringSession(order.id(), today, open, tick);
-        } catch (RuntimeException error) {
-          log.warn("Could not record paper fill for order {}", order.id(), error);
         }
+      } catch (RuntimeException error) {
+        log.warn("Could not record paper fill for order {}", order.id(), error);
       }
     }
   }
 
-  private void fetchOpenings(
-      SessionBarProvider snapshots, LocalDate today, List<SessionOrder> pending) {
-    List<String> missing =
-        pending.stream()
-            .map(SessionOrder::providerKey)
-            .filter(key -> !openings.containsKey(key))
-            .distinct()
-            .toList();
+  private void fillExits(WatchedPosition position, LocalDate date) {
+    Candle open = openings.get(position.providerKey());
+    if (open == null) {
+      return;
+    }
+    long entry = position.entryOrderId();
+    String key = position.providerKey();
+    try {
+      paper.fillStrategyExits(entry, date, key, open, null);
+      Stream.of(
+              exitTriggers.remove(new ExitTrigger(entry, true)),
+              exitTriggers.remove(new ExitTrigger(entry, false)))
+          .filter(java.util.Objects::nonNull)
+          .sorted(Comparator.comparing(LiveMarketTick::eventTime))
+          .forEach(tick -> paper.fillStrategyExits(entry, date, key, open, tick));
+    } catch (RuntimeException error) {
+      log.warn("Could not record a strategy paper exit for entry {}", entry, error);
+    }
+  }
+
+  private void fetchOpenings(SessionBarProvider snapshots, LocalDate today, Stream<String> keys) {
+    List<String> missing = keys.filter(key -> !openings.containsKey(key)).distinct().toList();
     int size = snapshots.maxKeysPerCall();
     for (int from = 0; from < missing.size(); from += size) {
       try {

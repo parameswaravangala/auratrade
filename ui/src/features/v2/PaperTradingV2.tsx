@@ -473,6 +473,9 @@ function Holdings({ account }: { account: PaperAccount }) {
                 </td>
                 <td>
                   <div>Stop {formatPrice(p.stopPrice)}</div>
+                  {mark?.strategyTarget != null && (
+                    <div className="dd-muted">Next target {formatPrice(mark.strategyTarget)}</div>
+                  )}
                   {mark?.proposedExitReference != null && (
                     <div className="dd-muted">Proposed ref. {formatPrice(mark.proposedExitReference)}</div>
                   )}

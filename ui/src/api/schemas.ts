@@ -368,7 +368,19 @@ export const PaperOrder = z.object({
   decideBy: instant,
   sessionLimit: z.boolean().optional(),
   filledAt: instant.nullish(),
-  fillBasis: z.enum(["SESSION_OPEN_SNAPSHOT", "LIVE_LIMIT_TRADE"]).nullish(),
+  fillBasis: z
+    .enum([
+      "SESSION_OPEN_SNAPSHOT",
+      "LIVE_LIMIT_TRADE",
+      "STRATEGY_ENTRY_OPEN",
+      "STRATEGY_ENTRY_TRADE",
+      "STRATEGY_STOP",
+      "STRATEGY_STOP_GAP",
+      "STRATEGY_TARGET",
+      "STRATEGY_TARGET_GAP",
+      "STRATEGY_INVALIDATED",
+    ])
+    .nullish(),
 });
 export type PaperOrder = z.infer<typeof PaperOrder>;
 export const PaperOrders = z.array(PaperOrder);
@@ -458,6 +470,7 @@ export const PaperLiveValuation = z.object({
       proposedExitReference: dec.optional(),
       approvedExitLimit: dec.optional(),
       exitStatus: z.enum(["PROPOSED", "APPROVED"]).nullish(),
+      strategyTarget: dec.optional(),
     }),
   ),
 });
