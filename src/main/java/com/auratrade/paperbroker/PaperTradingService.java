@@ -1058,8 +1058,11 @@ public class PaperTradingService {
           if (ranked.isEmpty()) {
             note = "the Radar ranking for " + d + " is not stored yet; no new entries";
           } else {
+            var ranking = ranked.get();
+            evaluated = ranking.evaluated();
+            matched = ranking.qualified();
             picks =
-                ranked.get().stream()
+                ranking.shortlist().stream()
                     .map(c ->
                         new EntryCandidate(
                             c.instrumentId(),

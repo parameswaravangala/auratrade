@@ -30,11 +30,13 @@ public interface RadarEntries {
   record Candidate(
       long instrumentId, String symbol, int rank, BigDecimal score, List<String> tags) {}
 
+  record Ranking(int evaluated, int qualified, List<Candidate> shortlist) {}
+
   /**
    * The best {@code limit} shares that qualify on session {@code d}, or empty when that session's
    * ranking is not stored yet (the caller then waits; it never falls back to an older session).
    */
-  Optional<List<Candidate>> top(LocalDate d, int limit);
+  Optional<Ranking> top(LocalDate d, int limit);
 
   /** No ranking at all: a Radar account proposes nothing. */
   RadarEntries NONE = (d, limit) -> Optional.empty();

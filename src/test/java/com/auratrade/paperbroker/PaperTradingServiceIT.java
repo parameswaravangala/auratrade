@@ -1097,6 +1097,15 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     assertThat(paper.waitingForRadar(acc.id(), d)).isFalse();
     var after = paper.process(acc.id(), d);
     assertThat(after.entriesProposed()).isEqualTo(1);
+    var journal = new com.auratrade.platform.audit.AuditLog(jdbc, Clock.fixed(now, ZoneOffset.UTC));
+    assertThat(journal.paperActivity(acc.id(), n1))
+        .anySatisfy(event -> {
+          assertThat(event.action()).isEqualTo("PAPER_EVALUATED");
+          assertThat(event.details())
+              .containsEntry("strategy", RadarEntries.NAME)
+              .containsEntry("evaluated", 1)
+              .containsEntry("matched", 1);
+        });
     assertThat(repo.orders(acc.id(), "PROPOSED", 10))
         .singleElement()
         .satisfies(o -> {
