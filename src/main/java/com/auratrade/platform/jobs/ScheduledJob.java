@@ -41,6 +41,11 @@ public interface ScheduledJob {
     return null;
   }
 
+  /** Whether this job is individually enabled, independently of global schedules. */
+  default boolean enabled() {
+    return true;
+  }
+
   /** Other triggers in words, for example "and after startup"; null if none. */
   default String otherTriggers() {
     return null;
