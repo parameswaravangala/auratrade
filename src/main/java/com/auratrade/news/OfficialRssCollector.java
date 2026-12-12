@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
@@ -22,16 +23,19 @@ public class OfficialRssCollector {
   private final MarketIntelligenceIngestionService ingestion;
   private final MarketIntelligenceAssessmentService assessments;
   private final IntelligencePublication publication;
+  private final SpecialistValidationDispatch validation;
   private final Clock clock;
 
   public OfficialRssCollector(
       MarketIntelligenceIngestionService ingestion,
       MarketIntelligenceAssessmentService assessments,
       IntelligencePublication publication,
+      SpecialistValidationDispatch validation,
       Clock clock) {
     this.ingestion = ingestion;
     this.assessments = assessments;
     this.publication = publication;
+    this.validation = validation;
     this.clock = clock;
   }
 
@@ -66,25 +70,29 @@ public class OfficialRssCollector {
         if (payload.length > MAX_BYTES) {
           throw new IOException(publisher + " RSS exceeds the supported payload size");
         }
-        var deliveries =
-            OfficialRssAdapter.parse(
-                publisher, new String(payload, StandardCharsets.UTF_8), clock.instant(), null);
-        boolean screen =
-            !deliveries.isEmpty()
-                && publication.canScreenForPreview(deliveries.getFirst().source().sourceName());
-        return deliveries.stream()
-            .map(delivery -> {
-              IngestResult result = ingestion.ingest(delivery);
-              if (screen) {
-                assessments.screen(result.traceId());
-              }
-              return result;
-            })
-            .toList();
+        return ingestSnapshot(
+            publisher, new String(payload, StandardCharsets.UTF_8), clock.instant());
       }
     } finally {
       connection.disconnect();
     }
+  }
+
+  List<IngestResult> ingestSnapshot(Publisher publisher, String xml, Instant receivedAt) {
+    var deliveries = OfficialRssAdapter.parse(publisher, xml, receivedAt, null);
+    String source = publisher.sourceName();
+    boolean screen =
+        !deliveries.isEmpty()
+            && (validation.screensSource(source) || publication.canScreenForPreview(source));
+    return deliveries.stream()
+        .map(delivery -> {
+          IngestResult result = ingestion.ingest(delivery);
+          if (screen) {
+            assessments.screen(result.traceId());
+          }
+          return result;
+        })
+        .toList();
   }
 
   private OffsetDateTime retryAt(String header) {

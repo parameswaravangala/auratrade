@@ -68,6 +68,10 @@ public class SpecialistValidationDispatch {
     this.jobsEnabled = jobsEnabled;
   }
 
+  boolean screensSource(String sourceName) {
+    return sources.contains(sourceName);
+  }
+
   public boolean available() {
     return jobsEnabled && specialist != null && !sources.isEmpty() && verification.ready(sources);
   }

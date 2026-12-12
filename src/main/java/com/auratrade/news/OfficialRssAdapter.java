@@ -114,6 +114,7 @@ public final class OfficialRssAdapter {
           .toList();
   private static final int MAX_XML_LENGTH = 1_000_000;
   private static final int MAX_ITEMS = 500;
+  private static final int MAX_BSE_ANNOUNCEMENTS = 2_000;
 
   private OfficialRssAdapter() {}
 
@@ -142,7 +143,8 @@ public final class OfficialRssAdapter {
         throw new IllegalArgumentException("Expected an RSS document");
       }
       var items = document.getElementsByTagNameNS("*", "item");
-      if (items.getLength() > MAX_ITEMS) {
+      int maxItems = publisher == Publisher.BSE_ANNOUNCEMENTS ? MAX_BSE_ANNOUNCEMENTS : MAX_ITEMS;
+      if (items.getLength() > maxItems) {
         throw new IllegalArgumentException("Too many items in official RSS snapshot");
       }
       var deliveries = new ArrayList<DeliveryV1>(items.getLength());

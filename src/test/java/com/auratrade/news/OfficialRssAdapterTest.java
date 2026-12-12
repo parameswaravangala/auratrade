@@ -94,6 +94,36 @@ class OfficialRssAdapterTest {
   }
 
   @Test
+  void acceptsTheObservedBseSnapshotSizeWhileKeepingPublisherLimits() {
+    String item =
+        """
+        <item><title>Synthetic announcement</title>
+        <link>https://www.bseindia.com/example</link>
+        <guid>synthetic-%d</guid><pubDate>12-Dec-2026 16:13:00</pubDate></item>
+        """;
+    var observed = bseSnapshot(item, 1_358);
+    var items = OfficialRssAdapter.parse(Publisher.BSE_ANNOUNCEMENTS, observed, RECEIVED, null);
+    assertThat(items).hasSize(1_358);
+    assertThat(items.getLast().source().externalId()).isEqualTo("synthetic-1358");
+    assertThatThrownBy(() ->
+            OfficialRssAdapter.parse(
+                Publisher.BSE_ANNOUNCEMENTS, bseSnapshot(item, 2_001), RECEIVED, null))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Too many items in official RSS snapshot");
+    assertThatThrownBy(() -> OfficialRssAdapter.parse(Publisher.PIB, observed, RECEIVED, null))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Too many items in official RSS snapshot");
+  }
+
+  private static String bseSnapshot(String item, int count) {
+    var xml = new StringBuilder("<rss><channel>");
+    for (int n = 1; n <= count; n++) {
+      xml.append(item.formatted(n));
+    }
+    return xml.append("</channel></rss>").toString();
+  }
+
+  @Test
   void interpretsRbiOffsetFreePublicationTimeAsIstWhileKeepingAvailabilityUnknown() {
     var items =
         OfficialRssAdapter.parse(

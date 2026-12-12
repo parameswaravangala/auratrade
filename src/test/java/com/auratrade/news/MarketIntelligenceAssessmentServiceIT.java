@@ -22,7 +22,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.NONE,
-    properties = "auratrade.news.publication.approved-sources=Assessment fixture")
+    properties = {
+      "auratrade.news.publication.approved-sources=Assessment fixture",
+      "auratrade.news.automatic-validation.qualified-sources=Reserve Bank of India"
+    })
 class MarketIntelligenceAssessmentServiceIT extends PostgresIntegrationTest {
 
   @Autowired MarketIntelligenceIngestionService ingestion;
@@ -30,6 +33,7 @@ class MarketIntelligenceAssessmentServiceIT extends PostgresIntegrationTest {
   @Autowired JdbcClient jdbc;
   @Autowired IntelligencePublication publication;
   @Autowired SourceAvailabilityVerification sourceVerification;
+  @Autowired OfficialRssCollector collector;
 
   @Test
   @Transactional
@@ -125,6 +129,29 @@ class MarketIntelligenceAssessmentServiceIT extends PostgresIntegrationTest {
                 .query(Long.class)
                 .single())
         .isEqualTo(2);
+  }
+
+  @Test
+  @Transactional
+  void qualifiedSourcesRemainScreenedInStrictModeWithoutGrantingPublication() {
+    publication.setMode(Mode.STRICT, "qualification-fixture");
+    var results =
+        collector.ingestSnapshot(
+            OfficialRssAdapter.Publisher.RBI,
+            """
+            <rss><channel><item><title>Synthetic policy release</title>
+              <link>https://www.rbi.org.in/fixture/scrum-57</link>
+              <pubDate>Fri, 04 Dec 2026 17:00:00</pubDate>
+            </item></channel></rss>
+            """,
+            Instant.now());
+    assertThat(results).hasSize(1);
+    var event = results.getFirst();
+    assertThat(assessments.find(event.traceId()).orElseThrow().stage())
+        .isEqualTo(Stage.QUARANTINED);
+    assertThat(interpretationStatus(event.eventId())).isEqualTo("QUARANTINED");
+    assertThat(publication.mode()).isEqualTo(Mode.STRICT);
+    assertThat(publication.previews()).isEmpty();
   }
 
   @Test
