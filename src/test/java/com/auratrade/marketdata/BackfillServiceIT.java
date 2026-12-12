@@ -201,6 +201,47 @@ class BackfillServiceIT extends PostgresIntegrationTest {
   }
 
   @Test
+  void identicalGapsAreGroupedAcrossPagesWithinTheItemCap() {
+    var first = service.enqueueNextDailyGap(FROM, TO, List.of("EQ"), 1, 2).orElseThrow();
+    assertThat(first.pending()).isEqualTo(2);
+    assertThat(provider.calls).isZero();
+    service.runBatch(10);
+    var second = service.enqueueNextDailyGap(FROM, TO, List.of("EQ"), 1, 2).orElseThrow();
+    assertThat(second.pending()).isEqualTo(1);
+    service.runBatch(10);
+    assertThat(service.enqueueNextDailyGap(FROM, TO, List.of("EQ"), 1, 2)).isEmpty();
+    assertThat(provider.calls).isEqualTo(3);
+  }
+
+  @Test
+  void correctionCanQueueAheadOfBulkHistory() {
+    var bulk = service.create(FROM, TO, List.of("EQ"));
+    var correction = service.createCorrection(TO, List.of("EQ"));
+    assertThatThrownBy(() -> service.createCorrection(TO, List.of("EQ")))
+        .hasMessageContaining("still running");
+    assertThat(service.runBatch(10).orElseThrow().requestId()).isEqualTo(correction.id());
+    assertThat(service.status(bulk.id()).orElseThrow().pending()).isEqualTo(3);
+    assertThat(service.runBatch(10).orElseThrow().requestId()).isEqualTo(bulk.id());
+    assertThat(storedCandles()).isEqualTo(15);
+  }
+
+  @Test
+  void requestAndItemsRollBackTogetherOnInvalidInstrument() {
+    var repository = new BackfillRepository(jdbc, batch);
+    assertThatThrownBy(() ->
+            repository.createRequest(
+                "FAKE",
+                Interval.DAY,
+                FROM,
+                TO,
+                "EQ",
+                List.of(new CandleRepository.Target(-1, "INVALID", "BAD")),
+                clock.instant()))
+        .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    assertThat(service.recent(100)).isEmpty();
+  }
+
+  @Test
   void aRequestIsWorkedThroughInBatchesAndFinishes() {
     var created = service.create(FROM, TO, List.of("EQ"));
     assertThat(created.pending()).isEqualTo(3);
