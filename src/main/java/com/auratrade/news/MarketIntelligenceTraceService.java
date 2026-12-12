@@ -1,6 +1,16 @@
 package com.auratrade.news;
 
+import com.auratrade.platform.time.MarketZones;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
@@ -21,8 +31,11 @@ public class MarketIntelligenceTraceService {
 
   private final JdbcClient jdbc;
 
-  MarketIntelligenceTraceService(JdbcClient jdbc) {
+  private final Clock clock;
+
+  MarketIntelligenceTraceService(JdbcClient jdbc, Clock clock) {
     this.jdbc = jdbc;
+    this.clock = clock;
   }
 
   /** Last 24 hours of persisted event observations, grouped by source, event type and stage. */
@@ -68,5 +81,307 @@ public class MarketIntelligenceTraceService {
                 rs.getObject("p95", Double.class),
                 rs.getObject("p99", Double.class)))
         .list();
+  }
+
+  public record Provenance(
+      String source,
+      String title,
+      String canonicalUrl,
+      String licence,
+      String licenceUrl,
+      Instant publisherTime,
+      Instant firstSeenAt,
+      Instant sourceAvailableAt) {}
+
+  public record Stage(
+      String name,
+      String state,
+      Instant startedAt,
+      Instant recordedAt,
+      Long durationMs,
+      String reason) {}
+
+  public record Specialist(
+      String role, String model, String modelRunId, Integer attempts, UUID draftVersion) {}
+
+  public record Operator(String reviewer, String decision, String reason, Instant decidedAt) {}
+
+  public record Advisory(long recommendationId, int revision, Instant recordedAt) {}
+
+  public record Trace(
+      UUID traceId,
+      String subject,
+      String eventType,
+      String resolution,
+      Provenance provenance,
+      List<Stage> stages,
+      Specialist specialist,
+      Operator operator,
+      List<Advisory> advisories) {}
+
+  private static final String OBSERVATIONS =
+      """
+      with observed as (
+        select e.trace_id, e.event_type, e.subject_name, s.source_name, s.title, s.source_seen_at,
+               case
+                 when e.interpretation_status = 'PUBLISHED' then 'AURATRADE_PUBLICATION'
+                 when o.reviewer is not null then 'OPERATOR_REVIEW'
+                 when r.state is not null then 'SPECIALIST_DRAFT'
+                 when a.stage is not null then 'ELIGIBILITY'
+                 when s.ingestion_status <> 'RECEIVED' then 'NORMALIZATION'
+                 else 'SOURCE'
+               end as stage,
+               case
+                 when e.interpretation_status in ('PUBLISHED', 'QUARANTINED') then e.interpretation_status
+                 when o.decision is not null then o.decision
+                 when o.reviewer is not null then 'CLAIMED'
+                 when r.state is not null then r.state
+                 when a.stage is not null then a.stage
+                 else s.ingestion_status
+               end as outcome,
+               case
+                 when e.interpretation_status = 'PUBLISHED' or o.decision is not null then null
+                 when r.state in ('REVIEW_REQUIRED', 'RETRYABLE') then r.finished_at
+                 when r.state = 'RUNNING' then r.started_at
+                 else null
+               end as waiting_since
+        from market_intelligence_event e
+        join market_intelligence_source_document s on s.id = e.source_document_id
+        left join market_intelligence_assessment a on a.event_id = e.id
+        left join market_intelligence_shadow_review r on r.event_id = e.id
+        left join specialist_operator_review o on o.event_id = r.event_id and o.draft_version = r.lease_token
+        where s.source_seen_at >= :start and s.source_seen_at < :end
+              and (cast(:source as text) is null or lower(s.source_name) = lower(:source))
+      )
+      """;
+
+  public record TraceSummary(
+      UUID traceId,
+      String source,
+      String title,
+      String subject,
+      String eventType,
+      Instant firstSeenAt,
+      String stage,
+      String outcome) {}
+
+  public record StageCount(
+      String stage, long count, long quarantined, long retryable, Instant oldestWaitingSince) {}
+
+  public record Overview(
+      Instant asOf,
+      boolean shadowDraftsEnabled,
+      List<StageCount> stages,
+      List<TraceSummary> traces) {}
+
+  public Overview overview(
+      LocalDate day, String source, String stage, String outcome, boolean draftsEnabled) {
+    Instant now = clock.instant();
+    Instant start =
+        day == null ? now.minus(Duration.ofDays(1)) : day.atStartOfDay(MarketZones.IST).toInstant();
+    Instant end = day == null ? now : day.plusDays(1).atStartOfDay(MarketZones.IST).toInstant();
+    var stages =
+        observations(
+                """
+                select stage, count(*) as count,
+                       count(*) filter (where outcome = 'QUARANTINED') as quarantined,
+                       count(*) filter (where outcome = 'RETRYABLE') as retryable,
+                       min(waiting_since) as oldest
+                from observed group by stage order by stage
+                """,
+                start,
+                end,
+                source)
+            .query((r, i) ->
+                new StageCount(
+                    r.getString("stage"),
+                    r.getLong("count"),
+                    r.getLong("quarantined"),
+                    r.getLong("retryable"),
+                    time(r, "oldest")))
+            .list();
+    var rows =
+        observations(
+                """
+                select * from observed
+                where (cast(:stage as text) is null or stage = :stage)
+                  and (cast(:outcome as text) is null or outcome = :outcome)
+                order by source_seen_at desc, trace_id desc limit 100
+                """,
+                start,
+                end,
+                source)
+            .param("stage", stage)
+            .param("outcome", outcome)
+            .query((r, i) ->
+                new TraceSummary(
+                    r.getObject("trace_id", UUID.class),
+                    r.getString("source_name"),
+                    r.getString("title"),
+                    r.getString("subject_name"),
+                    r.getString("event_type"),
+                    time(r, "source_seen_at"),
+                    r.getString("stage"),
+                    r.getString("outcome")))
+            .list();
+    return new Overview(now, draftsEnabled, stages, rows);
+  }
+
+  private JdbcClient.StatementSpec observations(
+      String query, Instant start, Instant end, String source) {
+    return jdbc.sql(OBSERVATIONS + query)
+        .param("start", Timestamp.from(start))
+        .param("end", Timestamp.from(end))
+        .param("source", source);
+  }
+
+  public Optional<Trace> find(UUID traceId) {
+    return jdbc.sql(
+            """
+            select e.trace_id, e.subject_name, e.event_type, e.resolution_status,
+                   e.interpretation_status, e.ingestion_started_at, e.ingestion_recorded_at,
+                   s.source_name, s.title, s.canonical_url, s.licence_name, s.licence_url,
+                   s.published_at, s.source_seen_at, s.source_available_at, s.ingestion_status,
+                   s.quarantine_reason, a.screened_at, a.specialist, a.stage, a.reason,
+                   draft.state as draft_state, draft.started_at, draft.finished_at,
+                   draft.model, draft.model_run_id, draft.attempts, draft.lease_token,
+                   draft.reason as draft_reason, op.reviewer, op.decision,
+                   op.reason as decision_reason, op.decided_at
+            from market_intelligence_event e
+            join market_intelligence_source_document s on s.id = e.source_document_id
+            left join market_intelligence_assessment a on a.event_id = e.id
+            left join market_intelligence_shadow_review draft on draft.event_id = e.id
+            left join specialist_operator_review op
+              on op.event_id = e.id and op.draft_version = draft.lease_token
+            where e.trace_id = :trace
+            """)
+        .param("trace", traceId)
+        .query((row, index) -> detail(row))
+        .optional()
+        .map(trace ->
+            new Trace(
+                trace.traceId(),
+                trace.subject(),
+                trace.eventType(),
+                trace.resolution(),
+                trace.provenance(),
+                trace.stages(),
+                trace.specialist(),
+                trace.operator(),
+                advisories(traceId)));
+  }
+
+  private static Trace detail(ResultSet row) throws SQLException {
+    UUID id = row.getObject("trace_id", UUID.class);
+    var source =
+        new Provenance(
+            row.getString("source_name"),
+            row.getString("title"),
+            row.getString("canonical_url"),
+            row.getString("licence_name"),
+            row.getString("licence_url"),
+            time(row, "published_at"),
+            time(row, "source_seen_at"),
+            time(row, "source_available_at"));
+    String reviewer = row.getString("reviewer");
+    String decision = row.getString("decision");
+    Instant decidedAt = time(row, "decided_at");
+    var operator =
+        reviewer == null
+            ? null
+            : new Operator(reviewer, decision, row.getString("decision_reason"), decidedAt);
+    String shadow = row.getString("draft_state");
+    String specialistName = row.getString("specialist");
+    var specialist =
+        specialistName == null
+            ? null
+            : new Specialist(
+                specialistName,
+                row.getString("model"),
+                row.getString("model_run_id"),
+                row.getObject("attempts", Integer.class),
+                row.getObject("lease_token", UUID.class));
+    String release = row.getString("interpretation_status");
+    List<Stage> stages =
+        List.of(
+            stage("SOURCE", "OBSERVED", null, source.firstSeenAt(), null),
+            stage(
+                "NORMALIZATION",
+                row.getString("ingestion_status"),
+                time(row, "ingestion_started_at"),
+                time(row, "ingestion_recorded_at"),
+                row.getString("quarantine_reason")),
+            stage(
+                "ELIGIBILITY",
+                row.getString("stage"),
+                null,
+                time(row, "screened_at"),
+                row.getString("reason")),
+            stage(
+                "SPECIALIST_DRAFT",
+                shadow,
+                time(row, "started_at"),
+                time(row, "finished_at"),
+                row.getString("draft_reason")),
+            stage(
+                "INDEPENDENT_VERIFICATION",
+                null,
+                null,
+                null,
+                "Independent verification evidence is unavailable"),
+            stage(
+                "OPERATOR_REVIEW",
+                decision == null && reviewer != null ? "CLAIMED" : decision,
+                null,
+                decidedAt,
+                row.getString("decision_reason")),
+            stage(
+                "AURATRADE_PUBLICATION",
+                release,
+                null,
+                null,
+                "AuraTrade release time and validation mode are unavailable"));
+    return new Trace(
+        id,
+        row.getString("subject_name"),
+        row.getString("event_type"),
+        row.getString("resolution_status"),
+        source,
+        stages,
+        specialist,
+        operator,
+        List.of());
+  }
+
+  private List<Advisory> advisories(UUID traceId) {
+    return jdbc.sql(
+            """
+            select r.id, (n.recommendation_advisory_evidence ->> 'revision')::integer as revision,
+                   min(n.created_at) as recorded_at
+            from user_notification n
+            join recommendation r on r.id::text = n.recommendation_advisory_evidence ->> 'recommendationId'
+            where n.kind = 'RECOMMENDATION_NEWS_RISK'
+              and n.recommendation_advisory_evidence ->> 'traceId' = :trace
+            group by r.id, revision
+            order by recorded_at desc, r.id
+            limit 100
+            """)
+        .param("trace", traceId.toString())
+        .query((row, index) ->
+            new Advisory(row.getLong("id"), row.getInt("revision"), time(row, "recorded_at")))
+        .list();
+  }
+
+  private static Stage stage(String name, String state, Instant start, Instant end, String reason) {
+    Long duration =
+        start != null && end != null && !end.isBefore(start)
+            ? Duration.between(start, end).toMillis()
+            : null;
+    return new Stage(name, state == null ? "NOT_RECORDED" : state, start, end, duration, reason);
+  }
+
+  private static Instant time(ResultSet row, String field) throws SQLException {
+    var date = row.getTimestamp(field);
+    return date == null ? null : date.toInstant();
   }
 }

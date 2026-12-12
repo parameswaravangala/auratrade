@@ -1,0 +1,117 @@
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { describe, expect, it } from "vitest";
+import { renderApp } from "@/test/render";
+import { server } from "@/test/server";
+
+const traceId = "18979ada-470d-4b9e-9a98-a69f7be99800";
+const firstSeenAt = "2026-12-09T04:00:00Z";
+const headline = "Synthetic regulatory bulletin";
+
+describe("Event intelligence trace", () => {
+  it("filters recorded events and opens the stage evidence by keyboard", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("*/api/v1/operations/intelligence/feeds", () => HttpResponse.json([])),
+      http.get("*/api/v1/operations/intelligence/publication", () =>
+        HttpResponse.json({ mode: "PROVISIONAL" }),
+      ),
+      http.get("*/api/v1/operations/intelligence/publication/previews", () =>
+        HttpResponse.json([
+          {
+            traceId,
+            source: "RBI",
+            sourceUrl: "https://example.invalid/source",
+            eventType: "REGULATORY",
+            publishedAt: null,
+            sourceAvailableAt: firstSeenAt,
+          },
+        ]),
+      ),
+      http.get("*/api/v1/operations/intelligence/traces", ({ request }) => {
+        const source = new URL(request.url).searchParams.get("source");
+        return HttpResponse.json({
+          asOf: "2026-12-09T04:10:00Z",
+          shadowDraftsEnabled: false,
+          stages: [
+            {
+              stage: "ELIGIBILITY",
+              count: 1,
+              quarantined: 0,
+              retryable: 0,
+              oldestWaitingSince: null,
+            },
+          ],
+          traces:
+            source === "RBI"
+              ? [
+                  {
+                    traceId,
+                    source: "RBI",
+                    title: headline,
+                    subject: "Synthetic regulator",
+                    eventType: "REGULATORY",
+                    firstSeenAt,
+                    stage: "ELIGIBILITY",
+                    outcome: "PRELIMINARY",
+                  },
+                ]
+              : [],
+        });
+      }),
+      http.get(`*/api/v1/operations/intelligence/traces/${traceId}`, () =>
+        HttpResponse.json({
+          traceId,
+          subject: "Synthetic regulator",
+          eventType: "REGULATORY",
+          resolution: "UNRESOLVED",
+          provenance: {
+            source: "RBI",
+            title: headline,
+            canonicalUrl: "https://example.invalid/source",
+            licence: "fixture",
+            licenceUrl: null,
+            publisherTime: null,
+            firstSeenAt,
+            sourceAvailableAt: firstSeenAt,
+          },
+          stages: [
+            {
+              name: "SOURCE",
+              state: "OBSERVED",
+              startedAt: null,
+              recordedAt: firstSeenAt,
+              durationMs: null,
+              reason: null,
+            },
+            {
+              name: "INDEPENDENT_VERIFICATION",
+              state: "NOT_RECORDED",
+              startedAt: null,
+              recordedAt: null,
+              durationMs: null,
+              reason: "Independent verification evidence is unavailable",
+            },
+          ],
+          specialist: null,
+          operator: null,
+          advisories: [],
+        }),
+      ),
+    );
+    renderApp("/v2/operations/intelligence-trace");
+    await screen.findByText("No traces match these filters.");
+    await user.type(screen.getByRole("textbox", { name: "Source" }), "RBI");
+    await user.click(screen.getByRole("button", { name: "Apply filters" }));
+    const link = await screen.findByRole("link", { name: headline });
+    link.focus();
+    await user.keyboard("{Enter}");
+    const evidence = await screen.findByRole("region", { name: "Selected event trace" });
+    expect(within(evidence).getByText(/Active provisional preview/)).toBeInTheDocument();
+    const stages = within(evidence).getByRole("list", { name: "Recorded stages" });
+    expect(within(stages).getAllByRole("listitem")[0]).toHaveTextContent("Source collection");
+    expect(within(stages).getAllByRole("listitem")[1]).toHaveTextContent("not recorded");
+    expect(within(evidence).getByText(/No linked research risk advisory/)).toBeInTheDocument();
+  });
+});
