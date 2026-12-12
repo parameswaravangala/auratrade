@@ -114,4 +114,78 @@ describe("Event intelligence trace", () => {
     expect(within(stages).getAllByRole("listitem")[1]).toHaveTextContent("not recorded");
     expect(within(evidence).getByText(/No linked research risk advisory/)).toBeInTheDocument();
   });
+  it("publishes the exact approved and independently verified draft and displays the release", async () => {
+    const draftVersion = "18979ada-470d-4b9e-9a98-a69f7be99801";
+    const assessment = "A synthetic policy release was observed [E1].";
+    let published = false;
+    const publication = {
+      summary: assessment,
+      releasedAt: firstSeenAt,
+      mode: "STRICT",
+      independentUrl: "https://evidence.example.invalid/independent",
+      qualificationVersion: "fixture-v1",
+    };
+    server.use(
+      http.get("*/api/v1/operations/intelligence/feeds", () => HttpResponse.json([])),
+      http.get("*/api/v1/operations/intelligence/publication", () => HttpResponse.json({ mode: "STRICT" })),
+      http.get("*/api/v1/operations/intelligence/traces", () =>
+        HttpResponse.json({ asOf: firstSeenAt, shadowDraftsEnabled: false, stages: [], traces: [] }),
+      ),
+      http.get(`*/api/v1/operations/intelligence/traces/${traceId}`, () =>
+        HttpResponse.json({
+          traceId,
+          subject: "Synthetic regulator",
+          eventType: "REGULATORY_ACTION",
+          resolution: "UNRESOLVED",
+          provenance: {
+            source: "RBI",
+            title: headline,
+            canonicalUrl: "https://example.invalid/source",
+            licence: "fixture",
+            licenceUrl: null,
+            publisherTime: null,
+            firstSeenAt,
+            sourceAvailableAt: firstSeenAt,
+          },
+          stages: [
+            {
+              name: "INDEPENDENT_VERIFICATION",
+              state: "VERIFIED",
+              recordedAt: firstSeenAt,
+              startedAt: null,
+              durationMs: null,
+              reason: null,
+            },
+            {
+              name: "AURATRADE_PUBLICATION",
+              state: published ? "PUBLISHED" : "NOT_REQUESTED",
+              recordedAt: published ? firstSeenAt : null,
+              startedAt: null,
+              durationMs: null,
+              reason: null,
+            },
+          ],
+          specialist: { role: "REGULATORY", model: null, modelRunId: null, attempts: 1, draftVersion },
+          operator: {
+            reviewer: "fixture-reviewer",
+            decision: "APPROVED",
+            reason: null,
+            decidedAt: firstSeenAt,
+          },
+          validatedRelease: published ? publication : null,
+          advisories: [],
+        }),
+      ),
+      http.post(`*/api/v1/operations/intelligence/publication/validated/${traceId}/${draftVersion}`, () => {
+        published = true;
+        return HttpResponse.json({ ...publication, releaseMode: publication.mode, traceId, draftVersion });
+      }),
+    );
+    renderApp(`/v2/operations/intelligence-trace?trace=${traceId}`);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Publish validated event" }));
+    const release = await screen.findByRole("region", { name: "Validated release" });
+    expect(within(release).getByText(assessment)).toBeVisible();
+    expect(within(release).getByRole("link", { name: "Independent evidence" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Publish validated event" })).not.toBeInTheDocument();
+  });
 });

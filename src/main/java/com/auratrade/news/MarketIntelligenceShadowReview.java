@@ -67,6 +67,14 @@ public class MarketIntelligenceShadowReview {
   }
 
   public Review review(UUID traceId) {
+    return review(traceId, false).orElseThrow();
+  }
+
+  void reviewAutomatically(UUID traceId) {
+    review(traceId, true);
+  }
+
+  private Optional<Review> review(UUID traceId, boolean automatic) {
     var input =
         jdbc.sql(
                 """
@@ -94,14 +102,21 @@ public class MarketIntelligenceShadowReview {
     int claimed =
         jdbc.sql(
                 """
+                with consent as (
+                  select enabled from specialist_validation_control where singleton for share
+                )
                 insert into market_intelligence_shadow_review
-                  (event_id, lease_token, attempts, state, started_at, lease_until)
-                values (:eventId, :lease, 1, 'RUNNING', :now, :expires)
+                  (event_id, lease_token, attempts, state, started_at, lease_until, automatic)
+                select :eventId, :lease, 1, 'RUNNING', :now, :expires, :automatic
+                where not :automatic or exists (select 1 from consent where enabled)
                 on conflict (event_id) do update
                    set lease_token = excluded.lease_token, attempts = market_intelligence_shadow_review.attempts + 1,
                        state = 'RUNNING', started_at = excluded.started_at, lease_until = excluded.lease_until,
-                       finished_at = null, reason = null, summary = null, model = null, model_run_id = null
+                       finished_at = null, reason = null, summary = null, model = null, model_run_id = null,
+                       automatic = excluded.automatic
                  where market_intelligence_shadow_review.attempts < 2
+                   and (not :automatic or (market_intelligence_shadow_review.automatic
+                     and market_intelligence_shadow_review.state <> 'REVIEW_REQUIRED'))
                    and (market_intelligence_shadow_review.state = 'RETRYABLE'
                      or (market_intelligence_shadow_review.state = 'RUNNING'
                          and market_intelligence_shadow_review.lease_until < :now)
@@ -114,6 +129,7 @@ public class MarketIntelligenceShadowReview {
                          )))
                 """)
             .param("eventId", input.eventId())
+            .param("automatic", automatic)
             .param("lease", lease)
             .param("now", Timestamp.from(now))
             .param("expires", Timestamp.from(now.plus(LEASE)))
@@ -124,16 +140,21 @@ public class MarketIntelligenceShadowReview {
     } else {
       jdbc.sql(
               """
+              with consent as (
+                select enabled from specialist_validation_control where singleton for share
+              )
               update market_intelligence_shadow_review
                  set state = 'QUARANTINED', finished_at = :now, reason = 'REVIEW_ATTEMPTS_EXHAUSTED'
                where event_id = :eventId and state = 'RUNNING'
                  and attempts >= 2 and lease_until < :now
+                 and (not :automatic or exists (select 1 from consent where enabled))
               """)
+          .param("automatic", automatic)
           .param("eventId", input.eventId())
           .param("now", Timestamp.from(now))
           .update();
     }
-    return find(traceId).orElseThrow();
+    return find(traceId);
   }
 
   private void assess(Candidate input, UUID lease) {
@@ -142,7 +163,7 @@ public class MarketIntelligenceShadowReview {
       result =
           gateway.call(
               AgentType.NEWS_TRIAGE,
-              SYSTEM,
+              SYSTEM + specialistGuidance(input.specialist()),
               JSON.writeValueAsString(
                   Map.of(
                       "specialist",
@@ -157,7 +178,13 @@ public class MarketIntelligenceShadowReview {
       return;
     }
 
-    String summary = JSON.readTree(result.text()).path("summary").asString("").strip();
+    String summary;
+    try {
+      summary = JSON.readTree(result.text()).path("summary").asString("").strip();
+    } catch (RuntimeException invalidJson) {
+      complete(input.eventId(), lease, State.QUARANTINED, result, null, "INVALID_MODEL_OUTPUT");
+      return;
+    }
     if (summary.length() > 600
         || !EvidenceTextValidation.validate(summary, Set.of(), Set.of("E1")).isEmpty()) {
       complete(
@@ -171,6 +198,19 @@ public class MarketIntelligenceShadowReview {
         result,
         summary,
         "SEMANTIC_VALIDATION_REQUIRED");
+  }
+
+  private static String specialistGuidance(String specialist) {
+    return switch (specialist) {
+      case "CORPORATE" ->
+          "Review the issuer's stated disclosure. Keep plans separate from completed actions.";
+      case "REGULATORY" ->
+          "Review the regulator's named action. Keep proposals separate from effective rules.";
+      case "MACRO" ->
+          "Review the named policy or macroeconomic release. Keep expected and reported outcomes separate.";
+      default ->
+          "Review the stated news event. Keep eyewitness reports separate from confirmed facts.";
+    };
   }
 
   private void complete(

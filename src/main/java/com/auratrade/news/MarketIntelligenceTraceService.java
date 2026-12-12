@@ -108,6 +108,13 @@ public class MarketIntelligenceTraceService {
 
   public record Advisory(long recommendationId, int revision, Instant recordedAt) {}
 
+  public record ReleaseEvidence(
+      String summary,
+      Instant releasedAt,
+      String mode,
+      String independentUrl,
+      String qualificationVersion) {}
+
   public record Trace(
       UUID traceId,
       String subject,
@@ -117,6 +124,7 @@ public class MarketIntelligenceTraceService {
       List<Stage> stages,
       Specialist specialist,
       Operator operator,
+      ReleaseEvidence validatedRelease,
       List<Advisory> advisories) {}
 
   private static final String OBSERVATIONS =
@@ -125,7 +133,9 @@ public class MarketIntelligenceTraceService {
         select e.trace_id, e.event_type, e.subject_name, s.source_name, s.title, s.source_seen_at,
                case
                  when e.interpretation_status = 'PUBLISHED' then 'AURATRADE_PUBLICATION'
+                 when v.verdict = 'QUARANTINED' then 'INDEPENDENT_VERIFICATION'
                  when o.reviewer is not null then 'OPERATOR_REVIEW'
+                 when v.verdict is not null then 'INDEPENDENT_VERIFICATION'
                  when r.state is not null then 'SPECIALIST_DRAFT'
                  when a.stage is not null then 'ELIGIBILITY'
                  when s.ingestion_status <> 'RECEIVED' then 'NORMALIZATION'
@@ -133,14 +143,18 @@ public class MarketIntelligenceTraceService {
                end as stage,
                case
                  when e.interpretation_status in ('PUBLISHED', 'QUARANTINED') then e.interpretation_status
+                 when v.verdict = 'QUARANTINED' then v.verdict
                  when o.decision is not null then o.decision
                  when o.reviewer is not null then 'CLAIMED'
+                 when v.verdict is not null then v.verdict
                  when r.state is not null then r.state
                  when a.stage is not null then a.stage
                  else s.ingestion_status
                end as outcome,
                case
                  when e.interpretation_status = 'PUBLISHED' or o.decision is not null then null
+                 when v.verdict = 'QUARANTINED' then null
+                 when v.verdict is not null then v.verified_at
                  when r.state in ('REVIEW_REQUIRED', 'RETRYABLE') then r.finished_at
                  when r.state = 'RUNNING' then r.started_at
                  else null
@@ -150,6 +164,7 @@ public class MarketIntelligenceTraceService {
         left join market_intelligence_assessment a on a.event_id = e.id
         left join market_intelligence_shadow_review r on r.event_id = e.id
         left join specialist_operator_review o on o.event_id = r.event_id and o.draft_version = r.lease_token
+        left join specialist_independent_verification v on v.event_id = r.event_id and v.draft_version = r.lease_token
         where s.source_seen_at >= :start and s.source_seen_at < :end
               and (cast(:source as text) is null or lower(s.source_name) = lower(:source))
       )
@@ -246,6 +261,10 @@ public class MarketIntelligenceTraceService {
                    draft.state as draft_state, draft.started_at, draft.finished_at,
                    draft.model, draft.model_run_id, draft.attempts, draft.lease_token,
                    draft.reason as draft_reason, op.reviewer, op.decision,
+                   verification.verdict, verification.verified_at,
+                   verification.reason as verification_reason,
+                   released.released_at, released.release_mode, released.summary as release_summary,
+                   released.independent_url, released.qualification_version,
                    op.reason as decision_reason, op.decided_at
             from market_intelligence_event e
             join market_intelligence_source_document s on s.id = e.source_document_id
@@ -253,6 +272,9 @@ public class MarketIntelligenceTraceService {
             left join market_intelligence_shadow_review draft on draft.event_id = e.id
             left join specialist_operator_review op
               on op.event_id = e.id and op.draft_version = draft.lease_token
+            left join specialist_independent_verification verification
+              on verification.event_id = e.id and verification.draft_version = draft.lease_token
+            left join specialist_validated_release released on released.event_id = e.id
             where e.trace_id = :trace
             """)
         .param("trace", traceId)
@@ -268,6 +290,7 @@ public class MarketIntelligenceTraceService {
                 trace.stages(),
                 trace.specialist(),
                 trace.operator(),
+                trace.validatedRelease(),
                 advisories(traceId)));
   }
 
@@ -302,6 +325,16 @@ public class MarketIntelligenceTraceService {
                 row.getObject("attempts", Integer.class),
                 row.getObject("lease_token", UUID.class));
     String release = row.getString("interpretation_status");
+    Instant releasedAt = time(row, "released_at");
+    var releaseEvidence =
+        releasedAt == null
+            ? null
+            : new ReleaseEvidence(
+                row.getString("release_summary"),
+                releasedAt,
+                row.getString("release_mode"),
+                row.getString("independent_url"),
+                row.getString("qualification_version"));
     List<Stage> stages =
         List.of(
             stage("SOURCE", "OBSERVED", null, source.firstSeenAt(), null),
@@ -325,10 +358,12 @@ public class MarketIntelligenceTraceService {
                 row.getString("draft_reason")),
             stage(
                 "INDEPENDENT_VERIFICATION",
-                null,
-                null,
-                null,
-                "Independent verification evidence is unavailable"),
+                row.getString("verdict"),
+                row.getString("verdict") == null ? null : time(row, "finished_at"),
+                time(row, "verified_at"),
+                row.getString("verdict") == null
+                    ? "Independent verification evidence is unavailable"
+                    : row.getString("verification_reason")),
             stage(
                 "OPERATOR_REVIEW",
                 decision == null && reviewer != null ? "CLAIMED" : decision,
@@ -339,8 +374,10 @@ public class MarketIntelligenceTraceService {
                 "AURATRADE_PUBLICATION",
                 release,
                 null,
-                null,
-                "AuraTrade release time and validation mode are unavailable"));
+                releasedAt,
+                releasedAt == null
+                    ? "AuraTrade release time and validation mode are unavailable"
+                    : "Validated release · " + releaseEvidence.mode()));
     return new Trace(
         id,
         row.getString("subject_name"),
@@ -350,6 +387,7 @@ public class MarketIntelligenceTraceService {
         stages,
         specialist,
         operator,
+        releaseEvidence,
         List.of());
   }
 

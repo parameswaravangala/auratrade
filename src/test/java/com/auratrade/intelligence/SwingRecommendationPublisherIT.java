@@ -299,7 +299,7 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
         .isEqualTo(recommendation);
     assertThat(first.decisions().getFirst().candidate().revision()).isEqualTo(1);
     assertThat(first.decisions().getFirst().outcome()).isEqualTo("ELIGIBLE_FOR_FURTHER_REVIEW");
-    assertThat(count("paper_order")).isZero();
+    assertThat(countPaperOrders(account)).isZero();
 
     assertThat(
             marketWriter("2026-01-06T04:00:02Z")
@@ -310,7 +310,7 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
     assertThat(next.decisions()).hasSize(1);
     assertThat(next.decisions().getFirst().candidate().revision()).isEqualTo(2);
     assertThat(next.decisions().getFirst().reason()).isEqualTo("NOT_PUBLISHED");
-    assertThat(count("paper_order")).isZero();
+    assertThat(countPaperOrders(account)).isZero();
     assertThat(
             jdbc.sql(
                     """
@@ -1096,6 +1096,13 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
             returning id
             """)
         .param("id", id)
+        .query(Long.class)
+        .single();
+  }
+
+  private long countPaperOrders(long account) {
+    return jdbc.sql("select count(*) from paper_order where account_id = :account")
+        .param("account", account)
         .query(Long.class)
         .single();
   }
