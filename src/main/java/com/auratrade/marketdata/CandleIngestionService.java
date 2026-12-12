@@ -201,6 +201,14 @@ public class CandleIngestionService {
     QualityReport validated = validator.validate(interval, fetched);
     List<QualityIssue> all = new java.util.ArrayList<>(cleaned.dropped());
     all.addAll(validated.issues());
+    for (Candle candle : raw) {
+      LocalDate date = candle.tradingDate();
+      if (date.isBefore(from) || date.isAfter(to)) {
+        all.add(
+            new QualityIssue(
+                Severity.ERROR, "OUTSIDE_REQUEST_RANGE", candle.ts(), "unexpected date " + date));
+      }
+    }
     QualityReport report = new QualityReport(all);
     int stored = 0;
     if (report.hasErrors()) {
