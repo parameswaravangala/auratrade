@@ -781,7 +781,7 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
                   tick_size,lot_size,first_seen_on,last_seen_on)
                 values ('NSE','NIFTY','INDEX','INDEX','INDEX',0.05,1,'2026-01-05','2026-01-05')
                 on conflict (exchange,segment,trading_symbol) where isin is null
-                do update set last_seen_on=excluded.last_seen_on returning id
+                do update set last_seen_on=greatest(instrument.last_seen_on, excluded.last_seen_on) returning id
                 """)
             .query(Long.class)
             .single();
@@ -854,7 +854,7 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
                   tick_size,lot_size,first_seen_on,last_seen_on)
                 values ('NSE','NIFTY','INDEX','INDEX','INDEX',0.05,1,'2026-01-05','2026-01-05')
                 on conflict (exchange,segment,trading_symbol) where isin is null
-                do update set last_seen_on=excluded.last_seen_on returning id
+                do update set last_seen_on=greatest(instrument.last_seen_on, excluded.last_seen_on) returning id
                 """)
             .query(Long.class)
             .single();
