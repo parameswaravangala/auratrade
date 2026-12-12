@@ -215,6 +215,10 @@ class CorporateActionPurposeClassifierTest {
             "Proposed Bonus 1:1",
             "Bonus 1:1 revised to Bonus 2:1",
             "Bonus 1:1 / Bonus 2:1",
+            "Bonus 1:1 or 2:1",
+            "Recommended Bonus 1:1",
+            "Bonus 1:1 deferred",
+            "Split Preference Shares From Rs 10 To Rs 2",
             "Split From Rs 10 To Rs 5 / Split From Rs 5 To Rs 2",
             "Bonus 1:1 / Rights 7:50",
             "Bonus 1:1 / Scheme of Arrangement")) {
@@ -222,5 +226,10 @@ class CorporateActionPurposeClassifierTest {
       assertThat(r.fullyClassified()).as(purpose).isFalse();
       assertThat(r.components()).as(purpose).allMatch(c -> c.factor() == null);
     }
+  }
+
+  @Test
+  void emptyResultIsNotFullyClassified() {
+    assertThat(new Result("", java.util.List.of()).fullyClassified()).isFalse();
   }
 }
