@@ -119,6 +119,15 @@ public class CandleIngestionService {
     return candles.hasAny(target.instrumentId(), Interval.DAY, provider.name());
   }
 
+  /** Stored daily dates for the selected source; presence alone is not provenance verification. */
+  List<LocalDate> storedDailyDates(CandleRepository.Target target, LocalDate from, LocalDate to) {
+    return candles.find(target.instrumentId(), Interval.DAY, provider.name(), from, to).stream()
+        .map(Candle::tradingDate)
+        .distinct()
+        .sorted()
+        .toList();
+  }
+
   /** True when the provider can give many instruments' latest session bar in one call. */
   public boolean supportsSessionBars() {
     return provider instanceof SessionBarProvider;
@@ -219,8 +228,7 @@ public class CandleIngestionService {
           from,
           to,
           provider.name(),
-          report.issues(),
-        fetched.stream().map(Candle::tradingDate).distinct().sorted().toList());
+          report.issues());
     } else {
       candles.upsert(
           target.instrumentId(),
@@ -240,7 +248,8 @@ public class CandleIngestionService {
         fetched.size(),
         stored,
         fetched.isEmpty() ? null : fetched.get(fetched.size() - 1).tradingDate(),
-        report.issues());
+        report.issues(),
+        fetched.stream().map(Candle::tradingDate).distinct().sorted().toList());
   }
 
   public List<Candle> stored(
