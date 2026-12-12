@@ -353,6 +353,17 @@ public class PaperRepository {
         .list();
   }
 
+  public List<Order> activityOrders(long accountId, LocalDate fillDate) {
+    return jdbc.sql(
+            "select "
+                + ORDER_COLUMNS
+                + " from paper_order where account_id = :account and fill_date = :fill order by id")
+        .param("account", accountId)
+        .param("fill", fillDate)
+        .query(PaperRepository::order)
+        .list();
+  }
+
   List<Order> ordersToFill(long accountId, LocalDate fillDate, String status) {
     return jdbc.sql(
             "select "

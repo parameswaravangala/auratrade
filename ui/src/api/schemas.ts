@@ -1871,6 +1871,11 @@ export const AuditEntry = z.object({
 });
 export type AuditEntry = z.infer<typeof AuditEntry>;
 export const AuditEntries = z.array(AuditEntry);
+export const PaperSessionActivity = z.object({
+  session: isoDate,
+  events: AuditEntries,
+  orders: PaperOrders,
+});
 
 // ---- Account settings versions (ADR 0079 slice 5) ----
 

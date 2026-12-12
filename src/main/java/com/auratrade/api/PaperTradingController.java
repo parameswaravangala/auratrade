@@ -285,6 +285,16 @@ class PaperTradingController {
     return auditLog.recent(limit, id, null);
   }
 
+  record SessionActivity(
+      LocalDate session, List<AuditLog.Entry> events, List<PaperRepository.Order> orders) {}
+
+  @GetMapping("/accounts/{id}/activity")
+  SessionActivity activity(@PathVariable long id, @RequestParam LocalDate session) {
+    access.require(id, AccountAccess.Action.VIEW);
+    return new SessionActivity(
+        session, auditLog.paperActivity(id, session), repo.activityOrders(id, session));
+  }
+
   /** Current settings version, every version, and the screens an account may run. */
   record SettingsView(
       int currentVersion,

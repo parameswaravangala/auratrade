@@ -31,6 +31,7 @@ import { AccountPicker } from "@/features/paper/AccountPicker";
 import { PaperSignalEvidence } from "@/features/paper/PaperSignalEvidence";
 import { EquityVsNiftyChart } from "./EquityVsNiftyChart";
 import { PaperBuyButton } from "./PaperBuyButton";
+import { PaperActivity } from "./PaperActivity";
 import "./decision-desk-v2.css";
 import "./paper-trading-v2.css";
 import "./watchlist-v2.css";
@@ -53,7 +54,15 @@ const STATUS_LABEL: Record<PaperPerformance["criteria"][number]["status"], strin
   NOT_MEASURED: "not measured",
 };
 
-const TABS = ["Holdings", "Watchlist", "Closed trades", "Orders", "Signal evidence", "Rules"] as const;
+const TABS = [
+  "Holdings",
+  "Watchlist",
+  "Closed trades",
+  "Orders",
+  "Activity",
+  "Signal evidence",
+  "Rules",
+] as const;
 type Tab = (typeof TABS)[number];
 
 /**
@@ -175,6 +184,7 @@ export function PaperTradingV2() {
           {tab === "Watchlist" && <WatchlistTab accountId={account.id} />}
           {tab === "Closed trades" && <ClosedTrades accountId={account.id} perf={p} />}
           {tab === "Orders" && <Orders accountId={account.id} />}
+          {tab === "Activity" && <PaperActivity key={account.id} accountId={account.id} />}
           {tab === "Signal evidence" && <SignalEvidenceTab accountId={account.id} />}
           {tab === "Rules" && (
             <>

@@ -58,6 +58,7 @@ import {
   PaperOrder,
   ManualBuyPreview,
   PaperOrders,
+  PaperSessionActivity,
   PaperTrades,
   PaperSignalSnapshots,
   PortfolioReport,
@@ -1100,6 +1101,19 @@ export function useAccountHistory(accountId: number | undefined) {
     queryFn: ({ signal }) =>
       getJson(`/api/v1/paper/accounts/${String(accountId)}/history?limit=30`, AuditEntries, { signal }),
     enabled: accountId !== undefined,
+  });
+}
+
+export function usePaperSessionActivity(accountId: number, session: string) {
+  return useQuery({
+    queryKey: ["paper", "activity", accountId, session],
+    queryFn: ({ signal }) =>
+      getJson(
+        `${PAPER}/accounts/${String(accountId)}/activity?session=${encodeURIComponent(session)}`,
+        PaperSessionActivity,
+        { signal },
+      ),
+    refetchInterval: 5_000,
   });
 }
 

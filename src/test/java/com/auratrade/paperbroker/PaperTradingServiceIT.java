@@ -496,6 +496,15 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     assertThat(booked.filledAt()).isEqualTo(now);
     assertThat(booked.fillBasis()).isEqualTo("SESSION_OPEN_SNAPSHOT");
     assertThat(repo.positions(buy.accountId())).hasSize(1);
+    var activity =
+        new com.auratrade.platform.audit.AuditLog(jdbc, Clock.fixed(now, ZoneOffset.UTC));
+    assertThat(activity.paperActivity(buy.accountId(), n1))
+        .extracting(com.auratrade.platform.audit.AuditLog.Entry::action)
+        .contains("PAPER_EVALUATED", "ORDER_APPROVED", "ORDER_FILLED");
+    assertThat(activity.paperActivity(buy.accountId(), n1.minusYears(20))).isEmpty();
+    assertThat(repo.activityOrders(buy.accountId(), n1))
+        .singleElement()
+        .satisfies(order -> assertThat(order.id()).isEqualTo(buy.id()));
     assertThat(repo.positionPlans(buy.accountId()))
         .singleElement()
         .satisfies(plan -> {
