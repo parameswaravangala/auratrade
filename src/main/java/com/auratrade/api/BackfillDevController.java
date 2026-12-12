@@ -56,6 +56,15 @@ class BackfillDevController {
     return backfills.createIntraday(interval, from, to, series);
   }
 
+  @GetMapping("/coverage")
+  BackfillService.Coverage coverage(
+      @RequestParam LocalDate from,
+      @RequestParam LocalDate to,
+      @RequestParam(defaultValue = "EQ") List<String> series,
+      @RequestParam(defaultValue = "100") int limit) {
+    return backfills.discoverDailyGaps(from, to, series, limit);
+  }
+
   @GetMapping
   List<BackfillService.Status> recent(@RequestParam(defaultValue = "10") int limit) {
     return backfills.recent(Math.min(limit, 100));
