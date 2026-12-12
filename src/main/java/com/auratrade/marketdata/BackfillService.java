@@ -310,7 +310,8 @@ public class BackfillService {
             : List.of();
     for (BackfillRepository.Item item : repository.pendingItems(req.id(), maxItems)) {
       // Yield between provider calls when a higher-priority correction arrives.
-      if (repository.nextOpenRequest(ingestion.providerName())
+      if (repository
+          .nextOpenRequest(ingestion.providerName())
           .map(r -> r.id() != req.id())
           .orElse(true)) {
         break;
@@ -349,8 +350,7 @@ public class BackfillService {
           } else {
             retrying++;
           }
-        } else if (req.interval() == Interval.DAY
-            && !expectedDays.equals(result.tradingDates())) {
+        } else if (req.interval() == Interval.DAY && !expectedDays.equals(result.tradingDates())) {
           var observed = new java.util.HashSet<>(result.tradingDates());
           var expected = new java.util.HashSet<>(expectedDays);
           long absent = expectedDays.stream().filter(d -> !observed.contains(d)).count();
