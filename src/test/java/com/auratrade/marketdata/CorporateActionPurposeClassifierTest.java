@@ -67,7 +67,7 @@ class CorporateActionPurposeClassifierTest {
 
   @Test
   void faceValueSplitFromTenToTwoHasFactorPointTwo() {
-    // Shape of the BOSCHLTD 2026 row: face value 10 to 2, factor new/old = 0.2.
+    // Synthetic face value 10 to 2, factor new/old = 0.2.
     Component c =
         only(
             classify(
@@ -205,5 +205,21 @@ class CorporateActionPurposeClassifierTest {
     // A split keyword with no face values must not yield a factor.
     Result r = classify("Sub-division");
     assertThat(r.components()).allMatch(c -> c.factor() == null);
+  }
+  @Test
+  void uncertainOrMultipleBonusTermsNeverProduceFactors() {
+    for (String purpose :
+        Arrays.asList(
+            "Bonus 1:1 cancelled",
+            "Proposed Bonus 1:1",
+            "Bonus 1:1 revised to Bonus 2:1",
+            "Bonus 1:1 / Bonus 2:1",
+            "Split From Rs 10 To Rs 5 / Split From Rs 5 To Rs 2",
+            "Bonus 1:1 / Rights 7:50",
+            "Bonus 1:1 / Scheme of Arrangement")) {
+      Result r = classify(purpose);
+      assertThat(r.fullyClassified()).as(purpose).isFalse();
+      assertThat(r.components()).as(purpose).allMatch(c -> c.factor() == null);
+    }
   }
 }
