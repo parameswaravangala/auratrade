@@ -4,6 +4,7 @@ import com.auratrade.screener.ScreenerService;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -30,7 +31,8 @@ public interface RadarEntries {
   record Candidate(
       long instrumentId, String symbol, int rank, BigDecimal score, List<String> tags) {}
 
-  record Ranking(int evaluated, int qualified, List<Candidate> shortlist) {}
+  record Ranking(
+      int evaluated, int qualified, Map<String, Integer> skipped, List<Candidate> shortlist) {}
 
   /**
    * The best {@code limit} shares that qualify on session {@code d}, or empty when that session's

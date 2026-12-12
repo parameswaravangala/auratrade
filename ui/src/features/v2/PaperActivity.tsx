@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { z } from "zod";
 import { useAccountAutonomy, usePaperSessionActivity } from "@/api/queries";
-import type { AuditEntry, PaperOrder } from "@/api/schemas";
+import type { AuditEntry, PaperActivityHealth, PaperOrder } from "@/api/schemas";
 import { formatPrice } from "@/lib/format";
 import { ORDER_REASON } from "@/lib/paper";
 import { label, screenTitle } from "@/lib/playbook";
@@ -32,6 +32,7 @@ const recommendationPreview = z.object({
   ),
 });
 const candidateSymbols = z.array(z.object({ symbol: z.string() }));
+const evaluationOrderIds = z.array(z.number().int()).catch([]);
 
 export function PaperActivity({ accountId }: { accountId: number }) {
   const [session, setSession] = useState(() => istDate(new Date()));
@@ -61,13 +62,70 @@ export function PaperActivity({ accountId }: { accountId: number }) {
         </p>
       )}
       {activity.data && (
-        <SessionEvents key={session} events={activity.data.events} orders={activity.data.orders} />
+        <>
+          {activity.data.health && <RuntimeStatus health={activity.data.health} />}
+          <SessionEvents
+            key={session}
+            events={activity.data.events}
+            orders={activity.data.orders}
+            linkedOrders={activity.data.linkedOrders ?? []}
+          />
+        </>
       )}
     </section>
   );
 }
 
-function SessionEvents({ events, orders }: { events: AuditEntry[]; orders: PaperOrder[] }) {
+function statusTime(value: string | null): string {
+  if (!value) return "Unavailable";
+  const time = new Date(value);
+  return `${istDate(time)} ${istTime(time)} IST`;
+}
+
+function RuntimeStatus({ health }: { health: PaperActivityHealth }) {
+  return (
+    <dl aria-label="Current paper evaluation and feed status" className="flex flex-wrap gap-x-6 gap-y-3">
+      <div>
+        <dt>Account strategy</dt>
+        <dd>
+          {screenTitle(health.strategy)} · {health.accountStatus.toLowerCase()}
+        </dd>
+      </div>
+      <div>
+        <dt>Last account evaluation</dt>
+        <dd>{statusTime(health.lastEvaluationAt)}</dd>
+        {health.lastEvaluationSession && <dd>Data session {health.lastEvaluationSession}</dd>}
+      </div>
+      <div>
+        <dt>Platform paper scheduler</dt>
+        <dd>{health.schedulerStatus.toLowerCase()}</dd>
+        <dd>Last checked {statusTime(health.lastSchedulerTrigger)}</dd>
+        <dd>Next check {statusTime(health.nextScheduledCheck)}</dd>
+      </div>
+      <div>
+        <dt>Platform paper run</dt>
+        <dd>
+          {health.lastRunStatus.toLowerCase()} · {statusTime(health.lastRunAt)}
+        </dd>
+      </div>
+      <div>
+        <dt>Platform quote feed</dt>
+        <dd>{health.feedStatus.toLowerCase().replaceAll("_", " ")}</dd>
+        <dd>Last tick {statusTime(health.lastFeedTick)}</dd>
+      </div>
+    </dl>
+  );
+}
+
+function SessionEvents({
+  events,
+  orders,
+  linkedOrders,
+}: {
+  events: AuditEntry[];
+  orders: PaperOrder[];
+  linkedOrders: PaperOrder[];
+}) {
   const [symbol, setSymbol] = useState("");
   const [horizon, setHorizon] = useState("ALL");
   const [strategy, setStrategy] = useState("ALL");
@@ -76,21 +134,37 @@ function SessionEvents({ events, orders }: { events: AuditEntry[]; orders: Paper
   const filledEntries = buys.filter((order) => order.status === "FILLED").length;
   const waiting = orders.filter((order) => order.status === "APPROVED");
   const exits = orders.filter((order) => order.side === "SELL" && order.status === "FILLED");
-  const stops = exits.filter((order) => order.reason === "STOP").length;
-  const orderById = new Map(orders.map((order) => [String(order.id), order] as const));
+  const stops = exits.filter((order) => order.reason === "STOP" || order.reason === "STOP_GAP").length;
+  const orderById = new Map([...linkedOrders, ...orders].map((order) => [String(order.id), order] as const));
   const evaluations = new Map<string, AuditEntry>();
   for (const event of events) {
     if (event.action !== "PAPER_EVALUATED") continue;
     for (const list of [event.details.entryOrders, event.details.exitOrders]) {
-      if (!Array.isArray(list)) continue;
-      for (const id of list as unknown[]) {
-        if (typeof id === "number" && !evaluations.has(String(id))) evaluations.set(String(id), event);
+      for (const id of evaluationOrderIds.parse(list)) {
+        if (!evaluations.has(String(id))) evaluations.set(String(id), event);
       }
     }
   }
+  const approvals = new Map<string, AuditEntry["details"]>();
+  const filledExits = new Map<number, Set<string>>();
   const descriptions = events.map((event) => {
     const id = event.targetType === "PAPER_ORDER" ? (event.targetId ?? "") : "";
-    return describeEvent(event, orderById.get(id), evaluations.get(id));
+    const linkedEntry = event.details.entryOrderId;
+    const evaluation =
+      evaluations.get(id) ??
+      (typeof linkedEntry === "number" ? evaluations.get(String(linkedEntry)) : undefined);
+    if (id && event.action === "ORDER_APPROVED") approvals.set(id, event.details);
+    if (
+      id &&
+      evaluation &&
+      event.action === "ORDER_FILLED" &&
+      (orderById.get(id)?.side ?? event.details.side) === "SELL"
+    ) {
+      const fills = filledExits.get(evaluation.id) ?? new Set<string>();
+      fills.add(id);
+      filledExits.set(evaluation.id, fills);
+    }
+    return describeEvent(event, orderById.get(id), evaluation);
   });
   const strategies = [...new Set(descriptions.flatMap((entry) => entry.strategies))].sort();
   const visible = descriptions.filter(
@@ -117,9 +191,8 @@ function SessionEvents({ events, orders }: { events: AuditEntry[]; orders: Paper
             {waiting.map((order) => (
               <li key={order.id}>
                 {order.symbol}
-                {order.sessionLimit && order.limitPrice !== null
-                  ? ` · A live trade within ${formatPrice(order.limitPrice)} after slippage`
-                  : " · Eligible session opening price"}
+                {" · "}
+                {waitingFor(order, approvals.get(String(order.id)))}
               </li>
             ))}
           </ul>
@@ -179,6 +252,8 @@ function SessionEvents({ events, orders }: { events: AuditEntry[]; orders: Paper
             <option value="ORDER_REJECTED">Rejections</option>
             <option value="ORDER_FILLED">Fills and exits</option>
             <option value="PAPER_TRIGGERED">Strategy triggers</option>
+            <option value="PAPER_RUNTIME">Feed and evaluation health</option>
+            <option value="ACCOUNT_STATUS_CHANGED">Account status changes</option>
           </select>
         </label>
       </div>
@@ -197,9 +272,15 @@ function SessionEvents({ events, orders }: { events: AuditEntry[]; orders: Paper
               </time>
               {" · "}
               {event.action === "PAPER_EVALUATED" ? (
-                <Evaluation details={event.details} />
+                <Evaluation
+                  details={event.details}
+                  orders={orderById}
+                  exits={filledExits.get(event.id)?.size ?? 0}
+                />
               ) : event.action === "RECOMMENDATION_DECISION_PREVIEW" ? (
                 <RecommendationPreview details={event.details} />
+              ) : event.action === "PAPER_RUNTIME" || event.action === "ACCOUNT_STATUS_CHANGED" ? (
+                <RuntimeEvent event={event} />
               ) : (
                 <OrderEvent event={event} order={order} />
               )}
@@ -247,21 +328,76 @@ function describeEvent(event: AuditEntry, order: PaperOrder | undefined, evaluat
   return { event, order, strategies, symbols, horizon: evidence.horizon };
 }
 
-function Evaluation({ details }: { details: AuditEntry["details"] }) {
+function waitingFor(order: PaperOrder, approval: AuditEntry["details"] | undefined): string {
+  if (
+    approval?.entryRule === "BUY_STOP" &&
+    typeof approval.conditionPrice === "number" &&
+    typeof approval.entryCap === "number"
+  ) {
+    return `Trade at or above ${formatPrice(approval.conditionPrice)} · Fill cap ${formatPrice(approval.entryCap)} after slippage`;
+  }
+  if (order.sessionLimit && order.limitPrice !== null) {
+    return `A live trade within ${formatPrice(order.limitPrice)} after slippage`;
+  }
+  return "Eligible session opening price";
+}
+
+function Evaluation({
+  details,
+  orders,
+  exits,
+}: {
+  details: AuditEntry["details"];
+  orders: ReadonlyMap<string, PaperOrder>;
+  exits: number;
+}) {
   const strategy = typeof details.strategy === "string" ? screenTitle(details.strategy) : "Paper strategy";
   const candidates = Array.isArray(details.candidates) ? (details.candidates as unknown[]) : [];
-  const orderCount = Array.isArray(details.entryOrders) ? details.entryOrders.length : 0;
+  const orderIds = [...new Set(evaluationOrderIds.parse(details.entryOrders))];
+  const linked = orderIds.flatMap((id) => {
+    const order = orders.get(String(id));
+    return order ? [order] : [];
+  });
+  const waiting = linked.filter((order) => order.status === "APPROVED").length;
+  const filled = linked.filter((order) => order.status === "FILLED").length;
+  const unfilled = linked.filter((order) => order.status === "UNFILLED").length;
+  const skipped = Object.entries(z.record(z.string(), z.number().int()).catch({}).parse(details.skipped));
+  const skippedCount = skipped.reduce((total, [, count]) => total + count, 0);
+  const expired = linked.filter((order) => order.status === "EXPIRED").length;
   return (
     <details>
       <summary>
         {strategy} · Swing evaluation
-        {typeof details.evaluated === "number" && ` · ${String(details.evaluated)} stocks evaluated`}
+        {typeof details.evaluated === "number" &&
+          (skippedCount
+            ? ` · ${String(details.evaluated)} of ${String(details.evaluated + skippedCount)} stocks evaluated`
+            : ` · ${String(details.evaluated)} stocks evaluated`)}
         {typeof details.matched === "number" && ` · ${String(details.matched)} matched`}
         {" · "}
-        {orderCount} entry orders proposed
+        {orderIds.length} entry orders proposed
       </summary>
       {typeof details.reason === "string" && <p>{details.reason}</p>}
+      {skipped.length > 0 && (
+        <ul aria-label="Screen exclusions">
+          {skipped.map(([reason, count]) => (
+            <li key={reason}>
+              {count} skipped · {reason.toLowerCase().replaceAll("_", " ")}
+            </li>
+          ))}
+        </ul>
+      )}
       {typeof details.session === "string" && <p>Signal session {details.session}</p>}
+      {linked.length > 0 && (
+        <p>
+          Linked order outcomes · {waiting + filled + unfilled} approved · {waiting} waiting · {filled}{" "}
+          {filled === 1 ? "entry" : "entries"} filled · {unfilled} unfilled
+          {expired > 0 && ` · ${String(expired)} expired`}
+          {exits > 0 && ` · ${String(exits)} linked exits filled this session`}
+        </p>
+      )}
+      {linked.length < orderIds.length && (
+        <p>{orderIds.length - linked.length} linked order states unavailable for this session</p>
+      )}
       {candidates.length > 0 && (
         <ul>
           {candidates.map((item) => {
@@ -277,6 +413,37 @@ function Evaluation({ details }: { details: AuditEntry["details"] }) {
         </ul>
       )}
     </details>
+  );
+}
+
+function RuntimeEvent({ event }: { event: AuditEntry }) {
+  const { details } = event;
+  if (event.action === "ACCOUNT_STATUS_CHANGED") {
+    return (
+      <span>
+        Account {typeof details.to === "string" ? details.to.toLowerCase() : "status changed"}
+        {typeof details.note === "string" && details.note && ` · ${details.note}`}
+      </span>
+    );
+  }
+  if (details.kind === "EVALUATION") {
+    const recovered = details.status === "RECOVERED";
+    return (
+      <span>
+        {recovered ? "Account evaluation recovered" : "Account evaluation overdue at the market open"}
+        {typeof details.dataSession === "string" && ` · Data session ${details.dataSession}`}
+        {typeof details.platformRunStatus === "string" &&
+          ` · Platform job ${details.platformRunStatus.toLowerCase()}`}
+      </span>
+    );
+  }
+  const status =
+    typeof details.status === "string" ? details.status.toLowerCase().replaceAll("_", " ") : "unavailable";
+  return (
+    <span>
+      Platform quote feed · {status}
+      {typeof details.lastTickAt === "string" && ` · Last tick ${statusTime(details.lastTickAt)}`}
+    </span>
   );
 }
 

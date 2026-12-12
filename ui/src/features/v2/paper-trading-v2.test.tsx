@@ -141,6 +141,19 @@ describe("Paper Trading (V2)", () => {
       http.get("*/api/v1/paper/accounts/:id/activity", () =>
         HttpResponse.json({
           session: "2026-11-27",
+          health: {
+            accountStatus: "ACTIVE",
+            strategy: "52w-high-breakout",
+            lastEvaluationAt: "2026-11-26T14:45:00Z",
+            lastEvaluationSession: "2026-11-26",
+            schedulerStatus: "SCHEDULED",
+            nextScheduledCheck: "2026-11-27T14:45:00Z",
+            lastSchedulerTrigger: null,
+            lastRunStatus: "SUCCEEDED",
+            lastRunAt: "2026-11-26T14:45:00Z",
+            feedStatus: "CONNECTED_STALE",
+            lastFeedTick: "2026-11-27T04:30:00Z",
+          },
           orders: [
             { ...buy, status: "FILLED", fillPrice: 101.2, fillBasis: "STRATEGY_ENTRY_TRADE" },
             { ...buy, id: 22, symbol: "PENDING", status: "APPROVED" },
@@ -156,6 +169,24 @@ describe("Paper Trading (V2)", () => {
             },
           ],
           events: [
+            {
+              id: 75,
+              at: "2026-11-26T14:45:00Z",
+              actor: "paper-evaluation",
+              action: "PAPER_EVALUATED",
+              targetType: "PAPER_ACCOUNT",
+              targetId: "1",
+              accountId: 1,
+              details: {
+                session: "2026-11-26",
+                horizon: "SWING",
+                strategy: "52w-high-breakout",
+                evaluated: 10,
+                matched: 2,
+                entryOrders: [11, 22],
+                exitOrders: [],
+              },
+            },
             {
               id: 77,
               at: "2026-11-27T04:36:12Z",
@@ -209,6 +240,12 @@ describe("Paper Trading (V2)", () => {
     await userEvent.click(await screen.findByRole("tab", { name: "Activity" }));
     const activity = await screen.findByRole("region", { name: "Paper session activity" });
     expect(await within(activity).findByText("1 of 2 entry orders filled")).toBeInTheDocument();
+    expect(within(activity).getByText("Last account evaluation")).toBeInTheDocument();
+    expect(within(activity).getByText("Data session 2026-11-26")).toBeInTheDocument();
+    expect(within(activity).getByText("connected stale")).toBeInTheDocument();
+    await userEvent.click(within(activity).getByText(/10 stocks evaluated/));
+    expect(within(activity).getByText(/2 approved · 1 waiting · 1 entry filled · 0 unfilled/)).toBeVisible();
+
     expect(within(activity).getByText(/NOVA exit filled at ₹203.70/)).toBeInTheDocument();
     expect(within(activity).getByText(/10 shares · Realised/)).toBeInTheDocument();
     expect(within(activity).getByText(/10:06:12 IST/)).toBeInTheDocument();

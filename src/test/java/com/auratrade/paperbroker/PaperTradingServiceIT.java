@@ -101,7 +101,7 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     jdbc.sql(
             "truncate simulation_plan_alert, simulation_research_plan, discovery_ranking, discovery_run, price_adjustment, strategy_lifecycle_event, strategy_lifecycle, specialist_operator_review, market_intelligence_shadow_review, market_intelligence_assessment, market_intelligence_event, market_intelligence_source_document, intraday_opportunity_transition, intraday_opportunity, paper_review, "
                 + "paper_strategy_exit, paper_strategy_authorization, paper_equity, paper_signal_snapshot, paper_trade, paper_position, paper_order, "
-                + "paper_account_settings, paper_account_event, paper_account_execution_policy, paper_account, candle_quality, candle, backfill_item, backfill_request, "
+                + "paper_account_settings, paper_account_event, paper_account_execution_policy, paper_activity_runtime_state, paper_account, candle_quality, candle, backfill_item, backfill_request, "
                 + "autonomy_switch_event, paper_account_autonomy, watchlist_item, watchlist, instrument_alias, instrument_provider_key, instrument restart identity")
         .update();
     long id =
@@ -727,6 +727,18 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
                 buy.id(), n2, opening(n2), liveTrade(buy.instrumentId(), 106, time, 1)))
         .isTrue();
     assertThat(repo.order(buy.id()).orElseThrow().fillDate()).isEqualTo(n2);
+    assertThat(repo.linkedActivityOrders(buy.accountId(), n2, List.of(buy.id())))
+        .extracting(PaperRepository.Order::id)
+        .containsExactly(buy.id());
+    assertThat(repo.linkedActivityOrders(buy.accountId(), n1, List.of(buy.id()))).isEmpty();
+    assertThat(repo.linkedActivityOrders(buy.accountId() + 10000, n2, List.of(buy.id()))).isEmpty();
+    var afterFill =
+        new com.auratrade.platform.audit.AuditLog(jdbc, Clock.fixed(time, ZoneOffset.UTC));
+    assertThat(afterFill.paperActivity(buy.accountId(), n2))
+        .anySatisfy(event -> {
+          assertThat(event.action()).isEqualTo("PAPER_EVALUATED");
+          assertThat(event.details()).containsEntry("session", d.toString());
+        });
     assertThat(paper.process(buy.accountId(), n2).filled()).isZero();
     var log = new com.auratrade.platform.audit.AuditLog(jdbc, Clock.fixed(time, ZoneOffset.UTC));
     assertThat(log.paperActivity(buy.accountId(), n1))
@@ -737,6 +749,44 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     assertThat(repo.positions(buy.accountId()))
         .singleElement()
         .satisfies(p -> assertThat(p.entryDate()).isEqualTo(n2));
+  }
+
+  @Test
+  void journalsQuoteFeedRecoveryAndOverdueEvaluationOncePerState() {
+    var account = account(at(ist(d, 19, 0)));
+    long after =
+        jdbc.sql("select coalesce(max(id), 0) from audit_event").query(Long.class).single();
+    var feed = mock(com.auratrade.marketdata.UpstoxMarketDataFeedClient.class);
+    var stale = mock(com.auratrade.marketdata.UpstoxMarketDataFeedClient.FeedStatus.class);
+    var streaming = mock(com.auratrade.marketdata.UpstoxMarketDataFeedClient.FeedStatus.class);
+    when(stale.state()).thenReturn("CONNECTED_STALE");
+    when(streaming.state()).thenReturn("STREAMING");
+    when(feed.status()).thenReturn(stale, stale, streaming, streaming);
+    Instant start = ist(n1, 9, 16);
+    var clock1 = Clock.fixed(start, ZoneOffset.UTC);
+    var audit = new com.auratrade.platform.audit.AuditLog(jdbc, clock1);
+    var runs = new com.auratrade.platform.jobs.JobRunRepository(jdbc);
+    var journal =
+        new PaperActivityJournal(calendar, repo, feed, runs, jdbc, audit, transactions, clock1);
+    journal.observe();
+    journal.observe();
+
+    // A catch-up finishes before the next observation in the same market session.
+    at(start.plusSeconds(2)).process(account.id(), d);
+    var clock2 = Clock.fixed(start.plusSeconds(3), ZoneOffset.UTC);
+    var laterAudit = new com.auratrade.platform.audit.AuditLog(jdbc, clock2);
+    var afterRestart =
+        new PaperActivityJournal(
+            calendar, repo, feed, runs, jdbc, laterAudit, transactions, clock2);
+    afterRestart.observe();
+    afterRestart.observe();
+
+    assertThat(
+            laterAudit.paperActivity(account.id(), n1).stream()
+                .filter(event -> event.id() > after && "PAPER_RUNTIME".equals(event.action())))
+        .extracting(event -> event.details().get("status"))
+        .containsExactlyInAnyOrder("CONNECTED_STALE", "STREAMING", "MISSED", "RECOVERED");
+    assertThat(laterAudit.paperActivity(account.id() + 10000, n1)).isEmpty();
   }
 
   private static TradePlan plan(TradePlan.EntryType entry, boolean invalidate) {
