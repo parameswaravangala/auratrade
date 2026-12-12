@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useState, type ReactNode } from "react";
-import { useDecide } from "@/api/queries";
+import { useDecide, usePaperStrategyPlans } from "@/api/queries";
 import type { PaperOrder } from "@/api/schemas";
 import { formatInt, formatPrice } from "@/lib/format";
 import { approvalEdits, estimate, ORDER_REASON } from "@/lib/paper";
@@ -35,13 +35,22 @@ export function OrderCard({
   const [note, setNote] = useState("");
   const [qtyText, setQtyText] = useState(String(o.quantity));
   const [limitText, setLimitText] = useState("");
+  const [showPlans, setShowPlans] = useState(false);
+  const [run, setRun] = useState<number | undefined>();
+  const plans = usePaperStrategyPlans(o.id, showPlans && choice === "approve");
+  const plan = plans.data?.find((candidate) => candidate.runId === run);
   const decide = useDecide();
   const what = `${o.side} ${formatInt(o.quantity)} ${o.symbol}`;
   const by = decider.trim();
   const est = estimate(o);
   const closed = !open;
   const edits = choice === "approve" ? approvalEdits(o, qtyText, limitText) : {};
-  const invalid = "error" in edits ? edits.error : null;
+  const invalid =
+    "error" in edits
+      ? edits.error
+      : plan && Number(qtyText) > plan.maxShares
+        ? `This plan allows up to ${String(plan.maxShares)} shares.`
+        : null;
   const qty = "quantity" in edits && edits.quantity !== undefined ? edits.quantity : o.quantity;
   const limit = "limitPrice" in edits ? edits.limitPrice : undefined;
   const chosen = `${o.side} ${formatInt(qty)} ${o.symbol}`;
@@ -147,15 +156,18 @@ export function OrderCard({
               approve: choice === "approve",
               note: note.trim(),
               ...(choice === "approve" ? edits : {}),
+              ...(choice === "approve" && plan ? { strategyRunId: plan.runId, quantity: qty } : {}),
             });
           }}
         >
           <p className="m-0 text-xs text-tx">
             {choice === "approve"
               ? `Approve ${chosen} on paper${
-                  limit === undefined
-                    ? ` at the ${o.fillDate} open?`
-                    : ` on ${o.fillDate} when a live trade with simulated slippage is ${o.side === "BUY" ? "at or below" : "at or above"} ${formatPrice(limit)}?`
+                  plan
+                    ? ` using ${plan.strategy} ${plan.version} and its linked exit rules?`
+                    : limit === undefined
+                      ? ` at the ${o.fillDate} open?`
+                      : ` on ${o.fillDate} when a live trade with simulated slippage is ${o.side === "BUY" ? "at or below" : "at or above"} ${formatPrice(limit)}?`
                 }`
               : `Reject ${what}? It will not be traded.`}
           </p>
@@ -163,12 +175,12 @@ export function OrderCard({
             <div className="flex flex-wrap items-end gap-3">
               {o.side === "BUY" ? (
                 <label className="grid gap-1 text-[11px] text-tx3">
-                  Quantity (1 to {formatInt(o.quantity)})
+                  Quantity (1 to {formatInt(plan?.maxShares ?? o.quantity)})
                   <input
                     type="number"
                     inputMode="numeric"
                     min={1}
-                    max={o.quantity}
+                    max={plan?.maxShares ?? o.quantity}
                     step={1}
                     className="num w-28 rounded-lg border border-line2 bg-s2 px-2 py-1.5 text-xs text-tx outline-none focus:border-a/60"
                     value={qtyText}
@@ -189,6 +201,7 @@ export function OrderCard({
                   inputMode="decimal"
                   min={0}
                   step={0.05}
+                  disabled={plan !== undefined}
                   placeholder={o.referencePrice === null ? "" : o.referencePrice.toFixed(2)}
                   className="num w-32 rounded-lg border border-line2 bg-s2 px-2 py-1.5 text-xs text-tx outline-none focus:border-a/60"
                   value={limitText}
@@ -197,12 +210,70 @@ export function OrderCard({
                   }}
                 />
               </label>
-              {chosenEst && (
+              {!plan && chosenEst && (
                 <span className="num text-[11px] text-tx2" aria-label="Chosen size">
                   value about {formatPrice(Math.round(chosenEst.value))}
                   {chosenEst.riskToStop !== null &&
                     ` · risk to stop ${formatPrice(Math.round(chosenEst.riskToStop))}`}
                 </span>
+              )}
+            </div>
+          )}
+          {choice === "approve" && o.side === "BUY" && stockPage === "v2" && (
+            <div className="grid gap-2">
+              {!showPlans ? (
+                <button
+                  type="button"
+                  className="btn w-fit"
+                  onClick={() => {
+                    setShowPlans(true);
+                  }}
+                >
+                  View strategy plans
+                </button>
+              ) : plans.isPending ? (
+                <p className="text-xs text-tx2">Loading strategy plans…</p>
+              ) : plans.isError ? (
+                <p role="alert" className="text-xs text-dn">
+                  Strategy plans unavailable.
+                </p>
+              ) : plans.data.length ? (
+                <label className="grid gap-1 text-xs text-tx2">
+                  Execution plan
+                  <select
+                    className="w-fit rounded-lg border border-line2 bg-s2 p-2"
+                    value={run ?? ""}
+                    onChange={(e) => {
+                      const id = Number(e.target.value);
+                      const selectedPlan = plans.data.find((candidate) => candidate.runId === id);
+                      setRun(selectedPlan?.runId);
+                      setLimitText("");
+                      if (selectedPlan)
+                        setQtyText(String(Math.min(Number(qtyText) || o.quantity, selectedPlan.maxShares)));
+                    }}
+                  >
+                    <option value="">Standard paper order</option>
+                    {plans.data.map((candidate) => (
+                      <option key={candidate.runId} value={candidate.runId}>
+                        {candidate.strategy} {candidate.version} · run {candidate.runId}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <p className="text-xs text-tx2">No matching completed swing plans for this order.</p>
+              )}
+              {plan && (
+                <p className="m-0 text-xs text-tx2">
+                  {plan.entryRule === "BUY_STOP"
+                    ? `Buy stop ${formatPrice(plan.entry)}`
+                    : "Next session open"}
+                  {` · Cap ${formatPrice(plan.entryCap)} · Stop ${formatPrice(plan.stop)}`}
+                  {plan.targets.length > 0 && ` · Targets ${plan.targets.map(formatPrice).join(", ")}`}
+                  {plan.invalidation !== null &&
+                    ` · Exit at the next open after a close below ${formatPrice(plan.invalidation)}`}
+                  {` · Entry window ends ${plan.lastEntrySession}`}
+                </p>
               )}
             </div>
           )}

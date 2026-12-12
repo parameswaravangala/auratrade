@@ -8,6 +8,10 @@ import type { PaperAccountView, PaperOrder, PaperPosition } from "@/api/schemas"
 export const ORDER_REASON: Record<string, string> = {
   ENTRY: "Screen entry",
   STOP: "Stop reached",
+  STOP_GAP: "Open gapped through stop",
+  TARGET: "Profit target reached",
+  TARGET_GAP: "Opened beyond profit target",
+  INVALIDATED: "Completed close invalidated the plan",
   TIME: "Holding limit",
 };
 

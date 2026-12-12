@@ -164,7 +164,8 @@ public final class PaperLiveValuationService {
                   plan == null ? null : plan.entryFilledAt(),
                   plan == null ? null : plan.exitReference(),
                   plan == null ? null : plan.exitLimit(),
-                  plan == null ? null : plan.exitStatus());
+                  plan == null ? null : plan.exitStatus(),
+                  plan == null ? null : plan.strategyTarget());
             })
             .toList();
 
@@ -370,5 +371,6 @@ public final class PaperLiveValuationService {
       Instant entryFilledAt,
       BigDecimal proposedExitReference,
       BigDecimal approvedExitLimit,
-      String exitStatus) {}
+      String exitStatus,
+      BigDecimal strategyTarget) {}
 }

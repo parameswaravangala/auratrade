@@ -1,4 +1,5 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import type { DecisionBrief, Freshness } from "@/api/schemas";
@@ -154,6 +155,47 @@ describe("Decision Desk (V2)", () => {
 
     const acme = await screen.findByRole("listitem", { name: /Proposed BUY 120 ACME/ });
     expect(within(acme).getByRole("link", { name: "ACME" })).toHaveAttribute("href", "/v2/stocks/ACME");
+  });
+
+  it("explicitly approves a stored swing plan at its allowed quantity", async () => {
+    withBrief();
+    const user = userEvent.setup();
+    const bodies: unknown[] = [];
+    server.use(
+      http.get("*/api/v1/paper/orders/11/strategy-plans", () =>
+        HttpResponse.json([
+          {
+            runId: 37,
+            strategy: "momentum-breakout",
+            version: "1.2.0",
+            entryRule: "BUY_STOP",
+            entry: 451,
+            entryCap: 454,
+            stop: 415,
+            targets: [487],
+            invalidation: 440,
+            holdSessions: 10,
+            lastEntrySession: "2026-11-30",
+            maxShares: 80,
+          },
+        ]),
+      ),
+      http.post("*/api/v1/paper/orders/11/approve", async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({ ...PROPOSED[0], status: "APPROVED" });
+      }),
+    );
+    renderApp("/v2/decision-desk");
+    const acme = await screen.findByRole("listitem", { name: /Proposed BUY 120 ACME/ });
+    await user.click(within(acme).getByRole("button", { name: "Approve…" }));
+    await user.click(within(acme).getByRole("button", { name: "View strategy plans" }));
+    await user.selectOptions(await within(acme).findByLabelText("Execution plan"), "37");
+    expect(within(acme).getByText(/Buy stop ₹451/)).toHaveTextContent("Targets ₹487");
+    expect(within(acme).getByLabelText("Quantity (1 to 80)")).toHaveValue(80);
+    await user.click(within(acme).getByRole("button", { name: "Approve BUY 80 ACME" }));
+    await waitFor(() => {
+      expect(bodies).toEqual([{ note: "", quantity: 80, strategyRunId: 37 }]);
+    });
   });
 
   it("marks cash going below zero", async () => {

@@ -357,7 +357,10 @@ public class PaperRepository {
     return jdbc.sql(
             "select "
                 + ORDER_COLUMNS
-                + " from paper_order where account_id = :account and fill_date = :fill order by id")
+                + " from paper_order where account_id = :account and (fill_date = :fill"
+                + " or (status = 'APPROVED' and exists (select 1 from paper_strategy_authorization p"
+                + " where p.entry_order_id = paper_order.id and :fill between p.first_session and p.last_session)))"
+                + " order by id")
         .param("account", accountId)
         .param("fill", fillDate)
         .query(PaperRepository::order)
@@ -368,8 +371,11 @@ public class PaperRepository {
     return jdbc.sql(
             "select "
                 + ORDER_COLUMNS
-                + " from paper_order where account_id = :account and fill_date = :fill"
-                + " and status = :status order by side desc, id")
+                + " from paper_order where account_id = :account and status = :status"
+                + " and (fill_date = :fill or (status = 'APPROVED' and exists"
+                + " (select 1 from paper_strategy_authorization plan"
+                + " where plan.entry_order_id = paper_order.id and plan.last_session <= :fill)))"
+                + " order by side desc, id")
         .param("account", accountId)
         .param("fill", fillDate)
         .param("status", status)
@@ -384,16 +390,26 @@ public class PaperRepository {
       boolean buy,
       BigDecimal limit,
       Instant approvedAt,
-      int slippageBps) {}
+      int slippageBps,
+      boolean strategyManaged,
+      BigDecimal buyTrigger) {}
 
   List<SessionOrder> sessionOrders(LocalDate date, String provider) {
     return jdbc.sql(
             """
             select o.id, o.instrument_id, k.provider_key, o.side,
-                   case when o.session_limit then o.limit_price end as live_limit,
-                   o.decided_at, coalesce(settings.slippage_bps, a.slippage_bps)
+                   case when plan.entry_order_id is not null
+                        then (evaluation.trade_plan #>> '{entry,maxPrice}')::numeric
+                        when o.session_limit then o.limit_price end as live_limit,
+                   o.decided_at, coalesce(settings.slippage_bps, a.slippage_bps),
+                   plan.entry_order_id is not null,
+                   case when evaluation.trade_plan #>> '{entry,type}' = 'BUY_STOP'
+                        then (evaluation.trade_plan #>> '{entry,trigger}')::numeric end
             from paper_order o
             join paper_account a on a.id = o.account_id
+            left join paper_strategy_authorization plan on plan.entry_order_id = o.id
+            left join strategy_evaluation evaluation on evaluation.run_id = plan.run_id
+              and evaluation.instrument_id = plan.instrument_id
             join lateral (
               select provider_key from instrument_provider_key
               where instrument_id = o.instrument_id and provider = :provider
@@ -404,7 +420,9 @@ public class PaperRepository {
               where account_id = a.id and effective_from <= :date
               order by version desc limit 1
             ) settings on true
-            where o.fill_date = :date and o.status = 'APPROVED' and o.decided_at is not null
+            where o.status = 'APPROVED' and o.decided_at is not null
+              and ((plan.entry_order_id is null and o.fill_date = :date)
+                or :date between plan.first_session and plan.last_session)
               and a.active and (a.status = 'ACTIVE' or (a.status = 'CLOSING' and o.side = 'SELL'))
             order by o.side desc, o.id
             """)
@@ -418,8 +436,18 @@ public class PaperRepository {
                 "BUY".equals(rs.getString(4)),
                 rs.getBigDecimal(5),
                 rs.getTimestamp(6).toInstant(),
-                rs.getInt(7)))
+                rs.getInt(7),
+                rs.getBoolean(8),
+                rs.getBigDecimal(9)))
         .list();
+  }
+
+  void recordStrategyEntry(long id, LocalDate date, BigDecimal stop) {
+    jdbc.sql("update paper_order set fill_date = :date, stop_price = :stop where id = :id")
+        .param("date", date)
+        .param("stop", stop)
+        .param("id", id)
+        .update();
   }
 
   void armSessionLimit(long id) {
@@ -493,8 +521,12 @@ public class PaperRepository {
     return jdbc.sql(
                 """
                 select count(*) from paper_order
-                where account_id = :account and instrument_id = :instrument and fill_date = :fill
+                where account_id = :account and instrument_id = :instrument
                   and status in ('PROPOSED', 'APPROVED')
+                  and (fill_date = :fill or (status = 'APPROVED' and exists (
+                    select 1 from paper_strategy_authorization p
+                    where p.entry_order_id = paper_order.id and :fill between p.first_session and p.last_session
+                  )))
                 """)
             .param("account", accountId)
             .param("instrument", instrumentId)
@@ -555,6 +587,31 @@ public class PaperRepository {
         .update();
   }
 
+  void reducePosition(long accountId, long instrumentId, long quantity, BigDecimal remainingCosts) {
+    jdbc.sql(
+            """
+            update paper_position set quantity = :qty, entry_costs = :costs
+            where account_id = :account and instrument_id = :instrument
+            """)
+        .param("qty", quantity)
+        .param("costs", remainingCosts)
+        .param("account", accountId)
+        .param("instrument", instrumentId)
+        .update();
+  }
+
+  void raisePositionStop(long accountId, long instrumentId, BigDecimal stop) {
+    jdbc.sql(
+            """
+            update paper_position set stop_price = :stop
+            where account_id = :account and instrument_id = :instrument and stop_price < :stop
+            """)
+        .param("stop", stop)
+        .param("account", accountId)
+        .param("instrument", instrumentId)
+        .update();
+  }
+
   void deletePosition(long accountId, long instrumentId) {
     jdbc.sql("delete from paper_position where account_id = :a and instrument_id = :i")
         .param("a", accountId)
@@ -563,6 +620,11 @@ public class PaperRepository {
   }
 
   long insertTrade(long accountId, long instrumentId, Trade t, Instant linkedAt) {
+    return insertTrade(accountId, instrumentId, t, linkedAt, true);
+  }
+
+  long insertTrade(
+      long accountId, long instrumentId, Trade t, Instant linkedAt, boolean linkSnapshot) {
     Long tradeId =
         jdbc.sql(
                 """
@@ -586,7 +648,9 @@ public class PaperRepository {
             .param("pnl", t.netPnl())
             .query(Long.class)
             .single();
-    linkSignalSnapshot(accountId, instrumentId, t.entryDate(), tradeId, linkedAt);
+    if (linkSnapshot) {
+      linkSignalSnapshot(accountId, instrumentId, t.entryDate(), tradeId, linkedAt);
+    }
     return tradeId;
   }
 
@@ -636,14 +700,20 @@ public class PaperRepository {
       Instant entryFilledAt,
       BigDecimal exitReference,
       BigDecimal exitLimit,
-      String exitStatus) {}
+      String exitStatus,
+      BigDecimal strategyTarget) {}
 
   List<PositionPlan> positionPlans(long accountId) {
     return jdbc.sql(
             """
-            select p.instrument_id, buy.reference_price, buy.limit_price, buy.filled_at,
-                   sell.reference_price, sell.limit_price, sell.status
+            select p.instrument_id,
+                   coalesce((e.trade_plan #>> '{entry,trigger}')::numeric, buy.reference_price),
+                   coalesce((e.trade_plan #>> '{entry,maxPrice}')::numeric, buy.limit_price),
+                   buy.filled_at, sell.reference_price, sell.limit_price, sell.status, target.price
             from paper_position p
+            left join paper_strategy_authorization plan on plan.entry_order_id = p.strategy_entry_order_id
+            left join strategy_evaluation e on e.run_id = plan.run_id and e.instrument_id = plan.instrument_id
+            left join paper_strategy_next_target target on target.entry_order_id = p.strategy_entry_order_id
             left join lateral (
               select reference_price, limit_price, filled_at
               from paper_order
@@ -670,7 +740,8 @@ public class PaperRepository {
               fill == null ? null : fill.toInstant(),
               rs.getBigDecimal(5),
               rs.getBigDecimal(6),
-              rs.getString(7));
+              rs.getString(7),
+              rs.getBigDecimal(8));
         })
         .list();
   }
@@ -692,11 +763,23 @@ public class PaperRepository {
   List<ClosedTradeEvidence> closedTradeEvidence(long accountId, String source) {
     return jdbc.sql(
             """
-            select t.id, bought.reference_price, bought.limit_price, bought.stop_price,
-                   bought.fill_costs, bought.filled_at, sold.reference_price, sold.limit_price,
-                   sold.fill_costs, sold.filled_at,
+            select t.id, coalesce((e.trade_plan #>> '{entry,trigger}')::numeric, bought.reference_price),
+                   coalesce((e.trade_plan #>> '{entry,maxPrice}')::numeric, bought.limit_price),
+                   coalesce((e.trade_plan ->> 'stop')::numeric, bought.stop_price),
+                   case when managed.paper_trade_id is null then bought.fill_costs
+                     else t.costs - managed_sell.fill_costs end,
+                   coalesce(managed_buy.filled_at, bought.filled_at),
+                   coalesce(managed.condition_price, sold.reference_price),
+                   coalesce(managed_sell.limit_price, sold.limit_price),
+                   coalesce(managed_sell.fill_costs, sold.fill_costs),
+                   coalesce(managed_sell.filled_at, sold.filled_at),
                    (prior.ts at time zone 'Asia/Kolkata')::date, prior.close
             from paper_trade t
+            left join paper_strategy_exit managed on managed.paper_trade_id = t.id
+            left join paper_strategy_authorization plan on plan.entry_order_id = managed.entry_order_id
+            left join strategy_evaluation e on e.run_id = plan.run_id and e.instrument_id = plan.instrument_id
+            left join paper_order managed_buy on managed_buy.id = managed.entry_order_id
+            left join paper_order managed_sell on managed_sell.id = managed.exit_order_id
             left join lateral (
               select c.reference_price, c.limit_price, c.stop_price, c.fill_costs, c.filled_at
               from (
@@ -750,6 +833,15 @@ public class PaperRepository {
               rs.getBigDecimal(12));
         })
         .list();
+  }
+
+  Optional<BigDecimal> equityAt(long accountId, LocalDate session) {
+    return jdbc.sql(
+            "select equity from paper_equity where account_id = :account and session_date = :session")
+        .param("account", accountId)
+        .param("session", session)
+        .query(BigDecimal.class)
+        .optional();
   }
 
   public List<Trade> trades(long accountId) {

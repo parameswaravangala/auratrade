@@ -178,6 +178,7 @@ function SessionEvents({ events, orders }: { events: AuditEntry[]; orders: Paper
             <option value="ORDER_APPROVED">Approvals</option>
             <option value="ORDER_REJECTED">Rejections</option>
             <option value="ORDER_FILLED">Fills and exits</option>
+            <option value="PAPER_TRIGGERED">Strategy triggers</option>
           </select>
         </label>
       </div>
@@ -240,7 +241,9 @@ function describeEvent(event: AuditEntry, order: PaperOrder | undefined, evaluat
       ? preview.data.decisions.map(({ candidate }) => candidate.symbol)
       : candidates.success
         ? candidates.data.map(({ symbol }) => symbol)
-        : [];
+        : typeof event.details.symbol === "string"
+          ? [event.details.symbol]
+          : [];
   return { event, order, strategies, symbols, horizon: evidence.horizon };
 }
 
@@ -279,9 +282,24 @@ function Evaluation({ details }: { details: AuditEntry["details"] }) {
 
 function OrderEvent({ event, order }: { event: AuditEntry; order?: PaperOrder }) {
   const symbol = order?.symbol ?? (typeof event.details.symbol === "string" ? event.details.symbol : "Order");
-  const side = order?.side === "SELL" ? "exit" : "entry";
+  const side = (order?.side ?? event.details.side) === "SELL" ? "exit" : "entry";
+  const observed = typeof event.details.observedAt === "string" ? new Date(event.details.observedAt) : null;
+  const observedTime = observed && !Number.isNaN(observed.getTime()) ? istTime(observed) : null;
+  if (event.action === "PAPER_TRIGGERED") {
+    return (
+      <span>
+        {symbol} {side} condition met
+        {observedTime && ` · ${observedTime} IST`}
+        {typeof event.details.reason === "string" && ` · ${event.details.reason}`}
+        {typeof event.details.observation === "number" &&
+          ` · Price ${formatPrice(event.details.observation)}`}
+        {typeof event.details.conditionPrice === "number" &&
+          ` · Condition ${formatPrice(event.details.conditionPrice)}`}
+        {event.details.basis === "COMPLETED_DAILY_CLOSE" && " · Waiting for the next eligible open"}
+      </span>
+    );
+  }
   if (event.action === "ORDER_FILLED") {
-    const observed = typeof event.details.observedAt === "string" ? new Date(event.details.observedAt) : null;
     return (
       <span>
         {symbol} {side} filled
@@ -289,6 +307,16 @@ function OrderEvent({ event, order }: { event: AuditEntry; order?: PaperOrder })
         {typeof event.details.quantity === "number" && ` · ${String(event.details.quantity)} shares`}
         {typeof event.details.netPnl === "number" && ` · Realised ${formatPrice(event.details.netPnl)}`}
         {order?.side === "SELL" && ` · ${label(ORDER_REASON, order.reason)}`}
+        {typeof event.details.basis === "string" && event.details.basis.startsWith("STRATEGY_") && (
+          <>
+            {observedTime && ` · Observed ${observedTime} IST`}
+            {typeof event.details.observation === "number" && ` at ${formatPrice(event.details.observation)}`}
+            {typeof event.details.conditionPrice === "number" &&
+              ` · Condition ${formatPrice(event.details.conditionPrice)}`}
+            {typeof event.details.entryOrderId === "number" &&
+              ` · Entry order #${String(event.details.entryOrderId)}`}
+          </>
+        )}
         {event.details.basis === "LIVE_LIMIT_TRADE" &&
           observed &&
           !Number.isNaN(observed.getTime()) &&
@@ -303,6 +331,8 @@ function OrderEvent({ event, order }: { event: AuditEntry; order?: PaperOrder })
     <span>
       {symbol} {side} {status}
       {event.actor === "autonomous" && " automatically"}
+      {typeof event.details.strategyVersion === "string" &&
+        ` · Strategy version ${event.details.strategyVersion}`}
     </span>
   );
 }

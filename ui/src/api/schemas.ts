@@ -458,6 +458,7 @@ export const PaperLiveValuation = z.object({
       proposedExitReference: dec.optional(),
       approvedExitLimit: dec.optional(),
       exitStatus: z.enum(["PROPOSED", "APPROVED"]).nullish(),
+      strategyTarget: dec.optional(),
     }),
   ),
 });

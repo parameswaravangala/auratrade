@@ -232,6 +232,12 @@ public final class PlanExecutor {
         realizedR(exits, fill, plan.stop()));
   }
 
+  /** Calculates the next-session stop using only completed bars through the latest close. */
+  public static BigDecimal trailingStopAfterClose(
+      TradePlan plan, List<Bar> bars, int entryIndex, BigDecimal fill, BigDecimal currentStop) {
+    return trail(plan, bars, entryIndex, bars.size() - 1, fill, plan.riskPerShare(), currentStop);
+  }
+
   /** Raises the stop per the trailing rule, using bars up to and including {@code t}. */
   private static BigDecimal trail(
       TradePlan plan,

@@ -122,12 +122,18 @@ public class AuditLog {
                     and (a.details ->> 'session' = :day or a.details ->> 'orderSession' = :day))
                 or (a.action = 'RECOMMENDATION_DECISION_PREVIEW'
                     and (a.at at time zone 'Asia/Kolkata')::date = :session)
+                or (a.action = 'PAPER_TRIGGERED'
+                    and cast(cast(a.details ->> 'observedAt' as timestamptz)
+                      at time zone 'Asia/Kolkata' as date) = :session)
                 or (a.target_type = 'PAPER_ORDER'
                     and a.action in ('ORDER_APPROVED', 'ORDER_REJECTED', 'ORDER_FILLED')
                     and exists (
                       select 1 from paper_order o
-                      where o.account_id = :account and o.fill_date = :session
-                        and cast(o.id as text) = a.target_id
+                      where o.account_id = :account and cast(o.id as text) = a.target_id
+                        and (o.fill_date = :session or (a.action = 'ORDER_APPROVED' and exists (
+                          select 1 from paper_strategy_authorization p
+                          where p.entry_order_id = o.id and p.first_session = :session
+                        )))
                     )))
             order by a.at desc, a.id desc limit 500
             """)

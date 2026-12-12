@@ -3,6 +3,7 @@ package com.auratrade.paperbroker;
 import com.auratrade.backtest.CostModel;
 import com.auratrade.backtest.SignalFeatures;
 import com.auratrade.indicators.Indicators;
+import com.auratrade.marketdata.CalendarNotCoveredException;
 import com.auratrade.marketdata.Candle;
 import com.auratrade.marketdata.CandleSeriesReader;
 import com.auratrade.marketdata.CandleSeriesReader.Series;
@@ -19,6 +20,8 @@ import com.auratrade.platform.security.CurrentUser;
 import com.auratrade.platform.time.MarketZones;
 import com.auratrade.screener.Screen;
 import com.auratrade.screener.ScreenerService;
+import com.auratrade.strategy.PlanExecutor;
+import com.auratrade.strategy.TradePlan;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
@@ -84,6 +87,7 @@ public class PaperTradingService {
 
   private final AuditLog audit;
   private final RadarEntries radar;
+  private final PaperPlanSelection plans;
 
   PaperTradingService(
       PaperRepository repo,
@@ -123,6 +127,8 @@ public class PaperTradingService {
       AuditLog audit,
       RadarEntries radar) {
     this.radar = radar;
+    this.plans =
+        new PaperPlanSelection(jdbc, tools.jackson.databind.json.JsonMapper.builder().build());
     this.audit = audit;
     this.repo = repo;
     this.reader = reader;
@@ -182,6 +188,21 @@ public class PaperTradingService {
    */
   public Order decide(
       long orderId, boolean approve, String by, String note, Long quantity, BigDecimal limitPrice) {
+    return decide(orderId, approve, by, note, quantity, limitPrice, null);
+  }
+
+  public Order decide(
+      long orderId,
+      boolean approve,
+      String by,
+      String note,
+      Long quantity,
+      BigDecimal limitPrice,
+      Long strategyRunId) {
+    if (strategyRunId != null && (!approve || limitPrice != null || AUTONOMOUS.equals(by))) {
+      throw new IllegalArgumentException(
+          "select a strategy plan only for an explicit approval without a separate limit");
+    }
     Order o =
         repo.order(orderId).orElseThrow(() -> new IllegalArgumentException("no order " + orderId));
     Instant now = clock.instant();
@@ -232,6 +253,16 @@ public class PaperTradingService {
         throw new IllegalStateException(
             "automatic approval is disabled by account policy or switches");
       }
+      var selection = strategyRunId == null ? null : requireSelectablePlan(o, strategyRunId, now);
+      Long approvedQuantity = quantity;
+      if (selection != null) {
+        long max = PaperPlanSelection.maxShares(o, selection.plan());
+        if (max < 1 || (quantity != null && quantity > max)) {
+          throw new IllegalArgumentException(
+              "the authorized plan exceeds the proposed size or risk");
+        }
+        approvedQuantity = quantity == null ? max : quantity;
+      }
       if (!repo.decide(
           orderId,
           "PROPOSED",
@@ -239,13 +270,17 @@ public class PaperTradingService {
           now,
           by,
           note,
-          quantity,
+          approvedQuantity,
           limitPrice)) {
         throw new IllegalStateException(
             "order " + orderId + " is " + o.status() + ", not PROPOSED");
       }
       if (approve && limitPrice != null) {
         repo.armSessionLimit(orderId);
+      }
+      if (selection != null) {
+        plans.bind(
+            orderId, selection, o.fillDate(), lastEntrySession(o.fillDate(), selection.plan()));
       }
       audit.record(
           by,
@@ -254,15 +289,127 @@ public class PaperTradingService {
           orderId,
           o.accountId(),
           AuditLog.details(
-              "symbol", o.symbol(),
-              "side", o.side(),
-              "proposedQuantity", o.quantity(),
-              "approvedQuantity", quantity,
-              "limitPrice", limitPrice,
-              "fillDate", o.fillDate().toString(),
-              "note", note));
+              "symbol",
+              o.symbol(),
+              "side",
+              o.side(),
+              "proposedQuantity",
+              o.quantity(),
+              "approvedQuantity",
+              approvedQuantity,
+              "limitPrice",
+              limitPrice,
+              "strategyRunId",
+              strategyRunId,
+              "strategy",
+              selection == null ? null : selection.strategyId(),
+              "strategyVersion",
+              selection == null ? null : selection.strategyVersion(),
+              "entryRule",
+              selection == null ? null : selection.plan().entry().type().name(),
+              "conditionPrice",
+              selection == null ? null : selection.plan().entry().trigger(),
+              "entryCap",
+              selection == null ? null : selection.plan().entry().maxPrice(),
+              "plannedStop",
+              selection == null ? null : selection.plan().stop(),
+              "fillDate",
+              o.fillDate().toString(),
+              "note",
+              note));
       return repo.order(orderId).orElseThrow();
     });
+  }
+
+  public record PlanChoice(
+      long runId,
+      String strategy,
+      String version,
+      String entryRule,
+      BigDecimal entry,
+      BigDecimal entryCap,
+      BigDecimal stop,
+      List<BigDecimal> targets,
+      BigDecimal invalidation,
+      int holdSessions,
+      LocalDate lastEntrySession,
+      long maxShares) {}
+
+  /** Plans from the order's own signal session and provider, with authorization size limits. */
+  public List<PlanChoice> strategyChoices(long orderId) {
+    Order order = repo.order(orderId).orElseThrow();
+    Instant now = clock.instant();
+    if (!"PROPOSED".equals(order.status())
+        || !"BUY".equals(order.side())
+        || !now.isBefore(order.decideBy())
+        || !calendar.covers(order.fillDate().getYear())
+        || !calendar.isTradingDay(order.fillDate())
+        || calendar.isSpecialSession(order.fillDate())) {
+      return List.of();
+    }
+    var out = new ArrayList<PlanChoice>();
+    for (long run :
+        plans.recentRuns(order.instrumentId(), order.signalDate(), provider.name(), now)) {
+      try {
+        var selection = requireSelectablePlan(order, run, now);
+        TradePlan plan = selection.plan();
+        long max = PaperPlanSelection.maxShares(order, plan);
+        if (max > 0) {
+          out.add(
+              new PlanChoice(
+                  run,
+                  selection.strategyId(),
+                  selection.strategyVersion(),
+                  plan.entry().type().name(),
+                  plan.entry().trigger(),
+                  plan.entry().maxPrice(),
+                  plan.stop(),
+                  plan.targets().stream().map(plan::targetPrice).toList(),
+                  plan.invalidation() instanceof TradePlan.Invalidation.CloseBelow close
+                      ? close.level()
+                      : null,
+                  plan.maxHoldSessions(),
+                  lastEntrySession(order.fillDate(), plan),
+                  max));
+        }
+      } catch (IllegalArgumentException | CalendarNotCoveredException unsupported) {
+        // An invalid or uncovered plan is unavailable for authorization.
+      }
+    }
+    return List.copyOf(out);
+  }
+
+  private PaperPlanSelection.Selected requireSelectablePlan(Order order, long runId, Instant now) {
+    if (!"BUY".equals(order.side())
+        || !calendar.covers(order.fillDate().getYear())
+        || !calendar.isTradingDay(order.fillDate())
+        || calendar.isSpecialSession(order.fillDate())) {
+      throw new IllegalArgumentException(
+          "strategy authorization requires a regular-session paper entry");
+    }
+    return plans
+        .lookup(runId, order.instrumentId())
+        .filter(p -> p.provider().equals(provider.name()))
+        .filter(p -> p.signalDate().equals(order.signalDate()))
+        .filter(p -> !p.completedAt().isAfter(now))
+        .filter(p -> calendar.nextTradingDay(p.signalDate()).equals(order.fillDate()))
+        .orElseThrow(() ->
+            new IllegalArgumentException("no matching completed swing evaluation for this order"));
+  }
+
+  private LocalDate lastEntrySession(LocalDate first, TradePlan plan) {
+    if (plan.entry().type() == TradePlan.EntryType.NEXT_OPEN) {
+      return first;
+    }
+    int sessions = plan.entry().validSessions();
+    if (sessions > 252) {
+      throw new IllegalArgumentException("strategy entry approval exceeds one year");
+    }
+    LocalDate last = first;
+    for (int i = 1; i < sessions; i++) {
+      last = calendar.nextTradingDay(last);
+    }
+    return last;
   }
 
   // ---- manual buys (ADR 0081)
@@ -642,47 +789,27 @@ public class PaperTradingService {
       BigDecimal cash,
       Map<Long, Position> held,
       Map<Long, Integer> holdLimits) {
+    return bookFill(a, d, o, price, cash, held, holdLimits, null);
+  }
+
+  private Fill bookFill(
+      Account a,
+      LocalDate d,
+      Order o,
+      BigDecimal price,
+      BigDecimal cash,
+      Map<Long, Position> held,
+      Map<Long, Integer> holdLimits,
+      TradePlan authorizedPlan) {
     long accountId = a.id();
     if (o.side().equals("SELL")) {
       Position p = held.get(o.instrumentId());
       if (p == null) {
         return new Fill(cash, "no position to sell");
       }
-      // Trade values are booked in paise, as on a contract note.
-      BigDecimal proceeds =
-          price.multiply(BigDecimal.valueOf(p.quantity())).setScale(2, RoundingMode.HALF_UP);
-      BigDecimal cost = costs.sellCost(proceeds);
-      cash = cash.add(proceeds).subtract(cost);
-      BigDecimal pnl =
-          proceeds
-              .subtract(
-                  p.entryPrice()
-                      .multiply(BigDecimal.valueOf(p.quantity()))
-                      .setScale(2, RoundingMode.HALF_UP))
-              .subtract(cost)
-              .subtract(p.entryCosts())
-              .setScale(2, RoundingMode.HALF_UP);
-      long tradeId =
-          repo.insertTrade(
-              accountId,
-              p.instrumentId(),
-              new PaperRepository.Trade(
-                  0,
-                  p.symbol(),
-                  p.quantity(),
-                  p.entryDate(),
-                  p.entryPrice(),
-                  d,
-                  price,
-                  o.reason(),
-                  p.sessionsHeld(),
-                  cost.add(p.entryCosts()),
-                  pnl),
-              clock.instant());
-      repo.deletePosition(accountId, p.instrumentId());
+      Fill fill = bookSale(a, d, o, p, p.quantity(), price, cash, true);
       held.remove(p.instrumentId());
-      repo.markFilled(o.id(), price, cost);
-      return new Fill(cash, null, p.quantity(), tradeId, pnl);
+      return fill;
     }
     if (held.containsKey(o.instrumentId())) {
       return new Fill(cash, "already held");
@@ -699,20 +826,80 @@ public class PaperTradingService {
     cash = cash.subtract(value).subtract(cost);
     Position p =
         new Position(
-            accountId, o.instrumentId(), o.symbol(), qty, price, d, cost, o.stopPrice(), 0);
+            accountId,
+            o.instrumentId(),
+            o.symbol(),
+            qty,
+            price,
+            d,
+            cost,
+            authorizedPlan == null ? o.stopPrice() : authorizedPlan.stop(),
+            0);
     repo.insertPosition(p);
-    repo.setPositionHoldLimit(accountId, o.instrumentId(), a.maxHoldSessions());
-    holdLimits.put(o.instrumentId(), a.maxHoldSessions());
+    int holdingLimit =
+        authorizedPlan == null
+            ? a.maxHoldSessions()
+            : Math.min(a.maxHoldSessions(), authorizedPlan.maxHoldSessions());
+    repo.setPositionHoldLimit(accountId, o.instrumentId(), holdingLimit);
+    holdLimits.put(p.instrumentId(), holdingLimit);
     held.put(p.instrumentId(), p);
     repo.markFilled(o.id(), price, cost);
     return new Fill(cash, null, qty, null, null);
   }
 
+  private Fill bookSale(
+      Account a,
+      LocalDate d,
+      Order o,
+      Position p,
+      long quantity,
+      BigDecimal price,
+      BigDecimal cash,
+      boolean linkSnapshot) {
+    // Charge the partial sale and allocate its share of entry costs in paise.
+    BigDecimal shares = BigDecimal.valueOf(quantity);
+    boolean fullyClosed = quantity == p.quantity();
+    BigDecimal entryCosts =
+        fullyClosed
+            ? p.entryCosts()
+            : p.entryCosts()
+                .multiply(shares)
+                .divide(BigDecimal.valueOf(p.quantity()), 2, RoundingMode.HALF_UP);
+    BigDecimal proceeds = price.multiply(shares).setScale(2, RoundingMode.HALF_UP);
+    BigDecimal sellCosts = costs.sellCost(proceeds);
+    BigDecimal costBasis = p.entryPrice().multiply(shares).setScale(2, RoundingMode.HALF_UP);
+    BigDecimal pnl = proceeds.subtract(costBasis).subtract(sellCosts).subtract(entryCosts);
+    long tradeId =
+        repo.insertTrade(
+            a.id(),
+            p.instrumentId(),
+            new PaperRepository.Trade(
+                0,
+                p.symbol(),
+                quantity,
+                p.entryDate(),
+                p.entryPrice(),
+                d,
+                price,
+                o.reason(),
+                p.sessionsHeld(),
+                sellCosts.add(entryCosts),
+                pnl),
+            clock.instant(),
+            linkSnapshot);
+    if (fullyClosed) {
+      repo.deletePosition(a.id(), p.instrumentId());
+    } else {
+      repo.reducePosition(
+          a.id(), p.instrumentId(), p.quantity() - quantity, p.entryCosts().subtract(entryCosts));
+    }
+    repo.markFilled(o.id(), price, sellCosts);
+    return new Fill(cash.add(proceeds).subtract(sellCosts), null, quantity, tradeId, pnl);
+  }
+
   private static BigDecimal executionPrice(Order order, BigDecimal observed, int slippageBps) {
     int signedBps = order.side().equals("BUY") ? slippageBps : -slippageBps;
-    return observed
-        .multiply(BigDecimal.ONE.add(BigDecimal.valueOf(signedBps).movePointLeft(4)))
-        .setScale(4, RoundingMode.HALF_UP);
+    return PaperPlanTriggers.executionPrice(observed, signedBps);
   }
 
   static boolean satisfiesLimit(Order order, BigDecimal price) {
@@ -747,17 +934,29 @@ public class PaperTradingService {
         return false;
       }
       Order o = repo.order(orderId).orElse(null);
-      if (o == null
-          || !"APPROVED".equals(o.status())
-          || !d.equals(o.fillDate())
-          || o.decidedAt() == null) {
+      if (o == null || !"APPROVED".equals(o.status()) || o.decidedAt() == null) {
         return false;
       }
+      var authorization = plans.authorization(o.id()).orElse(null);
+      if (authorization == null ? !d.equals(o.fillDate()) : !authorization.permits(d)) {
+        return false;
+      }
+      var selected =
+          authorization == null
+              ? null
+              : plans
+                  .lookup(authorization.runId(), o.instrumentId())
+                  .filter(plan -> plan.provider().equals(provider.name()))
+                  .orElse(null);
+      if (authorization != null && selected == null) {
+        return false;
+      }
+      TradePlan managed = selected == null ? null : selected.plan();
       LocalDate prior = calendar.previousTradingDay(d);
       if (repo.lastProcessed(o.accountId()).filter(prior::equals).isEmpty()) {
         return false;
       }
-      if (o.sessionLimit() != (tick != null)
+      if ((managed == null && o.sessionLimit() != (tick != null))
           || (tick != null
               && (tick.instrumentId() != o.instrumentId()
                   || !freshPaperTick(tick, clock.instant())
@@ -794,8 +993,20 @@ public class PaperTradingService {
       }
 
       BigDecimal observed = tick == null ? open.open() : BigDecimal.valueOf(tick.lastPrice());
-      BigDecimal price = executionPrice(o, observed, a.slippageBps());
-      if (!satisfiesLimit(o, price)) {
+      BigDecimal price =
+          managed == null
+              ? executionPrice(o, observed, a.slippageBps())
+              : PaperPlanTriggers.entry(
+                      managed.entry(),
+                      tick == null
+                          ? PaperPlanTriggers.Observation.SESSION_OPEN
+                          : PaperPlanTriggers.Observation.LIVE_TRADE,
+                      observed,
+                      a.slippageBps())
+                  .orElse(null);
+      if (price == null
+          || !satisfiesLimit(o, price)
+          || (managed != null && price.compareTo(managed.stop()) <= 0)) {
         return false;
       }
       Map<Long, Position> held = new HashMap<>();
@@ -803,13 +1014,36 @@ public class PaperTradingService {
       if (buy && held.size() >= a.maxPositions()) {
         return false;
       }
-      Fill fill = bookFill(a, d, o, price, a.cash(), held, new HashMap<>());
+      if (managed != null && !withinStrategySizing(a, o, managed, prior)) {
+        return false;
+      }
+      Fill fill = bookFill(a, d, o, price, a.cash(), held, new HashMap<>(), managed);
       if (fill.problem() != null) {
         return false;
       }
       repo.updateCash(a.id(), fill.cash());
-      Instant observedAt = tick == null ? now : tick.eventTime();
-      String basis = tick == null ? "SESSION_OPEN_SNAPSHOT" : "LIVE_LIMIT_TRADE";
+      Instant observedAt =
+          tick == null ? (managed == null ? now : PaperRepository.decideBy(d)) : tick.eventTime();
+      String basis =
+          managed == null
+              ? (tick == null ? "SESSION_OPEN_SNAPSHOT" : "LIVE_LIMIT_TRADE")
+              : tick == null ? "STRATEGY_ENTRY_OPEN" : "STRATEGY_ENTRY_TRADE";
+      if (managed != null) {
+        repo.recordStrategyEntry(o.id(), d, managed.stop());
+        plans.recordEntry(o.id(), a.id(), o.instrumentId(), fill.quantity());
+        recordPriceTrigger(
+            o.id(),
+            a.id(),
+            o.symbol(),
+            "BUY",
+            selected,
+            basis,
+            observedAt,
+            observed,
+            managed.entry().type() == TradePlan.EntryType.BUY_STOP
+                ? managed.entry().trigger()
+                : managed.entry().maxPrice());
+      }
       repo.recordLiveFill(o.id(), now, observedAt, basis);
       audit.record(
           "paper-execution",
@@ -826,6 +1060,18 @@ public class PaperTradingService {
               observedAt.toString(),
               "observation",
               observed,
+              "provider",
+              provider.name(),
+              "providerKey",
+              tick == null ? null : tick.providerKey(),
+              "strategy",
+              selected == null ? null : selected.strategyId(),
+              "strategyVersion",
+              selected == null ? null : selected.strategyVersion(),
+              "strategyRunId",
+              selected == null ? null : selected.runId(),
+              "conditionPrice",
+              managed == null ? null : managed.entry().trigger(),
               "price",
               price,
               "side",
@@ -838,6 +1084,441 @@ public class PaperTradingService {
               fill.netPnl()));
       return true;
     });
+  }
+
+  private boolean withinStrategySizing(Account a, Order order, TradePlan plan, LocalDate prior) {
+    BigDecimal equity = repo.equityAt(a.id(), prior).orElse(BigDecimal.ZERO);
+    BigDecimal quantity = BigDecimal.valueOf(order.quantityToTrade());
+    return plan.entry().maxPrice().multiply(quantity).compareTo(equity.multiply(a.maxPosition()))
+            <= 0
+        && plan.maxRiskPerShare().multiply(quantity).compareTo(equity.multiply(a.riskPerTrade()))
+            <= 0;
+  }
+
+  List<PaperPlanSelection.WatchedPosition> watchedPlanPositions(LocalDate date) {
+    return plans.watch(provider.name(), date);
+  }
+
+  /** Executes only exits authorized by a live position's immutable plan under its account lock. */
+  void fillStrategyExits(
+      long entryOrderId, LocalDate d, String providerKey, Candle open, LiveMarketTick tick) {
+    Instant now = clock.instant();
+    if (!d.equals(now.atZone(MarketZones.IST).toLocalDate())
+        || !calendar.isWithinSession(now)
+        || calendar.isSpecialSession(d)
+        || !d.equals(open.tradingDate())
+        || open.open().signum() <= 0
+        || open.volume() <= 0) {
+      return;
+    }
+    tx.executeWithoutResult(status -> {
+      boolean masterEnabled = AutonomySwitches.lockMasterForDecision(jdbc);
+      Order entry = repo.order(entryOrderId).orElse(null);
+      if (entry == null || repo.lockStatus(entry.accountId()).isEmpty()) {
+        return;
+      }
+      Account stored = repo.account(entry.accountId()).orElseThrow();
+      if (!stored.active()
+          || !Set.of("ACTIVE", "CLOSING").contains(stored.status())
+          || (AUTONOMOUS.equals(entry.decidedBy())
+              && !automaticAllowed(stored.id(), stored.status(), masterEnabled))) {
+        return;
+      }
+      long instrument = entry.instrumentId();
+      LocalDate prior = calendar.previousTradingDay(d);
+      if (repo.lastProcessed(stored.id()).filter(prior::equals).isEmpty()
+          || repo.openReview(stored.id(), instrument).isPresent()) {
+        return;
+      }
+      var position = plans.position(stored.id(), instrument).orElse(null);
+      if (position == null || position.entryOrderId() != entryOrderId) {
+        return;
+      }
+      Instant observedAt = tick == null ? PaperRepository.decideBy(d) : tick.eventTime();
+      if (!observedAt.isAfter(position.entryObservedAt())
+          || (tick != null
+              && (tick.instrumentId() != instrument
+                  || !providerKey.equals(tick.providerKey())
+                  || !freshPaperTick(tick, clock.instant())
+                  || !calendar.isWithinSession(observedAt)
+                  || !d.equals(observedAt.atZone(MarketZones.IST).toLocalDate())))) {
+        return;
+      }
+      var selected =
+          plans
+              .lookup(position.runId(), instrument)
+              .filter(plan -> plan.provider().equals(provider.name()))
+              .orElse(null);
+      if (selected == null) {
+        return;
+      }
+      Series history = load(provider.name(), prior, Set.of(instrument)).get(instrument);
+      Candle previous = barOn(history, prior);
+      if (previous == null
+          || previous.close().signum() <= 0
+          || CorporateActionGuard.check(previous.close(), open.open()).isPresent()) {
+        return;
+      }
+      Account a =
+          repo.settingsFor(stored.id(), d).map(v -> v.settings().applyTo(stored)).orElse(stored);
+      Position p =
+          repo.positions(a.id()).stream()
+              .filter(row -> row.instrumentId() == instrument)
+              .findFirst()
+              .orElseThrow();
+      applyStrategyExits(a, d, p, entry, position, selected, providerKey, open, tick, observedAt);
+    });
+  }
+
+  private void recordManagedClose(
+      Account a,
+      Position p,
+      PaperPlanSelection.ManagedPosition managed,
+      Series series,
+      Candle bar) {
+    LocalDate day = bar.tradingDate();
+    Instant close = day.atTime(TradingCalendar.SESSION_CLOSE).atZone(MarketZones.IST).toInstant();
+    Instant now = clock.instant();
+    LocalDate priorDay = calendar.previousTradingDay(day);
+    if (bar.volume() <= 0
+        || bar.close().signum() <= 0
+        || calendar.isSpecialSession(day)
+        || now.isBefore(close)
+        || series.candles().stream().noneMatch(candle -> candle.tradingDate().equals(priorDay))
+        || !close.isAfter(managed.entryObservedAt())) {
+      return;
+    }
+    var selected =
+        plans
+            .lookup(managed.runId(), p.instrumentId())
+            .filter(plan -> plan.provider().equals(provider.name()))
+            .orElse(null);
+    if (selected == null) {
+      return;
+    }
+    TradePlan plan = selected.plan();
+    if (PaperPlanTriggers.invalidatedOnClose(plan.invalidation(), bar.close())
+        && plans.recordInvalidation(managed.entryOrderId(), day, bar.close())) {
+      var condition = (TradePlan.Invalidation.CloseBelow) plan.invalidation();
+      audit.record(
+          "paper-strategy",
+          "PAPER_TRIGGERED",
+          "PAPER_ORDER",
+          managed.entryOrderId(),
+          a.id(),
+          AuditLog.details(
+              "symbol",
+              p.symbol(),
+              "side",
+              "SELL",
+              "strategy",
+              selected.strategyId(),
+              "strategyVersion",
+              selected.strategyVersion(),
+              "reason",
+              condition.reason(),
+              "provider",
+              selected.provider(),
+              "observedAt",
+              close.toString(),
+              "observation",
+              bar.close(),
+              "conditionPrice",
+              condition.level(),
+              "basis",
+              "COMPLETED_DAILY_CLOSE"));
+    }
+    if (!(plan.trailing() instanceof TradePlan.TrailingRule.None)) {
+      var candles = series.candles();
+      int index =
+          java.util.stream.IntStream.range(0, candles.size())
+              .filter(i -> candles.get(i).tradingDate().equals(p.entryDate()))
+              .findFirst()
+              .orElse(-1);
+      if (index >= 0) {
+        var bars =
+            candles.stream()
+                .map(candle ->
+                    new PlanExecutor.Bar(
+                        candle.tradingDate(),
+                        candle.open(),
+                        candle.high(),
+                        candle.low(),
+                        candle.close()))
+                .toList();
+        var stop =
+            PlanExecutor.trailingStopAfterClose(plan, bars, index, p.entryPrice(), p.stopPrice());
+        if (stop.compareTo(p.stopPrice()) > 0) {
+          repo.raisePositionStop(a.id(), p.instrumentId(), stop);
+        }
+      }
+    }
+  }
+
+  private void applyStrategyExits(
+      Account account,
+      LocalDate d,
+      Position p,
+      Order entry,
+      PaperPlanSelection.ManagedPosition managed,
+      PaperPlanSelection.Selected selected,
+      String providerKey,
+      Candle open,
+      LiveMarketTick tick,
+      Instant observedAt) {
+    BigDecimal observed = tick == null ? open.open() : BigDecimal.valueOf(tick.lastPrice());
+    var observation =
+        tick == null
+            ? PaperPlanTriggers.Observation.SESSION_OPEN
+            : PaperPlanTriggers.Observation.LIVE_TRADE;
+    if (managed.invalidationDate() != null && managed.invalidationDate().isBefore(d)) {
+      // A confirmed close authorizes the first eligible opening after that session.
+      if (tick == null
+          && selected.plan().invalidation()
+              instanceof TradePlan.Invalidation.CloseBelow condition) {
+        var exit =
+            new PaperPlanTriggers.Exit(
+                PlanExecutor.ExitReason.INVALIDATED,
+                condition.level(),
+                PaperPlanTriggers.executionPrice(observed, -account.slippageBps()),
+                p.quantity());
+        Fill filled =
+            bookStrategyExit(
+                account,
+                d,
+                p,
+                entry,
+                selected,
+                providerKey,
+                observedAt,
+                observed,
+                exit,
+                "INVALIDATED",
+                account.cash(),
+                managed.invalidationDate(),
+                managed.invalidationClose());
+        repo.updateCash(account.id(), filled.cash());
+      }
+      return;
+    }
+    var stop =
+        PaperPlanTriggers.stop(
+            p.stopPrice(), observation, observed, account.slippageBps(), p.quantity());
+    if (stop.isPresent()) {
+      Fill filled =
+          bookStrategyExit(
+              account,
+              d,
+              p,
+              entry,
+              selected,
+              providerKey,
+              observedAt,
+              observed,
+              stop.get(),
+              "STOP",
+              account.cash(),
+              null,
+              null);
+      repo.updateCash(account.id(), filled.cash());
+      return;
+    }
+    Set<String> booked = new HashSet<>(plans.bookedExitRules(entry.id()));
+    BigDecimal cash = account.cash();
+    for (int index = 0; index < selected.plan().targets().size() && p != null; index++) {
+      String rule = "TARGET_" + index;
+      if (booked.contains(rule)) {
+        continue;
+      }
+      var target =
+          PaperPlanTriggers.target(
+              selected.plan(),
+              index,
+              observation,
+              observed,
+              account.slippageBps(),
+              managed.entryQuantity(),
+              p.quantity());
+      if (target.isPresent()) {
+        Fill filled =
+            bookStrategyExit(
+                account,
+                d,
+                p,
+                entry,
+                selected,
+                providerKey,
+                observedAt,
+                observed,
+                target.get(),
+                rule,
+                cash,
+                null,
+                null);
+        cash = filled.cash();
+        long instrument = p.instrumentId();
+        p =
+            repo.positions(account.id()).stream()
+                .filter(row -> row.instrumentId() == instrument)
+                .findFirst()
+                .orElse(null);
+      }
+    }
+    if (cash.compareTo(account.cash()) != 0) {
+      repo.updateCash(account.id(), cash);
+    }
+  }
+
+  private Fill bookStrategyExit(
+      Account a,
+      LocalDate d,
+      Position p,
+      Order entry,
+      PaperPlanSelection.Selected selected,
+      String providerKey,
+      Instant observedAt,
+      BigDecimal observed,
+      PaperPlanTriggers.Exit exit,
+      String rule,
+      BigDecimal cash,
+      LocalDate signalSession,
+      BigDecimal signalClose) {
+    Instant bookedAt = clock.instant();
+    String reason = exit.reason().name();
+    long orderId =
+        repo.insertOrder(
+            a.id(),
+            p.instrumentId(),
+            p.symbol(),
+            "SELL",
+            exit.quantity(),
+            reason,
+            signalSession == null ? d : signalSession,
+            d,
+            null,
+            null,
+            "Exit authorized by paper entry " + entry.id(),
+            exit.conditionPrice(),
+            bookedAt);
+    if (!repo.decide(
+        orderId,
+        "PROPOSED",
+        "APPROVED",
+        bookedAt,
+        "paper-strategy",
+        "Authorized by entry " + entry.id())) {
+      throw new IllegalStateException("could not approve already authorized strategy exit");
+    }
+    Order order = repo.order(orderId).orElseThrow();
+    Fill fill = bookSale(a, d, order, p, exit.quantity(), exit.fillPrice(), cash, false);
+    String basis = "STRATEGY_" + reason;
+    repo.recordLiveFill(orderId, bookedAt, observedAt, basis);
+    if (exit.reason() != PlanExecutor.ExitReason.INVALIDATED) {
+      recordPriceTrigger(
+          orderId,
+          a.id(),
+          p.symbol(),
+          "SELL",
+          selected,
+          basis,
+          observedAt,
+          observed,
+          exit.conditionPrice());
+    }
+    plans.recordExit(
+        entry.id(),
+        rule,
+        orderId,
+        fill.tradeId(),
+        providerKey,
+        observedAt,
+        observed,
+        exit.conditionPrice());
+    audit.record(
+        "paper-strategy",
+        "ORDER_FILLED",
+        "PAPER_ORDER",
+        orderId,
+        a.id(),
+        AuditLog.details(
+            "symbol",
+            p.symbol(),
+            "side",
+            "SELL",
+            "basis",
+            basis,
+            "entryOrderId",
+            entry.id(),
+            "strategyRunId",
+            selected.runId(),
+            "strategy",
+            selected.strategyId(),
+            "strategyVersion",
+            selected.strategyVersion(),
+            "provider",
+            selected.provider(),
+            "providerKey",
+            providerKey,
+            "reason",
+            reason,
+            "conditionPrice",
+            exit.conditionPrice(),
+            "observedAt",
+            observedAt.toString(),
+            "observation",
+            observed,
+            "price",
+            exit.fillPrice(),
+            "signalSession",
+            signalSession == null ? null : signalSession.toString(),
+            "signalClose",
+            signalClose,
+            "quantity",
+            fill.quantity(),
+            "tradeId",
+            fill.tradeId(),
+            "netPnl",
+            fill.netPnl()));
+    return fill;
+  }
+
+  private void recordPriceTrigger(
+      long order,
+      long account,
+      String symbol,
+      String side,
+      PaperPlanSelection.Selected plan,
+      String basis,
+      Instant observedAt,
+      BigDecimal price,
+      BigDecimal condition) {
+    audit.record(
+        "paper-strategy",
+        "PAPER_TRIGGERED",
+        "PAPER_ORDER",
+        order,
+        account,
+        AuditLog.details(
+            "symbol",
+            symbol,
+            "side",
+            side,
+            "strategy",
+            plan.strategyId(),
+            "strategyVersion",
+            plan.strategyVersion(),
+            "strategyRunId",
+            plan.runId(),
+            "basis",
+            basis,
+            "provider",
+            plan.provider(),
+            "observedAt",
+            observedAt.toString(),
+            "observation",
+            price,
+            "conditionPrice",
+            condition));
   }
 
   // ---- daily processing
@@ -878,6 +1559,15 @@ public class PaperTradingService {
     int unfilled = 0;
     int reviews = 0;
     for (Order o : approved) {
+      var authorization = plans.authorization(o.id()).orElse(null);
+      if (authorization != null) {
+        if (!d.isBefore(authorization.lastSession())) {
+          repo.markUnfilled(
+              o.id(), "strategy entry window ended without a verified qualifying price");
+          unfilled++;
+        }
+        continue;
+      }
       if ((AUTONOMOUS.equals(o.decidedBy())
               && !automaticAllowed(accountId, stored.status(), masterEnabled))
           || ("BUY".equals(o.side()) && !stored.acceptsEntries())
@@ -952,7 +1642,8 @@ public class PaperTradingService {
     List<Long> exitOrderIds = new ArrayList<>();
     for (Position p : new ArrayList<>(held.values())) {
       boolean heldBefore = p.entryDate().isBefore(d);
-      if (!heldBefore && !closing) {
+      var strategyPosition = plans.position(accountId, p.instrumentId()).orElse(null);
+      if (!heldBefore && !closing && strategyPosition == null) {
         continue;
       }
       Candle bar = barOn(series.get(p.instrumentId()), d);
@@ -977,8 +1668,11 @@ public class PaperTradingService {
       if (heldBefore) {
         repo.setSessionsHeld(accountId, p.instrumentId(), sessions);
       }
+      if (strategyPosition != null && !closing) {
+        recordManagedClose(a, p, strategyPosition, series.get(p.instrumentId()), bar);
+      }
       String reason = null;
-      if (heldBefore && bar.low().compareTo(p.stopPrice()) <= 0) {
+      if (strategyPosition == null && heldBefore && bar.low().compareTo(p.stopPrice()) <= 0) {
         reason = "STOP";
       } else if (heldBefore && sessions >= limit) {
         reason = "TIME";
