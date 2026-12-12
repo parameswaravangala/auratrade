@@ -32,7 +32,25 @@ public class CandleIngestionService {
       int fetched,
       int stored,
       LocalDate newestDate,
-      List<QualityIssue> issues) {
+      List<QualityIssue> issues,
+      List<LocalDate> tradingDates) {
+
+    public Result {
+      tradingDates = List.copyOf(tradingDates);
+    }
+
+    public Result(
+        String symbol,
+        String source,
+        Interval interval,
+        LocalDate from,
+        LocalDate to,
+        int fetched,
+        int stored,
+        LocalDate newestDate,
+        List<QualityIssue> issues) {
+      this(symbol, source, interval, from, to, fetched, stored, newestDate, issues, List.of());
+    }
 
     public boolean hasErrors() {
       return issues.stream().anyMatch(i -> i.severity() == Severity.ERROR);
@@ -193,7 +211,8 @@ public class CandleIngestionService {
           from,
           to,
           provider.name(),
-          report.issues());
+          report.issues(),
+        fetched.stream().map(Candle::tradingDate).distinct().sorted().toList());
     } else {
       candles.upsert(
           target.instrumentId(),
