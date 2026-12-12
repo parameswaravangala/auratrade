@@ -86,6 +86,85 @@ SPECIAL,2025-02-01,Live trading session on Saturday for the Union Budget (circul
 COVERS,2025
 
 # ---------------------------------------------------------------------------------------------
+# 2014 to 2017. Source: NSE/CMTR circulars 25326 (2014), 28337 (2015), 31297 (2016), 33746 (2017),
+# as listed in scripts/calendar/nse-2014-2017-candidates.csv. Date-level agreement with NIFTY 50
+# price and NIFTY 500 TRI daily history was checked on 2026-12-12 (244/248/247/248 dates per year).
+# Status: date-level evidence only, pending reviewer acceptance (OM-27 10619). Not an official
+# holiday-list reconciliation. Years listed here are covered for runtime validation once merged.
+# ---------------------------------------------------------------------------------------------
+HOLIDAY,2014-02-27,Mahashivratri
+HOLIDAY,2014-03-17,Holi
+SPECIAL,2014-03-22,Saturday live session (exceptional)
+HOLIDAY,2014-04-08,Ram Navami
+HOLIDAY,2014-04-14,Ambedkar Jayanti
+HOLIDAY,2014-04-18,Good Friday
+HOLIDAY,2014-04-24,Parliamentary election closure
+HOLIDAY,2014-05-01,May Day
+HOLIDAY,2014-07-29,Ramzan ID
+HOLIDAY,2014-08-15,Independence Day
+HOLIDAY,2014-08-29,Ganesh Chaturthi
+HOLIDAY,2014-10-02,Gandhi Jayanti
+HOLIDAY,2014-10-03,Dasera
+HOLIDAY,2014-10-06,Bakri ID
+HOLIDAY,2014-10-15,Assembly election closure
+SPECIAL,2014-10-23,Muhurat trading
+HOLIDAY,2014-10-24,Diwali Balipratipada
+HOLIDAY,2014-11-04,Moharram
+HOLIDAY,2014-11-06,Gurunanak Jayanti
+HOLIDAY,2014-12-25,Christmas
+COVERS,2014
+
+HOLIDAY,2015-01-26,Republic Day
+HOLIDAY,2015-02-17,Mahashivratri
+SPECIAL,2015-02-28,Saturday Budget live session (exceptional)
+HOLIDAY,2015-03-06,Holi
+HOLIDAY,2015-04-02,Mahavir Jayanti
+HOLIDAY,2015-04-03,Good Friday
+HOLIDAY,2015-04-14,Ambedkar Jayanti
+HOLIDAY,2015-05-01,Maharashtra Day
+HOLIDAY,2015-09-17,Ganesh Chaturthi
+HOLIDAY,2015-09-25,Bakri ID
+HOLIDAY,2015-10-02,Gandhi Jayanti
+HOLIDAY,2015-10-22,Dasera
+SPECIAL,2015-11-11,Muhurat trading
+HOLIDAY,2015-11-12,Diwali Balipratipada
+HOLIDAY,2015-11-25,Gurunanak Jayanti
+HOLIDAY,2015-12-25,Christmas
+COVERS,2015
+
+HOLIDAY,2016-01-26,Republic Day
+HOLIDAY,2016-03-07,Mahashivratri
+HOLIDAY,2016-03-24,Holi
+HOLIDAY,2016-03-25,Good Friday
+HOLIDAY,2016-04-14,Ambedkar Jayanti
+HOLIDAY,2016-04-15,Ram Navami
+HOLIDAY,2016-04-19,Mahavir Jayanti
+HOLIDAY,2016-07-06,Ramzan ID
+HOLIDAY,2016-08-15,Independence Day
+HOLIDAY,2016-09-05,Ganesh Chaturthi
+HOLIDAY,2016-09-13,Bakri ID
+HOLIDAY,2016-10-11,Dasera
+HOLIDAY,2016-10-12,Moharram
+SPECIAL,2016-10-30,Muhurat trading
+HOLIDAY,2016-10-31,Diwali Balipratipada
+HOLIDAY,2016-11-14,Gurunanak Jayanti
+COVERS,2016
+
+HOLIDAY,2017-01-26,Republic Day
+HOLIDAY,2017-02-24,Mahashivratri
+HOLIDAY,2017-03-13,Holi
+HOLIDAY,2017-04-04,Ram Navami
+HOLIDAY,2017-04-14,Good Friday and Ambedkar Jayanti
+HOLIDAY,2017-05-01,Maharashtra Day
+HOLIDAY,2017-06-26,Ramzan ID
+HOLIDAY,2017-08-15,Independence Day
+HOLIDAY,2017-08-25,Ganesh Chaturthi
+HOLIDAY,2017-10-02,Gandhi Jayanti
+SPECIAL,2017-10-19,Muhurat trading
+HOLIDAY,2017-10-20,Diwali Balipratipada
+HOLIDAY,2017-12-25,Christmas
+COVERS,2017
+
 # 2018 to 2023. Source: NSE annual circulars NSE/CMTR/36475 (2018), 39612 (2019), 42877 (2020),
 # 46623 (2021), 50560 (2022), 54757 (2023), plus the amendments below. Reconciled 2026-11-26 against
 # daily Nifty 50 history (Upstox; the same method matched NSE's own bhavcopy archive on all 498
