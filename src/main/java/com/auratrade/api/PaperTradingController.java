@@ -285,6 +285,25 @@ class PaperTradingController {
     return auditLog.recent(limit, id, null);
   }
 
+  record SessionActivity(
+      LocalDate session, List<AuditLog.Entry> events, List<PaperRepository.Order> orders) {}
+
+  @GetMapping("/accounts/{id}/activity")
+  SessionActivity activity(@PathVariable long id, @RequestParam(required = false) String session) {
+    access.require(id, AccountAccess.Action.VIEW);
+    LocalDate date;
+    try {
+      if (session == null) {
+        throw new IllegalArgumentException("Specify the session as YYYY-MM-DD");
+      }
+      date = LocalDate.parse(session);
+    } catch (java.time.format.DateTimeParseException invalid) {
+      throw new IllegalArgumentException("Specify the session as YYYY-MM-DD", invalid);
+    }
+    return new SessionActivity(
+        date, auditLog.paperActivity(id, date), repo.activityOrders(id, date));
+  }
+
   /** Current settings version, every version, and the screens an account may run. */
   record SettingsView(
       int currentVersion,

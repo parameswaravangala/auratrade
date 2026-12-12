@@ -627,7 +627,12 @@ public class PaperTradingService {
     });
   }
 
-  private record Fill(BigDecimal cash, String problem) {}
+  private record Fill(
+      BigDecimal cash, String problem, Long quantity, Long tradeId, BigDecimal netPnl) {
+    Fill(BigDecimal cash, String problem) {
+      this(cash, problem, null, null, null);
+    }
+  }
 
   private Fill bookFill(
       Account a,
@@ -657,26 +662,27 @@ public class PaperTradingService {
               .subtract(cost)
               .subtract(p.entryCosts())
               .setScale(2, RoundingMode.HALF_UP);
-      repo.insertTrade(
-          accountId,
-          p.instrumentId(),
-          new PaperRepository.Trade(
-              0,
-              p.symbol(),
-              p.quantity(),
-              p.entryDate(),
-              p.entryPrice(),
-              d,
-              price,
-              o.reason(),
-              p.sessionsHeld(),
-              cost.add(p.entryCosts()),
-              pnl),
-          clock.instant());
+      long tradeId =
+          repo.insertTrade(
+              accountId,
+              p.instrumentId(),
+              new PaperRepository.Trade(
+                  0,
+                  p.symbol(),
+                  p.quantity(),
+                  p.entryDate(),
+                  p.entryPrice(),
+                  d,
+                  price,
+                  o.reason(),
+                  p.sessionsHeld(),
+                  cost.add(p.entryCosts()),
+                  pnl),
+              clock.instant());
       repo.deletePosition(accountId, p.instrumentId());
       held.remove(p.instrumentId());
       repo.markFilled(o.id(), price, cost);
-      return new Fill(cash, null);
+      return new Fill(cash, null, p.quantity(), tradeId, pnl);
     }
     if (held.containsKey(o.instrumentId())) {
       return new Fill(cash, "already held");
@@ -699,7 +705,7 @@ public class PaperTradingService {
     holdLimits.put(o.instrumentId(), a.maxHoldSessions());
     held.put(p.instrumentId(), p);
     repo.markFilled(o.id(), price, cost);
-    return new Fill(cash, null);
+    return new Fill(cash, null, qty, null, null);
   }
 
   private static BigDecimal executionPrice(Order order, BigDecimal observed, int slippageBps) {
@@ -821,7 +827,15 @@ public class PaperTradingService {
               "observation",
               observed,
               "price",
-              price));
+              price,
+              "side",
+              o.side(),
+              "quantity",
+              fill.quantity(),
+              "tradeId",
+              fill.tradeId(),
+              "netPnl",
+              fill.netPnl()));
       return true;
     });
   }
@@ -903,6 +917,29 @@ public class PaperTradingService {
       cash = result.cash();
       if (result.problem() == null) {
         filled++;
+        audit.record(
+            "paper-execution",
+            "ORDER_FILLED",
+            "PAPER_ORDER",
+            o.id(),
+            accountId,
+            AuditLog.details(
+                "symbol",
+                o.symbol(),
+                "side",
+                o.side(),
+                "price",
+                price,
+                "basis",
+                "EOD_OPEN_RECONCILIATION",
+                "fillDate",
+                d.toString(),
+                "quantity",
+                result.quantity(),
+                "tradeId",
+                result.tradeId(),
+                "netPnl",
+                result.netPnl()));
       } else {
         repo.markUnfilled(o.id(), result.problem());
         unfilled++;
@@ -912,6 +949,7 @@ public class PaperTradingService {
     // 3. Exits for positions held before today; a closing account exits every holding (ADR 0079).
     boolean closing = "CLOSING".equals(a.status());
     int exits = 0;
+    List<Long> exitOrderIds = new ArrayList<>();
     for (Position p : new ArrayList<>(held.values())) {
       boolean heldBefore = p.entryDate().isBefore(d);
       if (!heldBefore && !closing) {
@@ -948,27 +986,29 @@ public class PaperTradingService {
         reason = "CLOSE";
       }
       if (reason != null && !repo.hasOpenOrder(accountId, p.instrumentId(), next)) {
-        repo.insertOrder(
-            accountId,
-            p.instrumentId(),
-            p.symbol(),
-            "SELL",
-            p.quantity(),
-            reason,
-            d,
-            next,
-            null,
-            null,
-            reason.equals("STOP")
-                ? "Low "
-                    + bar.low().toPlainString()
-                    + " reached the stop "
-                    + p.stopPrice().toPlainString()
-                : reason.equals("CLOSE")
-                    ? "Account closing: every holding is sold"
-                    : "Held " + sessions + " sessions (limit " + limit + ")",
-            bar.close(),
-            clock.instant());
+        long exitOrderId =
+            repo.insertOrder(
+                accountId,
+                p.instrumentId(),
+                p.symbol(),
+                "SELL",
+                p.quantity(),
+                reason,
+                d,
+                next,
+                null,
+                null,
+                reason.equals("STOP")
+                    ? "Low "
+                        + bar.low().toPlainString()
+                        + " reached the stop "
+                        + p.stopPrice().toPlainString()
+                    : reason.equals("CLOSE")
+                        ? "Account closing: every holding is sold"
+                        : "Held " + sessions + " sessions (limit " + limit + ")",
+                bar.close(),
+                clock.instant());
+        exitOrderIds.add(exitOrderId);
         exits++;
       }
     }
@@ -989,6 +1029,11 @@ public class PaperTradingService {
     // 4. Entry proposals.
     int entries = 0;
     String note = null;
+    Integer evaluated = null;
+    Integer matched = null;
+    int shortlisted = 0;
+    List<Long> entryOrderIds = new ArrayList<>();
+    List<Map<String, Object>> candidateDecisions = new ArrayList<>();
     if (!a.acceptsEntries()) {
       note = "account " + a.status().toLowerCase(java.util.Locale.ROOT) + ": no new entries";
     } else if (!AccountExecutionPolicy.legacyEntries(jdbc, accountId)) {
@@ -1013,8 +1058,11 @@ public class PaperTradingService {
           if (ranked.isEmpty()) {
             note = "the Radar ranking for " + d + " is not stored yet; no new entries";
           } else {
+            var ranking = ranked.get();
+            evaluated = ranking.evaluated();
+            matched = ranking.qualified();
             picks =
-                ranked.get().stream()
+                ranking.shortlist().stream()
                     .map(c ->
                         new EntryCandidate(
                             c.instrumentId(),
@@ -1029,6 +1077,8 @@ public class PaperTradingService {
           }
         } else {
           var result = screener.run(a.screen(), Optional.of(d), ScreenerService.MAX_SHORTLIST);
+          evaluated = result.evaluated();
+          matched = result.matched();
           List<EntryCandidate> fromScreen = new java.util.ArrayList<>();
           for (Screen.Hit h : result.shortlist()) {
             activeShareId(h.symbol())
@@ -1037,6 +1087,9 @@ public class PaperTradingService {
           }
           picks = fromScreen;
         }
+        shortlisted = picks.size();
+      } else {
+        note = "No position slots are available";
       }
       if (slots > 0 && !picks.isEmpty()) {
         Map<String, Long> symbolIds = new HashMap<>();
@@ -1050,16 +1103,19 @@ public class PaperTradingService {
                 : benchmark.candles().size() - 1;
         for (EntryCandidate h : picks) {
           if (slots <= 0) {
-            break;
+            candidateDecisions.add(candidateDecision(h, "NO_POSITION_SLOT", null));
+            continue;
           }
           long id = h.instrumentId();
           if (held.containsKey(id) || repo.hasOpenOrder(accountId, id, next)) {
+            candidateDecisions.add(candidateDecision(h, "EXISTING_POSITION_OR_ORDER", null));
             continue;
           }
           Series s = candidates.get(id);
           Candle bar = barOn(s, d);
           Optional<BigDecimal> atr = atr(s);
           if (bar == null || atr.isEmpty()) {
+            candidateDecisions.add(candidateDecision(h, "PRICE_OR_ATR_UNAVAILABLE", null));
             continue;
           }
           BigDecimal estimate = bar.close();
@@ -1069,6 +1125,7 @@ public class PaperTradingService {
                   .setScale(4, RoundingMode.HALF_UP);
           BigDecimal risk = estimate.subtract(stop);
           if (stop.signum() <= 0 || risk.signum() <= 0) {
+            candidateDecisions.add(candidateDecision(h, "INVALID_RISK_LEVEL", null));
             continue;
           }
           long byRisk =
@@ -1077,6 +1134,7 @@ public class PaperTradingService {
               equity.multiply(a.maxPosition()).divide(estimate, 0, RoundingMode.FLOOR).longValue();
           long qty = Math.min(byRisk, byCap);
           if (qty < 1) {
+            candidateDecisions.add(candidateDecision(h, "SIZE_BELOW_ONE_SHARE", null));
             continue;
           }
           long orderId =
@@ -1106,12 +1164,49 @@ public class PaperTradingService {
             repo.insertSignalSnapshot(orderId, accountId, id, d, next, snapshot, clock.instant());
           }
           entries++;
+          entryOrderIds.add(orderId);
+          candidateDecisions.add(candidateDecision(h, "PROPOSED", orderId));
           slots--;
         }
       }
     }
 
-    // 5. Record.
+    // 5. Record the evaluation alongside the proposals and ledger changes.
+    audit.record(
+        "paper-evaluation",
+        "PAPER_EVALUATED",
+        "PAPER_ACCOUNT",
+        accountId,
+        accountId,
+        AuditLog.details(
+            "session",
+            d.toString(),
+            "orderSession",
+            next.toString(),
+            "strategy",
+            a.screen(),
+            "horizon",
+            "SWING",
+            "dataSource",
+            source,
+            "evaluated",
+            evaluated,
+            "matched",
+            matched,
+            "shortlisted",
+            shortlisted,
+            "entryOrders",
+            entryOrderIds,
+            "exitOrders",
+            exitOrderIds,
+            "exitProposals",
+            exits,
+            "candidates",
+            candidateDecisions,
+            "reason",
+            note != null
+                ? note
+                : entries == 0 ? "No entry order met the account conditions" : null));
     repo.updateCash(accountId, cash.setScale(2, RoundingMode.HALF_UP));
     BigDecimal eq = equity.setScale(2, RoundingMode.HALF_UP);
     repo.upsertEquity(
@@ -1133,6 +1228,21 @@ public class PaperTradingService {
   /** A share to consider for an entry, from the account's screen or the Radar. */
   private record EntryCandidate(
       long instrumentId, String symbol, BigDecimal score, String reason) {}
+
+  private static Map<String, Object> candidateDecision(
+      EntryCandidate candidate, String outcome, Long orderId) {
+    return AuditLog.details(
+        "instrumentId",
+        candidate.instrumentId(),
+        "symbol",
+        candidate.symbol(),
+        "score",
+        candidate.score(),
+        "outcome",
+        outcome,
+        "orderId",
+        orderId);
+  }
 
   /**
    * True when this account takes its entries from the Radar on session {@code d} and that session's

@@ -353,6 +353,17 @@ public class PaperRepository {
         .list();
   }
 
+  public List<Order> activityOrders(long accountId, LocalDate fillDate) {
+    return jdbc.sql(
+            "select "
+                + ORDER_COLUMNS
+                + " from paper_order where account_id = :account and fill_date = :fill order by id")
+        .param("account", accountId)
+        .param("fill", fillDate)
+        .query(PaperRepository::order)
+        .list();
+  }
+
   List<Order> ordersToFill(long accountId, LocalDate fillDate, String status) {
     return jdbc.sql(
             "select "
@@ -551,7 +562,7 @@ public class PaperRepository {
         .update();
   }
 
-  void insertTrade(long accountId, long instrumentId, Trade t, Instant linkedAt) {
+  long insertTrade(long accountId, long instrumentId, Trade t, Instant linkedAt) {
     Long tradeId =
         jdbc.sql(
                 """
@@ -576,6 +587,7 @@ public class PaperRepository {
             .query(Long.class)
             .single();
     linkSignalSnapshot(accountId, instrumentId, t.entryDate(), tradeId, linkedAt);
+    return tradeId;
   }
 
   /** Immutable entry-time signal evidence for an account, newest first. */

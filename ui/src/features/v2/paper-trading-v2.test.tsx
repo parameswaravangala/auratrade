@@ -134,6 +134,82 @@ function withData() {
 }
 
 describe("Paper Trading (V2)", () => {
+  it("uses the account ledger for entry and exit counts and names the actual fill in the timeline", async () => {
+    withData();
+    const buy = PAPER_VIEW.proposed[0];
+    server.use(
+      http.get("*/api/v1/paper/accounts/:id/activity", () =>
+        HttpResponse.json({
+          session: "2026-11-27",
+          orders: [
+            { ...buy, status: "FILLED", fillPrice: 101.2 },
+            { ...buy, id: 22, symbol: "PENDING", status: "APPROVED" },
+            {
+              ...buy,
+              id: 23,
+              symbol: "NOVA",
+              status: "FILLED",
+              side: "SELL",
+              reason: "STOP",
+              fillPrice: 203.7,
+            },
+          ],
+          events: [
+            {
+              id: 77,
+              at: "2026-11-27T04:36:12Z",
+              actor: "paper-execution",
+              action: "ORDER_FILLED",
+              targetType: "PAPER_ORDER",
+              targetId: "23",
+              accountId: 1,
+              details: { price: 203.7, quantity: 10, netPnl: -67 },
+            },
+            {
+              id: 76,
+              at: "2026-11-27T04:35:00Z",
+              actor: "owner",
+              action: "RECOMMENDATION_DECISION_PREVIEW",
+              targetType: "PAPER_ACCOUNT",
+              targetId: "1",
+              accountId: 1,
+              details: {
+                preview: {
+                  decisions: [
+                    {
+                      candidate: {
+                        recommendationId: 55,
+                        revision: 2,
+                        symbol: "ACME",
+                        strategy: "Example",
+                        version: "1",
+                      },
+                      outcome: "BLOCKED",
+                      reason: "EXPIRED",
+                    },
+                  ],
+                },
+              },
+            },
+          ],
+        }),
+      ),
+    );
+    renderApp("/v2/paper");
+    await userEvent.click(await screen.findByRole("tab", { name: "Activity" }));
+    const activity = await screen.findByRole("region", { name: "Paper session activity" });
+    expect(await within(activity).findByText("1 of 2 entry orders filled")).toBeInTheDocument();
+    expect(within(activity).getByText(/NOVA exit filled at ₹203.70/)).toBeInTheDocument();
+    expect(within(activity).getByText(/10 shares · Realised/)).toBeInTheDocument();
+    expect(within(activity).getByText(/10:06:12 IST/)).toBeInTheDocument();
+    expect(
+      within(activity).getByText("Recommendation preview · 0 of 1 eligible for further review"),
+    ).toBeInTheDocument();
+    await userEvent.selectOptions(within(activity).getByLabelText("Activity type"), "ORDER_FILLED");
+    expect(within(activity).queryByText(/Recommendation preview · 0 of 1/)).not.toBeInTheDocument();
+    expect(within(activity).getByText(/NOVA exit filled at ₹203.70/)).toBeInTheDocument();
+  });
+
   it("shows the account against Nifty and the go-live progress", async () => {
     withData();
     renderApp("/v2/paper");

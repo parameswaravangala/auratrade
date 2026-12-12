@@ -131,7 +131,8 @@ class PaperTradingConfig {
   /** The stored discovery ranking (ADR 0071) as an entry source: only the session asked for. */
   static RadarEntries radarEntries(DiscoveryRankingRepository rankings, String source) {
     return (d, limit) -> {
-      if (rankings.run(d, source).isEmpty()) {
+      var run = rankings.run(d, source);
+      if (run.isEmpty()) {
         return java.util.Optional.empty();
       }
       var qualified =
@@ -143,7 +144,11 @@ class PaperTradingConfig {
             new RadarEntries.Candidate(
                 r.instrumentId(), r.symbol(), i + 1, r.discoveryScore(), r.strategyPatterns()));
       }
-      return java.util.Optional.of(java.util.List.copyOf(out));
+      int totalQualified =
+          rankings.countQualified(d, source, OpportunityDiscoveryService.DEFAULT_MIN_SCORE);
+      return java.util.Optional.of(
+          new RadarEntries.Ranking(
+              run.get().evaluated(), totalQualified, java.util.List.copyOf(out)));
     };
   }
 

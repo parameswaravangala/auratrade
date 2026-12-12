@@ -1,8 +1,11 @@
 package com.auratrade.platform.audit;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -104,16 +107,46 @@ public class AuditLog {
         .param("acc", accountId)
         .param("actor", actor)
         .param("limit", Math.max(1, Math.min(limit, 500)))
-        .query((rs, n) ->
-            new Entry(
-                rs.getLong(1),
-                rs.getTimestamp(2).toInstant(),
-                rs.getString(3),
-                rs.getString(4),
-                rs.getString(5),
-                rs.getString(6),
-                rs.getObject(7, Long.class),
-                JSON.readValue(rs.getString(8), MAP)))
+        .query(AuditLog::entry)
         .list();
+  }
+
+  /** Evaluations and journaled order decisions for one account's trading-session cohort. */
+  public List<Entry> paperActivity(long accountId, LocalDate session) {
+    return jdbc.sql(
+            """
+            select a.id, a.at, a.actor, a.action, a.target_type, a.target_id, a.account_id, a.details::text
+            from audit_event a
+            where a.account_id = :account
+              and ((a.action = 'PAPER_EVALUATED'
+                    and (a.details ->> 'session' = :day or a.details ->> 'orderSession' = :day))
+                or (a.action = 'RECOMMENDATION_DECISION_PREVIEW'
+                    and (a.at at time zone 'Asia/Kolkata')::date = :session)
+                or (a.target_type = 'PAPER_ORDER'
+                    and a.action in ('ORDER_APPROVED', 'ORDER_REJECTED', 'ORDER_FILLED')
+                    and exists (
+                      select 1 from paper_order o
+                      where o.account_id = :account and o.fill_date = :session
+                        and cast(o.id as text) = a.target_id
+                    )))
+            order by a.at desc, a.id desc limit 500
+            """)
+        .param("account", accountId)
+        .param("session", session)
+        .param("day", session.toString())
+        .query(AuditLog::entry)
+        .list();
+  }
+
+  private static Entry entry(ResultSet rs, int row) throws SQLException {
+    return new Entry(
+        rs.getLong(1),
+        rs.getTimestamp(2).toInstant(),
+        rs.getString(3),
+        rs.getString(4),
+        rs.getString(5),
+        rs.getString(6),
+        rs.getObject(7, Long.class),
+        JSON.readValue(rs.getString(8), MAP));
   }
 }

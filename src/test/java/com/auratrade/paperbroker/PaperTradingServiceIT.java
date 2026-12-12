@@ -496,6 +496,15 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     assertThat(booked.filledAt()).isEqualTo(now);
     assertThat(booked.fillBasis()).isEqualTo("SESSION_OPEN_SNAPSHOT");
     assertThat(repo.positions(buy.accountId())).hasSize(1);
+    var activity =
+        new com.auratrade.platform.audit.AuditLog(jdbc, Clock.fixed(now, ZoneOffset.UTC));
+    assertThat(activity.paperActivity(buy.accountId(), n1))
+        .extracting(com.auratrade.platform.audit.AuditLog.Entry::action)
+        .contains("PAPER_EVALUATED", "ORDER_APPROVED", "ORDER_FILLED");
+    assertThat(activity.paperActivity(buy.accountId(), n1.minusYears(20))).isEmpty();
+    assertThat(repo.activityOrders(buy.accountId(), n1))
+        .singleElement()
+        .satisfies(order -> assertThat(order.id()).isEqualTo(buy.id()));
     assertThat(repo.positionPlans(buy.accountId()))
         .singleElement()
         .satisfies(plan -> {
@@ -531,6 +540,13 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
             new BigDecimal("95"),
             10_000);
     assertThat(at(exitAt).fillDuringSession(sell.id(), n3, exitOpen, quote)).isTrue();
+    assertThat(activity.paperActivity(buy.accountId(), n3))
+        .filteredOn(event -> event.action().equals("ORDER_FILLED") && event.at().equals(exitAt))
+        .singleElement()
+        .satisfies(event ->
+            assertThat(event.details())
+                .containsEntry("side", "SELL")
+                .containsKeys("tradeId", "quantity", "netPnl", "observedAt"));
     assertThat(repo.positions(buy.accountId())).isEmpty();
     assertThat(repo.trades(buy.accountId()))
         .singleElement()
@@ -1081,6 +1097,15 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     assertThat(paper.waitingForRadar(acc.id(), d)).isFalse();
     var after = paper.process(acc.id(), d);
     assertThat(after.entriesProposed()).isEqualTo(1);
+    var journal = new com.auratrade.platform.audit.AuditLog(jdbc, Clock.fixed(now, ZoneOffset.UTC));
+    assertThat(journal.paperActivity(acc.id(), n1))
+        .anySatisfy(event -> {
+          assertThat(event.action()).isEqualTo("PAPER_EVALUATED");
+          assertThat(event.details())
+              .containsEntry("strategy", RadarEntries.NAME)
+              .containsEntry("evaluated", 1)
+              .containsEntry("matched", 1);
+        });
     assertThat(repo.orders(acc.id(), "PROPOSED", 10))
         .singleElement()
         .satisfies(o -> {
