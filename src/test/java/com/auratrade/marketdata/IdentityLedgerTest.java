@@ -168,4 +168,43 @@ class IdentityLedgerTest {
             Ambiguous.class,
             a -> assertThat(a.securityIds()).containsExactlyInAnyOrder("SEC-P", "SEC-Q"));
   }
+  @Test
+  void supersededIdentityRemainsVisibleOnlyBeforeCorrection() {
+    Instant correction = Instant.parse("2016-06-01T00:00:00Z");
+    var original =
+        new Interval("SEC-A", "INE100A01010", "ABC", "EQ", d("2014-01-01"), null,
+            EARLY, correction);
+    var revised =
+        new Interval("SEC-B", "INE200B01010", "ABC", "EQ", d("2014-01-01"), null,
+            correction, null);
+    var ledger = IdentityLedger.of(List.of(original, revised));
+    assertThat(ledger.resolveBySymbol("ABC", "EQ", d("2015-03-01"), EARLY))
+        .isEqualTo(new Resolved("SEC-A"));
+    assertThat(ledger.resolveBySymbol("ABC", "EQ", d("2015-03-01"), correction))
+        .isEqualTo(new Resolved("SEC-B"));
+    assertThat(ledger.resolveByIsin("INE100A01010", d("2015-03-01"), correction))
+        .isInstanceOf(Unresolved.class);
+  }
+
+  @Test
+  void conflictingIsinsAcrossSymbolsAreRejected() {
+    assertThatThrownBy(() ->
+            IdentityLedger.of(
+                List.of(
+                    iv("SEC-A", "INE100A01010", "ABC", "EQ", "2014-01-01", null, EARLY),
+                    iv("SEC-A", "INE200B01010", "XYZ", "EQ", "2014-01-01", null, EARLY))))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("conflicting ISINs");
+  }
+
+  @Test
+  void blankIdentityAndInvalidKnowledgeWindowAreRejected() {
+    assertThatThrownBy(() -> iv(" ", "INE100A01010", "ABC", "EQ", "2014-01-01", null, EARLY))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() ->
+            new Interval("SEC-A", "INE100A01010", "ABC", "EQ", d("2014-01-01"), null,
+                EARLY, EARLY))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("knownUntil");
+  }
 }
