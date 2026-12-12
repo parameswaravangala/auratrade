@@ -18,6 +18,7 @@ public class HistoricalGapJob implements ScheduledJob {
   private final List<String> series;
   private final int limit;
   private final boolean enabled;
+  private final int maxItems;
 
   HistoricalGapJob(
       BackfillService backfills,
@@ -27,6 +28,18 @@ public class HistoricalGapJob implements ScheduledJob {
       List<String> series,
       int limit,
       boolean enabled) {
+    this(backfills, clock, from, to, series, limit, enabled, 1);
+  }
+
+  HistoricalGapJob(
+      BackfillService backfills,
+      Clock clock,
+      LocalDate from,
+      LocalDate to,
+      List<String> series,
+      int limit,
+      boolean enabled,
+      int maxItems) {
     this.backfills = backfills;
     this.clock = clock;
     this.from = from;
@@ -34,6 +47,7 @@ public class HistoricalGapJob implements ScheduledJob {
     this.series = List.copyOf(series);
     this.limit = limit;
     this.enabled = enabled;
+    this.maxItems = maxItems;
   }
 
   @Override
@@ -43,7 +57,7 @@ public class HistoricalGapJob implements ScheduledJob {
 
   @Override
   public String purpose() {
-    return "Queues one missing daily range for the current universe; eligibility is unverified.";
+    return "Queues bounded groups of missing daily ranges; historical eligibility is unverified.";
   }
 
   @Override
@@ -63,9 +77,10 @@ public class HistoricalGapJob implements ScheduledJob {
 
   @Override
   public JobOutcome execute(JobWindow window) {
-    var queued = backfills.enqueueNextDailyGap(window.from(), window.to(), series, limit);
+    var queued =
+        backfills.enqueueNextDailyGap(window.from(), window.to(), series, limit, maxItems);
     return queued
-        .map(s -> new JobOutcome(1, 0, "queued historical backfill #" + s.id()))
+        .map(s -> new JobOutcome(1, 0, "queued historical backfill #" + s.id() + "; items=" + s.pending()))
         .orElseGet(() -> new JobOutcome(0, 0, "no unattempted ranges in bounded scan"));
   }
 }
