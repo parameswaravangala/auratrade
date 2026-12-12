@@ -3,7 +3,12 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { z } from "zod";
 import { getJson } from "@/api/client";
-import { useIntelligenceFeeds, useIntelligencePublication } from "@/api/queries";
+import {
+  useIntelligenceFeeds,
+  useIntelligencePublication,
+  useSpecialistValidation,
+  useValidatedIntelligenceReleases,
+} from "@/api/queries";
 import { istDate, istTime } from "@/lib/time";
 
 const path = "/api/v1/operations/intelligence/traces";
@@ -23,6 +28,7 @@ const outcomes = [
   "RUNNING",
   "RETRYABLE",
   "REVIEW_REQUIRED",
+  "VERIFIED",
   "CLAIMED",
   "APPROVED",
   "REJECTED",
@@ -98,6 +104,15 @@ const detail = z.object({
       decidedAt: stamp,
     })
     .nullable(),
+  validatedRelease: z
+    .object({
+      summary: z.string(),
+      releasedAt: z.string(),
+      mode: z.string(),
+      independentUrl: z.url({ protocol: /^https$/ }),
+      qualificationVersion: z.string(),
+    })
+    .nullish(),
   advisories: z.array(
     z.object({
       recommendationId: z.number(),
@@ -126,6 +141,7 @@ function age(start: string, end: string): string {
 export function IntelligenceTraceV2({ selected }: { selected?: string }) {
   const [filters, setFilters] = useState(initial);
   const publication = useIntelligencePublication();
+  const { status: validation } = useSpecialistValidation();
   const { inventory } = useIntelligenceFeeds();
   const list = useQuery({
     queryKey: ["intelligence-traces", filters],
@@ -155,7 +171,11 @@ export function IntelligenceTraceV2({ selected }: { selected?: string }) {
           {list.data ? (list.data.shadowDraftsEnabled ? "on" : "off") : "unavailable"}
           {" · "}Scheduled feeds {scheduled ? scheduled.join(", ") || "none" : "unavailable"}
         </p>
-        <p>Automatic specialist validation status is unavailable.</p>
+        <p>
+          Automatic specialist validation{" "}
+          {validation.data ? (validation.data.setting.enabled ? "on" : "off") : "unavailable"}
+          {validation.data && !validation.data.available ? " · dispatch unavailable" : ""}
+        </p>
       </header>
       <form
         className="flex flex-wrap items-end gap-3"
@@ -272,6 +292,10 @@ export function IntelligenceTraceV2({ selected }: { selected?: string }) {
 
 function TraceDetail({ trace, preview }: { trace: z.infer<typeof detail>; preview: boolean }) {
   const { provenance, specialist, operator } = trace;
+  const { release } = useValidatedIntelligenceReleases(trace.traceId);
+  const draftVersion = specialist?.draftVersion;
+  const verification = trace.stages.find((stage) => stage.name === "INDEPENDENT_VERIFICATION");
+  const publicationStage = trace.stages.find((stage) => stage.name === "AURATRADE_PUBLICATION");
   return (
     <section aria-label="Selected event trace" className="grid gap-3 rounded-lg border border-line2 p-4">
       <h2>{provenance.title}</h2>
@@ -325,6 +349,35 @@ function TraceDetail({ trace, preview }: { trace: z.infer<typeof detail>; previe
         <p>
           Operator {operator.reviewer} · {operator.decision ? label(operator.decision) : "decision pending"}
         </p>
+      )}
+      {verification?.state === "VERIFIED" &&
+        operator?.decision === "APPROVED" &&
+        draftVersion &&
+        publicationStage?.state === "NOT_REQUESTED" && (
+          <div>
+            <button
+              type="button"
+              disabled={release.isPending}
+              onClick={() => {
+                release.mutate({ trace: trace.traceId, version: draftVersion });
+              }}
+            >
+              Publish validated event
+            </button>
+            {release.isError && <p role="alert">{release.error.message}</p>}
+          </div>
+        )}
+      {trace.validatedRelease && (
+        <section aria-label="Validated release">
+          <h3>Validated release</h3>
+          <p>{trace.validatedRelease.summary}</p>
+          <p>
+            {when(trace.validatedRelease.releasedAt)} · {label(trace.validatedRelease.mode)}
+            {" · "}
+            <a href={trace.validatedRelease.independentUrl}>Independent evidence</a>
+            {" · "}Qualification {trace.validatedRelease.qualificationVersion}
+          </p>
+        </section>
       )}
       <h3>Downstream evidence</h3>
       {trace.advisories.length > 0 ? (

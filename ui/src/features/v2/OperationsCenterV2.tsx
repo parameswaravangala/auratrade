@@ -12,6 +12,8 @@ import {
   useSourceAvailability,
   useIndiaCpi,
   useIntelligencePublication,
+  useSpecialistValidation,
+  useValidatedIntelligenceReleases,
   useOperatorReviewQueue,
   useOperationsOverview,
   useOpsExplain,
@@ -571,8 +573,52 @@ function IndiaCpiPanel() {
   );
 }
 
+function SpecialistValidationPanel() {
+  const { status, update } = useSpecialistValidation();
+  const data = status.data;
+
+  return (
+    <Panel title="Specialist validation" className="oc-span-12">
+      {status.isPending && <p>Loading specialist validation…</p>}
+      {status.isError && <p role="alert">Specialist validation status is unavailable.</p>}
+      {data && (
+        <>
+          <label>
+            <input
+              type="checkbox"
+              role="switch"
+              checked={data.setting.enabled}
+              disabled={update.isPending || (!data.available && !data.setting.enabled)}
+              onChange={(event) => {
+                update.mutate(event.target.checked);
+              }}
+            />{" "}
+            Automatic specialist validation
+          </label>
+          {!data.available && (
+            <p>
+              Automatic dispatch requires a qualified source, independent verification evidence and a
+              configured specialist.
+            </p>
+          )}
+          <p>
+            {data.workload.queued} queued · {data.workload.inFlight} in flight
+          </p>
+          {data.setting.changedAt && (
+            <p>
+              Last changed {istWhen(data.setting.changedAt)} by {data.setting.changedBy}
+            </p>
+          )}
+        </>
+      )}
+      {update.isError && <p role="alert">{update.error.message}</p>}
+    </Panel>
+  );
+}
+
 function IntelligencePublicationPanel() {
   const { mode, previews, update } = useIntelligencePublication();
+  const { recent } = useValidatedIntelligenceReleases();
   const provisional = mode.data?.mode === "PROVISIONAL";
   return (
     <Panel title="Market intelligence publication" className="oc-span-12">
@@ -595,6 +641,22 @@ function IntelligencePublicationPanel() {
         </>
       )}
       {update.isError && <p role="alert">Could not save the publication mode.</p>}
+      <h3>Validated releases</h3>
+      {recent.isError && <p role="alert">Validated releases are unavailable.</p>}
+      {recent.data?.length === 0 && <p>No validated releases recorded.</p>}
+      {!!recent.data?.length && (
+        <ul>
+          {recent.data.map((item) => (
+            <li key={item.traceId}>
+              <Link to="/v2/operations/intelligence-trace" search={{ trace: item.traceId }}>
+                {item.summary}
+              </Link>
+              {" · "}
+              {istWhen(item.releasedAt)}
+            </li>
+          ))}
+        </ul>
+      )}
       {provisional && (
         <>
           <p className="oc-text-warn">Provisional — specialist validation pending.</p>
@@ -1024,6 +1086,7 @@ export function OperationsCenterV2() {
           <IntelligenceFeedsPanel />
           <InstrumentNewsPanel />
           <IntelligencePublicationPanel />
+          <SpecialistValidationPanel />
           <IndiaCpiPanel />
           <SpecialistReviewPanel />
           <SourceAvailabilityPanel />

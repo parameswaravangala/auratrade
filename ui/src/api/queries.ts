@@ -1520,3 +1520,74 @@ export function useIntelligencePublication() {
   });
   return { mode, previews, update };
 }
+const validationPath = "/api/v1/operations/intelligence/specialist-validation";
+const validationKey = ["operations", "specialist-validation"] as const;
+const validationStatus = z.object({
+  setting: z.object({
+    enabled: z.boolean(),
+    changedAt: z.string().nullable(),
+    changedBy: z.string().nullable(),
+  }),
+  available: z.boolean(),
+  workload: z.object({ queued: z.number(), inFlight: z.number() }),
+});
+
+export function useSpecialistValidation() {
+  const client = useQueryClient();
+  const status = useQuery({
+    queryKey: validationKey,
+    queryFn: ({ signal }) => getJson(validationPath, validationStatus, { signal }),
+    refetchInterval: 15_000,
+  });
+  const update = useMutation({
+    mutationFn: (enabled: boolean) =>
+      getJson(validationPath, validationStatus, {
+        method: "POST",
+        contentType: "application/json",
+        body: JSON.stringify({ enabled }),
+      }),
+    onSuccess: (saved) => client.setQueryData(validationKey, saved),
+    onSettled: () => client.invalidateQueries({ queryKey: validationKey }),
+  });
+  return { status, update };
+}
+const releasePath = `${publicationPath}/validated`;
+const releaseKey = ["operations", "validated-intelligence-releases"] as const;
+const validatedRelease = z.object({
+  traceId: z.uuid(),
+  draftVersion: z.uuid(),
+  summary: z.string(),
+  releasedAt: z.string(),
+  releaseMode: z.enum(["STRICT", "PROVISIONAL"]),
+  independentUrl: z.url({ protocol: /^https$/ }),
+  qualificationVersion: z.string(),
+});
+
+export function useValidatedIntelligenceReleases(traceId?: string) {
+  const client = useQueryClient();
+  const recent = useQuery({
+    queryKey: releaseKey,
+    queryFn: ({ signal }) => getJson(releasePath, z.array(validatedRelease), { signal }),
+    refetchInterval: 30_000,
+    enabled: traceId === undefined,
+  });
+  const release = useMutation({
+    mutationFn: ({ trace, version }: { trace: string; version: string }) =>
+      getJson(
+        `${releasePath}/${encodeURIComponent(trace)}/${encodeURIComponent(version)}`,
+        validatedRelease,
+        {
+          method: "POST",
+        },
+      ),
+    onSettled: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: releaseKey }),
+        client.invalidateQueries({ queryKey: ["intelligence-trace", traceId] }),
+        client.invalidateQueries({ queryKey: ["intelligence-traces"] }),
+        client.invalidateQueries({ queryKey: publicationKey }),
+      ]);
+    },
+  });
+  return { recent, release };
+}

@@ -125,6 +125,19 @@ class AccountAccessIT extends PostgresIntegrationTest {
   }
 
   @Test
+  void specialistValidationIsOwnerOnlyAndRequiresQualifiedDispatch() throws Exception {
+    String path = "/api/v1/operations/intelligence/specialist-validation";
+    assertThat(asHolder.get(path).statusCode()).isEqualTo(403);
+    assertThat(asHolder.postJson(path, "{\"enabled\":true}").statusCode()).isEqualTo(403);
+    var status = asOwner.get(path);
+    assertThat(status.statusCode()).isEqualTo(200);
+    assertThat(status.body()).contains("\"enabled\":false", "\"available\":false");
+    assertThat(asOwner.postJson(path, "{}").statusCode()).isEqualTo(400);
+    assertThat(asOwner.postJson(path, "{\"enabled\":true}").statusCode()).isEqualTo(409);
+    assertThat(asOwner.postJson(path, "{\"enabled\":false}").statusCode()).isEqualTo(200);
+  }
+
+  @Test
   void anotherAccountUserGets404OnEveryAccountScopedEndpoint() throws Exception {
     List<String> checked = new ArrayList<>();
     for (var entry : mappings.getHandlerMethods().entrySet()) {

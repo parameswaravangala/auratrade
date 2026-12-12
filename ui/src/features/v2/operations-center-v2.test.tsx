@@ -324,6 +324,36 @@ describe("Operations Center", () => {
     );
   });
 
+  it("shows the separate specialist switch and persists its changes", async () => {
+    backend();
+    const path = "*/api/v1/operations/intelligence/specialist-validation";
+    let enabled = false;
+    const data = () => ({
+      setting: {
+        enabled,
+        changedAt: enabled ? "2026-12-09T05:05:00Z" : null,
+        changedBy: enabled ? "fixture-owner" : null,
+      },
+      available: true,
+      workload: { queued: 2, inFlight: 1 },
+    });
+    server.use(
+      http.get(path, () => HttpResponse.json(data())),
+      http.post(path, async ({ request }) => {
+        const setting = (await request.json()) as { enabled: boolean };
+        enabled = setting.enabled;
+        return HttpResponse.json(data());
+      }),
+    );
+    renderApp("/v2/operations");
+    const control = await screen.findByRole("switch", { name: "Automatic specialist validation" });
+    expect(control).not.toBeChecked();
+    expect(screen.getByText("2 queued · 1 in flight")).toBeVisible();
+    await userEvent.setup().click(control);
+    await waitFor(() => expect(control).toBeChecked());
+    expect(screen.getByText(/Last changed.*fixture-owner/)).toBeVisible();
+  });
+
   it("shows the status as a count of checks, the counts, the chain and the failing step's facts", async () => {
     backend();
     renderApp("/v2/operations");
