@@ -235,28 +235,43 @@ public class BackfillService {
    */
   public synchronized Optional<Status> enqueueNextDailyGap(
       LocalDate from, LocalDate to, List<String> series, int limit) {
+    return enqueueNextDailyGap(from, to, series, limit, 1);
+  }
+
+  /** Groups identical missing ranges into one request, bounded by the configured item cap. */
+  public synchronized Optional<Status> enqueueNextDailyGap(
+      LocalDate from, LocalDate to, List<String> series, int limit, int maxItems) {
     String source = ingestion.providerName();
     refuseOpen(source, Interval.DAY);
     validateCoverageRange(from, to, limit);
-    // The limit bounds each scan page, not the universe. A completed first page must not starve
-    // later instruments. Use one snapshot of current targets for discovery and request creation.
+    if (maxItems < 1 || maxItems > 500) {
+      throw new IllegalArgumentException("gap batch size must be between 1 and 500");
+    }
     List<CandleRepository.Target> targets = universe(series);
-    for (int offset = 0; offset < targets.size(); offset += limit) {
+    List<CandleRepository.Target> selected = new java.util.ArrayList<>();
+    Gap chosen = null;
+    for (int offset = 0; offset < targets.size() && selected.size() < maxItems; offset += limit) {
       var page = targets.subList(offset, Math.min(offset + limit, targets.size()));
       Coverage coverage = discoverDailyGaps(from, to, page);
-      for (int i = 0; i < page.size(); i++) {
+      for (int i = 0; i < page.size() && selected.size() < maxItems; i++) {
         var target = page.get(i);
         for (Gap gap : coverage.instruments().get(i).gaps()) {
+          if (chosen != null && !chosen.equals(gap)) {
+            continue;
+          }
           if (repository.hasAttemptedDailyRange(
               source, target.instrumentId(), gap.from(), gap.to())) {
             continue;
           }
-          long id = createOne(source, Interval.DAY, gap.from(), gap.to(), series, List.of(target));
-          return status(id);
+          chosen = gap;
+          selected.add(target);
+          break;
         }
       }
     }
-    return Optional.empty();
+    if (chosen == null) return Optional.empty();
+    long id = createOne(source, Interval.DAY, chosen.from(), chosen.to(), series, selected);
+    return status(id);
   }
 
   /** Works through up to {@code maxItems} pending items of the oldest open request. */
