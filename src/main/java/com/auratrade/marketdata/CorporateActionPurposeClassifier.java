@@ -37,7 +37,7 @@ public final class CorporateActionPurposeClassifier {
     UNRECOGNIZED
   }
 
-  /** CLASSIFIED components may be used; QUARANTINED ones must not feed any factor. */
+  /** Lexical classification only; QUARANTINED components must not feed any factor. */
   public enum Status {
     CLASSIFIED,
     QUARANTINED
@@ -52,9 +52,14 @@ public final class CorporateActionPurposeClassifier {
   /** Every component of one raw purpose string, with that string kept verbatim. */
   public record Result(String rawPurpose, List<Component> components) {
 
-    /** True only when every component is CLASSIFIED, so the row can be used as-is. */
+    public Result {
+      components = List.copyOf(components);
+    }
+
+    /** Lexical completeness only; not evidence of event validity or economic readiness. */
     public boolean fullyClassified() {
-      return components.stream().allMatch(c -> c.status() == Status.CLASSIFIED);
+      return !components.isEmpty()
+          && components.stream().allMatch(c -> c.status() == Status.CLASSIFIED);
     }
   }
 
@@ -76,7 +81,8 @@ public final class CorporateActionPurposeClassifier {
     }
 
     if (containsAny(
-        text, "CANCEL", "WITHDRAW", "REVIS", "PROPOS", "SUBJECT TO", "RESCHEDUL", "CORRIGENDUM")) {
+        text, "CANCEL", "WITHDRAW", "REVIS", "PROPOS", "SUBJECT TO", "RESCHEDUL", "CORRIGENDUM",
+        "POSTPON", "DEFER", "RECOMMEND")) {
       return new Result(
           raw, List.of(quarantine(Kind.UNRECOGNIZED, "event status needs verification")));
     }
@@ -110,7 +116,10 @@ public final class CorporateActionPurposeClassifier {
     }
 
     if (hasSplit) {
-      out.add(splitComponent(text));
+      out.add(
+          nonEquity
+              ? quarantine(Kind.SPLIT, "non-equity split terms")
+              : splitComponent(text));
     }
 
     if (containsAny(text, "BUY BACK", "BUYBACK", "BUY-BACK")) {
@@ -149,8 +158,8 @@ public final class CorporateActionPurposeClassifier {
     if (a.signum() <= 0 || b.signum() <= 0) {
       return quarantine(Kind.BONUS, "bonus ratio not positive");
     }
-    if (m.find()) {
-      return quarantine(Kind.BONUS, "multiple bonus ratios");
+    if (Pattern.compile("\\d+\\s*:\\s*\\d+").matcher(text).results().count() != 1) {
+      return quarantine(Kind.BONUS, "multiple or ambiguous ratios");
     }
     BigDecimal factor = b.divide(a.add(b), MC);
     return new Component(Kind.BONUS, Status.CLASSIFIED, factor, "");
