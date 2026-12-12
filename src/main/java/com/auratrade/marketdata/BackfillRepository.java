@@ -31,13 +31,49 @@ class BackfillRepository {
 
   private final JdbcClient jdbc;
   private final NamedParameterJdbcTemplate batch;
+  private final org.springframework.transaction.support.TransactionTemplate transactions;
 
   BackfillRepository(JdbcClient jdbc, NamedParameterJdbcTemplate batch) {
+    this(
+        jdbc,
+        batch,
+        new org.springframework.transaction.support.TransactionTemplate(
+            new org.springframework.jdbc.datasource.DataSourceTransactionManager(
+                java.util.Objects.requireNonNull(batch.getJdbcTemplate().getDataSource()))));
+  }
+
+  BackfillRepository(
+      JdbcClient jdbc,
+      NamedParameterJdbcTemplate batch,
+      org.springframework.transaction.support.TransactionTemplate transactions) {
     this.jdbc = jdbc;
     this.batch = batch;
+    this.transactions = transactions;
   }
 
   long createRequest(
+      String source,
+      Interval interval,
+      LocalDate from,
+      LocalDate to,
+      String series,
+      List<CandleRepository.Target> universe,
+      Instant now) {
+    return java.util.Objects.requireNonNull(
+        transactions.execute(status -> {
+          // Serialize creation for this provider and interval across application instances.
+          jdbc.sql("select 1 from pg_advisory_xact_lock(hashtext(:key))")
+              .param("key", "auratrade-backfill:" + source + ":" + interval.name())
+              .query(Integer.class)
+              .single();
+          if (interval == Interval.DAY && openRequest(source, interval).isPresent()) {
+            throw new IllegalArgumentException("daily backfill is still running");
+          }
+          return insertRequest(source, interval, from, to, series, universe, now);
+        }));
+  }
+
+  private long insertRequest(
       String source,
       Interval interval,
       LocalDate from,
