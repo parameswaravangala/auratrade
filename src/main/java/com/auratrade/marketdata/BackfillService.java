@@ -65,7 +65,7 @@ public class BackfillService {
    * @throws CalendarNotCoveredException if any year in the range is not covered
    * @throws IllegalArgumentException for a bad range, an open request, or an empty universe
    */
-  public Status create(LocalDate from, LocalDate to, List<String> series) {
+  public synchronized Status create(LocalDate from, LocalDate to, List<String> series) {
     checkRange(from, to);
     String source = ingestion.providerName();
     refuseOpen(source, Interval.DAY);
@@ -218,6 +218,33 @@ public class BackfillService {
         expected.size(),
         "CURRENT_ACTIVE_UNIVERSE_HISTORICAL_ELIGIBILITY_UNVERIFIED",
         List.copyOf(results));
+  }
+
+  /**
+   * Queues one missing range for one current instrument. This is an explicit operational request,
+   * not historical eligibility certification. The regular runner executes it later.
+   */
+  public synchronized Optional<Status> enqueueNextDailyGap(
+      LocalDate from, LocalDate to, List<String> series, int limit) {
+    String source = ingestion.providerName();
+    refuseOpen(source, Interval.DAY);
+    Coverage coverage = discoverDailyGaps(from, to, series, limit);
+    for (InstrumentCoverage instrument : coverage.instruments()) {
+      for (Gap gap : instrument.gaps()) {
+        if (repository.hasAttemptedDailyRange(
+            source, instrument.instrumentId(), gap.from(), gap.to())) {
+          continue;
+        }
+        var target =
+            ingestion.universe(series, limit).stream()
+                .filter(t -> t.instrumentId() == instrument.instrumentId())
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("instrument universe changed"));
+        long id = createOne(source, Interval.DAY, gap.from(), gap.to(), series, List.of(target));
+        return status(id);
+      }
+    }
+    return Optional.empty();
   }
 
   /** Works through up to {@code maxItems} pending items of the oldest open request. */
