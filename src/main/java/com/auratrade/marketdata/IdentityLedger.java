@@ -40,6 +40,9 @@ public final class IdentityLedger {
       Objects.requireNonNull(series, "series");
       Objects.requireNonNull(validFrom, "validFrom");
       Objects.requireNonNull(knownAt, "knownAt");
+      if (securityId.isBlank() || isin.isBlank() || symbol.isBlank() || series.isBlank()) {
+        throw new IllegalArgumentException("identity fields must not be blank");
+      }
       if (validTo != null && !validTo.isAfter(validFrom)) {
         throw new IllegalArgumentException("validTo must be after validFrom for " + securityId);
       }
@@ -77,7 +80,12 @@ public final class IdentityLedger {
         Interval a = sorted.get(i);
         Interval b = sorted.get(j);
         if (!a.symbol().equals(b.symbol()) || !a.series().equals(b.series())) continue;
-        if (a.securityId().equals(b.securityId())) continue;
+        if (a.securityId().equals(b.securityId())) {
+          if (!a.isin().equals(b.isin()) && windowsOverlap(a, b)) {
+            throw new IllegalArgumentException("conflicting ISINs for " + a.securityId());
+          }
+          continue;
+        }
         if (windowsOverlap(a, b)) {
           throw new IllegalArgumentException(
               "overlapping windows for "
