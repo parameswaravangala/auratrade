@@ -42,6 +42,7 @@ class BackfillServiceIT extends PostgresIntegrationTest {
     final Map<String, RuntimeException> fail = new HashMap<>();
     final Set<String> bad = new java.util.HashSet<>();
     final Set<String> missing = new java.util.HashSet<>();
+    final Map<String, LocalDate> omittedDate = new HashMap<>();
     int calls;
 
     @Override
@@ -76,6 +77,7 @@ class BackfillServiceIT extends PostgresIntegrationTest {
             .toList();
       }
       return calendar.tradingDaysBetween(from, to).stream()
+          .filter(d -> !d.equals(omittedDate.get(key)))
           .map(d -> Candle.daily(d, p, high, new BigDecimal("99"), p, 10))
           .toList();
     }
@@ -181,6 +183,37 @@ class BackfillServiceIT extends PostgresIntegrationTest {
     service.runBatch(10);
     assertThat(service.status(repair.id()).orElseThrow().status()).isEqualTo("DONE");
     assertThat(storedCandles()).isEqualTo(3);
+  }
+
+  @Test
+  void incompleteMultiSessionHistoryIsNotReportedAsDone() {
+    provider.omittedDate.put("K1", FROM.plusDays(2));
+    provider.missing.add("K2");
+    var created = service.create(FROM, TO, List.of("EQ"));
+
+    var batchResult = service.runBatch(10).orElseThrow();
+    assertThat(batchResult.done()).isEqualTo(1);
+    assertThat(batchResult.failed()).isEqualTo(2);
+    assertThat(batchResult.pending()).isZero();
+    var finished = service.status(created.id()).orElseThrow();
+    assertThat(finished.status()).isEqualTo("DONE_WITH_FAILURES");
+    assertThat(finished.firstFailures())
+        .anyMatch(s -> s.contains("SHARE1: daily coverage unverified: 4 of 5"))
+        .anyMatch(s -> s.contains("SHARE2: daily coverage unverified: 0 of 5"));
+    assertThat(storedCandles()).isEqualTo(9);
+  }
+
+  @Test
+  void leadingAndTrailingGapsAreAlsoDetected() {
+    provider.omittedDate.put("K1", FROM);
+    provider.omittedDate.put("K2", TO);
+    var created = service.create(FROM, TO, List.of("EQ"));
+
+    service.runBatch(10);
+    var finished = service.status(created.id()).orElseThrow();
+    assertThat(finished.status()).isEqualTo("DONE_WITH_FAILURES");
+    assertThat(finished.failed()).isEqualTo(2);
+    assertThat(finished.firstFailures()).allMatch(s -> s.contains("4 of 5"));
   }
 
   @Test
