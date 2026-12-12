@@ -1,11 +1,15 @@
 # UNVERIFIED ANNUAL BASELINE — NEVER load as the runtime trading calendar.
 # Compare each year with official daily reports and subsequent circulars before adding COVERS.
 # NSE/CMTR/25326 (2014): https://nsearchives.nseindia.com/content/circulars/CMTR25326.pdf
+# Exceptions per OM-27 comments 10595-10597 (candidate-only correction; still UNVERIFIED):
+#   2014-04-24 and 2014-10-15 election closures added as HOLIDAY; 2014-03-22 Saturday live session added as SPECIAL.
 HOLIDAY,2014-02-27,Mahashivratri
 HOLIDAY,2014-03-17,Holi
+SPECIAL,2014-03-22,Saturday live session (exceptional)
 HOLIDAY,2014-04-08,Ram Navami
 HOLIDAY,2014-04-14,Ambedkar Jayanti
 HOLIDAY,2014-04-18,Good Friday
+HOLIDAY,2014-04-24,Parliamentary election closure
 HOLIDAY,2014-05-01,May Day
 HOLIDAY,2014-07-29,Ramzan ID
 HOLIDAY,2014-08-15,Independence Day
@@ -13,6 +17,7 @@ HOLIDAY,2014-08-29,Ganesh Chaturthi
 HOLIDAY,2014-10-02,Gandhi Jayanti
 HOLIDAY,2014-10-03,Dasera
 HOLIDAY,2014-10-06,Bakri ID
+HOLIDAY,2014-10-15,Assembly election closure
 SPECIAL,2014-10-23,Muhurat trading
 HOLIDAY,2014-10-24,Diwali Balipratipada
 HOLIDAY,2014-11-04,Moharram
@@ -21,6 +26,7 @@ HOLIDAY,2014-12-25,Christmas
 # NSE/CMTR/28337 (2015): https://nsearchives.nseindia.com/content/circulars/CMTR28337.pdf
 HOLIDAY,2015-01-26,Republic Day
 HOLIDAY,2015-02-17,Mahashivratri
+SPECIAL,2015-02-28,Saturday Budget live session (exceptional)
 HOLIDAY,2015-03-06,Holi
 HOLIDAY,2015-04-02,Mahavir Jayanti
 HOLIDAY,2015-04-03,Good Friday
