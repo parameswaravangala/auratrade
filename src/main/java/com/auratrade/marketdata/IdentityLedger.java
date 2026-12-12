@@ -14,7 +14,7 @@ import java.util.TreeSet;
  * <p>Each interval ties one security ID to an exchange symbol and series, and to an ISIN, over a
  * half-open validity window {@code [validFrom, validTo)}. A window with no end is open. Each
  * interval also records when it became known ({@code knownAt}), so a query made as of an earlier
- * time never sees a later correction.
+ * time never sees a later correction. A superseded assertion has an exclusive knownUntil boundary.
  *
  * <p>Resolution fails closed. It returns UNRESOLVED when nothing matches, and AMBIGUOUS when two
  * different securities match. It never joins by name or by current symbol alone, never infers a
@@ -31,7 +31,19 @@ public final class IdentityLedger {
       String series,
       LocalDate validFrom,
       LocalDate validTo,
-      Instant knownAt) {
+      Instant knownAt,
+      Instant knownUntil) {
+
+    public Interval(
+        String securityId,
+        String isin,
+        String symbol,
+        String series,
+        LocalDate validFrom,
+        LocalDate validTo,
+        Instant knownAt) {
+      this(securityId, isin, symbol, series, validFrom, validTo, knownAt, null);
+    }
 
     public Interval {
       Objects.requireNonNull(securityId, "securityId");
@@ -43,6 +55,9 @@ public final class IdentityLedger {
       if (securityId.isBlank() || isin.isBlank() || symbol.isBlank() || series.isBlank()) {
         throw new IllegalArgumentException("identity fields must not be blank");
       }
+      if (knownUntil != null && !knownUntil.isAfter(knownAt)) {
+        throw new IllegalArgumentException("knownUntil must be after knownAt");
+      }
       if (validTo != null && !validTo.isAfter(validFrom)) {
         throw new IllegalArgumentException("validTo must be after validFrom for " + securityId);
       }
@@ -53,7 +68,7 @@ public final class IdentityLedger {
     }
 
     boolean known(Instant asOf) {
-      return !knownAt.isAfter(asOf);
+      return !knownAt.isAfter(asOf) && (knownUntil == null || asOf.isBefore(knownUntil));
     }
   }
 
@@ -79,14 +94,14 @@ public final class IdentityLedger {
       for (int j = i + 1; j < sorted.size(); j++) {
         Interval a = sorted.get(i);
         Interval b = sorted.get(j);
-        if (!a.symbol().equals(b.symbol()) || !a.series().equals(b.series())) continue;
+        if (!knowledgeOverlaps(a, b) || !windowsOverlap(a, b)) continue;
         if (a.securityId().equals(b.securityId())) {
-          if (!a.isin().equals(b.isin()) && windowsOverlap(a, b)) {
+          if (!a.isin().equals(b.isin())) {
             throw new IllegalArgumentException("conflicting ISINs for " + a.securityId());
           }
           continue;
         }
-        if (windowsOverlap(a, b)) {
+        if (a.symbol().equals(b.symbol()) && a.series().equals(b.series())) {
           throw new IllegalArgumentException(
               "overlapping windows for "
                   + a.symbol()
@@ -133,6 +148,11 @@ public final class IdentityLedger {
     if (ids.isEmpty()) return new Unresolved("no interval for " + what);
     if (ids.size() > 1) return new Ambiguous(Set.copyOf(ids));
     return new Resolved(ids.iterator().next());
+  }
+
+  private static boolean knowledgeOverlaps(Interval a, Interval b) {
+    return (b.knownUntil() == null || a.knownAt().isBefore(b.knownUntil()))
+        && (a.knownUntil() == null || b.knownAt().isBefore(a.knownUntil()));
   }
 
   private static boolean windowsOverlap(Interval a, Interval b) {
