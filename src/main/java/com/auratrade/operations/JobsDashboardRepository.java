@@ -87,7 +87,13 @@ class JobsDashboardRepository {
   /** Open requests in the order the backfill job works through them (ADR 0018, 0078). */
   List<BackfillRow> openBackfills(Instant since) {
     return backfills(
-        "r.status = 'PENDING'", "(r.bar_interval = 'DAY') desc, r.id", Integer.MAX_VALUE, since);
+        "r.status = 'PENDING'",
+        "(r.bar_interval = 'DAY') desc,"
+            + " (r.bar_interval = 'DAY' and r.date_from = r.date_to) desc,"
+            + " case when r.bar_interval = 'DAY' and r.date_from = r.date_to then r.date_to end desc,"
+            + " r.id",
+        Integer.MAX_VALUE,
+        since);
   }
 
   /** The most recently finished or cancelled requests, newest first. */
