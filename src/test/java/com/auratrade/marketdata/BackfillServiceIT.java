@@ -132,6 +132,40 @@ class BackfillServiceIT extends PostgresIntegrationTest {
   }
 
   @Test
+  void discoveryFindsEmptyAndInteriorGapsWithoutCallingProvider() {
+    provider.omittedDate.put("K1", FROM.plusDays(2));
+    provider.missing.add("K2");
+    service.create(FROM, TO, List.of("EQ"));
+    service.runBatch(10);
+    int calls = provider.calls;
+    long stored = storedCandles();
+    int requests = service.recent(100).size();
+
+    var coverage = service.discoverDailyGaps(FROM, TO, List.of("EQ"), 3);
+
+    assertThat(coverage.expectedExchangeSessions()).isEqualTo(5);
+    assertThat(coverage.universeBasis()).contains("HISTORICAL_ELIGIBILITY_UNVERIFIED");
+    assertThat(coverage.instruments()).hasSize(3);
+    assertThat(coverage.instruments().get(0).gaps())
+        .containsExactly(new BackfillService.Gap(FROM.plusDays(2), FROM.plusDays(2), 1));
+    assertThat(coverage.instruments().get(1).gaps())
+        .containsExactly(new BackfillService.Gap(FROM, TO, 5));
+    assertThat(coverage.instruments().get(2).gaps()).isEmpty();
+    assertThat(provider.calls).isEqualTo(calls);
+    assertThat(storedCandles()).isEqualTo(stored);
+    assertThat(service.recent(100)).hasSize(requests);
+  }
+
+  @Test
+  void discoveryRejectsInvalidLimitsAndReturnsBoundedUniverse() {
+    assertThatThrownBy(() -> service.discoverDailyGaps(FROM, TO, List.of("EQ"), 501))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThat(service.discoverDailyGaps(FROM, TO, List.of("EQ"), 2).instruments())
+        .hasSize(2);
+    assertThat(provider.calls).isZero();
+  }
+
+  @Test
   void aRequestIsWorkedThroughInBatchesAndFinishes() {
     var created = service.create(FROM, TO, List.of("EQ"));
     assertThat(created.pending()).isEqualTo(3);
