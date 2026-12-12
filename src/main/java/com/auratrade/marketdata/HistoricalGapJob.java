@@ -77,10 +77,11 @@ public class HistoricalGapJob implements ScheduledJob {
 
   @Override
   public JobOutcome execute(JobWindow window) {
-    var queued =
-        backfills.enqueueNextDailyGap(window.from(), window.to(), series, limit, maxItems);
+    var queued = backfills.enqueueNextDailyGap(window.from(), window.to(), series, limit, maxItems);
     return queued
-        .map(s -> new JobOutcome(1, 0, "queued historical backfill #" + s.id() + "; items=" + s.pending()))
+        .map(s ->
+            new JobOutcome(
+                1, 0, "queued historical backfill #" + s.id() + "; items=" + s.pending()))
         .orElseGet(() -> new JobOutcome(0, 0, "no unattempted ranges in bounded scan"));
   }
 }
