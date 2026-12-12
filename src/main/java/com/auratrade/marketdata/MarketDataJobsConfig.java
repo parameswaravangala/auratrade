@@ -68,15 +68,15 @@ class MarketDataJobsConfig {
 
   /**
    * Re-reads a session from history with a one-day backfill (ADR 0025), replacing the provisional
-   * quote bars. Only one backfill runs at a time, so an open request means no correction this time;
-   * the next evening's correction does not cover the missed session (noted in the run detail).
+   * quote bars. Recent-session corrections can be queued ahead of older bulk backfills;
+   * duplicate open corrections are refused and noted in the run detail.
    */
   static EodCandleJob.Corrections backfillCorrections(
       BackfillService backfills, List<String> series) {
     return session -> {
       try {
         return "correction backfill #"
-            + backfills.create(session, session, series).id()
+            + backfills.createCorrection(session, series).id()
             + " for "
             + session;
       } catch (IllegalArgumentException e) {
