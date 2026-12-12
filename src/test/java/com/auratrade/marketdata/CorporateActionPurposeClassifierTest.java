@@ -206,6 +206,7 @@ class CorporateActionPurposeClassifierTest {
     Result r = classify("Sub-division");
     assertThat(r.components()).allMatch(c -> c.factor() == null);
   }
+
   @Test
   void uncertainOrMultipleBonusTermsNeverProduceFactors() {
     for (String purpose :
