@@ -10,6 +10,7 @@ import com.auratrade.paperbroker.RecommendationDecisionPreview;
 import com.auratrade.platform.audit.AuditLog;
 import com.auratrade.strategy.TradePlan;
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -36,6 +37,9 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
   @Autowired ObjectMapper json;
   @Autowired AccountExecutionPolicy executionPolicy;
   @Autowired AuditLog audit;
+  @Autowired com.auratrade.paperbroker.RecommendationRiskEvidence previewRisk;
+  @Autowired com.auratrade.marketdata.MarketDataProvider candleProvider;
+  @Autowired TradingCalendar previewCalendar;
 
   private long instrument;
   private SwingRecommendationPublisher publisher;
@@ -291,7 +295,34 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
             "preview-fixture");
     var time =
         new java.util.concurrent.atomic.AtomicReference<>(Instant.parse("2026-01-05T15:01:00Z"));
-    var preview = new RecommendationDecisionPreview(jdbc, executionPolicy, audit, time::get);
+    var preview =
+        new RecommendationDecisionPreview(jdbc, executionPolicy, audit, time::get, previewRisk);
+    var stale = preview.evaluate(account, "preview-fixture");
+    assertThat(stale.decisions().getFirst().reason()).isEqualTo("STALE_DAILY_DATA");
+
+    LocalDate candleDay = LocalDate.of(2026, 1, 5);
+    for (int i = 0; i < 20; i++) {
+      jdbc.sql(
+              """
+              insert into candle(instrument_id,bar_interval,source,ts,open,high,low,close,volume,ingested_at)
+              values (:instrument,'DAY',:source,:stamp,100,100,100,100,100000,:ingested)
+              """)
+          .param("instrument", instrument)
+          .param("source", candleProvider.name())
+          .param(
+              "stamp",
+              Timestamp.from(
+                  candleDay.atStartOfDay(com.auratrade.platform.time.MarketZones.IST).toInstant()))
+          .param(
+              "ingested",
+              Timestamp.from(
+                  candleDay
+                      .atTime(TradingCalendar.SESSION_CLOSE)
+                      .atZone(com.auratrade.platform.time.MarketZones.IST)
+                      .toInstant()))
+          .update();
+      candleDay = previewCalendar.previousTradingDay(candleDay);
+    }
     var first = preview.evaluate(account, "preview-fixture");
     assertThat(first.policyRevision()).isEqualTo(policy.revision());
     assertThat(first.decisions()).hasSize(1);
@@ -299,6 +330,8 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
         .isEqualTo(recommendation);
     assertThat(first.decisions().getFirst().candidate().revision()).isEqualTo(1);
     assertThat(first.decisions().getFirst().outcome()).isEqualTo("ELIGIBLE_FOR_FURTHER_REVIEW");
+    assertThat(first.decisions().getFirst().marketEvidence().averageTradedValue())
+        .isEqualByComparingTo("10000000");
     assertThat(countPaperOrders(account)).isZero();
 
     assertThat(
@@ -319,7 +352,7 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
                     """)
                 .query(Long.class)
                 .single())
-        .isEqualTo(2);
+        .isEqualTo(3);
   }
 
   @Test

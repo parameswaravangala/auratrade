@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -34,9 +35,14 @@ public class RecommendationDecisionPreview {
       Instant publishedAt,
       Instant validUntil,
       boolean warnings,
-      boolean heldOrPending) {}
+      boolean heldOrPending,
+      List<String> validatedEventTraceIds) {}
 
-  public record Decision(Candidate candidate, String outcome, String reason) {}
+  public record Decision(
+      Candidate candidate,
+      String outcome,
+      String reason,
+      RecommendationRiskEvidence.Check marketEvidence) {}
 
   public record Preview(
       UUID id, long accountId, int policyRevision, Instant asOf, List<Decision> decisions) {}
@@ -45,13 +51,19 @@ public class RecommendationDecisionPreview {
   private final AccountExecutionPolicy policies;
   private final AuditLog audit;
   private final MarketClock clock;
+  private final RecommendationRiskEvidence riskEvidence;
 
   public RecommendationDecisionPreview(
-      JdbcClient jdbc, AccountExecutionPolicy policies, AuditLog audit, MarketClock clock) {
+      JdbcClient jdbc,
+      AccountExecutionPolicy policies,
+      AuditLog audit,
+      MarketClock clock,
+      RecommendationRiskEvidence riskEvidence) {
     this.jdbc = jdbc;
     this.policies = policies;
     this.audit = audit;
     this.clock = clock;
+    this.riskEvidence = riskEvidence;
   }
 
   @Transactional(isolation = Isolation.REPEATABLE_READ)
@@ -71,15 +83,18 @@ public class RecommendationDecisionPreview {
                                  and p.instrument_id=h.instrument_id)
                         or exists(select 1 from paper_order o where o.account_id=:account
                                  and o.instrument_id=h.instrument_id
-                                 and o.status in ('PROPOSED','APPROVED')))
+                                 and o.status in ('PROPOSED','APPROVED'))),
+                       array(select item->>'traceId' from jsonb_array_elements(e.validated_events) item
+                             where item->>'traceId' is not null order by item->>'traceId')
                 from recommendation h
                 join lateral (
                   select * from recommendation_revision x
-                  where x.recommendation_id=h.id order by x.revision desc limit 1
+                  where x.recommendation_id=h.id and x.published_at<=:now
+                  order by x.revision desc limit 1
                 ) r on true
                 join strategy_run s on s.id=r.run_id
                 join strategy_evaluation e on e.run_id=r.run_id and e.instrument_id=r.instrument_id
-                where h.style=:style and r.published_at<=:now
+                where h.style=:style
                   and h.signal_session >= (cast(:now as timestamptz) at time zone 'Asia/Kolkata')::date - 7
                 order by r.rank_in_run nulls last,r.published_at desc,h.strategy_id,h.id
                 limit 100
@@ -104,11 +119,23 @@ public class RecommendationDecisionPreview {
                     rs.getTimestamp(13).toInstant(),
                     rs.getTimestamp(14).toInstant(),
                     rs.getBoolean(15),
-                    rs.getBoolean(16)))
+                    rs.getBoolean(16),
+                    List.of((String[]) rs.getArray(17).getArray())))
             .list();
+    var instruments =
+        candidates.stream()
+            .filter(c -> blocker(c, now) == null)
+            .map(Candidate::instrumentId)
+            .distinct()
+            .toList();
+    var checks = riskEvidence.check(instruments, policy.tradingStyle(), now);
     var preview =
         new Preview(
-            UUID.randomUUID(), accountId, policy.revision(), now, classify(candidates, now));
+            UUID.randomUUID(),
+            accountId,
+            policy.revision(),
+            now,
+            classify(candidates, now, checks));
     audit.record(
         actor,
         "RECOMMENDATION_DECISION_PREVIEW",
@@ -120,29 +147,42 @@ public class RecommendationDecisionPreview {
             preview,
             "horizon",
             policy.tradingStyle().name(),
+            "decisionAt",
+            now.toString(),
             "executionEnabled",
             false));
     return preview;
   }
 
   /** Rank order is deterministic, not a comparison of uncalibrated strategy scores. */
-  static List<Decision> classify(List<Candidate> candidates, Instant now) {
+  static List<Decision> classify(
+      List<Candidate> candidates, Instant now, Map<Long, RecommendationRiskEvidence.Check> checks) {
     List<Decision> result = new ArrayList<>();
     Set<Long> seen = new HashSet<>();
     for (Candidate c : candidates) {
       String reason = blocker(c, now);
+      var market = checks.get(c.instrumentId());
+      if (reason == null)
+        reason = market == null ? "MARKET_EVIDENCE_UNAVAILABLE" : market.blocker();
       if (reason == null && !seen.add(c.instrumentId())) reason = "DUPLICATE_INSTRUMENT";
       result.add(
           new Decision(
               c,
               reason == null ? "ELIGIBLE_FOR_FURTHER_REVIEW" : "BLOCKED",
-              reason == null ? "PAPER_PREVIEW_ONLY" : reason));
+              reason == null ? "PAPER_PREVIEW_ONLY" : reason,
+              market));
     }
     return List.copyOf(result);
   }
 
   private static String blocker(Candidate c, Instant now) {
-    if (!"PUBLISHED".equals(c.state())) return "NOT_PUBLISHED";
+    if (!"PUBLISHED".equals(c.state())) {
+      return switch (c.state()) {
+        case "INVALIDATED", "EXPIRED" -> c.state();
+        case "STALE" -> "STALE_RECOMMENDATION";
+        default -> "NOT_PUBLISHED";
+      };
+    }
     if (!c.validUntil().isAfter(now)) return "EXPIRED";
     if (c.publishedAt().isAfter(now) || c.observedAt().isAfter(now)) return "FUTURE_EVIDENCE";
     if (!"COMPLETED".equals(c.runStatus())

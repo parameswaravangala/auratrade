@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class RecommendationDecisionPreviewTest {
@@ -29,7 +30,8 @@ class RecommendationDecisionPreviewTest {
         NOW.minusSeconds(10),
         expiry,
         warning,
-        held);
+        held,
+        List.of("71eec850-09c1-4532-ad64-4974904c16b1"));
   }
 
   @Test
@@ -42,15 +44,12 @@ class RecommendationDecisionPreviewTest {
                 candidate(3, "PUBLISHED", 1, NOW.plusSeconds(60), true, false),
                 candidate(4, "PUBLISHED", 1, NOW.plusSeconds(60), false, true),
                 candidate(5, "PUBLISHED", 6, NOW.plusSeconds(60), false, false)),
-            NOW);
+            NOW,
+            Map.of());
     assertThat(decisions)
         .extracting(RecommendationDecisionPreview.Decision::reason)
         .containsExactly(
-            "NOT_PUBLISHED",
-            "EXPIRED",
-            "UNREVIEWED_WARNINGS",
-            "HELD_OR_PENDING",
-            "OUTSIDE_TOP_FIVE");
+            "INVALIDATED", "EXPIRED", "UNREVIEWED_WARNINGS", "HELD_OR_PENDING", "OUTSIDE_TOP_FIVE");
   }
 
   @Test
@@ -60,10 +59,55 @@ class RecommendationDecisionPreviewTest {
             List.of(
                 candidate(1, "PUBLISHED", 1, NOW.plusSeconds(60), false, false),
                 candidate(2, "PUBLISHED", 2, NOW.plusSeconds(60), false, false)),
-            NOW);
+            NOW,
+            Map.of(42L, new RecommendationRiskEvidence.Check(null, null, null, null, null, null)));
     assertThat(decisions)
         .extracting(RecommendationDecisionPreview.Decision::reason)
         .containsExactly("PAPER_PREVIEW_ONLY", "DUPLICATE_INSTRUMENT");
+  }
+
+  @Test
+  void requiresTwoConsecutiveCompleteMinutesAfterAnIntradayFeedGap() {
+    var fresh = new RecommendationRiskEvidence.Minute(NOW.minusSeconds(60), true);
+    var incomplete = new RecommendationRiskEvidence.Minute(NOW.minusSeconds(120), false);
+    var prior = new RecommendationRiskEvidence.Minute(NOW.minusSeconds(120), true);
+    var separated = new RecommendationRiskEvidence.Minute(NOW.minusSeconds(180), true);
+    var stale = new RecommendationRiskEvidence.Minute(NOW.minusSeconds(181), true);
+
+    assertThat(RecommendationRiskEvidence.minuteBlocker(List.of(), NOW))
+        .isEqualTo("STALE_INTRADAY_DATA");
+    assertThat(RecommendationRiskEvidence.minuteBlocker(List.of(stale), NOW))
+        .isEqualTo("STALE_INTRADAY_DATA");
+    assertThat(RecommendationRiskEvidence.minuteBlocker(List.of(incomplete), NOW))
+        .isEqualTo("INCOMPLETE_INTRADAY_DATA");
+    assertThat(RecommendationRiskEvidence.minuteBlocker(List.of(fresh, incomplete), NOW))
+        .isEqualTo("AWAITING_STABLE_INTRADAY_DATA");
+    assertThat(RecommendationRiskEvidence.minuteBlocker(List.of(fresh, separated), NOW))
+        .isEqualTo("AWAITING_STABLE_INTRADAY_DATA");
+    assertThat(RecommendationRiskEvidence.minuteBlocker(List.of(fresh, prior), NOW)).isNull();
+  }
+
+  @Test
+  void blocksMissingAndIlliquidMarketEvidenceBeforeFurtherReview() {
+    var setup = candidate(1, "PUBLISHED", 1, NOW.plusSeconds(60), false, false);
+    assertThat(
+            RecommendationDecisionPreview.classify(List.of(setup), NOW, Map.of())
+                .getFirst()
+                .reason())
+        .isEqualTo("MARKET_EVIDENCE_UNAVAILABLE");
+    var thin =
+        new RecommendationRiskEvidence.Check(
+            "BELOW_MINIMUM_TRADED_VALUE",
+            null,
+            null,
+            new BigDecimal("500"),
+            new BigDecimal("10000000"),
+            null);
+    var blocked =
+        RecommendationDecisionPreview.classify(List.of(setup), NOW, Map.of(42L, thin)).getFirst();
+    assertThat(blocked.outcome()).isEqualTo("BLOCKED");
+    assertThat(blocked.reason()).isEqualTo("BELOW_MINIMUM_TRADED_VALUE");
+    assertThat(blocked.marketEvidence()).isEqualTo(thin);
   }
 
   @Test
