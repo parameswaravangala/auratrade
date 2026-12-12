@@ -75,6 +75,10 @@ public final class CorporateActionPurposeClassifier {
       return new Result(raw, List.of(quarantine(Kind.UNRECOGNIZED, "blank purpose")));
     }
 
+    if (containsAny(text, "CANCEL", "WITHDRAW", "REVIS", "PROPOS", "SUBJECT TO", "RESCHEDUL", "CORRIGENDUM")) {
+      return new Result(raw, List.of(quarantine(Kind.UNRECOGNIZED, "event status needs verification")));
+    }
+
     boolean hasBonus = text.contains("BONUS");
     boolean hasSplit = containsAny(text, "SPLT", "SPLIT", "SUB-DIVISION", "SUBDIVISION");
     boolean hasDividend = containsAny(text, "DIVIDEND", " DIV ", "DIV-", "DIV ");
@@ -126,6 +130,10 @@ public final class CorporateActionPurposeClassifier {
     if (out.isEmpty()) {
       out.add(quarantine(Kind.UNRECOGNIZED, "no known action keyword"));
     }
+    if (out.stream().anyMatch(c -> c.status() == Status.QUARANTINED)) {
+      out.replaceAll(c ->
+          c.factor() == null ? c : quarantine(c.kind(), "another component is unresolved"));
+    }
     return new Result(raw, List.copyOf(out));
   }
 
@@ -138,6 +146,9 @@ public final class CorporateActionPurposeClassifier {
     BigDecimal b = new BigDecimal(m.group(2));
     if (a.signum() <= 0 || b.signum() <= 0) {
       return quarantine(Kind.BONUS, "bonus ratio not positive");
+    }
+    if (m.find()) {
+      return quarantine(Kind.BONUS, "multiple bonus ratios");
     }
     BigDecimal factor = b.divide(a.add(b), MC);
     return new Component(Kind.BONUS, Status.CLASSIFIED, factor, "");
@@ -155,6 +166,9 @@ public final class CorporateActionPurposeClassifier {
     }
     if (newFv.compareTo(oldFv) >= 0) {
       return quarantine(Kind.SPLIT, "split does not reduce face value");
+    }
+    if (m.find()) {
+      return quarantine(Kind.SPLIT, "multiple split terms");
     }
     return new Component(Kind.SPLIT, Status.CLASSIFIED, newFv.divide(oldFv, MC), "");
   }
