@@ -171,6 +171,10 @@ public class BackfillService {
     int done = 0;
     int failed = 0;
     int retrying = 0;
+    List<LocalDate> expectedDays =
+        req.interval() == Interval.DAY
+            ? calendar.tradingDaysBetween(req.from(), req.to())
+            : List.of();
     for (BackfillRepository.Item item : repository.pendingItems(req.id(), maxItems)) {
       var target =
           new CandleRepository.Target(
@@ -206,6 +210,21 @@ public class BackfillService {
           } else {
             retrying++;
           }
+        } else if (req.interval() == Interval.DAY
+            && !expectedDays.equals(result.tradingDates())) {
+          var observed = new java.util.HashSet<>(result.tradingDates());
+          var expected = new java.util.HashSet<>(expectedDays);
+          long absent = expectedDays.stream().filter(d -> !observed.contains(d)).count();
+          long unexpected = observed.stream().filter(d -> !expected.contains(d)).count();
+          // The active instrument master is not a historical eligibility ledger. Missing
+          // exchange dates are unresolved coverage, not proof the security should have traded.
+          String detail =
+              String.format(
+                  "daily coverage unverified: %d of %d exchange sessions returned; %d absent, %d unexpected; historical eligibility unknown",
+                  expectedDays.size() - absent, expectedDays.size(), absent, unexpected);
+          repository.markItem(
+              req.id(), item.instrumentId(), "FAILED", attempts, result.stored(), detail, now());
+          failed++;
         } else {
           repository.markItem(
               req.id(), item.instrumentId(), "DONE", attempts, result.stored(), null, now());
