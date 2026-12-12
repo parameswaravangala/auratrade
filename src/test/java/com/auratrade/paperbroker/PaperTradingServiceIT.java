@@ -650,6 +650,16 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
                 .filter(event -> event.id() > baseline && event.action().equals("ORDER_FILLED")))
         .extracting(event -> event.details().get("basis"))
         .containsExactlyInAnyOrder("STRATEGY_ENTRY_TRADE", "STRATEGY_TARGET", "STRATEGY_STOP");
+    var performance =
+        new PaperPerformanceService(
+                repo, reader, provider, screener, Clock.fixed(stopTime, ZoneOffset.UTC))
+            .performance(buy.accountId());
+    assertThat(performance.criteria())
+        .filteredOn(criterion -> criterion.id().equals("decided-before-open"))
+        .singleElement()
+        .satisfies(criterion ->
+            assertThat(criterion.current())
+                .isEqualTo("1 of 1 decided in time · 2 exits covered by entry approvals"));
   }
 
   @Test

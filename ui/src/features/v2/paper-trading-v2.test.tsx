@@ -142,7 +142,7 @@ describe("Paper Trading (V2)", () => {
         HttpResponse.json({
           session: "2026-11-27",
           orders: [
-            { ...buy, status: "FILLED", fillPrice: 101.2 },
+            { ...buy, status: "FILLED", fillPrice: 101.2, fillBasis: "STRATEGY_ENTRY_TRADE" },
             { ...buy, id: 22, symbol: "PENDING", status: "APPROVED" },
             {
               ...buy,
@@ -152,6 +152,7 @@ describe("Paper Trading (V2)", () => {
               side: "SELL",
               reason: "STOP",
               fillPrice: 203.7,
+              fillBasis: "STRATEGY_STOP",
             },
           ],
           events: [
@@ -163,7 +164,16 @@ describe("Paper Trading (V2)", () => {
               targetType: "PAPER_ORDER",
               targetId: "23",
               accountId: 1,
-              details: { price: 203.7, quantity: 10, netPnl: -67 },
+              details: {
+                price: 203.7,
+                quantity: 10,
+                netPnl: -67,
+                basis: "STRATEGY_STOP",
+                observedAt: "2026-11-27T04:36:10Z",
+                observation: 204.2,
+                conditionPrice: 205,
+                entryOrderId: 11,
+              },
             },
             {
               id: 76,
@@ -202,6 +212,7 @@ describe("Paper Trading (V2)", () => {
     expect(within(activity).getByText(/NOVA exit filled at ₹203.70/)).toBeInTheDocument();
     expect(within(activity).getByText(/10 shares · Realised/)).toBeInTheDocument();
     expect(within(activity).getByText(/10:06:12 IST/)).toBeInTheDocument();
+    expect(within(activity).getByText(/Condition ₹205.00 · Entry order #11/)).toBeInTheDocument();
     expect(
       within(activity).getByText("Recommendation preview · 0 of 1 eligible for further review"),
     ).toBeInTheDocument();
