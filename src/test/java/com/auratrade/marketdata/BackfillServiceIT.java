@@ -160,8 +160,7 @@ class BackfillServiceIT extends PostgresIntegrationTest {
   void discoveryRejectsInvalidLimitsAndReturnsBoundedUniverse() {
     assertThatThrownBy(() -> service.discoverDailyGaps(FROM, TO, List.of("EQ"), 501))
         .isInstanceOf(IllegalArgumentException.class);
-    assertThat(service.discoverDailyGaps(FROM, TO, List.of("EQ"), 2).instruments())
-        .hasSize(2);
+    assertThat(service.discoverDailyGaps(FROM, TO, List.of("EQ"), 2).instruments()).hasSize(2);
     assertThat(provider.calls).isZero();
   }
 
@@ -337,8 +336,7 @@ class BackfillServiceIT extends PostgresIntegrationTest {
     var finished = service.status(created.id()).orElseThrow();
     assertThat(finished.done()).isEqualTo(2);
     assertThat(finished.failed()).isEqualTo(1);
-    assertThat(finished.firstFailures())
-        .contains("SHARE1: validation: OUTSIDE_REQUEST_RANGE");
+    assertThat(finished.firstFailures()).contains("SHARE1: validation: OUTSIDE_REQUEST_RANGE");
     assertThat(storedCandles()).isEqualTo(10);
   }
 
