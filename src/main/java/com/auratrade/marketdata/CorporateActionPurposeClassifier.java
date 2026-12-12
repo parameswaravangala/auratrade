@@ -81,8 +81,17 @@ public final class CorporateActionPurposeClassifier {
     }
 
     if (containsAny(
-        text, "CANCEL", "WITHDRAW", "REVIS", "PROPOS", "SUBJECT TO", "RESCHEDUL", "CORRIGENDUM",
-        "POSTPON", "DEFER", "RECOMMEND")) {
+        text,
+        "CANCEL",
+        "WITHDRAW",
+        "REVIS",
+        "PROPOS",
+        "SUBJECT TO",
+        "RESCHEDUL",
+        "CORRIGENDUM",
+        "POSTPON",
+        "DEFER",
+        "RECOMMEND")) {
       return new Result(
           raw, List.of(quarantine(Kind.UNRECOGNIZED, "event status needs verification")));
     }
@@ -116,10 +125,7 @@ public final class CorporateActionPurposeClassifier {
     }
 
     if (hasSplit) {
-      out.add(
-          nonEquity
-              ? quarantine(Kind.SPLIT, "non-equity split terms")
-              : splitComponent(text));
+      out.add(nonEquity ? quarantine(Kind.SPLIT, "non-equity split terms") : splitComponent(text));
     }
 
     if (containsAny(text, "BUY BACK", "BUYBACK", "BUY-BACK")) {
