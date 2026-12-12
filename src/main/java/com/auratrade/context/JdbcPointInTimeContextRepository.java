@@ -69,11 +69,19 @@ public class JdbcPointInTimeContextRepository {
                    jsonb_build_object('canonicalUrl', s.canonical_url,
                                       'sourceDocumentId', s.id,
                                       'traceId', e.trace_id,
-                                      'contentHash', s.content_hash)::text as provenance,
+                                      'contentHash', s.content_hash)
+                   || case when released.event_id is null then '{}'::jsonb
+                           else jsonb_build_object('validatedRelease',
+                               jsonb_build_object('draftVersion', released.draft_version,
+                                                  'releasedAt', released.released_at,
+                                                  'qualificationVersion', released.qualification_version))
+                      end as provenance,
                    false as is_retraction, 'VALID' as quality_status
             from market_intelligence_event e
             join market_intelligence_source_document s on s.id = e.source_document_id
             join instrument i on i.id = e.instrument_id
+            left join specialist_validated_release released
+              on released.event_id = e.id and released.released_at <= :decisionAt
             where concat(i.exchange, ':', i.isin) = :subjectKey
               and e.resolution_status = 'RESOLVED'
               and s.ingestion_status = 'NORMALIZED'

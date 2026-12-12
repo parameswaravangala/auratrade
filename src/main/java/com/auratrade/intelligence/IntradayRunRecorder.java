@@ -397,7 +397,8 @@ class IntradayRunRecorder {
                     json.writeValueAsString(List.of(e.outcome().explanation())),
                     e.outcome().plan() == null ? null : json.writeValueAsString(e.outcome().plan()),
                     null))
-            .toList());
+            .toList(),
+        window.start().plusSeconds(60));
     jdbc.sql(
             """
             insert into intraday_run_window

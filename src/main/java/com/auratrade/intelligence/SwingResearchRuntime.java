@@ -34,6 +34,7 @@ final class SwingResearchRuntime {
   private final Clock clock;
   private final SwingRecommendationPublisher publisher;
   private final SwingRecommendationLifecycle lifecycle;
+  private final EodIntelligenceReport eventReport;
 
   SwingResearchRuntime(
       JdbcClient jdbc,
@@ -41,11 +42,13 @@ final class SwingResearchRuntime {
       TradingCalendar calendar,
       Clock clock,
       TransactionTemplate transactions,
-      ObjectMapper json) {
+      ObjectMapper json,
+      EodIntelligenceReport eventReport) {
     this.jdbc = jdbc;
     this.registry = registry;
     this.calendar = calendar;
     this.clock = clock;
+    this.eventReport = eventReport;
     this.publisher = new SwingRecommendationPublisher(jdbc, transactions, calendar, json, clock);
     this.lifecycle = new SwingRecommendationLifecycle(jdbc, transactions, clock);
   }
@@ -71,6 +74,7 @@ final class SwingResearchRuntime {
           publishLatest(strategy.id(), strategy.version(), session);
         }
       }
+      eventReport.record(session, clock.instant());
     } catch (RuntimeException failure) {
       log.error("Swing research reconciliation failed", failure);
     }
