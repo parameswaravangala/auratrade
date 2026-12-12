@@ -64,21 +64,25 @@ class NseCalendarFileTest {
   @Test
   void dateDigestsMatchTheReviewedEvidence() throws Exception {
     // Canonical date-only digests from OM-27 comment 10615 (ascending YYYY-MM-DD, LF after each).
-    assertThat(digest(2014)).isEqualTo("ec386871ef1da1e463704006775ab3755743903505fe99c6c261c04b9c9e3799");
-    assertThat(digest(2015)).isEqualTo("421b92d72335bf436eee9ba81809b4c6f89982d856fdd0d1601b8307dd82e035");
-    assertThat(digest(2016)).isEqualTo("68c29ef4e3d0c0c8fd25dc847d28cc1cb3d9ad1a535df82cd6bcc14d1b367f66");
-    assertThat(digest(2017)).isEqualTo("234f8c80dbba3358adadc9db36adb6e3998d600a2a27ac39bc014e7d90dc18cf");
+    assertThat(digest(2014))
+        .isEqualTo("ec386871ef1da1e463704006775ab3755743903505fe99c6c261c04b9c9e3799");
+    assertThat(digest(2015))
+        .isEqualTo("421b92d72335bf436eee9ba81809b4c6f89982d856fdd0d1601b8307dd82e035");
+    assertThat(digest(2016))
+        .isEqualTo("68c29ef4e3d0c0c8fd25dc847d28cc1cb3d9ad1a535df82cd6bcc14d1b367f66");
+    assertThat(digest(2017))
+        .isEqualTo("234f8c80dbba3358adadc9db36adb6e3998d600a2a27ac39bc014e7d90dc18cf");
   }
 
   private static String digest(int year) throws Exception {
     LocalDate from = LocalDate.of(year, 1, 1);
     var sb = new StringBuilder();
-    for (LocalDate d :
-        calendar.tradingDaysBetween(from, from.withDayOfYear(from.lengthOfYear()))) {
+    for (LocalDate d : calendar.tradingDaysBetween(from, from.withDayOfYear(from.lengthOfYear()))) {
       sb.append(d).append('\n');
     }
-    var bytes = java.security.MessageDigest.getInstance("SHA-256")
-        .digest(sb.toString().getBytes(StandardCharsets.UTF_8));
+    var bytes =
+        java.security.MessageDigest.getInstance("SHA-256")
+            .digest(sb.toString().getBytes(StandardCharsets.UTF_8));
     var hex = new StringBuilder();
     for (byte b : bytes) {
       hex.append(String.format("%02x", b));
