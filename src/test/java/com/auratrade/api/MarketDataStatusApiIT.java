@@ -63,7 +63,7 @@ class MarketDataStatusApiIT extends PostgresIntegrationTest {
         .contains("\"today\":\"2027-01-05\"")
         .contains("\"todayCovered\":false")
         .contains("\"todayIsTradingDay\":null")
-        .contains("\"firstDate\":\"2018-01-01\"")
+        .contains("\"firstDate\":\"2014-01-01\"")
         .contains("\"coverageWarning\":\"Trading calendar has no data for 2027");
   }
 
