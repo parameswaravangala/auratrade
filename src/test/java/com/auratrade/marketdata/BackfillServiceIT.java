@@ -43,6 +43,7 @@ class BackfillServiceIT extends PostgresIntegrationTest {
     final Set<String> bad = new java.util.HashSet<>();
     final Set<String> missing = new java.util.HashSet<>();
     final Map<String, LocalDate> omittedDate = new HashMap<>();
+    final Set<String> outsideRange = new java.util.HashSet<>();
     int calls;
 
     @Override
@@ -76,7 +77,8 @@ class BackfillServiceIT extends PostgresIntegrationTest {
                     10))
             .toList();
       }
-      return calendar.tradingDaysBetween(from, to).stream()
+      LocalDate start = outsideRange.contains(key) ? calendar.previousTradingDay(from) : from;
+      return calendar.tradingDaysBetween(start, to).stream()
           .filter(d -> !d.equals(omittedDate.get(key)))
           .map(d -> Candle.daily(d, p, high, new BigDecimal("99"), p, 10))
           .toList();
@@ -214,6 +216,20 @@ class BackfillServiceIT extends PostgresIntegrationTest {
     assertThat(finished.status()).isEqualTo("DONE_WITH_FAILURES");
     assertThat(finished.failed()).isEqualTo(2);
     assertThat(finished.firstFailures()).allMatch(s -> s.contains("4 of 5"));
+  }
+
+  @Test
+  void responseOutsideRequestedRangeIsRejectedBeforeStorage() {
+    provider.outsideRange.add("K1");
+    var created = service.create(FROM, TO, List.of("EQ"));
+
+    service.runBatch(10);
+    var finished = service.status(created.id()).orElseThrow();
+    assertThat(finished.done()).isEqualTo(2);
+    assertThat(finished.failed()).isEqualTo(1);
+    assertThat(finished.firstFailures())
+        .contains("SHARE1: validation: OUTSIDE_REQUEST_RANGE");
+    assertThat(storedCandles()).isEqualTo(10);
   }
 
   @Test
