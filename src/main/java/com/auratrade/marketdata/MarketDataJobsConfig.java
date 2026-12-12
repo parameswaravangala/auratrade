@@ -122,8 +122,9 @@ class MarketDataJobsConfig {
       @Value("${auratrade.jobs.historical-gap.to:2014-12-31}") LocalDate to,
       @Value("${auratrade.jobs.historical-gap.series:EQ}") List<String> series,
       @Value("${auratrade.jobs.historical-gap.instrument-limit:100}") int limit,
-      @Value("${auratrade.jobs.historical-gap.enabled:false}") boolean enabled) {
-    return new HistoricalGapJob(backfills, clock, from, to, series, limit, enabled);
+      @Value("${auratrade.jobs.historical-gap.enabled:false}") boolean enabled,
+      @Value("${auratrade.jobs.historical-gap.max-items:100}") int maxItems) {
+    return new HistoricalGapJob(backfills, clock, from, to, series, limit, enabled, maxItems);
   }
 
   @Bean
