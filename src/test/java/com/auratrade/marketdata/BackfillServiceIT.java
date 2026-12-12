@@ -166,6 +166,41 @@ class BackfillServiceIT extends PostgresIntegrationTest {
   }
 
   @Test
+  void gapQueueAdvancesBeyondFirstPageAndDoesNotRepeatFailedRanges() {
+    provider.missing.add("K1");
+    var first = service.enqueueNextDailyGap(FROM, TO, List.of("EQ"), 1).orElseThrow();
+    assertThat(first.pending()).isEqualTo(1);
+    assertThat(provider.calls).isZero();
+    assertThatThrownBy(() -> service.enqueueNextDailyGap(FROM, TO, List.of("EQ"), 1))
+        .hasMessageContaining("still running");
+    service.runBatch(10);
+    assertThat(service.status(first.id()).orElseThrow().failed()).isEqualTo(1);
+
+    var second = service.enqueueNextDailyGap(FROM, TO, List.of("EQ"), 1).orElseThrow();
+    service.runBatch(10);
+    assertThat(service.status(second.id()).orElseThrow().done()).isEqualTo(1);
+    var third = service.enqueueNextDailyGap(FROM, TO, List.of("EQ"), 1).orElseThrow();
+    service.runBatch(10);
+    assertThat(service.status(third.id()).orElseThrow().done()).isEqualTo(1);
+
+    assertThat(service.enqueueNextDailyGap(FROM, TO, List.of("EQ"), 1)).isEmpty();
+    assertThat(provider.calls).isEqualTo(3);
+    assertThat(storedCandles()).isEqualTo(10);
+  }
+
+  @Test
+  void historicalGapJobIsOptInAndOnlyQueuesWithoutProviderCalls() {
+    var disabled = new HistoricalGapJob(service, clock, FROM, TO, List.of("EQ"), 1, false);
+    assertThat(disabled.plan(java.util.Optional.empty())).isEmpty();
+    var enabled = new HistoricalGapJob(service, clock, FROM, TO, List.of("EQ"), 1, true);
+    var window = enabled.plan(java.util.Optional.empty()).orElseThrow();
+    enabled.execute(window);
+    assertThat(service.hasOpenRequest()).isTrue();
+    assertThat(enabled.plan(java.util.Optional.empty())).isEmpty();
+    assertThat(provider.calls).isZero();
+  }
+
+  @Test
   void aRequestIsWorkedThroughInBatchesAndFinishes() {
     var created = service.create(FROM, TO, List.of("EQ"));
     assertThat(created.pending()).isEqualTo(3);
