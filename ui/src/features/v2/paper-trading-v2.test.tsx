@@ -163,7 +163,7 @@ describe("Paper Trading (V2)", () => {
               targetType: "PAPER_ORDER",
               targetId: "23",
               accountId: 1,
-              details: { price: 203.7 },
+              details: { price: 203.7, quantity: 10, netPnl: -67 },
             },
             {
               id: 76,
@@ -200,10 +200,14 @@ describe("Paper Trading (V2)", () => {
     const activity = await screen.findByRole("region", { name: "Paper session activity" });
     expect(await within(activity).findByText("1 of 2 entry orders filled")).toBeInTheDocument();
     expect(within(activity).getByText(/NOVA exit filled at ₹203.70/)).toBeInTheDocument();
+    expect(within(activity).getByText(/10 shares · Realised/)).toBeInTheDocument();
     expect(within(activity).getByText(/10:06:12 IST/)).toBeInTheDocument();
     expect(
       within(activity).getByText("Recommendation preview · 0 of 1 eligible for further review"),
     ).toBeInTheDocument();
+    await userEvent.selectOptions(within(activity).getByLabelText("Activity type"), "ORDER_FILLED");
+    expect(within(activity).queryByText(/Recommendation preview · 0 of 1/)).not.toBeInTheDocument();
+    expect(within(activity).getByText(/NOVA exit filled at ₹203.70/)).toBeInTheDocument();
   });
 
   it("shows the account against Nifty and the go-live progress", async () => {

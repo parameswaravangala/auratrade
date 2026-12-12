@@ -115,7 +115,13 @@ public class RecommendationDecisionPreview {
         "PAPER_ACCOUNT",
         accountId,
         accountId,
-        AuditLog.details("preview", preview, "executionEnabled", false));
+        AuditLog.details(
+            "preview",
+            preview,
+            "horizon",
+            policy.tradingStyle().name(),
+            "executionEnabled",
+            false));
     return preview;
   }
 

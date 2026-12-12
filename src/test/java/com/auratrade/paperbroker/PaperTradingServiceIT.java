@@ -540,6 +540,13 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
             new BigDecimal("95"),
             10_000);
     assertThat(at(exitAt).fillDuringSession(sell.id(), n3, exitOpen, quote)).isTrue();
+    assertThat(activity.paperActivity(buy.accountId(), n3))
+        .filteredOn(event -> event.action().equals("ORDER_FILLED") && event.at().equals(exitAt))
+        .singleElement()
+        .satisfies(event ->
+            assertThat(event.details())
+                .containsEntry("side", "SELL")
+                .containsKeys("tradeId", "quantity", "netPnl", "observedAt"));
     assertThat(repo.positions(buy.accountId())).isEmpty();
     assertThat(repo.trades(buy.accountId()))
         .singleElement()

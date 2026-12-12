@@ -627,7 +627,12 @@ public class PaperTradingService {
     });
   }
 
-  private record Fill(BigDecimal cash, String problem) {}
+  private record Fill(
+      BigDecimal cash, String problem, Long quantity, Long tradeId, BigDecimal netPnl) {
+    Fill(BigDecimal cash, String problem) {
+      this(cash, problem, null, null, null);
+    }
+  }
 
   private Fill bookFill(
       Account a,
@@ -657,26 +662,27 @@ public class PaperTradingService {
               .subtract(cost)
               .subtract(p.entryCosts())
               .setScale(2, RoundingMode.HALF_UP);
-      repo.insertTrade(
-          accountId,
-          p.instrumentId(),
-          new PaperRepository.Trade(
-              0,
-              p.symbol(),
-              p.quantity(),
-              p.entryDate(),
-              p.entryPrice(),
-              d,
-              price,
-              o.reason(),
-              p.sessionsHeld(),
-              cost.add(p.entryCosts()),
-              pnl),
-          clock.instant());
+      long tradeId =
+          repo.insertTrade(
+              accountId,
+              p.instrumentId(),
+              new PaperRepository.Trade(
+                  0,
+                  p.symbol(),
+                  p.quantity(),
+                  p.entryDate(),
+                  p.entryPrice(),
+                  d,
+                  price,
+                  o.reason(),
+                  p.sessionsHeld(),
+                  cost.add(p.entryCosts()),
+                  pnl),
+              clock.instant());
       repo.deletePosition(accountId, p.instrumentId());
       held.remove(p.instrumentId());
       repo.markFilled(o.id(), price, cost);
-      return new Fill(cash, null);
+      return new Fill(cash, null, p.quantity(), tradeId, pnl);
     }
     if (held.containsKey(o.instrumentId())) {
       return new Fill(cash, "already held");
@@ -699,7 +705,7 @@ public class PaperTradingService {
     holdLimits.put(o.instrumentId(), a.maxHoldSessions());
     held.put(p.instrumentId(), p);
     repo.markFilled(o.id(), price, cost);
-    return new Fill(cash, null);
+    return new Fill(cash, null, qty, null, null);
   }
 
   private static BigDecimal executionPrice(Order order, BigDecimal observed, int slippageBps) {
@@ -821,7 +827,15 @@ public class PaperTradingService {
               "observation",
               observed,
               "price",
-              price));
+              price,
+              "side",
+              o.side(),
+              "quantity",
+              fill.quantity(),
+              "tradeId",
+              fill.tradeId(),
+              "netPnl",
+              fill.netPnl()));
       return true;
     });
   }
@@ -919,7 +933,13 @@ public class PaperTradingService {
                 "basis",
                 "EOD_OPEN_RECONCILIATION",
                 "fillDate",
-                d.toString()));
+                d.toString(),
+                "quantity",
+                result.quantity(),
+                "tradeId",
+                result.tradeId(),
+                "netPnl",
+                result.netPnl()));
       } else {
         repo.markUnfilled(o.id(), result.problem());
         unfilled++;
@@ -929,6 +949,7 @@ public class PaperTradingService {
     // 3. Exits for positions held before today; a closing account exits every holding (ADR 0079).
     boolean closing = "CLOSING".equals(a.status());
     int exits = 0;
+    List<Long> exitOrderIds = new ArrayList<>();
     for (Position p : new ArrayList<>(held.values())) {
       boolean heldBefore = p.entryDate().isBefore(d);
       if (!heldBefore && !closing) {
@@ -965,27 +986,29 @@ public class PaperTradingService {
         reason = "CLOSE";
       }
       if (reason != null && !repo.hasOpenOrder(accountId, p.instrumentId(), next)) {
-        repo.insertOrder(
-            accountId,
-            p.instrumentId(),
-            p.symbol(),
-            "SELL",
-            p.quantity(),
-            reason,
-            d,
-            next,
-            null,
-            null,
-            reason.equals("STOP")
-                ? "Low "
-                    + bar.low().toPlainString()
-                    + " reached the stop "
-                    + p.stopPrice().toPlainString()
-                : reason.equals("CLOSE")
-                    ? "Account closing: every holding is sold"
-                    : "Held " + sessions + " sessions (limit " + limit + ")",
-            bar.close(),
-            clock.instant());
+        long exitOrderId =
+            repo.insertOrder(
+                accountId,
+                p.instrumentId(),
+                p.symbol(),
+                "SELL",
+                p.quantity(),
+                reason,
+                d,
+                next,
+                null,
+                null,
+                reason.equals("STOP")
+                    ? "Low "
+                        + bar.low().toPlainString()
+                        + " reached the stop "
+                        + p.stopPrice().toPlainString()
+                    : reason.equals("CLOSE")
+                        ? "Account closing: every holding is sold"
+                        : "Held " + sessions + " sessions (limit " + limit + ")",
+                bar.close(),
+                clock.instant());
+        exitOrderIds.add(exitOrderId);
         exits++;
       }
     }
@@ -1171,6 +1194,8 @@ public class PaperTradingService {
             shortlisted,
             "entryOrders",
             entryOrderIds,
+            "exitOrders",
+            exitOrderIds,
             "exitProposals",
             exits,
             "candidates",

@@ -31,6 +31,7 @@ const recommendationPreview = z.object({
     }),
   ),
 });
+const candidateSymbols = z.array(z.object({ symbol: z.string() }));
 
 export function PaperActivity({ accountId }: { accountId: number }) {
   const [session, setSession] = useState(() => istDate(new Date()));
@@ -59,18 +60,46 @@ export function PaperActivity({ accountId }: { accountId: number }) {
           Session activity is unavailable.
         </p>
       )}
-      {activity.data && <SessionEvents events={activity.data.events} orders={activity.data.orders} />}
+      {activity.data && (
+        <SessionEvents key={session} events={activity.data.events} orders={activity.data.orders} />
+      )}
     </section>
   );
 }
 
 function SessionEvents({ events, orders }: { events: AuditEntry[]; orders: PaperOrder[] }) {
+  const [symbol, setSymbol] = useState("");
+  const [horizon, setHorizon] = useState("ALL");
+  const [strategy, setStrategy] = useState("ALL");
+  const [action, setAction] = useState("ALL");
   const buys = orders.filter((order) => order.side === "BUY");
   const filledEntries = buys.filter((order) => order.status === "FILLED").length;
   const waiting = orders.filter((order) => order.status === "APPROVED");
   const exits = orders.filter((order) => order.side === "SELL" && order.status === "FILLED");
   const stops = exits.filter((order) => order.reason === "STOP").length;
   const orderById = new Map(orders.map((order) => [String(order.id), order] as const));
+  const evaluations = new Map<string, AuditEntry>();
+  for (const event of events) {
+    if (event.action !== "PAPER_EVALUATED") continue;
+    for (const list of [event.details.entryOrders, event.details.exitOrders]) {
+      if (!Array.isArray(list)) continue;
+      for (const id of list as unknown[]) {
+        if (typeof id === "number" && !evaluations.has(String(id))) evaluations.set(String(id), event);
+      }
+    }
+  }
+  const descriptions = events.map((event) => {
+    const id = event.targetType === "PAPER_ORDER" ? (event.targetId ?? "") : "";
+    return describeEvent(event, orderById.get(id), evaluations.get(id));
+  });
+  const strategies = [...new Set(descriptions.flatMap((entry) => entry.strategies))].sort();
+  const visible = descriptions.filter(
+    (entry) =>
+      (action === "ALL" || action === entry.event.action) &&
+      (horizon === "ALL" || horizon === entry.horizon) &&
+      (strategy === "ALL" || entry.strategies.includes(strategy)) &&
+      (!symbol.trim() || entry.symbols.some((value) => value.includes(symbol.trim().toUpperCase()))),
+  );
   return (
     <>
       <p>
@@ -96,11 +125,71 @@ function SessionEvents({ events, orders }: { events: AuditEntry[]; orders: Paper
           </ul>
         </details>
       )}
-      {events.length === 0 ? (
-        <p className="dd-note">No recorded strategy evaluations or order events for this session.</p>
+      <div role="group" aria-label="Activity filters">
+        <label>
+          Symbol{" "}
+          <input
+            value={symbol}
+            onChange={(event) => {
+              setSymbol(event.target.value);
+            }}
+          />
+        </label>
+        <label>
+          Horizon{" "}
+          <select
+            value={horizon}
+            onChange={(event) => {
+              setHorizon(event.target.value);
+            }}
+          >
+            <option value="ALL">All</option>
+            <option value="SWING">Swing</option>
+            <option value="INTRADAY">Intraday</option>
+          </select>
+        </label>
+        <label>
+          Strategy{" "}
+          <select
+            value={strategy}
+            onChange={(event) => {
+              setStrategy(event.target.value);
+            }}
+          >
+            <option value="ALL">All</option>
+            {strategies.map((value) => (
+              <option key={value} value={value}>
+                {screenTitle(value)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Activity type{" "}
+          <select
+            value={action}
+            onChange={(event) => {
+              setAction(event.target.value);
+            }}
+          >
+            <option value="ALL">All</option>
+            <option value="PAPER_EVALUATED">Evaluations</option>
+            <option value="RECOMMENDATION_DECISION_PREVIEW">Recommendation previews</option>
+            <option value="ORDER_APPROVED">Approvals</option>
+            <option value="ORDER_REJECTED">Rejections</option>
+            <option value="ORDER_FILLED">Fills and exits</option>
+          </select>
+        </label>
+      </div>
+      {visible.length === 0 ? (
+        <p className="dd-note">
+          {events.length === 0
+            ? "No recorded strategy evaluations or order events for this session."
+            : "No activity matches these filters."}
+        </p>
       ) : (
         <ol aria-label="Session activity timeline">
-          {events.map((event) => (
+          {visible.map(({ event, order }) => (
             <li key={event.id}>
               <time dateTime={event.at}>
                 {istDate(new Date(event.at))} {istTime(new Date(event.at))} IST
@@ -111,7 +200,7 @@ function SessionEvents({ events, orders }: { events: AuditEntry[]; orders: Paper
               ) : event.action === "RECOMMENDATION_DECISION_PREVIEW" ? (
                 <RecommendationPreview details={event.details} />
               ) : (
-                <OrderEvent event={event} order={orderById.get(event.targetId ?? "")} />
+                <OrderEvent event={event} order={order} />
               )}
             </li>
           ))}
@@ -134,6 +223,25 @@ function SessionEvents({ events, orders }: { events: AuditEntry[]; orders: Paper
       )}
     </>
   );
+}
+
+function describeEvent(event: AuditEntry, order: PaperOrder | undefined, evaluation: AuditEntry | undefined) {
+  const evidence = evaluation?.details ?? event.details;
+  const preview = recommendationPreview.safeParse(evidence.preview);
+  const strategies = preview.success
+    ? preview.data.decisions.map(({ candidate }) => candidate.strategy)
+    : typeof evidence.strategy === "string"
+      ? [evidence.strategy]
+      : [];
+  const candidates = candidateSymbols.safeParse(evidence.candidates);
+  const symbols = order
+    ? [order.symbol]
+    : preview.success
+      ? preview.data.decisions.map(({ candidate }) => candidate.symbol)
+      : candidates.success
+        ? candidates.data.map(({ symbol }) => symbol)
+        : [];
+  return { event, order, strategies, symbols, horizon: evidence.horizon };
 }
 
 function Evaluation({ details }: { details: AuditEntry["details"] }) {
@@ -173,11 +281,18 @@ function OrderEvent({ event, order }: { event: AuditEntry; order?: PaperOrder })
   const symbol = order?.symbol ?? (typeof event.details.symbol === "string" ? event.details.symbol : "Order");
   const side = order?.side === "SELL" ? "exit" : "entry";
   if (event.action === "ORDER_FILLED") {
+    const observed = typeof event.details.observedAt === "string" ? new Date(event.details.observedAt) : null;
     return (
       <span>
         {symbol} {side} filled
         {typeof event.details.price === "number" && ` at ${formatPrice(event.details.price)}`}
+        {typeof event.details.quantity === "number" && ` · ${String(event.details.quantity)} shares`}
+        {typeof event.details.netPnl === "number" && ` · Realised ${formatPrice(event.details.netPnl)}`}
         {order?.side === "SELL" && ` · ${label(ORDER_REASON, order.reason)}`}
+        {event.details.basis === "LIVE_LIMIT_TRADE" &&
+          observed &&
+          !Number.isNaN(observed.getTime()) &&
+          ` · Live trade observed at ${istTime(observed)} IST`}
         {event.details.basis === "EOD_OPEN_RECONCILIATION" &&
           " · Opening price recorded during EOD reconciliation"}
       </span>

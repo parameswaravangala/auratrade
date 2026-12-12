@@ -562,7 +562,7 @@ public class PaperRepository {
         .update();
   }
 
-  void insertTrade(long accountId, long instrumentId, Trade t, Instant linkedAt) {
+  long insertTrade(long accountId, long instrumentId, Trade t, Instant linkedAt) {
     Long tradeId =
         jdbc.sql(
                 """
@@ -587,6 +587,7 @@ public class PaperRepository {
             .query(Long.class)
             .single();
     linkSignalSnapshot(accountId, instrumentId, t.entryDate(), tradeId, linkedAt);
+    return tradeId;
   }
 
   /** Immutable entry-time signal evidence for an account, newest first. */
