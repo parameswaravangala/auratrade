@@ -68,8 +68,8 @@ class MarketDataJobsConfig {
 
   /**
    * Re-reads a session from history with a one-day backfill (ADR 0025), replacing the provisional
-   * quote bars. Recent-session corrections can be queued ahead of older bulk backfills;
-   * duplicate open corrections are refused and noted in the run detail.
+   * quote bars. Recent-session corrections can be queued ahead of older bulk backfills; duplicate
+   * open corrections are refused and noted in the run detail.
    */
   static EodCandleJob.Corrections backfillCorrections(
       BackfillService backfills, List<String> series) {
