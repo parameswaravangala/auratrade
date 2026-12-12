@@ -75,8 +75,10 @@ public final class CorporateActionPurposeClassifier {
       return new Result(raw, List.of(quarantine(Kind.UNRECOGNIZED, "blank purpose")));
     }
 
-    if (containsAny(text, "CANCEL", "WITHDRAW", "REVIS", "PROPOS", "SUBJECT TO", "RESCHEDUL", "CORRIGENDUM")) {
-      return new Result(raw, List.of(quarantine(Kind.UNRECOGNIZED, "event status needs verification")));
+    if (containsAny(
+        text, "CANCEL", "WITHDRAW", "REVIS", "PROPOS", "SUBJECT TO", "RESCHEDUL", "CORRIGENDUM")) {
+      return new Result(
+          raw, List.of(quarantine(Kind.UNRECOGNIZED, "event status needs verification")));
     }
 
     boolean hasBonus = text.contains("BONUS");
@@ -131,8 +133,8 @@ public final class CorporateActionPurposeClassifier {
       out.add(quarantine(Kind.UNRECOGNIZED, "no known action keyword"));
     }
     if (out.stream().anyMatch(c -> c.status() == Status.QUARANTINED)) {
-      out.replaceAll(c ->
-          c.factor() == null ? c : quarantine(c.kind(), "another component is unresolved"));
+      out.replaceAll(
+          c -> c.factor() == null ? c : quarantine(c.kind(), "another component is unresolved"));
     }
     return new Result(raw, List.copyOf(out));
   }
