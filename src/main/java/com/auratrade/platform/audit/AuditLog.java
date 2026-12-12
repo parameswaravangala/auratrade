@@ -111,6 +111,20 @@ public class AuditLog {
         .list();
   }
 
+  public java.util.Optional<Entry> latestPaperEvaluation(long accountId, Instant asOf) {
+    return jdbc.sql(
+            """
+            select a.id, a.at, a.actor, a.action, a.target_type, a.target_id, a.account_id, a.details::text
+            from audit_event a
+            where a.account_id = :account and a.action = 'PAPER_EVALUATED' and a.at <= :asOf
+            order by a.at desc, a.id desc limit 1
+            """)
+        .param("account", accountId)
+        .param("asOf", Timestamp.from(asOf))
+        .query(AuditLog::entry)
+        .optional();
+  }
+
   /** Evaluations and journaled order decisions for one account's trading-session cohort. */
   public List<Entry> paperActivity(long accountId, LocalDate session) {
     return jdbc.sql(
@@ -119,8 +133,16 @@ public class AuditLog {
             from audit_event a
             where a.account_id = :account
               and ((a.action = 'PAPER_EVALUATED'
-                    and (a.details ->> 'session' = :day or a.details ->> 'orderSession' = :day))
-                or (a.action = 'RECOMMENDATION_DECISION_PREVIEW'
+                    and (a.details ->> 'session' = :day or a.details ->> 'orderSession' = :day
+                      or exists (
+                        select 1 from paper_order o
+                        left join paper_strategy_exit x on x.exit_order_id = o.id
+                        where o.account_id = :account and o.fill_date = :session
+                          and a.details -> 'entryOrders'
+                              @> jsonb_build_array(coalesce(x.entry_order_id, o.id))
+                      )))
+                or (a.action in ('RECOMMENDATION_DECISION_PREVIEW', 'PAPER_RUNTIME',
+                                 'ACCOUNT_STATUS_CHANGED')
                     and (a.at at time zone 'Asia/Kolkata')::date = :session)
                 or (a.action = 'PAPER_TRIGGERED'
                     and cast(cast(a.details ->> 'observedAt' as timestamptz)
@@ -132,7 +154,9 @@ public class AuditLog {
                       where o.account_id = :account and cast(o.id as text) = a.target_id
                         and (o.fill_date = :session or (a.action = 'ORDER_APPROVED' and exists (
                           select 1 from paper_strategy_authorization p
-                          where p.entry_order_id = o.id and p.first_session = :session
+                          where p.entry_order_id = o.id
+                            and (p.first_session = :session or (o.status = 'APPROVED'
+                              and :session between p.first_session and p.last_session))
                         )))
                     )))
             order by a.at desc, a.id desc limit 500

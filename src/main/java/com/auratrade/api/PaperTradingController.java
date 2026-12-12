@@ -7,6 +7,7 @@ import com.auratrade.paperbroker.AccountSettings;
 import com.auratrade.paperbroker.AccountSettingsService;
 import com.auratrade.paperbroker.DecisionBrief;
 import com.auratrade.paperbroker.DecisionBriefService;
+import com.auratrade.paperbroker.PaperActivityHealth;
 import com.auratrade.paperbroker.PaperLiveValuationService;
 import com.auratrade.paperbroker.PaperPerformance;
 import com.auratrade.paperbroker.PaperPerformanceService;
@@ -52,6 +53,7 @@ class PaperTradingController {
   private final AccountLifecycle lifecycle;
   private final AccountSettingsService settingsService;
   private final AccountCloning cloning;
+  private final PaperActivityHealth activityHealth;
 
   PaperTradingController(
       PaperTradingService paper,
@@ -64,7 +66,9 @@ class PaperTradingController {
       AuditLog auditLog,
       AccountLifecycle lifecycle,
       AccountSettingsService settingsService,
-      AccountCloning cloning) {
+      AccountCloning cloning,
+      PaperActivityHealth activityHealth) {
+    this.activityHealth = activityHealth;
     this.cloning = cloning;
     this.settingsService = settingsService;
     this.auditLog = auditLog;
@@ -306,7 +310,11 @@ class PaperTradingController {
   }
 
   record SessionActivity(
-      LocalDate session, List<AuditLog.Entry> events, List<PaperRepository.Order> orders) {}
+      LocalDate session,
+      List<AuditLog.Entry> events,
+      List<PaperRepository.Order> orders,
+      List<PaperRepository.Order> linkedOrders,
+      PaperActivityHealth.Status health) {}
 
   @GetMapping("/accounts/{id}/activity")
   SessionActivity activity(@PathVariable long id, @RequestParam(required = false) String session) {
@@ -320,8 +328,23 @@ class PaperTradingController {
     } catch (java.time.format.DateTimeParseException invalid) {
       throw new IllegalArgumentException("Specify the session as YYYY-MM-DD", invalid);
     }
+    List<AuditLog.Entry> events = auditLog.paperActivity(id, date);
+    List<Long> linkedIds =
+        events.stream()
+            .filter(event -> "PAPER_EVALUATED".equals(event.action()))
+            .map(event -> event.details().get("entryOrders"))
+            .filter(List.class::isInstance)
+            .flatMap(value -> ((List<?>) value).stream())
+            .filter(Number.class::isInstance)
+            .map(value -> ((Number) value).longValue())
+            .distinct()
+            .toList();
     return new SessionActivity(
-        date, auditLog.paperActivity(id, date), repo.activityOrders(id, date));
+        date,
+        events,
+        repo.activityOrders(id, date),
+        repo.linkedActivityOrders(id, date, linkedIds),
+        activityHealth.read(id));
   }
 
   /** Current settings version, every version, and the screens an account may run. */

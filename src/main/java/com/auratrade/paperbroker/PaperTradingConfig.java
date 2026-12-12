@@ -148,7 +148,10 @@ class PaperTradingConfig {
           rankings.countQualified(d, source, OpportunityDiscoveryService.DEFAULT_MIN_SCORE);
       return java.util.Optional.of(
           new RadarEntries.Ranking(
-              run.get().evaluated(), totalQualified, java.util.List.copyOf(out)));
+              run.get().evaluated(),
+              totalQualified,
+              run.get().skipped(),
+              java.util.List.copyOf(out)));
     };
   }
 

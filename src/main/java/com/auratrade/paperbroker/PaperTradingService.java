@@ -1725,6 +1725,7 @@ public class PaperTradingService {
     String note = null;
     Integer evaluated = null;
     Integer matched = null;
+    Map<String, Integer> skipped = null;
     int shortlisted = 0;
     List<Long> entryOrderIds = new ArrayList<>();
     List<Map<String, Object>> candidateDecisions = new ArrayList<>();
@@ -1755,6 +1756,7 @@ public class PaperTradingService {
             var ranking = ranked.get();
             evaluated = ranking.evaluated();
             matched = ranking.qualified();
+            skipped = ranking.skipped();
             picks =
                 ranking.shortlist().stream()
                     .map(c ->
@@ -1773,6 +1775,7 @@ public class PaperTradingService {
           var result = screener.run(a.screen(), Optional.of(d), ScreenerService.MAX_SHORTLIST);
           evaluated = result.evaluated();
           matched = result.matched();
+          skipped = result.skipped();
           List<EntryCandidate> fromScreen = new java.util.ArrayList<>();
           for (Screen.Hit h : result.shortlist()) {
             activeShareId(h.symbol())
@@ -1889,6 +1892,8 @@ public class PaperTradingService {
             matched,
             "shortlisted",
             shortlisted,
+            "skipped",
+            skipped,
             "entryOrders",
             entryOrderIds,
             "exitOrders",

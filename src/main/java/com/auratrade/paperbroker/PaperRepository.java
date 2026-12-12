@@ -367,6 +367,23 @@ public class PaperRepository {
         .list();
   }
 
+  public List<Order> linkedActivityOrders(long accountId, LocalDate session, List<Long> orderIds) {
+    if (orderIds.isEmpty()) {
+      return List.of();
+    }
+    return jdbc.sql(
+            "select "
+                + ORDER_COLUMNS
+                + " from paper_order"
+                + " where account_id = :account and id in (:ids) and fill_date <= :session"
+                + " order by id")
+        .param("account", accountId)
+        .param("session", session)
+        .param("ids", orderIds)
+        .query(PaperRepository::order)
+        .list();
+  }
+
   List<Order> ordersToFill(long accountId, LocalDate fillDate, String status) {
     return jdbc.sql(
             "select "

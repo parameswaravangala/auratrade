@@ -1884,10 +1884,27 @@ export const AuditEntry = z.object({
 });
 export type AuditEntry = z.infer<typeof AuditEntry>;
 export const AuditEntries = z.array(AuditEntry);
+export const PaperActivityHealth = z.object({
+  accountStatus: z.string(),
+  strategy: z.string(),
+  lastEvaluationAt: instant.nullable(),
+  lastEvaluationSession: isoDate.nullable(),
+  schedulerStatus: z.enum(["RUNNING", "SCHEDULED", "DISABLED"]),
+  nextScheduledCheck: instant.nullable(),
+  lastSchedulerTrigger: instant.nullable(),
+  lastRunStatus: z.string(),
+  lastRunAt: instant.nullable(),
+  feedStatus: z.string(),
+  lastFeedTick: instant.nullable(),
+});
+export type PaperActivityHealth = z.infer<typeof PaperActivityHealth>;
+
 export const PaperSessionActivity = z.object({
   session: isoDate,
   events: AuditEntries,
   orders: PaperOrders,
+  linkedOrders: PaperOrders.optional(),
+  health: PaperActivityHealth.optional(),
 });
 
 // ---- Account settings versions (ADR 0079 slice 5) ----
