@@ -160,6 +160,66 @@ public class BackfillService {
     return id;
   }
 
+  /** A contiguous run of absent exchange sessions, not verified security eligibility. */
+  public record Gap(LocalDate from, LocalDate to, int sessions) {}
+
+  public record InstrumentCoverage(
+      long instrumentId, String symbol, int observedSessions, List<Gap> gaps) {}
+
+  public record Coverage(
+      String source,
+      LocalDate from,
+      LocalDate to,
+      int expectedExchangeSessions,
+      String universeBasis,
+      List<InstrumentCoverage> instruments) {}
+
+  /** Read-only, bounded discovery. Does not contact the provider or create requests. */
+  public Coverage discoverDailyGaps(LocalDate from, LocalDate to, List<String> series, int limit) {
+    checkRange(from, to);
+    if (limit < 1 || limit > 500) {
+      throw new IllegalArgumentException("coverage limit must be between 1 and 500");
+    }
+    if (from.plusYears(1).isBefore(to)) {
+      throw new IllegalArgumentException("scan at most one year per request");
+    }
+    List<LocalDate> expected = calendar.tradingDaysBetween(from, to);
+    List<InstrumentCoverage> results = new java.util.ArrayList<>();
+    for (var target : ingestion.universe(series, limit)) {
+      var observed = new java.util.HashSet<>(ingestion.storedDailyDates(target, from, to));
+      List<Gap> gaps = new java.util.ArrayList<>();
+      LocalDate start = null;
+      LocalDate end = null;
+      int count = 0;
+      int present = 0;
+      for (LocalDate day : expected) {
+        if (observed.contains(day)) {
+          present++;
+          if (start != null) {
+            gaps.add(new Gap(start, end, count));
+            start = null;
+            count = 0;
+          }
+        } else {
+          if (start == null) start = day;
+          end = day;
+          count++;
+        }
+      }
+      if (start != null) gaps.add(new Gap(start, end, count));
+      results.add(
+          new InstrumentCoverage(
+              target.instrumentId(), target.tradingSymbol(), present, List.copyOf(gaps)));
+    }
+    return new Coverage(
+        ingestion.providerName(),
+        from,
+        to,
+        expected.size(),
+        "CURRENT_ACTIVE_UNIVERSE_HISTORICAL_ELIGIBILITY_UNVERIFIED",
+        List.copyOf(results));
+  }
+
   /** Works through up to {@code maxItems} pending items of the oldest open request. */
   public Optional<BatchResult> runBatch(int maxItems) {
     Optional<BackfillRepository.Request> open =
