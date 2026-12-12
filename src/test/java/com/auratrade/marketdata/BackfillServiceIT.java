@@ -42,6 +42,8 @@ class BackfillServiceIT extends PostgresIntegrationTest {
     final Map<String, RuntimeException> fail = new HashMap<>();
     final Set<String> bad = new java.util.HashSet<>();
     final Set<String> missing = new java.util.HashSet<>();
+    final Map<String, LocalDate> omittedDate = new HashMap<>();
+    final Set<String> outsideRange = new java.util.HashSet<>();
     int calls;
 
     @Override
@@ -75,7 +77,9 @@ class BackfillServiceIT extends PostgresIntegrationTest {
                     10))
             .toList();
       }
-      return calendar.tradingDaysBetween(from, to).stream()
+      LocalDate start = outsideRange.contains(key) ? calendar.previousTradingDay(from) : from;
+      return calendar.tradingDaysBetween(start, to).stream()
+          .filter(d -> !d.equals(omittedDate.get(key)))
           .map(d -> Candle.daily(d, p, high, new BigDecimal("99"), p, 10))
           .toList();
     }
@@ -125,6 +129,115 @@ class BackfillServiceIT extends PostgresIntegrationTest {
 
   private long storedCandles() {
     return jdbc.sql("select count(*) from candle").query(Long.class).single();
+  }
+
+  @Test
+  void discoveryFindsEmptyAndInteriorGapsWithoutCallingProvider() {
+    provider.omittedDate.put("K1", FROM.plusDays(2));
+    provider.missing.add("K2");
+    service.create(FROM, TO, List.of("EQ"));
+    service.runBatch(10);
+    int calls = provider.calls;
+    long stored = storedCandles();
+    int requests = service.recent(100).size();
+
+    var coverage = service.discoverDailyGaps(FROM, TO, List.of("EQ"), 3);
+
+    assertThat(coverage.expectedExchangeSessions()).isEqualTo(5);
+    assertThat(coverage.universeBasis()).contains("HISTORICAL_ELIGIBILITY_UNVERIFIED");
+    assertThat(coverage.instruments()).hasSize(3);
+    assertThat(coverage.instruments().get(0).gaps())
+        .containsExactly(new BackfillService.Gap(FROM.plusDays(2), FROM.plusDays(2), 1));
+    assertThat(coverage.instruments().get(1).gaps())
+        .containsExactly(new BackfillService.Gap(FROM, TO, 5));
+    assertThat(coverage.instruments().get(2).gaps()).isEmpty();
+    assertThat(provider.calls).isEqualTo(calls);
+    assertThat(storedCandles()).isEqualTo(stored);
+    assertThat(service.recent(100)).hasSize(requests);
+  }
+
+  @Test
+  void discoveryRejectsInvalidLimitsAndReturnsBoundedUniverse() {
+    assertThatThrownBy(() -> service.discoverDailyGaps(FROM, TO, List.of("EQ"), 501))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThat(service.discoverDailyGaps(FROM, TO, List.of("EQ"), 2).instruments()).hasSize(2);
+    assertThat(provider.calls).isZero();
+  }
+
+  @Test
+  void gapQueueAdvancesBeyondFirstPageAndDoesNotRepeatFailedRanges() {
+    provider.missing.add("K1");
+    var first = service.enqueueNextDailyGap(FROM, TO, List.of("EQ"), 1).orElseThrow();
+    assertThat(first.pending()).isEqualTo(1);
+    assertThat(provider.calls).isZero();
+    assertThatThrownBy(() -> service.enqueueNextDailyGap(FROM, TO, List.of("EQ"), 1))
+        .hasMessageContaining("still running");
+    service.runBatch(10);
+    assertThat(service.status(first.id()).orElseThrow().failed()).isEqualTo(1);
+
+    var second = service.enqueueNextDailyGap(FROM, TO, List.of("EQ"), 1).orElseThrow();
+    service.runBatch(10);
+    assertThat(service.status(second.id()).orElseThrow().done()).isEqualTo(1);
+    var third = service.enqueueNextDailyGap(FROM, TO, List.of("EQ"), 1).orElseThrow();
+    service.runBatch(10);
+    assertThat(service.status(third.id()).orElseThrow().done()).isEqualTo(1);
+
+    assertThat(service.enqueueNextDailyGap(FROM, TO, List.of("EQ"), 1)).isEmpty();
+    assertThat(provider.calls).isEqualTo(3);
+    assertThat(storedCandles()).isEqualTo(10);
+  }
+
+  @Test
+  void historicalGapJobIsOptInAndOnlyQueuesWithoutProviderCalls() {
+    var disabled = new HistoricalGapJob(service, clock, FROM, TO, List.of("EQ"), 1, false);
+    assertThat(disabled.plan(java.util.Optional.empty())).isEmpty();
+    var enabled = new HistoricalGapJob(service, clock, FROM, TO, List.of("EQ"), 1, true);
+    var window = enabled.plan(java.util.Optional.empty()).orElseThrow();
+    enabled.execute(window);
+    assertThat(service.hasOpenRequest()).isTrue();
+    assertThat(enabled.plan(java.util.Optional.empty())).isEmpty();
+    assertThat(provider.calls).isZero();
+  }
+
+  @Test
+  void identicalGapsAreGroupedAcrossPagesWithinTheItemCap() {
+    var first = service.enqueueNextDailyGap(FROM, TO, List.of("EQ"), 1, 2).orElseThrow();
+    assertThat(first.pending()).isEqualTo(2);
+    assertThat(provider.calls).isZero();
+    service.runBatch(10);
+    var second = service.enqueueNextDailyGap(FROM, TO, List.of("EQ"), 1, 2).orElseThrow();
+    assertThat(second.pending()).isEqualTo(1);
+    service.runBatch(10);
+    assertThat(service.enqueueNextDailyGap(FROM, TO, List.of("EQ"), 1, 2)).isEmpty();
+    assertThat(provider.calls).isEqualTo(3);
+  }
+
+  @Test
+  void correctionCanQueueAheadOfBulkHistory() {
+    var bulk = service.create(FROM, TO, List.of("EQ"));
+    var correction = service.createCorrection(TO, List.of("EQ"));
+    assertThatThrownBy(() -> service.createCorrection(TO, List.of("EQ")))
+        .hasMessageContaining("still running");
+    assertThat(service.runBatch(10).orElseThrow().requestId()).isEqualTo(correction.id());
+    assertThat(service.status(bulk.id()).orElseThrow().pending()).isEqualTo(3);
+    assertThat(service.runBatch(10).orElseThrow().requestId()).isEqualTo(bulk.id());
+    assertThat(storedCandles()).isEqualTo(15);
+  }
+
+  @Test
+  void requestAndItemsRollBackTogetherOnInvalidInstrument() {
+    var repository = new BackfillRepository(jdbc, batch);
+    assertThatThrownBy(() ->
+            repository.createRequest(
+                "FAKE",
+                Interval.DAY,
+                FROM,
+                TO,
+                "EQ",
+                List.of(new CandleRepository.Target(-1, "INVALID", "BAD")),
+                clock.instant()))
+        .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    assertThat(service.recent(100)).isEmpty();
   }
 
   @Test
@@ -181,6 +294,50 @@ class BackfillServiceIT extends PostgresIntegrationTest {
     service.runBatch(10);
     assertThat(service.status(repair.id()).orElseThrow().status()).isEqualTo("DONE");
     assertThat(storedCandles()).isEqualTo(3);
+  }
+
+  @Test
+  void incompleteMultiSessionHistoryIsNotReportedAsDone() {
+    provider.omittedDate.put("K1", FROM.plusDays(2));
+    provider.missing.add("K2");
+    var created = service.create(FROM, TO, List.of("EQ"));
+
+    var batchResult = service.runBatch(10).orElseThrow();
+    assertThat(batchResult.done()).isEqualTo(1);
+    assertThat(batchResult.failed()).isEqualTo(2);
+    assertThat(batchResult.pending()).isZero();
+    var finished = service.status(created.id()).orElseThrow();
+    assertThat(finished.status()).isEqualTo("DONE_WITH_FAILURES");
+    assertThat(finished.firstFailures())
+        .anyMatch(s -> s.contains("SHARE1: daily coverage unverified: 4 of 5"))
+        .anyMatch(s -> s.contains("SHARE2: daily coverage unverified: 0 of 5"));
+    assertThat(storedCandles()).isEqualTo(9);
+  }
+
+  @Test
+  void leadingAndTrailingGapsAreAlsoDetected() {
+    provider.omittedDate.put("K1", FROM);
+    provider.omittedDate.put("K2", TO);
+    var created = service.create(FROM, TO, List.of("EQ"));
+
+    service.runBatch(10);
+    var finished = service.status(created.id()).orElseThrow();
+    assertThat(finished.status()).isEqualTo("DONE_WITH_FAILURES");
+    assertThat(finished.failed()).isEqualTo(2);
+    assertThat(finished.firstFailures()).allMatch(s -> s.contains("4 of 5"));
+  }
+
+  @Test
+  void responseOutsideRequestedRangeIsRejectedBeforeStorage() {
+    provider.outsideRange.add("K1");
+    var created = service.create(FROM, TO, List.of("EQ"));
+
+    service.runBatch(10);
+    var finished = service.status(created.id()).orElseThrow();
+    assertThat(finished.done()).isEqualTo(2);
+    assertThat(finished.failed()).isEqualTo(1);
+    assertThat(finished.firstFailures()).contains("SHARE1: validation: OUTSIDE_REQUEST_RANGE");
+    assertThat(storedCandles()).isEqualTo(10);
   }
 
   @Test

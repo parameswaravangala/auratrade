@@ -65,12 +65,31 @@ public class BackfillService {
    * @throws CalendarNotCoveredException if any year in the range is not covered
    * @throws IllegalArgumentException for a bad range, an open request, or an empty universe
    */
-  public Status create(LocalDate from, LocalDate to, List<String> series) {
+  public synchronized Status create(LocalDate from, LocalDate to, List<String> series) {
     checkRange(from, to);
     String source = ingestion.providerName();
     refuseOpen(source, Interval.DAY);
     List<CandleRepository.Target> universe = universe(series);
     long id = createOne(source, Interval.DAY, from, to, series, universe);
+    return status(id).orElseThrow();
+  }
+
+  /** Queues a recent-session correction without waiting for older bulk requests. */
+  public synchronized Status createCorrection(LocalDate session, List<String> series) {
+    checkRange(session, session);
+    if (!calendar.isTradingDay(session)) {
+      throw new IllegalArgumentException("correction requires a trading session");
+    }
+    long id =
+        repository.createRequest(
+            ingestion.providerName(),
+            Interval.DAY,
+            session,
+            session,
+            String.join(",", series),
+            universe(series),
+            clock.instant(),
+            true);
     return status(id).orElseThrow();
   }
 
@@ -160,6 +179,120 @@ public class BackfillService {
     return id;
   }
 
+  /** A contiguous run of absent exchange sessions, not verified security eligibility. */
+  public record Gap(LocalDate from, LocalDate to, int sessions) {}
+
+  public record InstrumentCoverage(
+      long instrumentId, String symbol, int observedSessions, List<Gap> gaps) {}
+
+  public record Coverage(
+      String source,
+      LocalDate from,
+      LocalDate to,
+      int expectedExchangeSessions,
+      String universeBasis,
+      List<InstrumentCoverage> instruments) {}
+
+  /** Read-only, bounded discovery. Does not contact the provider or create requests. */
+  public Coverage discoverDailyGaps(LocalDate from, LocalDate to, List<String> series, int limit) {
+    validateCoverageRange(from, to, limit);
+    return discoverDailyGaps(from, to, ingestion.universe(series, limit));
+  }
+
+  private void validateCoverageRange(LocalDate from, LocalDate to, int limit) {
+    checkRange(from, to);
+    if (limit < 1 || limit > 500) {
+      throw new IllegalArgumentException("coverage limit must be between 1 and 500");
+    }
+    if (from.plusYears(1).isBefore(to)) {
+      throw new IllegalArgumentException("scan at most one year per request");
+    }
+  }
+
+  private Coverage discoverDailyGaps(
+      LocalDate from, LocalDate to, List<CandleRepository.Target> targets) {
+    List<LocalDate> expected = calendar.tradingDaysBetween(from, to);
+    List<InstrumentCoverage> results = new java.util.ArrayList<>();
+    for (var target : targets) {
+      var observed = new java.util.HashSet<>(ingestion.storedDailyDates(target, from, to));
+      List<Gap> gaps = new java.util.ArrayList<>();
+      LocalDate start = null;
+      LocalDate end = null;
+      int count = 0;
+      int present = 0;
+      for (LocalDate day : expected) {
+        if (observed.contains(day)) {
+          present++;
+          if (start != null) {
+            gaps.add(new Gap(start, end, count));
+            start = null;
+            count = 0;
+          }
+        } else {
+          if (start == null) start = day;
+          end = day;
+          count++;
+        }
+      }
+      if (start != null) gaps.add(new Gap(start, end, count));
+      results.add(
+          new InstrumentCoverage(
+              target.instrumentId(), target.tradingSymbol(), present, List.copyOf(gaps)));
+    }
+    return new Coverage(
+        ingestion.providerName(),
+        from,
+        to,
+        expected.size(),
+        "CURRENT_ACTIVE_UNIVERSE_HISTORICAL_ELIGIBILITY_UNVERIFIED",
+        List.copyOf(results));
+  }
+
+  /**
+   * Queues one missing range for one current instrument. This is an explicit operational request,
+   * not historical eligibility certification. The regular runner executes it later.
+   */
+  public synchronized Optional<Status> enqueueNextDailyGap(
+      LocalDate from, LocalDate to, List<String> series, int limit) {
+    return enqueueNextDailyGap(from, to, series, limit, 1);
+  }
+
+  /** Groups identical missing ranges into one request, bounded by the configured item cap. */
+  public synchronized Optional<Status> enqueueNextDailyGap(
+      LocalDate from, LocalDate to, List<String> series, int limit, int maxItems) {
+    String source = ingestion.providerName();
+    refuseOpen(source, Interval.DAY);
+    validateCoverageRange(from, to, limit);
+    if (maxItems < 1 || maxItems > 500) {
+      throw new IllegalArgumentException("gap batch size must be between 1 and 500");
+    }
+    List<CandleRepository.Target> targets = universe(series);
+    List<CandleRepository.Target> selected = new java.util.ArrayList<>();
+    Gap chosen = null;
+    for (int offset = 0; offset < targets.size() && selected.size() < maxItems; offset += limit) {
+      var page = targets.subList(offset, Math.min(offset + limit, targets.size()));
+      Coverage coverage = discoverDailyGaps(from, to, page);
+      for (int i = 0; i < page.size() && selected.size() < maxItems; i++) {
+        var target = page.get(i);
+        for (Gap gap : coverage.instruments().get(i).gaps()) {
+          if (chosen != null && !chosen.equals(gap)) {
+            continue;
+          }
+          if (repository.hasAttemptedDailyRange(
+              source, target.instrumentId(), gap.from(), gap.to())) {
+            continue;
+          }
+          chosen = gap;
+          selected.add(target);
+          break;
+        }
+      }
+    }
+    if (chosen == null) return Optional.empty();
+    long id = createOne(source, Interval.DAY, chosen.from(), chosen.to(), series, selected);
+    return status(id);
+  }
+
   /** Works through up to {@code maxItems} pending items of the oldest open request. */
   public Optional<BatchResult> runBatch(int maxItems) {
     Optional<BackfillRepository.Request> open =
@@ -171,7 +304,18 @@ public class BackfillService {
     int done = 0;
     int failed = 0;
     int retrying = 0;
+    List<LocalDate> expectedDays =
+        req.interval() == Interval.DAY
+            ? calendar.tradingDaysBetween(req.from(), req.to())
+            : List.of();
     for (BackfillRepository.Item item : repository.pendingItems(req.id(), maxItems)) {
+      // Yield between provider calls when a higher-priority correction arrives.
+      if (repository
+          .nextOpenRequest(ingestion.providerName())
+          .map(r -> r.id() != req.id())
+          .orElse(true)) {
+        break;
+      }
       var target =
           new CandleRepository.Target(
               item.instrumentId(), item.tradingSymbol(), item.providerKey());
@@ -206,6 +350,20 @@ public class BackfillService {
           } else {
             retrying++;
           }
+        } else if (req.interval() == Interval.DAY && !expectedDays.equals(result.tradingDates())) {
+          var observed = new java.util.HashSet<>(result.tradingDates());
+          var expected = new java.util.HashSet<>(expectedDays);
+          long absent = expectedDays.stream().filter(d -> !observed.contains(d)).count();
+          long unexpected = observed.stream().filter(d -> !expected.contains(d)).count();
+          // The active instrument master is not a historical eligibility ledger. Missing
+          // exchange dates are unresolved coverage, not proof the security should have traded.
+          String detail =
+              String.format(
+                  "daily coverage unverified: %d of %d exchange sessions returned; %d absent, %d unexpected; historical eligibility unknown",
+                  expectedDays.size() - absent, expectedDays.size(), absent, unexpected);
+          repository.markItem(
+              req.id(), item.instrumentId(), "FAILED", attempts, result.stored(), detail, now());
+          failed++;
         } else {
           repository.markItem(
               req.id(), item.instrumentId(), "DONE", attempts, result.stored(), null, now());

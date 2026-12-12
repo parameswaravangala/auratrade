@@ -32,7 +32,25 @@ public class CandleIngestionService {
       int fetched,
       int stored,
       LocalDate newestDate,
-      List<QualityIssue> issues) {
+      List<QualityIssue> issues,
+      List<LocalDate> tradingDates) {
+
+    public Result {
+      tradingDates = List.copyOf(tradingDates);
+    }
+
+    public Result(
+        String symbol,
+        String source,
+        Interval interval,
+        LocalDate from,
+        LocalDate to,
+        int fetched,
+        int stored,
+        LocalDate newestDate,
+        List<QualityIssue> issues) {
+      this(symbol, source, interval, from, to, fetched, stored, newestDate, issues, List.of());
+    }
 
     public boolean hasErrors() {
       return issues.stream().anyMatch(i -> i.severity() == Severity.ERROR);
@@ -99,6 +117,15 @@ public class CandleIngestionService {
   /** True when daily candles from the selected provider are stored for this target. */
   public boolean hasDailyHistory(CandleRepository.Target target) {
     return candles.hasAny(target.instrumentId(), Interval.DAY, provider.name());
+  }
+
+  /** Stored daily dates for the selected source; presence alone is not provenance verification. */
+  List<LocalDate> storedDailyDates(CandleRepository.Target target, LocalDate from, LocalDate to) {
+    return candles.find(target.instrumentId(), Interval.DAY, provider.name(), from, to).stream()
+        .map(Candle::tradingDate)
+        .distinct()
+        .sorted()
+        .toList();
   }
 
   /** True when the provider can give many instruments' latest session bar in one call. */
@@ -183,6 +210,14 @@ public class CandleIngestionService {
     QualityReport validated = validator.validate(interval, fetched);
     List<QualityIssue> all = new java.util.ArrayList<>(cleaned.dropped());
     all.addAll(validated.issues());
+    for (Candle candle : raw) {
+      LocalDate date = candle.tradingDate();
+      if (date.isBefore(from) || date.isAfter(to)) {
+        all.add(
+            new QualityIssue(
+                Severity.ERROR, "OUTSIDE_REQUEST_RANGE", candle.ts(), "unexpected date " + date));
+      }
+    }
     QualityReport report = new QualityReport(all);
     int stored = 0;
     if (report.hasErrors()) {
@@ -213,7 +248,8 @@ public class CandleIngestionService {
         fetched.size(),
         stored,
         fetched.isEmpty() ? null : fetched.get(fetched.size() - 1).tradingDate(),
-        report.issues());
+        report.issues(),
+        fetched.stream().map(Candle::tradingDate).distinct().sorted().toList());
   }
 
   public List<Candle> stored(

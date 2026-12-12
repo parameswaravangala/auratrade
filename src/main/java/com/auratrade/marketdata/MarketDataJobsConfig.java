@@ -68,15 +68,15 @@ class MarketDataJobsConfig {
 
   /**
    * Re-reads a session from history with a one-day backfill (ADR 0025), replacing the provisional
-   * quote bars. Only one backfill runs at a time, so an open request means no correction this time;
-   * the next evening's correction does not cover the missed session (noted in the run detail).
+   * quote bars. Recent-session corrections can be queued ahead of older bulk backfills; duplicate
+   * open corrections are refused and noted in the run detail.
    */
   static EodCandleJob.Corrections backfillCorrections(
       BackfillService backfills, List<String> series) {
     return session -> {
       try {
         return "correction backfill #"
-            + backfills.create(session, session, series).id()
+            + backfills.createCorrection(session, series).id()
             + " for "
             + session;
       } catch (IllegalArgumentException e) {
@@ -115,6 +115,19 @@ class MarketDataJobsConfig {
   }
 
   @Bean
+  HistoricalGapJob historicalGapJob(
+      BackfillService backfills,
+      Clock clock,
+      @Value("${auratrade.jobs.historical-gap.from:2014-01-01}") LocalDate from,
+      @Value("${auratrade.jobs.historical-gap.to:2014-12-31}") LocalDate to,
+      @Value("${auratrade.jobs.historical-gap.series:EQ}") List<String> series,
+      @Value("${auratrade.jobs.historical-gap.instrument-limit:100}") int limit,
+      @Value("${auratrade.jobs.historical-gap.enabled:false}") boolean enabled,
+      @Value("${auratrade.jobs.historical-gap.max-items:100}") int maxItems) {
+    return new HistoricalGapJob(backfills, clock, from, to, series, limit, enabled, maxItems);
+  }
+
+  @Bean
   PriceAdjustmentJob priceAdjustmentJob(PriceAdjustmentService service, Clock clock) {
     return new PriceAdjustmentJob(service, clock);
   }
@@ -132,6 +145,7 @@ class MarketDataJobsConfig {
     private final Nifty500SubscriptionManager nifty500;
     private final EodCandleJob eod;
     private final BackfillJob backfill;
+    private final HistoricalGapJob historicalGap;
     private final PriceAdjustmentJob adjustments;
     private final TradingCalendar calendar;
     private final Clock clock;
@@ -143,6 +157,7 @@ class MarketDataJobsConfig {
         Nifty500SubscriptionManager nifty500,
         EodCandleJob eod,
         BackfillJob backfill,
+        HistoricalGapJob historicalGap,
         PriceAdjustmentJob adjustments,
         TradingCalendar calendar,
         Clock clock,
@@ -156,6 +171,7 @@ class MarketDataJobsConfig {
       this.nifty500 = nifty500;
       this.eod = eod;
       this.backfill = backfill;
+      this.historicalGap = historicalGap;
     }
 
     /** Detect approaching calendar expiry even when the application runs without restarting. */
@@ -170,6 +186,11 @@ class MarketDataJobsConfig {
     @Scheduled(cron = BackfillJob.CRON, zone = "Asia/Kolkata")
     void backfill() {
       runner.run(backfill, Trigger.SCHEDULE);
+    }
+
+    @Scheduled(cron = HistoricalGapJob.CRON, zone = "Asia/Kolkata")
+    void historicalGap() {
+      runner.run(historicalGap, Trigger.SCHEDULE);
     }
 
     @Scheduled(cron = InstrumentMasterJob.CRON, zone = "Asia/Kolkata")

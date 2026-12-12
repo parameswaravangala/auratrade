@@ -31,13 +31,76 @@ class BackfillRepository {
 
   private final JdbcClient jdbc;
   private final NamedParameterJdbcTemplate batch;
+  private final org.springframework.transaction.support.TransactionTemplate transactions;
 
   BackfillRepository(JdbcClient jdbc, NamedParameterJdbcTemplate batch) {
+    this(
+        jdbc,
+        batch,
+        new org.springframework.transaction.support.TransactionTemplate(
+            new org.springframework.jdbc.datasource.DataSourceTransactionManager(
+                java.util.Objects.requireNonNull(batch.getJdbcTemplate().getDataSource()))));
+  }
+
+  BackfillRepository(
+      JdbcClient jdbc,
+      NamedParameterJdbcTemplate batch,
+      org.springframework.transaction.support.TransactionTemplate transactions) {
     this.jdbc = jdbc;
     this.batch = batch;
+    this.transactions = transactions;
   }
 
   long createRequest(
+      String source,
+      Interval interval,
+      LocalDate from,
+      LocalDate to,
+      String series,
+      List<CandleRepository.Target> universe,
+      Instant now) {
+    return createRequest(source, interval, from, to, series, universe, now, false);
+  }
+
+  long createRequest(
+      String source,
+      Interval interval,
+      LocalDate from,
+      LocalDate to,
+      String series,
+      List<CandleRepository.Target> universe,
+      Instant now,
+      boolean correction) {
+    return java.util.Objects.requireNonNull(
+        transactions.execute(status -> {
+          // Serialize creation for this provider and interval across application instances.
+          jdbc.sql("select 1 from pg_advisory_xact_lock(hashtext(:key))")
+              .param("key", "auratrade-backfill:" + source + ":" + interval.name())
+              .query(Integer.class)
+              .single();
+          if (correction) {
+            if (interval != Interval.DAY || !from.equals(to)) {
+              throw new IllegalArgumentException("correction must be a single daily session");
+            }
+            var existing =
+                requests(
+                        "where status = 'PENDING' and source = :source and bar_interval = 'DAY'"
+                            + " and date_from = :day and date_to = :day")
+                    .param("source", source)
+                    .param("day", from)
+                    .query(BackfillRepository::request)
+                    .list();
+            if (!existing.isEmpty()) {
+              throw new IllegalArgumentException("daily correction is still running");
+            }
+          } else if (interval == Interval.DAY && openRequest(source, interval).isPresent()) {
+            throw new IllegalArgumentException("daily backfill is still running");
+          }
+          return insertRequest(source, interval, from, to, series, universe, now);
+        }));
+  }
+
+  private long insertRequest(
       String source,
       Interval interval,
       LocalDate from,
@@ -81,6 +144,27 @@ class BackfillRepository {
     return id;
   }
 
+  /** Do not automatically repeat a range already queued or attempted, even after failure. */
+  boolean hasAttemptedDailyRange(String source, long instrumentId, LocalDate from, LocalDate to) {
+    return jdbc.sql(
+            """
+            select exists (
+              select 1 from backfill_request r
+              join backfill_item i on i.request_id = r.id
+              where r.source = :source and r.bar_interval = 'DAY'
+                and i.instrument_id = :id
+                and r.date_from <= :from and r.date_to >= :to
+                and r.status <> 'CANCELLED'
+            )
+            """)
+        .param("source", source)
+        .param("id", instrumentId)
+        .param("from", from)
+        .param("to", to)
+        .query(Boolean.class)
+        .single();
+  }
+
   Optional<Request> openRequest(String source, Interval interval) {
     return requests("where status = 'PENDING' and source = :source and bar_interval = :interval")
         .param("source", source)
@@ -100,7 +184,10 @@ class BackfillRepository {
         .sql(
             "select id, source, bar_interval, date_from, date_to, series, status, created_at,"
                 + " finished_at from backfill_request where status = 'PENDING' and source = :source"
-                + " order by (bar_interval = 'DAY') desc, id limit 1")
+                + " order by (bar_interval = 'DAY') desc,"
+                + " (bar_interval = 'DAY' and date_from = date_to) desc,"
+                + " case when bar_interval = 'DAY' and date_from = date_to then date_to end desc,"
+                + " id limit 1")
         .param("source", source)
         .query(BackfillRepository::request)
         .list()
