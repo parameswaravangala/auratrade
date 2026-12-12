@@ -61,6 +61,11 @@ public class HistoricalGapJob implements ScheduledJob {
   }
 
   @Override
+  public boolean enabled() {
+    return enabled;
+  }
+
+  @Override
   public String cron() {
     return CRON;
   }

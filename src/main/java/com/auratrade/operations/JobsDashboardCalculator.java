@@ -50,7 +50,33 @@ final class JobsDashboardCalculator {
       LockRow lock,
       LastTrigger lastTrigger,
       Owed owed,
-      boolean isBackfill) {}
+      boolean isBackfill,
+      boolean individuallyEnabled) {
+    JobInput(
+        String name,
+        String purpose,
+        String cron,
+        String otherTriggers,
+        List<JobRun> runs,
+        LocalDate coveredThrough,
+        LockRow lock,
+        LastTrigger lastTrigger,
+        Owed owed,
+        boolean isBackfill) {
+      this(
+          name,
+          purpose,
+          cron,
+          otherTriggers,
+          runs,
+          coveredThrough,
+          lock,
+          lastTrigger,
+          owed,
+          isBackfill,
+          true);
+    }
+  }
 
   record LockRow(String holder, Instant until) {}
 
@@ -146,6 +172,9 @@ final class JobsDashboardCalculator {
               ? "Running (" + latest.trigger() + " trigger)."
               : "History says running, but no live lease: the process that ran it stopped. The"
                   + " next trigger closes it as abandoned.";
+    } else if (!in.individuallyEnabled()) {
+      status = JobStatus.DISABLED;
+      detail = "This job is individually disabled by configuration.";
     } else if (!enabled) {
       status = JobStatus.DISABLED;
       detail = "Schedules are off in this process; Run now still works.";
@@ -202,7 +231,7 @@ final class JobsDashboardCalculator {
     return new ScheduledJobView(
         in.name(),
         in.purpose(),
-        schedule(now, zone, enabled, in.cron(), in.otherTriggers()),
+        schedule(now, zone, enabled && in.individuallyEnabled(), in.cron(), in.otherTriggers()),
         status,
         detail,
         lock,

@@ -142,6 +142,28 @@ class JobsDashboardCalculatorTest {
   }
 
   @Test
+  void individuallyDisabledJobHasNoScheduleEvenWhenGlobalSchedulesAreOn() {
+    var in =
+        new JobInput(
+            "historical-gap",
+            "Historical repair",
+            "0 5,35 0-5 * * *",
+            null,
+            List.of(),
+            null,
+            null,
+            null,
+            NOTHING,
+            false,
+            false);
+    var v = view(true, in);
+    assertThat(v.status()).isEqualTo(JobStatus.DISABLED);
+    assertThat(v.statusDetail()).contains("individually disabled");
+    assertThat(v.schedule().active()).isFalse();
+    assertThat(v.schedule().nextRun()).isNull();
+  }
+
+  @Test
   void theNextRunIsComputedInIst() {
     var v = view(true, input(List.of(), null, null));
     // 14:00Z is 19:30 IST exactly; the next 19:30 IST is tomorrow's.

@@ -128,6 +128,7 @@ class JobsDashboardServiceIT extends PostgresIntegrationTest {
         .extracting(ScheduledJobView::name)
         .contains(
             "backfill",
+            "historical-gap",
             "discovery-ranking",
             "eod-candles",
             "instrument-master",
@@ -143,6 +144,23 @@ class JobsDashboardServiceIT extends PostgresIntegrationTest {
     assertThat(d.schedulesEnabled()).isFalse();
     assertThat(job(d, "eod-candles").status()).isEqualTo(JobStatus.DISABLED);
     assertThat(job(d, "eod-candles").schedule().nextRun()).isNull();
+  }
+
+  @Test
+  void historicalGapIsDisabledAndCorrectionIsFirstInDashboardQueue() {
+    long bulk = request("DAY", "PENDING");
+    long correction = request("DAY", "PENDING");
+    jdbc.sql("update backfill_request set date_from = date_to where id = :id")
+        .param("id", correction)
+        .update();
+    long intraday = request("MINUTE_1", "PENDING");
+
+    JobsDashboard d = service.dashboard();
+    assertThat(job(d, "historical-gap").status()).isEqualTo(JobStatus.DISABLED);
+    assertThat(job(d, "historical-gap").schedule().nextRun()).isNull();
+    assertThat(d.backfills().open())
+        .extracting(JobsDashboard.BackfillView::id)
+        .containsExactly(correction, bulk, intraday);
   }
 
   @Test
