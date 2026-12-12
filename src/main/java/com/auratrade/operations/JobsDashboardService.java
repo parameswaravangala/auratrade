@@ -76,7 +76,8 @@ public class JobsDashboardService {
                     locks.get(job.name()),
                     triggers.get(job.name()),
                     owed(job, Optional.ofNullable(covered.get(job.name()))),
-                    job.name().equals(backfillJob)))
+                    job.name().equals(backfillJob),
+                    job.enabled()))
             .toList();
     return JobsDashboardCalculator.build(
         now,
