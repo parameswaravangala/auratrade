@@ -81,6 +81,27 @@ class BackfillRepository {
     return id;
   }
 
+  /** Do not automatically repeat a range already queued or attempted, even after failure. */
+  boolean hasAttemptedDailyRange(String source, long instrumentId, LocalDate from, LocalDate to) {
+    return jdbc.sql(
+            """
+            select exists (
+              select 1 from backfill_request r
+              join backfill_item i on i.request_id = r.id
+              where r.source = :source and r.bar_interval = 'DAY'
+                and i.instrument_id = :id
+                and r.date_from <= :from and r.date_to >= :to
+                and r.status <> 'CANCELLED'
+            )
+            """)
+        .param("source", source)
+        .param("id", instrumentId)
+        .param("from", from)
+        .param("to", to)
+        .query(Boolean.class)
+        .single();
+  }
+
   Optional<Request> openRequest(String source, Interval interval) {
     return requests("where status = 'PENDING' and source = :source and bar_interval = :interval")
         .param("source", source)
