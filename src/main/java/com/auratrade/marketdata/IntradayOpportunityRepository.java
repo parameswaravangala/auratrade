@@ -53,6 +53,14 @@ public class IntradayOpportunityRepository {
     this.jdbc = jdbc;
   }
 
+  Optional<String> newsSubject(long instrumentId) {
+    return jdbc.sql(
+            "select exchange || ':' || isin from instrument where id = :id and isin is not null")
+        .param("id", instrumentId)
+        .query(String.class)
+        .optional();
+  }
+
   /** Idempotent on instrument, signal type and candle timestamp. */
   public boolean save(IntradaySignal signal, LocalDate sessionDate, Instant capturedAt) {
     return jdbc.sql(

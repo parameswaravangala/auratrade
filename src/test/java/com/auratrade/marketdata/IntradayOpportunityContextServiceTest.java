@@ -62,7 +62,8 @@ class IntradayOpportunityContextServiceTest {
     when(sector.asOf("ABC", SIGNAL_AT)).thenReturn(unavailable);
     when(institutional.asOf("ABC", SIGNAL_AT)).thenReturn(unavailable);
     when(fundamental.asOf("ABC", SIGNAL_AT)).thenReturn(unavailable);
-    when(news.asOf("ABC", SIGNAL_AT)).thenReturn(unavailable);
+    when(opportunities.newsSubject(42L)).thenReturn(Optional.of("NSE:INE111A01010"));
+    when(news.asOf("NSE:INE111A01010", SIGNAL_AT)).thenReturn(unavailable);
     when(provider.supportedIntervals()).thenReturn(Set.of(Interval.DAY));
     when(provider.name()).thenReturn("test-feed");
     when(candles.index("test-feed", Interval.DAY, "NIFTY 50", SESSION.minusDays(1), 221))
@@ -81,7 +82,7 @@ class IntradayOpportunityContextServiceTest {
     verify(sector).asOf("ABC", SIGNAL_AT);
     verify(institutional).asOf("ABC", SIGNAL_AT);
     verify(fundamental).asOf("ABC", SIGNAL_AT);
-    verify(news).asOf("ABC", SIGNAL_AT);
+    verify(news).asOf("NSE:INE111A01010", SIGNAL_AT);
     verify(candles).index("test-feed", Interval.DAY, "NIFTY 50", SESSION.minusDays(1), 221);
   }
 }

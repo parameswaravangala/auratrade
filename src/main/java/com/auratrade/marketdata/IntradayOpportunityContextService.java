@@ -60,8 +60,8 @@ public class IntradayOpportunityContextService {
             .findById(id)
             .orElseThrow(() -> new IllegalArgumentException("no opportunity " + id));
     var decisionAt = opportunity.candleTime();
-    // Trading symbol is the canonical instrument subject key for point-in-time observations.
     String subject = opportunity.symbol();
+    String newsSubject = opportunities.newsSubject(opportunity.instrumentId()).orElse(subject);
     return new ContextBundle(
         id,
         subject,
@@ -69,7 +69,7 @@ public class IntradayOpportunityContextService {
         sector.asOf(subject, decisionAt),
         institutional.asOf(subject, decisionAt),
         fundamental.asOf(subject, decisionAt),
-        news.asOf(subject, decisionAt),
+        news.asOf(newsSubject, decisionAt),
         regime(opportunity.sessionDate()));
   }
 

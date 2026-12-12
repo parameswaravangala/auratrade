@@ -201,7 +201,7 @@ final class StrategyRunRepository {
         .optional();
   }
 
-  void insertEvaluations(long runId, List<EvaluationInsert> evaluations) {
+  void insertEvaluations(long runId, List<EvaluationInsert> evaluations, Instant eventCutoff) {
     if (evaluations.isEmpty()) return;
     var rows =
         evaluations.stream()
@@ -215,15 +215,38 @@ final class StrategyRunRepository {
                     .addValue("explanation", e.explanation())
                     .addValue("conditions", e.conditionsJson())
                     .addValue("plan", e.planJson())
+                    .addValue("eventCutoff", Timestamp.from(eventCutoff))
                     .addValue("error", e.errorDetail()))
             .toArray(MapSqlParameterSource[]::new);
     batch.batchUpdate(
         """
         insert into strategy_evaluation
           (run_id, instrument_id, symbol, evaluation_status, score, explanation,
-           condition_results, trade_plan, error_detail)
+           condition_results, trade_plan, error_detail, validated_events)
         values (:runId, :instrumentId, :symbol, :status, :score, :explanation,
-                cast(:conditions as jsonb), cast(:plan as jsonb), :error)
+                cast(:conditions as jsonb), cast(:plan as jsonb), :error,
+                case when :status = 'PASSED' then coalesce((
+                  select jsonb_agg(jsonb_build_object(
+                    'traceId', eligible.trace_id, 'draftVersion', eligible.draft_version,
+                    'source', eligible.source_name, 'eventType', eligible.event_type,
+                    'releasedAt', eligible.released_at, 'evaluationAsOf', cast(:eventCutoff as timestamptz),
+                    'qualificationVersion', eligible.qualification_version)
+                    order by eligible.released_at desc, eligible.trace_id)
+                  from (
+                    select e.trace_id, r.draft_version, s.source_name, e.event_type,
+                           r.released_at, r.qualification_version
+                    from market_intelligence_event e
+                    join specialist_validated_release r on r.event_id = e.id
+                    join market_intelligence_source_document s on s.id = e.source_document_id
+                    where e.instrument_id = :instrumentId and e.resolution_status = 'RESOLVED'
+                      and e.interpretation_status = 'PUBLISHED' and s.ingestion_status = 'NORMALIZED'
+                      and r.released_at > cast(:eventCutoff as timestamptz) - interval '24 hours'
+                      and r.released_at <= :eventCutoff
+                      and greatest(e.created_at, s.ingested_at, s.source_seen_at) <= :eventCutoff
+                    order by r.released_at desc, e.trace_id
+                    limit 5
+                  ) eligible
+                ), '[]'::jsonb) else '[]'::jsonb end)
         """,
         rows);
   }

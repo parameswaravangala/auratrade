@@ -115,6 +115,17 @@ public class MarketIntelligenceTraceService {
       String independentUrl,
       String qualificationVersion) {}
 
+  public record EvaluationUse(
+      long runId,
+      String strategyId,
+      LocalDate session,
+      Instant evaluationAsOf,
+      Long recommendationId,
+      Integer revision,
+      Instant recommendationPublishedAt) {}
+
+  public record ReportUse(long reportId, LocalDate session, Instant recordedAt) {}
+
   public record Trace(
       UUID traceId,
       String subject,
@@ -125,7 +136,9 @@ public class MarketIntelligenceTraceService {
       Specialist specialist,
       Operator operator,
       ReleaseEvidence validatedRelease,
-      List<Advisory> advisories) {}
+      List<Advisory> advisories,
+      List<EvaluationUse> evaluationUses,
+      List<ReportUse> reports) {}
 
   private static final String OBSERVATIONS =
       """
@@ -291,7 +304,9 @@ public class MarketIntelligenceTraceService {
                 trace.specialist(),
                 trace.operator(),
                 trace.validatedRelease(),
-                advisories(traceId)));
+                advisories(traceId),
+                evaluationUses(traceId),
+                reports(traceId)));
   }
 
   private static Trace detail(ResultSet row) throws SQLException {
@@ -388,7 +403,56 @@ public class MarketIntelligenceTraceService {
         specialist,
         operator,
         releaseEvidence,
+        List.of(),
+        List.of(),
         List.of());
+  }
+
+  private List<ReportUse> reports(UUID traceId) {
+    return jdbc.sql(
+            """
+            select id, session_date, recorded_at
+            from eod_intelligence_report
+            where trace_ids @> jsonb_build_array(cast(:trace as text))
+            order by session_date desc, recorded_at desc, id desc limit 20
+            """)
+        .param("trace", traceId.toString())
+        .query((row, index) ->
+            new ReportUse(
+                row.getLong("id"),
+                row.getObject("session_date", LocalDate.class),
+                time(row, "recorded_at")))
+        .list();
+  }
+
+  private List<EvaluationUse> evaluationUses(UUID traceId) {
+    return jdbc.sql(
+            """
+            select input.run_id, result.strategy_id, result.session_date,
+                   (event->>'evaluationAsOf')::timestamptz as evaluation_as_of,
+                   published.recommendation_id, published.revision, published.published_at
+            from strategy_evaluation input
+            join strategy_run result on result.id = input.run_id
+            cross join lateral jsonb_array_elements(input.validated_events) event
+            left join recommendation_revision published
+              on published.run_id = input.run_id and published.instrument_id = input.instrument_id
+             and published.state = 'PUBLISHED'
+            where input.validated_events @> jsonb_build_array(jsonb_build_object('traceId', cast(:trace as text)))
+              and event->>'traceId' = :trace
+            order by evaluation_as_of desc, input.run_id desc, published.revision
+            limit 100
+            """)
+        .param("trace", traceId.toString())
+        .query((row, index) ->
+            new EvaluationUse(
+                row.getLong("run_id"),
+                row.getString("strategy_id"),
+                row.getObject("session_date", LocalDate.class),
+                time(row, "evaluation_as_of"),
+                row.getObject("recommendation_id", Long.class),
+                row.getObject("revision", Integer.class),
+                time(row, "published_at")))
+        .list();
   }
 
   private List<Advisory> advisories(UUID traceId) {

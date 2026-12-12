@@ -113,6 +113,22 @@ const detail = z.object({
       qualificationVersion: z.string(),
     })
     .nullish(),
+  evaluationUses: z
+    .array(
+      z.object({
+        runId: z.number(),
+        strategyId: z.string(),
+        session: z.string(),
+        evaluationAsOf: z.string(),
+        recommendationId: z.number().nullable(),
+        revision: z.number().nullable(),
+        recommendationPublishedAt: stamp,
+      }),
+    )
+    .default([]),
+  reports: z
+    .array(z.object({ reportId: z.number(), session: z.string(), recordedAt: z.string() }))
+    .default([]),
   advisories: z.array(
     z.object({
       recommendationId: z.number(),
@@ -392,7 +408,39 @@ function TraceDetail({ trace, preview }: { trace: z.infer<typeof detail>; previe
       ) : (
         <p>No linked research risk advisory is recorded.</p>
       )}
-      <p>Linked recommendation publication and end-of-day report evidence are unavailable.</p>
+      <h3>Strategy evaluation and recommendation publication</h3>
+      {trace.evaluationUses.length ? (
+        <ul className="grid gap-2">
+          {trace.evaluationUses.map((use) => (
+            <li key={`${String(use.runId)}:${String(use.recommendationId)}:${String(use.revision)}`}>
+              {use.strategyId} · {use.session} · Run {use.runId}
+              <div>Evaluation cutoff {when(use.evaluationAsOf)}</div>
+              {use.recommendationId === null ? (
+                <div>No recommendation publication was recorded for this evaluation.</div>
+              ) : (
+                <div>
+                  Recommendation {use.recommendationId} · Revision {use.revision} · Published{" "}
+                  {when(use.recommendationPublishedAt)}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>No evaluation has recorded this validated release.</p>
+      )}
+      <h3>End-of-day report evidence</h3>
+      {trace.reports.length ? (
+        <ul>
+          {trace.reports.map((report) => (
+            <li key={report.reportId}>
+              Session {report.session} · Report {report.reportId} · Recorded {when(report.recordedAt)}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>No end-of-day report has recorded this validated release.</p>
+      )}
     </section>
   );
 }

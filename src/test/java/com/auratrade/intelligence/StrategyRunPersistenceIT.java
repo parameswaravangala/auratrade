@@ -4,15 +4,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.auratrade.PostgresIntegrationTest;
+import com.auratrade.news.MarketIntelligenceTraceService;
+import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
@@ -21,6 +26,7 @@ class StrategyRunPersistenceIT extends PostgresIntegrationTest {
 
   @Autowired JdbcClient jdbc;
   @Autowired StrategyRunRepository repository;
+  @Autowired MarketIntelligenceTraceService traces;
   @Autowired com.auratrade.platform.jobs.JobRunRepository jobRuns;
   @Autowired PlatformTransactionManager transactions;
 
@@ -101,6 +107,146 @@ class StrategyRunPersistenceIT extends PostgresIntegrationTest {
     assertThat(repository.latestRunCompleted("test-run", "1.0.0", session)).isFalse();
     insertRun("3".repeat(64), "COMPLETED");
     assertThat(repository.latestRunCompleted("test-run", "1.0.0", session)).isTrue();
+  }
+
+  @Test
+  @Transactional
+  void evaluationFreezesExactValidatedEventsAlreadyReleasedAtItsCutoff() {
+    insertVersion();
+    long instrument =
+        jdbc.sql(
+                """
+                insert into instrument
+                  (exchange, trading_symbol, isin, series, segment, instrument_type, tick_size,
+                   lot_size, first_seen_on, last_seen_on)
+                values ('NSE', 'EVENTFIXTURE', 'INE00000A014', 'EQ', 'EQ', 'EQ', 0.05,
+                        1, '2026-01-05', '2026-01-05')
+                returning id
+                """)
+            .query(Long.class)
+            .single();
+    var cutoff = Instant.parse("2026-01-05T11:00:00Z");
+    String eligible = releasedEvent(instrument, cutoff.minusSeconds(60));
+    String late = releasedEvent(instrument, cutoff.plusSeconds(1));
+    long runId = insertRun("a".repeat(64));
+    repository.insertEvaluations(
+        runId,
+        List.of(
+            new StrategyRunRepository.EvaluationInsert(
+                instrument,
+                "EVENTFIXTURE",
+                "PASSED",
+                BigDecimal.valueOf(80),
+                "fixture",
+                "[]",
+                "{}",
+                null)),
+        cutoff);
+
+    var pinned =
+        jdbc.sql("select validated_events::text from strategy_evaluation where run_id = :run")
+            .param("run", runId)
+            .query(String.class)
+            .single();
+    assertThat(pinned).contains(eligible, "event-qualification").doesNotContain(late);
+    assertThat(traces.find(java.util.UUID.fromString(eligible)).orElseThrow().evaluationUses())
+        .singleElement()
+        .satisfies(use -> {
+          assertThat(use.runId()).isEqualTo(runId);
+          assertThat(use.evaluationAsOf()).isEqualTo(cutoff);
+          assertThat(use.recommendationPublishedAt()).isNull();
+        });
+    long recommendationId =
+        jdbc.sql(
+                """
+                with header as (
+                  insert into recommendation
+                    (strategy_id, strategy_version, instrument_id, style, signal_session, setup_key, first_published_at)
+                  select strategy_id, strategy_version, :instrument, 'SWING', session_date, session_date::text, now()
+                  from strategy_run where id = :run
+                  returning id, signal_session, first_published_at
+                )
+                insert into recommendation_revision
+                  (recommendation_id, revision, run_id, instrument_id, state, session_date,
+                   observed_at, published_at, valid_until, change_reason, event_key)
+                select id, 1, :run, :instrument, 'PUBLISHED', signal_session, first_published_at,
+                       first_published_at, first_published_at + interval '1 day', 'NEW', repeat('f',64)
+                from header returning recommendation_id
+                """)
+            .param("instrument", instrument)
+            .param("run", runId)
+            .query(Long.class)
+            .single();
+    assertThat(traces.find(java.util.UUID.fromString(eligible)).orElseThrow().evaluationUses())
+        .singleElement()
+        .satisfies(use -> {
+          assertThat(use.recommendationId()).isEqualTo(recommendationId);
+          assertThat(use.revision()).isEqualTo(1);
+          assertThat(use.recommendationPublishedAt()).isAfter(use.evaluationAsOf());
+        });
+    assertThat(
+            new RecommendationActivityController(jdbc).trace(recommendationId, 1).evaluationJson())
+        .contains(eligible)
+        .doesNotContain(late);
+
+    var report = new EodIntelligenceReport(jdbc);
+    var reportTime = Instant.now().plusSeconds(1);
+    assertThat(traces.find(java.util.UUID.fromString(eligible)).orElseThrow().reports()).isEmpty();
+    report.record(LocalDate.of(2026, 1, 5), reportTime);
+    report.record(LocalDate.of(2026, 1, 5), reportTime.plusSeconds(60));
+    assertThat(traces.find(java.util.UUID.fromString(eligible)).orElseThrow().reports())
+        .singleElement()
+        .satisfies(use ->
+            assertThat(use.recordedAt())
+                .isCloseTo(
+                    reportTime,
+                    org.assertj.core.api.Assertions.within(
+                        1, java.time.temporal.ChronoUnit.MICROS)));
+    assertThat(traces.find(java.util.UUID.fromString(late)).orElseThrow().reports()).isEmpty();
+
+    assertThat(traces.find(java.util.UUID.fromString(late)).orElseThrow().evaluationUses())
+        .isEmpty();
+  }
+
+  private String releasedEvent(long instrument, Instant releasedAt) {
+    return jdbc.sql(
+            """
+            with source as (
+              insert into market_intelligence_source_document
+                (source_name, external_id, canonical_url, title, source_seen_at, source_available_at,
+                 licence_name, content_hash, raw_payload, ingestion_status, ingested_at)
+              values ('EVENT_FIXTURE', gen_random_uuid()::text, 'https://example.test/original',
+                      'Synthetic release', :observed, :observed, 'fixture', repeat('a',64),
+                      '{}', 'NORMALIZED', :observed)
+              returning id
+            ), event as (
+              insert into market_intelligence_event
+                (source_document_id, event_type, materiality, subject_name, resolution_status,
+                 instrument_id, source_available_at, interpretation_status, created_at)
+              select id, 'CORPORATE', 'HIGH', 'Fixture', 'RESOLVED', :instrument,
+                     :observed, 'PUBLISHED', :observed from source
+              returning id, trace_id
+            ), verification as (
+              insert into specialist_independent_verification
+                (event_id, draft_version, verdict, reason, verified_at, independent_url, qualification_version)
+              select id, gen_random_uuid(), 'VERIFIED', 'QUALIFIED_REFERENCE_MATCH', :released,
+                     'https://example.test/independent','event-qualification' from event
+              returning event_id, draft_version, independent_url, qualification_version
+            ), release as (
+              insert into specialist_validated_release
+                (event_id, draft_version, released_at, release_mode, released_by, summary,
+                 independent_url, qualification_version)
+              select event_id, draft_version, :released, 'STRICT', 'fixture-owner',
+                     'Validated fixture [E1].', independent_url, qualification_version from verification
+              returning event_id
+            )
+            select trace_id::text from event join release on event.id = release.event_id
+            """)
+        .param("released", Timestamp.from(releasedAt))
+        .param("observed", Timestamp.from(releasedAt.minusSeconds(120)))
+        .param("instrument", instrument)
+        .query(String.class)
+        .single();
   }
 
   private void insertVersion() {

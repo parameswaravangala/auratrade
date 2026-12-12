@@ -173,6 +173,22 @@ describe("Event intelligence trace", () => {
             decidedAt: firstSeenAt,
           },
           validatedRelease: published ? publication : null,
+          evaluationUses: published
+            ? [
+                {
+                  runId: 41,
+                  strategyId: "fixture-swing",
+                  session: "2026-12-09",
+                  evaluationAsOf: "2026-12-09T05:00:00Z",
+                  recommendationId: 92,
+                  revision: 1,
+                  recommendationPublishedAt: "2026-12-09T05:02:00Z",
+                },
+              ]
+            : [],
+          reports: published
+            ? [{ reportId: 9, session: "2026-12-09", recordedAt: "2026-12-09T10:30:00Z" }]
+            : [],
           advisories: [],
         }),
       ),
@@ -186,6 +202,10 @@ describe("Event intelligence trace", () => {
     const release = await screen.findByRole("region", { name: "Validated release" });
     expect(within(release).getByText(assessment)).toBeVisible();
     expect(within(release).getByRole("link", { name: "Independent evidence" })).toBeVisible();
+    expect(screen.getByText(/fixture-swing.*Run 41/)).toBeVisible();
+    expect(screen.getByText(/Evaluation cutoff.*10:30:00 IST/)).toBeVisible();
+    expect(screen.getByText(/Recommendation 92.*Published.*10:32:00 IST/)).toBeVisible();
+    expect(screen.getByText(/Report 9.*Recorded.*16:00:00 IST/)).toBeVisible();
     expect(screen.queryByRole("button", { name: "Publish validated event" })).not.toBeInTheDocument();
   });
 });

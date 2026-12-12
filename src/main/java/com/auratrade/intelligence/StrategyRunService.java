@@ -8,6 +8,7 @@ import com.auratrade.marketdata.MarketDataProvider;
 import com.auratrade.marketdata.TradingCalendar;
 import com.auratrade.platform.jobs.JobRunRepository;
 import com.auratrade.platform.jobs.JobRunner;
+import com.auratrade.platform.time.MarketZones;
 import com.auratrade.strategy.Cadence;
 import com.auratrade.strategy.ConditionResult;
 import com.auratrade.strategy.DataRequirement;
@@ -489,7 +490,10 @@ public final class StrategyRunService {
     Optional<Long> inserted = runs.insertRun(insert);
     if (inserted.isEmpty()) return runs.findByIdempotencyKey(idempotencyKey).orElseThrow();
     long runId = inserted.get();
-    runs.insertEvaluations(runId, evaluationRows.stream().map(EvaluationOutcomeRow::row).toList());
+    Instant sessionEnd = session.plusDays(1).atStartOfDay(MarketZones.IST).toInstant();
+    Instant eventCutoff = startedAt.isBefore(sessionEnd) ? startedAt : sessionEnd.minusNanos(1_000);
+    runs.insertEvaluations(
+        runId, evaluationRows.stream().map(EvaluationOutcomeRow::row).toList(), eventCutoff);
     return new StrategyRunRepository.RunRow(
         runId, status, evaluationRows.size(), counts.covered(), coverage);
   }

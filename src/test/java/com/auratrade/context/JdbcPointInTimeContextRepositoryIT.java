@@ -64,6 +64,39 @@ class JdbcPointInTimeContextRepositoryIT extends PostgresIntegrationTest {
             .query(String.class)
             .single();
 
+    var releasedAt = DECISION.plusSeconds(30);
+    jdbc.sql(
+            """
+            with verified as (
+              insert into specialist_independent_verification
+                (event_id, draft_version, verdict, reason, verified_at, independent_url, qualification_version)
+              select id, gen_random_uuid(), 'VERIFIED', 'QUALIFIED_REFERENCE_MATCH', :releasedAt,
+                     'https://example.test/independent', 'fixture-qualification'
+                from market_intelligence_event where trace_id = cast(:traceId as uuid)
+              returning event_id, draft_version, independent_url, qualification_version
+            )
+            insert into specialist_validated_release
+              (event_id, draft_version, released_at, release_mode, released_by, summary,
+               independent_url, qualification_version)
+            select event_id, draft_version, :releasedAt, 'STRICT', 'fixture-owner',
+                   'Validated fixture [E1].', independent_url, qualification_version
+            from verified
+            """)
+        .param("releasedAt", Timestamp.from(releasedAt))
+        .param("traceId", trace)
+        .update();
+
+    assertThat(news.asOf("NSE:INE00000A014", releasedAt.minusSeconds(1)).evidence())
+        .singleElement()
+        .satisfies(e -> assertThat(e.provenanceJson()).doesNotContain("validatedRelease"));
+    assertThat(news.asOf("NSE:INE00000A014", releasedAt).evidence())
+        .singleElement()
+        .satisfies(e -> {
+          assertThat(e.sourceRecordId()).isEqualTo(trace);
+          assertThat(e.provenanceJson()).contains("validatedRelease", "fixture-qualification");
+          assertThat(e.payloadJson()).doesNotContain("private", "Validated fixture");
+        });
+
     assertThat(news.asOf("NSE:INE00000A014", DECISION.minusSeconds(1)).evidence()).isEmpty();
     assertThat(news.asOf("NSE:INE00000A014", DECISION).evidence())
         .singleElement()

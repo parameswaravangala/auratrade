@@ -1024,7 +1024,8 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
         new TradingCalendar(Set.of(), Set.of(), Set.of(2026)),
         Clock.fixed(Instant.parse("2026-01-05T15:00:00Z"), ZoneOffset.UTC),
         new TransactionTemplate(transactions),
-        json);
+        json,
+        new EodIntelligenceReport(jdbc));
   }
 
   private long notificationUser(String username, String role, String status) {
