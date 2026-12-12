@@ -74,6 +74,25 @@ public class BackfillService {
     return status(id).orElseThrow();
   }
 
+  /** Queues a recent-session correction without waiting for older bulk requests. */
+  public synchronized Status createCorrection(LocalDate session, List<String> series) {
+    checkRange(session, session);
+    if (!calendar.isTradingDay(session)) {
+      throw new IllegalArgumentException("correction requires a trading session");
+    }
+    long id =
+        repository.createRequest(
+            ingestion.providerName(),
+            Interval.DAY,
+            session,
+            session,
+            String.join(",", series),
+            universe(series),
+            clock.instant(),
+            true);
+    return status(id).orElseThrow();
+  }
+
   /**
    * Creates an intraday backfill (ADR 0078) as one request per calendar month, newest month first,
    * each with one item per share. A month is one provider call per share and one database
@@ -290,6 +309,12 @@ public class BackfillService {
             ? calendar.tradingDaysBetween(req.from(), req.to())
             : List.of();
     for (BackfillRepository.Item item : repository.pendingItems(req.id(), maxItems)) {
+      // Yield between provider calls when a higher-priority correction arrives.
+      if (repository.nextOpenRequest(ingestion.providerName())
+          .map(r -> r.id() != req.id())
+          .orElse(true)) {
+        break;
+      }
       var target =
           new CandleRepository.Target(
               item.instrumentId(), item.tradingSymbol(), item.providerKey());
