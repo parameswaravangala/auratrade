@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
@@ -603,7 +604,11 @@ function IntelligencePublicationPanel() {
             <ul>
               {previews.data.map((item) => (
                 <li key={item.traceId}>
-                  <strong>{item.eventType}</strong>
+                  <strong>
+                    <Link to="/v2/operations/intelligence-trace" search={{ trace: item.traceId }}>
+                      {item.eventType}
+                    </Link>
+                  </strong>
                   {" · "}
                   <a href={item.sourceUrl} target="_blank" rel="noreferrer">
                     {item.source}
@@ -662,6 +667,9 @@ function SourceAvailabilityPanel() {
               : (item.rawPublicationTime ?? "Unknown")}{" "}
             · First seen {istWhen(item.firstSeen)}
           </p>
+          <Link to="/v2/operations/intelligence-trace" search={{ trace: item.traceId }}>
+            Open event trace
+          </Link>
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -740,7 +748,11 @@ function SpecialistReviewPanel() {
             <dt>Source availability</dt>
             <dd>{draft.availableAt ? istWhen(draft.availableAt) : "Unknown"}</dd>
             <dt>Event trace</dt>
-            <dd>{draft.traceId}</dd>
+            <dd>
+              <Link to="/v2/operations/intelligence-trace" search={{ trace: draft.traceId }}>
+                {draft.traceId}
+              </Link>
+            </dd>
             {draft.decision && (
               <>
                 <dt>Decision reason</dt>
@@ -989,6 +1001,7 @@ export function OperationsCenterV2() {
         <div>
           <div className="oc-crumb">AURATRADE / OPERATIONS</div>
           <h1>Operations Center</h1>
+          <Link to="/v2/operations/intelligence-trace">Event intelligence trace</Link>
         </div>
         {o && (
           <div className="oc-top-meta">

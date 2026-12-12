@@ -19,6 +19,7 @@ import { DecisionDeskV2 } from "@/features/v2/DecisionDeskV2";
 import { AlertsCenterV2 } from "@/features/v2/AlertsCenterV2";
 import { MarketSimulationV2 } from "@/features/v2/MarketSimulationV2";
 import { OperationsCenterV2 } from "@/features/v2/OperationsCenterV2";
+import { IntelligenceTraceV2 } from "@/features/v2/IntelligenceTraceV2";
 import { OwnerConsoleV2 } from "@/features/v2/OwnerConsoleV2";
 import { PaperTradingV2 } from "@/features/v2/PaperTradingV2";
 import { StockMatrixV2 } from "@/features/v2/StockMatrixV2";
@@ -158,6 +159,19 @@ const v2OperationsRoute = createRoute({
   path: "/v2/operations",
   component: OperationsCenterV2,
 });
+
+const v2IntelligenceTraceRoute = createRoute({
+  getParentRoute: () => v2LayoutRoute,
+  path: "/v2/operations/intelligence-trace",
+  validateSearch: (search) => z.object({ trace: z.uuid().optional().catch(undefined) }).parse(search),
+  component: IntelligenceTracePage,
+});
+
+// eslint-disable-next-line react-refresh/only-export-components -- Keep TanStack's typed search hook beside its route.
+function IntelligenceTracePage() {
+  const { trace } = v2IntelligenceTraceRoute.useSearch();
+  return <IntelligenceTraceV2 selected={trace} />;
+}
 
 const v2SimulationRoute = createRoute({
   getParentRoute: () => v2LayoutRoute,
@@ -303,6 +317,7 @@ const routeTree = rootRoute.addChildren([
     v2OpportunitiesRoute,
     v2PaperRoute,
     v2OperationsRoute,
+    v2IntelligenceTraceRoute,
     v2SimulationRoute,
     v2AlertsRoute,
     v2AccountsRoute,

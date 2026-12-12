@@ -1,0 +1,345 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { useState } from "react";
+import { z } from "zod";
+import { getJson } from "@/api/client";
+import { useIntelligenceFeeds, useIntelligencePublication } from "@/api/queries";
+import { istDate, istTime } from "@/lib/time";
+
+const path = "/api/v1/operations/intelligence/traces";
+const names: Record<string, string> = {
+  SOURCE: "Source collection",
+  NORMALIZATION: "Normalization",
+  ELIGIBILITY: "Eligibility",
+  SPECIALIST_DRAFT: "Specialist dispatch and draft",
+  INDEPENDENT_VERIFICATION: "Independent verification",
+  OPERATOR_REVIEW: "Operator review",
+  AURATRADE_PUBLICATION: "AuraTrade publication",
+};
+const outcomes = [
+  "RECEIVED",
+  "NORMALIZED",
+  "PRELIMINARY",
+  "RUNNING",
+  "RETRYABLE",
+  "REVIEW_REQUIRED",
+  "CLAIMED",
+  "APPROVED",
+  "REJECTED",
+  "RETURNED",
+  "QUARANTINED",
+  "PUBLISHED",
+];
+const stamp = z.string().nullable();
+const overview = z.object({
+  asOf: z.string(),
+  shadowDraftsEnabled: z.boolean(),
+  stages: z.array(
+    z.object({
+      stage: z.string(),
+      count: z.number(),
+      quarantined: z.number(),
+      retryable: z.number(),
+      oldestWaitingSince: stamp,
+    }),
+  ),
+  traces: z.array(
+    z.object({
+      traceId: z.uuid(),
+      source: z.string(),
+      title: z.string(),
+      subject: z.string(),
+      eventType: z.string(),
+      firstSeenAt: z.string(),
+      stage: z.string(),
+      outcome: z.string(),
+    }),
+  ),
+});
+const detail = z.object({
+  traceId: z.uuid(),
+  subject: z.string(),
+  eventType: z.string(),
+  resolution: z.string(),
+  provenance: z.object({
+    source: z.string(),
+    title: z.string(),
+    canonicalUrl: z.string(),
+    licence: z.string(),
+    licenceUrl: z.string().nullable(),
+    publisherTime: stamp,
+    firstSeenAt: stamp,
+    sourceAvailableAt: stamp,
+  }),
+  stages: z.array(
+    z.object({
+      name: z.string(),
+      state: z.string(),
+      startedAt: stamp,
+      recordedAt: stamp,
+      durationMs: z.number().nullable(),
+      reason: z.string().nullable(),
+    }),
+  ),
+  specialist: z
+    .object({
+      role: z.string(),
+      model: z.string().nullable(),
+      modelRunId: z.string().nullable(),
+      attempts: z.number().nullable(),
+      draftVersion: z.uuid().nullable(),
+    })
+    .nullable(),
+  operator: z
+    .object({
+      reviewer: z.string(),
+      decision: z.string().nullable(),
+      reason: z.string().nullable(),
+      decidedAt: stamp,
+    })
+    .nullable(),
+  advisories: z.array(
+    z.object({
+      recommendationId: z.number(),
+      revision: z.number(),
+      recordedAt: z.string(),
+    }),
+  ),
+});
+type Filters = { day: string; source: string; stage: string; outcome: string };
+const initial: Filters = { day: "", source: "", stage: "", outcome: "" };
+const label = (value: string) => value.replaceAll("_", " ").toLowerCase();
+
+function when(value: string | null): string {
+  if (value === null) return "Unavailable";
+  const date = new Date(value);
+  return `${istDate(date)} ${istTime(date)} IST`;
+}
+
+function age(start: string, end: string): string {
+  const minutes = Math.max(0, Math.floor((Date.parse(end) - Date.parse(start)) / 60_000));
+  return minutes < 60
+    ? `${String(minutes)}m`
+    : `${String(Math.floor(minutes / 60))}h ${String(minutes % 60)}m`;
+}
+
+export function IntelligenceTraceV2({ selected }: { selected?: string }) {
+  const [filters, setFilters] = useState(initial);
+  const publication = useIntelligencePublication();
+  const { inventory } = useIntelligenceFeeds();
+  const list = useQuery({
+    queryKey: ["intelligence-traces", filters],
+    queryFn: ({ signal }) => {
+      const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== ""));
+      return getJson(`${path}?${query.toString()}`, overview, { signal });
+    },
+    refetchInterval: 15_000,
+  });
+  const trace = useQuery({
+    queryKey: ["intelligence-trace", selected],
+    queryFn: ({ signal }) => getJson(`${path}/${encodeURIComponent(selected ?? "")}`, detail, { signal }),
+    enabled: selected !== undefined,
+    refetchInterval: 15_000,
+  });
+  const preview = publication.previews.data?.some(({ traceId }) => traceId === selected) === true;
+  const scheduled = inventory.data?.filter((feed) => feed.enabled).map((feed) => feed.id);
+
+  return (
+    <main className="v2-page grid gap-5 p-4">
+      <header className="grid gap-2">
+        <Link to="/v2/operations">Operations Center</Link>
+        <h1>Event intelligence trace</h1>
+        <p>
+          Publication mode {publication.mode.data ? label(publication.mode.data.mode) : "unavailable"}
+          {" · "}Private specialist drafts{" "}
+          {list.data ? (list.data.shadowDraftsEnabled ? "on" : "off") : "unavailable"}
+          {" · "}Scheduled feeds {scheduled ? scheduled.join(", ") || "none" : "unavailable"}
+        </p>
+        <p>Automatic specialist validation status is unavailable.</p>
+      </header>
+      <form
+        className="flex flex-wrap items-end gap-3"
+        aria-label="Filter event traces"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const values = new FormData(event.currentTarget);
+          const read = (key: string) => {
+            const value = values.get(key);
+            return typeof value === "string" ? value.trim() : "";
+          };
+          setFilters({
+            day: read("day"),
+            source: read("source"),
+            stage: read("stage"),
+            outcome: read("outcome"),
+          });
+        }}
+      >
+        <label className="grid gap-1">
+          Seen on (IST)
+          <input name="day" type="date" />
+        </label>
+        <label className="grid gap-1">
+          Source
+          <input name="source" placeholder="All sources" />
+        </label>
+        <label className="grid gap-1">
+          Stage
+          <select name="stage">
+            <option value="">All stages</option>
+            {Object.entries(names).map(([key, name]) => (
+              <option key={key} value={key}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="grid gap-1">
+          Outcome
+          <select name="outcome">
+            <option value="">All outcomes</option>
+            {outcomes.map((outcome) => (
+              <option key={outcome} value={outcome}>
+                {label(outcome)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button className="btn" type="submit">
+          Apply filters
+        </button>
+      </form>
+      {list.isPending && <p>Loading event traces…</p>}
+      {list.isError && <p role="alert">Event traces are unavailable.</p>}
+      {list.data && (
+        <>
+          <section aria-label="Stage counts" className="grid gap-2">
+            <h2>Current stage counts</h2>
+            <p>
+              Latest recorded stage per event · {filters.day || "Last 24 hours"} ·{" "}
+              {filters.source || "All sources"}
+            </p>
+            {list.data.stages.length === 0 ? (
+              <p>No recorded events in this period.</p>
+            ) : (
+              <ul className="grid gap-2 md:grid-cols-3">
+                {list.data.stages.map((stage) => (
+                  <li className="rounded-lg border border-line2 p-3" key={stage.stage}>
+                    <strong>{names[stage.stage] ?? stage.stage}</strong>
+                    <p>
+                      {stage.count} events · {stage.quarantined} quarantined · {stage.retryable} ready to
+                      retry
+                    </p>
+                    <p>
+                      Oldest active or waiting observation{" "}
+                      {stage.oldestWaitingSince
+                        ? age(stage.oldestWaitingSince, list.data.asOf)
+                        : "unavailable"}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          <section aria-label="Event traces" className="grid gap-2">
+            <h2>Event traces</h2>
+            {list.data.traces.length === 0 ? (
+              <p>No traces match these filters.</p>
+            ) : (
+              <ol className="grid gap-2">
+                {list.data.traces.map((row) => (
+                  <li className="rounded-lg border border-line2 p-3" key={row.traceId}>
+                    <Link to="/v2/operations/intelligence-trace" search={{ trace: row.traceId }}>
+                      {row.title}
+                    </Link>
+                    <p>
+                      {row.source} · {row.subject} · {names[row.stage] ?? row.stage} · {label(row.outcome)} ·{" "}
+                      {when(row.firstSeenAt)}
+                    </p>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
+        </>
+      )}
+      {selected && trace.isPending && <p>Loading selected trace…</p>}
+      {trace.isError && <p role="alert">The selected trace is unavailable.</p>}
+      {trace.data && <TraceDetail trace={trace.data} preview={preview} />}
+    </main>
+  );
+}
+
+function TraceDetail({ trace, preview }: { trace: z.infer<typeof detail>; preview: boolean }) {
+  const { provenance, specialist, operator } = trace;
+  return (
+    <section aria-label="Selected event trace" className="grid gap-3 rounded-lg border border-line2 p-4">
+      <h2>{provenance.title}</h2>
+      <p>
+        {trace.subject} · {label(trace.eventType)} · {label(trace.resolution)}
+      </p>
+      <p className="break-all">Trace {trace.traceId}</p>
+      {preview && <p>Active provisional preview · Awaiting specialist validation</p>}
+      <dl>
+        <dt>Source</dt>
+        <dd>
+          <a href={provenance.canonicalUrl}>{provenance.source}</a>
+        </dd>
+        <dt>Licence</dt>
+        <dd>
+          {provenance.licenceUrl ? (
+            <a href={provenance.licenceUrl}>{provenance.licence}</a>
+          ) : (
+            provenance.licence
+          )}
+        </dd>
+        <dt>Publisher timestamp</dt>
+        <dd>{when(provenance.publisherTime)}</dd>
+        <dt>Source availability</dt>
+        <dd>{when(provenance.sourceAvailableAt)}</dd>
+      </dl>
+      <h3>Recorded stages</h3>
+      <ol aria-label="Recorded stages" className="grid gap-2">
+        {trace.stages.map((stage) => (
+          <li className="rounded-lg border border-line2 p-3" key={stage.name}>
+            <strong>
+              {names[stage.name] ?? stage.name} · {label(stage.state)}
+            </strong>
+            <p>
+              Started {when(stage.startedAt)} · Recorded {when(stage.recordedAt)} · Duration{" "}
+              {stage.durationMs === null ? "unavailable" : `${String(stage.durationMs)} ms`}
+            </p>
+            {stage.reason && <p>{stage.reason}</p>}
+          </li>
+        ))}
+      </ol>
+      {specialist && (
+        <p>
+          Specialist {label(specialist.role)} · Model {specialist.model ?? "unavailable"}
+          {" · "}Model run {specialist.modelRunId ?? "unavailable"} · Attempts{" "}
+          {specialist.attempts ?? "unavailable"}
+          {" · "}Draft {specialist.draftVersion ?? "unavailable"}
+        </p>
+      )}
+      {operator && (
+        <p>
+          Operator {operator.reviewer} · {operator.decision ? label(operator.decision) : "decision pending"}
+        </p>
+      )}
+      <h3>Downstream evidence</h3>
+      {trace.advisories.length > 0 ? (
+        <ul>
+          {trace.advisories.map((advisory) => (
+            <li key={`${String(advisory.recommendationId)}:${String(advisory.revision)}`}>
+              Recommendation {advisory.recommendationId} · Revision {advisory.revision} · Research risk
+              advisory recorded {when(advisory.recordedAt)}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>No linked research risk advisory is recorded.</p>
+      )}
+      <p>Linked recommendation publication and end-of-day report evidence are unavailable.</p>
+    </section>
+  );
+}

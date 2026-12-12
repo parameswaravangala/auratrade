@@ -115,6 +115,16 @@ class AccountAccessIT extends PostgresIntegrationTest {
   }
 
   @Test
+  void intelligenceTraceInventoryAndDetailAreOwnerOnly() throws Exception {
+    String inventory = "/api/v1/operations/intelligence/traces";
+    String detail = inventory + "/18979ada-470d-4b9e-9a98-a69f7be99800";
+    assertThat(asHolder.get(inventory).statusCode()).isEqualTo(403);
+    assertThat(asHolder.get(detail).statusCode()).isEqualTo(403);
+    assertThat(asOwner.get(inventory + "?day=2026-12-08").statusCode()).isEqualTo(200);
+    assertThat(asOwner.get(detail).statusCode()).isEqualTo(404);
+  }
+
+  @Test
   void anotherAccountUserGets404OnEveryAccountScopedEndpoint() throws Exception {
     List<String> checked = new ArrayList<>();
     for (var entry : mappings.getHandlerMethods().entrySet()) {
