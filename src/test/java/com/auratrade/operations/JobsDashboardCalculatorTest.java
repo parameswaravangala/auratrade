@@ -145,8 +145,17 @@ class JobsDashboardCalculatorTest {
   void individuallyDisabledJobHasNoScheduleEvenWhenGlobalSchedulesAreOn() {
     var in =
         new JobInput(
-            "historical-gap", "Historical repair", "0 5,35 0-5 * * *", null,
-            List.of(), null, null, null, NOTHING, false, false);
+            "historical-gap",
+            "Historical repair",
+            "0 5,35 0-5 * * *",
+            null,
+            List.of(),
+            null,
+            null,
+            null,
+            NOTHING,
+            false,
+            false);
     var v = view(true, in);
     assertThat(v.status()).isEqualTo(JobStatus.DISABLED);
     assertThat(v.statusDetail()).contains("individually disabled");
