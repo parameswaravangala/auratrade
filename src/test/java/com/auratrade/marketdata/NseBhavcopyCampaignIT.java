@@ -254,4 +254,20 @@ class NseBhavcopyCampaignIT extends PostgresIntegrationTest {
     assertThat(status(day)).isEqualTo("PENDING");
     assertThat(count("select count(*) from nse_bhavcopy_archive")).isZero();
   }
+
+  @Test
+  void theStatusSummaryCountsEachStatusAfterSeedingAndARun() throws IOException {
+    List<LocalDate> days =
+        calendar.tradingDaysBetween(LocalDate.of(2018, 1, 1), LocalDate.of(2018, 1, 5));
+    campaign.seed(LocalDate.of(2018, 1, 1), LocalDate.of(2018, 1, 5));
+    writeArchive(days.get(0));
+
+    campaign.run(dir, ALLOWED, 1);
+    var summary = campaign.summary();
+
+    assertThat(summary.imported()).isEqualTo(1);
+    assertThat(summary.pending()).isEqualTo(days.size() - 1);
+    assertThat(summary.failed()).isZero();
+    assertThat(summary.exhausted()).isZero();
+  }
 }
