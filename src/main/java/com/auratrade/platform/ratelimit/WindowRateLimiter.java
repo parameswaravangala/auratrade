@@ -55,32 +55,32 @@ public final class WindowRateLimiter {
       Duration wait;
       synchronized (this) {
         Instant now = clock.instant();
-      while (!granted.isEmpty() && !granted.peekFirst().isAfter(now.minus(longest))) {
-        granted.pollFirst();
-      }
-      wait = Duration.ZERO;
-      for (Limit limit : limits) {
-        Instant windowStart = now.minus(limit.window());
-        int inWindow = 0;
-        for (var it = granted.descendingIterator(); it.hasNext(); ) {
-          if (!it.next().isAfter(windowStart)) {
-            break;
-          }
-          inWindow++;
+        while (!granted.isEmpty() && !granted.peekFirst().isAfter(now.minus(longest))) {
+          granted.pollFirst();
         }
-        if (inWindow >= limit.permits()) {
-          // Find the grant that must leave the window before one more call fits.
-          Instant blocking = nthNewest(limit.permits());
-          Duration w = Duration.between(now, blocking.plus(limit.window()));
-          if (w.compareTo(wait) > 0) {
-            wait = w;
+        wait = Duration.ZERO;
+        for (Limit limit : limits) {
+          Instant windowStart = now.minus(limit.window());
+          int inWindow = 0;
+          for (var it = granted.descendingIterator(); it.hasNext(); ) {
+            if (!it.next().isAfter(windowStart)) {
+              break;
+            }
+            inWindow++;
+          }
+          if (inWindow >= limit.permits()) {
+            // Find the grant that must leave the window before one more call fits.
+            Instant blocking = nthNewest(limit.permits());
+            Duration w = Duration.between(now, blocking.plus(limit.window()));
+            if (w.compareTo(wait) > 0) {
+              wait = w;
+            }
           }
         }
-      }
-      if (wait.isZero() || wait.isNegative()) {
-        granted.addLast(now);
-        return;
-      }
+        if (wait.isZero() || wait.isNegative()) {
+          granted.addLast(now);
+          return;
+        }
       }
       // Never hold the limiter monitor while sleeping: other callers can check capacity.
       try {
@@ -93,8 +93,8 @@ public final class WindowRateLimiter {
   }
 
   /**
-   * Nonblocking low-priority acquisition. Reserve at least the specified fraction of every
-   * shared window for ordinary callers; all grants count toward the same limits.
+   * Nonblocking low-priority acquisition. Reserve at least the specified fraction of every shared
+   * window for ordinary callers; all grants count toward the same limits.
    */
   public synchronized boolean tryAcquireBulk(int percent) {
     if (percent < 1 || percent >= 100) {
