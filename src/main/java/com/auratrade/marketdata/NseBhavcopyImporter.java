@@ -145,7 +145,20 @@ public class NseBhavcopyImporter {
       return apply(plan, false, clock.instant());
     }
     Instant now = clock.instant();
-    return transactions.execute(status -> apply(plan, true, now));
+    return transactions.execute(status -> {
+      // Same per-date lock the campaign takes (blocking here), so a direct import and a
+      // campaign run cannot write one date at the same time.
+      jdbc.sql("select count(*) from (select pg_advisory_xact_lock(hashtextextended(:key, 0))) l")
+          .param("key", dateLockKey(source.tradingDate()))
+          .query(Long.class)
+          .single();
+      return apply(plan, true, now);
+    });
+  }
+
+  /** Advisory-lock key for one trading date, shared by the importer and the campaign. */
+  static String dateLockKey(LocalDate date) {
+    return "nse-bhavcopy-date:" + date;
   }
 
   /** Fail closed before any read: window first, then the verified calendar. */

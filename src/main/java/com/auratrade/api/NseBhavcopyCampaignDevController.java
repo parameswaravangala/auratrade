@@ -34,6 +34,8 @@ class NseBhavcopyCampaignDevController {
 
   record RunRequest(Set<String> isins, Integer maxDates) {}
 
+  record ExpectedHashRequest(LocalDate date, String sha256, String sourceRef) {}
+
   private final NseBhavcopyCampaign campaign;
   private final String importRoot;
 
@@ -57,6 +59,28 @@ class NseBhavcopyCampaignDevController {
     try {
       int added = campaign.seed(request.from(), request.to());
       return ResponseEntity.ok(Map.of("added", added));
+    } catch (IllegalArgumentException e) {
+      return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+    }
+  }
+
+  /**
+   * Registers the SHA-256 a session's file must match, from an independent source. Registering the
+   * same value again changes nothing; a different value is refused.
+   */
+  @PostMapping("/expected-hash")
+  ResponseEntity<?> expectedHash(@RequestBody ExpectedHashRequest request) {
+    if (request == null
+        || request.date() == null
+        || request.sha256() == null
+        || request.sourceRef() == null) {
+      return ResponseEntity.badRequest()
+          .body(Map.of("error", "date, sha256 and sourceRef are required"));
+    }
+    try {
+      boolean added =
+          campaign.registerExpectedHash(request.date(), request.sha256(), request.sourceRef());
+      return ResponseEntity.ok(Map.of("registered", added));
     } catch (IllegalArgumentException e) {
       return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
     }
