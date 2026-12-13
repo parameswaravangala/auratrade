@@ -45,6 +45,9 @@ public class BackfillService {
   private final TradingCalendar calendar;
   private final Clock clock;
   private final int maxAttempts;
+  private final long batchBudgetNanos;
+  private final java.util.function.LongSupplier ticker;
+  private final int maxBulkItems;
 
   BackfillService(
       BackfillRepository repository,
@@ -52,6 +55,34 @@ public class BackfillService {
       TradingCalendar calendar,
       Clock clock,
       int maxAttempts) {
+    this(repository, ingestion, calendar, clock, maxAttempts, java.time.Duration.ofMinutes(5));
+  }
+
+  BackfillService(
+      BackfillRepository repository,
+      CandleIngestionService ingestion,
+      TradingCalendar calendar,
+      Clock clock,
+      int maxAttempts,
+      java.time.Duration batchBudget) {
+    this(repository, ingestion, calendar, clock, maxAttempts, batchBudget, 100, System::nanoTime);
+  }
+
+  BackfillService(
+      BackfillRepository repository,
+      CandleIngestionService ingestion,
+      TradingCalendar calendar,
+      Clock clock,
+      int maxAttempts,
+      java.time.Duration batchBudget,
+      int maxBulkItems,
+      java.util.function.LongSupplier ticker) {
+    if (batchBudget.isZero() || batchBudget.isNegative() || maxBulkItems < 1) {
+      throw new IllegalArgumentException("backfill budget and bulk item cap must be positive");
+    }
+    this.batchBudgetNanos = batchBudget.toNanos();
+    this.maxBulkItems = maxBulkItems;
+    this.ticker = ticker;
     this.repository = repository;
     this.ingestion = ingestion;
     this.calendar = calendar;
@@ -293,6 +324,30 @@ public class BackfillService {
     return status(id);
   }
 
+  /** Only the most recent completed session can bypass the overnight bulk window. */
+  boolean executionAllowed(BackfillRepository.Request request) {
+    var local = clock.instant().atZone(com.auratrade.platform.time.MarketZones.IST);
+    if (!calendar.covers(local.getYear())) return false;
+    if (calendar.isSpecialSession(local.toLocalDate())) return false;
+    return local.toLocalTime().isBefore(java.time.LocalTime.of(6, 0))
+        || (recentCorrection(request)
+            && !calendar.isWithinSession(local.toInstant())
+            && local.toLocalTime().isAfter(java.time.LocalTime.of(16, 0)));
+  }
+
+  private boolean recentCorrection(BackfillRepository.Request request) {
+    if (request.interval() != Interval.DAY || !request.from().equals(request.to())) return false;
+    try {
+      return request
+          .to()
+          .equals(
+              calendar.previousTradingDay(
+                  LocalDate.now(clock.withZone(com.auratrade.platform.time.MarketZones.IST))));
+    } catch (CalendarNotCoveredException e) {
+      return false;
+    }
+  }
+
   /** Works through up to {@code maxItems} pending items of the oldest open request. */
   public Optional<BatchResult> runBatch(int maxItems) {
     Optional<BackfillRepository.Request> open =
@@ -301,6 +356,7 @@ public class BackfillService {
       return Optional.empty();
     }
     BackfillRepository.Request req = open.get();
+    long started = ticker.getAsLong();
     int done = 0;
     int failed = 0;
     int retrying = 0;
@@ -308,12 +364,21 @@ public class BackfillService {
         req.interval() == Interval.DAY
             ? calendar.tradingDaysBetween(req.from(), req.to())
             : List.of();
-    for (BackfillRepository.Item item : repository.pendingItems(req.id(), maxItems)) {
+    for (BackfillRepository.Item item :
+        repository.pendingItems(
+            req.id(), recentCorrection(req) ? maxItems : Math.min(maxItems, maxBulkItems))) {
+      // Cooperative deadline: never start another ingestion after the budget or window ends.
+      if (!executionAllowed(req) || ticker.getAsLong() - started >= batchBudgetNanos) {
+        break;
+      }
       // Yield between provider calls when a higher-priority correction arrives.
       if (repository
           .nextOpenRequest(ingestion.providerName())
           .map(r -> r.id() != req.id())
           .orElse(true)) {
+        break;
+      }
+      if (!executionAllowed(req) || ticker.getAsLong() - started >= batchBudgetNanos) {
         break;
       }
       var target =
