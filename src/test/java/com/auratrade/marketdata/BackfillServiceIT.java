@@ -114,7 +114,7 @@ class BackfillServiceIT extends PostgresIntegrationTest {
   void setUp() {
     jdbc.sql(
             "truncate paper_review, paper_equity, paper_signal_snapshot, paper_trade, paper_position, paper_order, paper_account_settings, paper_account_event, paper_account,"
-                + " candle_quality, candle, backfill_item, backfill_request, autonomy_switch_event, paper_account_autonomy, watchlist_item, watchlist, instrument_alias,"
+                + " candle_quality, nse_bhavcopy_import_selection, nse_bhavcopy_archive, candle, backfill_item, backfill_request, autonomy_switch_event, paper_account_autonomy, watchlist_item, watchlist, instrument_alias,"
                 + " instrument_provider_key, instrument restart identity cascade")
         .update();
     for (int n = 1; n <= 3; n++) {
