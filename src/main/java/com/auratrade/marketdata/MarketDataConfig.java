@@ -132,6 +132,7 @@ class MarketDataConfig {
   UpstoxCandleProvider upstoxCandleProvider(
       @Value("${auratrade.marketdata.upstox.api-base:https://api.upstox.com}") String apiBase,
       @Value("${UPSTOX_ANALYTICS_TOKEN:}") String token,
+      @Value("${auratrade.marketdata.upstox.bulk-capacity-percent:50}") int bulkPercent,
       Clock clock) {
     Duration timeout = Duration.ofSeconds(30);
     var factory =
@@ -155,7 +156,8 @@ class MarketDataConfig {
                 new WindowRateLimiter.Limit(60, Duration.ofMinutes(1)),
                 new WindowRateLimiter.Limit(1600, Duration.ofMinutes(30))),
             clock);
-    return new UpstoxCandleProvider(http, token, limiter, clock);
+    return new UpstoxCandleProvider(
+        http, token, limiter, clock, d -> Thread.sleep(d.toMillis()), bulkPercent);
   }
 
   /**

@@ -83,6 +83,24 @@ class WindowRateLimiterTest {
   }
 
   @Test
+  void bulkReservesCapacityInEverySharedWindowWithoutSleeping() {
+    var limiter = limiter(new Limit(5, Duration.ofSeconds(1)), new Limit(8, Duration.ofMinutes(1)));
+    assertThat(limiter.tryAcquireBulk(50)).isTrue();
+    assertThat(limiter.tryAcquireBulk(50)).isTrue();
+    assertThat(limiter.tryAcquireBulk(50)).isFalse();
+    limiter.acquire();
+    limiter.acquire();
+    limiter.acquire();
+    assertThat(time.sleeps).isEmpty();
+    time.now = time.now.plusSeconds(1);
+    assertThat(limiter.tryAcquireBulk(50)).isFalse(); // minute includes ordinary grants
+    limiter.acquire();
+    assertThat(time.sleeps).isEmpty();
+    time.now = time.now.plusSeconds(60);
+    assertThat(limiter.tryAcquireBulk(50)).isTrue();
+  }
+
+  @Test
   void aLongRunStaysUnderEveryLimit() {
     var limiter =
         limiter(new Limit(5, Duration.ofSeconds(1)), new Limit(12, Duration.ofSeconds(10)));

@@ -113,6 +113,48 @@ class UpstoxCandleProviderTest {
   }
 
   @Test
+  void bulkThrottleDefersSubsequentBulkWithoutSleepingOrRetrying() {
+    String day = url("days", 1, "2026-11-20", "2026-11-20");
+    server
+        .expect(requestTo(day))
+        .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS).header("Retry-After", "151"));
+    server.expect(requestTo(day)).andRespond(withSuccess(ONE_DAY, MediaType.APPLICATION_JSON));
+    LocalDate date = LocalDate.parse("2026-11-20");
+    assertThatThrownBy(() -> provider.bulkCandles(KEY, Interval.DAY, date, date))
+        .isInstanceOf(ProviderException.RateLimited.class);
+    assertThatThrownBy(() -> provider.bulkCandles(KEY, Interval.DAY, date, date))
+        .isInstanceOf(ProviderException.CapacityDeferred.class);
+    assertThat(provider.candles(KEY, Interval.DAY, date, date)).hasSize(1);
+    assertThat(pauses).isEmpty();
+    server.verify();
+  }
+
+  @Test
+  void bulkAdmissionDenialDoesNotSendHttpAndPreservesOrdinaryCapacity() {
+    RestClient.Builder builder = RestClient.builder().baseUrl(BASE);
+    server = MockRestServiceServer.bindTo(builder).build();
+    Clock fixed = Clock.fixed(Instant.parse("2026-11-26T14:00:00Z"), ZoneOffset.UTC);
+    var limiter =
+        new WindowRateLimiter(
+            List.of(new Limit(2, Duration.ofSeconds(1))),
+            fixed,
+            d -> {
+              throw new AssertionError("unexpected sleep");
+            });
+    provider = new UpstoxCandleProvider(builder.build(), "test-token", limiter, fixed, pauses::add);
+    String day = url("days", 1, "2026-11-20", "2026-11-20");
+    server.expect(requestTo(day)).andRespond(withSuccess(ONE_DAY, MediaType.APPLICATION_JSON));
+    server.expect(requestTo(day)).andRespond(withSuccess(ONE_DAY, MediaType.APPLICATION_JSON));
+    LocalDate date = LocalDate.parse("2026-11-20");
+    assertThat(provider.bulkCandles(KEY, Interval.DAY, date, date)).hasSize(1);
+    assertThatThrownBy(() -> provider.bulkCandles(KEY, Interval.DAY, date, date))
+        .isInstanceOf(ProviderException.CapacityDeferred.class);
+    assertThat(provider.candles(KEY, Interval.DAY, date, date)).hasSize(1);
+    server.verify();
+    assertThat(pauses).isEmpty();
+  }
+
+  @Test
   void aRateLimitAnswerIsRetriedAfterAPause() {
     String day = url("days", 1, "2026-11-20", "2026-11-20");
     server.expect(requestTo(day)).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS));

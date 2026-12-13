@@ -197,6 +197,17 @@ public class CandleIngestionService {
         true);
   }
 
+  Result ingestBulk(
+      CandleRepository.Target target, Interval interval, LocalDate from, LocalDate to) {
+    return store(
+        target,
+        interval,
+        from,
+        to,
+        provider.bulkCandles(target.providerKey(), interval, from, to),
+        true);
+  }
+
   private Result store(
       CandleRepository.Target target,
       Interval interval,
