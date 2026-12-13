@@ -104,13 +104,19 @@ class MarketDataJobsConfig {
       @Value("${auratrade.jobs.backfill.bulk-max-items:100}") int maxBulkItems,
       @Value("${auratrade.jobs.backfill.batch-budget-seconds:300}") long budgetSeconds) {
     return new BackfillService(
-        repository, ingestion, calendar, clock, maxAttempts,
-        java.time.Duration.ofSeconds(budgetSeconds), maxBulkItems, System::nanoTime);
+        repository,
+        ingestion,
+        calendar,
+        clock,
+        maxAttempts,
+        java.time.Duration.ofSeconds(budgetSeconds),
+        maxBulkItems,
+        System::nanoTime);
   }
 
   /**
-   * Default requested batch: 800 items. Bulk work is subject to a separate cap and cooperative
-   * time budget in BackfillService.
+   * Default requested batch: 800 items. Bulk work is subject to a separate cap and cooperative time
+   * budget in BackfillService.
    */
   @Bean
   BackfillJob backfillJob(
