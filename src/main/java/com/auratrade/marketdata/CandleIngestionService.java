@@ -20,8 +20,18 @@ public class CandleIngestionService {
   private static final String EXCHANGE = "NSE";
 
   /**
+   * One ingestion outcome.
+   *
    * @param stored candles written; 0 when the report has errors
    * @param newestDate trading date of the newest candle fetched, or null if none came back
+   * @param received canonical Candle records the provider returned (after the parser, before any
+   *     normalization; the wire payload is not counted)
+   * @param removed records removed by normalization (received minus fetched); 0 when normalization
+   *     did not run
+   * @param normalized whether normalization ran (false when a record was malformed and the batch
+   *     was refused before normalization)
+   * @param evidence one line of audit evidence: instrument, source, interval, range, counts, and
+   *     each issue code with its count and sample timestamps
    */
   public record Result(
       String symbol,
@@ -35,18 +45,15 @@ public class CandleIngestionService {
       List<QualityIssue> issues,
       List<LocalDate> tradingDates,
       int received,
-      int removed) {
+      int removed,
+      boolean normalized,
+      String evidence) {
 
     public Result {
       tradingDates = List.copyOf(tradingDates);
     }
 
-    /**
-     * @param fetched candles left after placeholder removal and exact-duplicate collapse (the
-     *     normalized count, as before)
-     * @param received raw records the provider returned for the request
-     * @param removed raw records removed by normalization (received minus fetched)
-     */
+    /** Outcome without raw-count accounting (session-bar results). */
     public Result(
         String symbol,
         String source,
@@ -69,7 +76,9 @@ public class CandleIngestionService {
           issues,
           List.of(),
           fetched,
-          0);
+          0,
+          false,
+          "");
     }
 
     public boolean hasErrors() {
@@ -241,12 +250,14 @@ public class CandleIngestionService {
     all.addAll(preflight);
     boolean malformed = preflight.stream().anyMatch(i -> i.code().equals("MALFORMED_CANDLE"));
     List<Candle> fetched = List.of();
+    int removed = 0;
     if (!malformed) {
-      // Normalization runs only after raw checks; identical copies collapse and placeholders go.
+      // Normalization runs only after the raw checks: identical copies collapse, placeholders go.
       CandleValidator.Cleaned cleaned = validator.dropPlaceholderBars(interval, raw);
       CandleValidator.Cleaned collapsed =
           validator.collapseExactDuplicates(interval, cleaned.kept());
       fetched = collapsed.kept();
+      removed = raw.size() - fetched.size();
       all.addAll(cleaned.dropped());
       all.addAll(collapsed.dropped());
       java.util.Set<String> reportedAlready = new java.util.HashSet<>();
@@ -264,19 +275,6 @@ public class CandleIngestionService {
       }
     }
     QualityReport report = new QualityReport(all);
-    int removed = raw.size() - fetched.size();
-    if (removed > 0) {
-      log.info(
-          "{} {} {}..{} from {}: received {}, normalized {} ({} removed; see issues)",
-          tradingSymbol,
-          interval,
-          from,
-          to,
-          provider.name(),
-          raw.size(),
-          fetched.size(),
-          removed);
-    }
     int stored = 0;
     if (report.hasErrors()) {
       log.warn(
@@ -297,6 +295,19 @@ public class CandleIngestionService {
           historicalResponse);
       stored = fetched.size();
     }
+    String evidence =
+        evidence(
+            tradingSymbol,
+            interval,
+            from,
+            to,
+            raw.size(),
+            fetched.size(),
+            removed,
+            !malformed,
+            stored,
+            report);
+    log.info("candle ingestion evidence: {}", evidence);
     return new Result(
         target.tradingSymbol(),
         provider.name(),
@@ -309,7 +320,62 @@ public class CandleIngestionService {
         report.issues(),
         fetched.stream().map(Candle::tradingDate).distinct().sorted().toList(),
         raw.size(),
-        removed);
+        removed,
+        !malformed,
+        evidence);
+  }
+
+  /**
+   * Audit line for one ingestion: what was received, what normalization removed, whether the batch
+   * was refused, and each issue code with its count and up to three sample timestamps.
+   */
+  String evidence(
+      String symbol,
+      Interval interval,
+      LocalDate from,
+      LocalDate to,
+      int received,
+      int normalizedCount,
+      int removed,
+      boolean normalized,
+      int stored,
+      QualityReport report) {
+    String issues =
+        report.issues().stream()
+            .collect(
+                java.util.stream.Collectors.groupingBy(
+                    i -> i.severity() + ":" + i.code(),
+                    java.util.TreeMap::new,
+                    java.util.stream.Collectors.toList()))
+            .entrySet()
+            .stream()
+            .map(e ->
+                e.getKey()
+                    + " x"
+                    + e.getValue().size()
+                    + " at "
+                    + e.getValue().stream()
+                        .map(QualityIssue::ts)
+                        .filter(java.util.Objects::nonNull)
+                        .limit(3)
+                        .map(Object::toString)
+                        .toList())
+            .collect(java.util.stream.Collectors.joining("; "));
+    return String.format(
+        "instrument=%s source=%s interval=%s range=%s..%s raw=%d normalized=%s"
+            + " normalizedCount=%d removed=%d stored=%d refused=%s issues=[%s]",
+        symbol,
+        provider.name(),
+        interval,
+        from,
+        to,
+        received,
+        normalized,
+        normalizedCount,
+        removed,
+        stored,
+        report.hasErrors(),
+        issues);
   }
 
   public List<Candle> stored(

@@ -402,6 +402,11 @@ class CandleIngestionServiceIT extends PostgresIntegrationTest {
     assertThat(result.received()).isEqualTo(3);
     assertThat(result.fetched()).isEqualTo(2);
     assertThat(result.removed()).isEqualTo(1);
+    assertThat(result.normalized()).isTrue();
+    assertThat(result.evidence())
+        .contains("instrument=ACMECOOK", "source=ALPHA", "range=2026-01-23..2026-01-27")
+        .contains("raw=3 normalized=true normalizedCount=2 removed=1 stored=2 refused=false")
+        .contains("WARNING:EXACT_DUPLICATE_COLLAPSED x1 at [2026-01-22T18:30:00Z]");
     assertThat(result.stored()).isEqualTo(2);
     assertThat(result.issues())
         .extracting(QualityIssue::code)
@@ -457,5 +462,34 @@ class CandleIngestionServiceIT extends PostgresIntegrationTest {
     assertThat(result.stored()).isZero();
     assertThat(result.issues()).extracting(QualityIssue::code).contains("MALFORMED_CANDLE");
     assertThat(storedCount()).isZero();
+  }
+
+  @Test
+  void aMalformedBatchIsRefusedWithoutCountingNormalizationRemovals() {
+    var alpha = new FakeProvider("ALPHA");
+    alpha.next =
+        List.of(
+            day("2026-01-23", "100"),
+            new Candle(
+                day("2026-01-26", "100").ts(),
+                null,
+                BigDecimal.ONE,
+                BigDecimal.ONE,
+                BigDecimal.ONE,
+                10));
+
+    var result =
+        service(alpha)
+            .ingest(
+                "ACMECOOK",
+                Interval.DAY,
+                LocalDate.parse("2026-01-23"),
+                LocalDate.parse("2026-01-27"));
+
+    assertThat(result.received()).isEqualTo(2);
+    assertThat(result.normalized()).isFalse();
+    assertThat(result.removed()).isZero();
+    assertThat(result.fetched()).isZero();
+    assertThat(result.evidence()).contains("normalized=false").contains("refused=true");
   }
 }

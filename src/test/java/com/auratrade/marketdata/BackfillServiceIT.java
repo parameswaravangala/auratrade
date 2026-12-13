@@ -44,6 +44,8 @@ class BackfillServiceIT extends PostgresIntegrationTest {
     final Set<String> missing = new java.util.HashSet<>();
     final Map<String, LocalDate> omittedDate = new HashMap<>();
     final Set<String> outsideRange = new java.util.HashSet<>();
+    final Set<String> duplicated = new java.util.HashSet<>();
+    final Set<String> conflicted = new java.util.HashSet<>();
     int calls;
 
     @Override
@@ -86,10 +88,22 @@ class BackfillServiceIT extends PostgresIntegrationTest {
             .toList();
       }
       LocalDate start = outsideRange.contains(key) ? calendar.previousTradingDay(from) : from;
-      return calendar.tradingDaysBetween(start, to).stream()
-          .filter(d -> !d.equals(omittedDate.get(key)))
-          .map(d -> Candle.daily(d, p, high, new BigDecimal("99"), p, 10))
-          .toList();
+      List<Candle> out = new java.util.ArrayList<>();
+      for (LocalDate d : calendar.tradingDaysBetween(start, to)) {
+        if (d.equals(omittedDate.get(key))) {
+          continue;
+        }
+        Candle c = Candle.daily(d, p, high, new BigDecimal("99"), p, 10);
+        out.add(c);
+        if (out.size() == 1 && duplicated.contains(key)) {
+          out.add(c); // an exact copy, adjacent
+        }
+        if (out.size() == 1 && conflicted.contains(key)) {
+          out.add(
+              Candle.daily(d, p, high, new BigDecimal("99"), p, 11)); // same stamp, other volume
+        }
+      }
+      return out;
     }
   }
 
@@ -377,7 +391,8 @@ class BackfillServiceIT extends PostgresIntegrationTest {
     assertThat(second.failed()).isEqualTo(1);
     var finished = service.status(created.id()).orElseThrow();
     assertThat(finished.status()).isEqualTo("DONE_WITH_FAILURES");
-    assertThat(finished.firstFailures()).contains("SHARE1: missing requested daily history");
+    assertThat(finished.firstFailures())
+        .anyMatch(f -> f.startsWith("SHARE1: missing requested daily history | instrument=SHARE1"));
     assertThat(storedCandles()).isEqualTo(2);
     provider.missing.clear();
     var repair = service.create(TO, TO, List.of("EQ"));
@@ -426,7 +441,9 @@ class BackfillServiceIT extends PostgresIntegrationTest {
     var finished = service.status(created.id()).orElseThrow();
     assertThat(finished.done()).isEqualTo(2);
     assertThat(finished.failed()).isEqualTo(1);
-    assertThat(finished.firstFailures()).contains("SHARE1: validation: OUTSIDE_REQUEST_RANGE");
+    assertThat(finished.firstFailures())
+        .anyMatch(
+            f -> f.startsWith("SHARE1: validation: OUTSIDE_REQUEST_RANGE | instrument=SHARE1"));
     assertThat(storedCandles()).isEqualTo(10);
   }
 
@@ -522,5 +539,36 @@ class BackfillServiceIT extends PostgresIntegrationTest {
     var day = service.create(FROM, TO, List.of("EQ"));
 
     assertThat(service.runBatch(10).orElseThrow().requestId()).isEqualTo(day.id());
+  }
+
+  @Test
+  void backfillItemsCarryTheIngestionEvidenceOnSuccessAndFailure() {
+    provider.duplicated.add("K1");
+    provider.conflicted.add("K2");
+    var created = service.create(FROM, TO, List.of("EQ"));
+
+    service.runBatch(10);
+
+    var rows =
+        jdbc.sql("select status, last_error from backfill_item where request_id = :id")
+            .param("id", created.id())
+            .query()
+            .listOfRows();
+    assertThat(rows)
+        .anySatisfy(row -> {
+          assertThat(row.get("status")).isEqualTo("DONE");
+          assertThat(String.valueOf(row.get("last_error")))
+              .contains("EXACT_DUPLICATE_COLLAPSED")
+              .contains("raw=")
+              .contains("normalized=true")
+              .contains("removed=1")
+              .contains("stored=");
+        })
+        .anySatisfy(row -> {
+          assertThat(row.get("status")).isEqualTo("FAILED");
+          assertThat(String.valueOf(row.get("last_error")))
+              .startsWith("validation: DUPLICATE_TIMESTAMP")
+              .contains("refused=true");
+        });
   }
 }

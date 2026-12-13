@@ -398,7 +398,13 @@ public class BackfillService {
                   .distinct()
                   .collect(Collectors.joining(","));
           repository.markItem(
-              req.id(), item.instrumentId(), "FAILED", attempts, 0, "validation: " + codes, now());
+              req.id(),
+              item.instrumentId(),
+              "FAILED",
+              attempts,
+              0,
+              "validation: " + codes + " | " + result.evidence(),
+              now());
           failed++;
         } else if (req.interval() == Interval.DAY
             && req.from().equals(req.to())
@@ -411,7 +417,7 @@ public class BackfillService {
               status,
               attempts,
               result.stored(),
-              "missing requested daily history",
+              "missing requested daily history | " + result.evidence(),
               now());
           if (status.equals("FAILED")) {
             failed++;
@@ -430,11 +436,23 @@ public class BackfillService {
                   "daily coverage unverified: %d of %d exchange sessions returned; %d absent, %d unexpected; historical eligibility unknown",
                   expectedDays.size() - absent, expectedDays.size(), absent, unexpected);
           repository.markItem(
-              req.id(), item.instrumentId(), "FAILED", attempts, result.stored(), detail, now());
+              req.id(),
+              item.instrumentId(),
+              "FAILED",
+              attempts,
+              result.stored(),
+              detail + " | " + result.evidence(),
+              now());
           failed++;
         } else {
           repository.markItem(
-              req.id(), item.instrumentId(), "DONE", attempts, result.stored(), null, now());
+              req.id(),
+              item.instrumentId(),
+              "DONE",
+              attempts,
+              result.stored(),
+              result.evidence(),
+              now());
           done++;
         }
       } catch (ProviderException.CapacityDeferred e) {
