@@ -39,6 +39,8 @@ class NseBhavcopyImporterIT extends PostgresIntegrationTest {
 
   private static final String ISIN_A = "INE000T00011";
   private static final String ISIN_B = "INE000T00012";
+  private static final String ISIN_C = "INE000T00013";
+  private static final String ISIN_D = "INE000T00014";
   private static final String DATE_TEXT = "22-MAR-2014";
   private static final String HEADER = NseBhavcopyParser.HEADER;
   private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
@@ -56,12 +58,14 @@ class NseBhavcopyImporterIT extends PostgresIntegrationTest {
   void setUp() {
     jdbc.sql(
             """
-            truncate nse_bhavcopy_import, candle_quality, candle, instrument_provider_key,
-                     instrument restart identity cascade
+            truncate nse_bhavcopy_import_selection, nse_bhavcopy_archive, candle_quality, candle,
+                     instrument_provider_key, instrument restart identity cascade
             """)
         .update();
     insertInstrument(ISIN_A, "SYNTHA");
     insertInstrument(ISIN_B, "SYNTHB");
+    insertInstrument(ISIN_C, "SYNTHC");
+    insertInstrument(ISIN_D, "SYNTHD");
   }
 
   private void insertInstrument(String isin, String symbol) {
@@ -120,8 +124,14 @@ class NseBhavcopyImporterIT extends PostgresIntegrationTest {
         .single();
   }
 
+  private long selections() {
+    return jdbc.sql("select count(*) from nse_bhavcopy_import_selection")
+        .query(Long.class)
+        .single();
+  }
+
   private long manifests() {
-    return jdbc.sql("select count(*) from nse_bhavcopy_import").query(Long.class).single();
+    return jdbc.sql("select count(*) from nse_bhavcopy_archive").query(Long.class).single();
   }
 
   private void insertNseBar(String isin, String close) {
@@ -265,6 +275,44 @@ class NseBhavcopyImporterIT extends PostgresIntegrationTest {
             .single();
     assertThat(upstoxClose).isEqualByComparingTo("11");
     assertThat(nseRows()).isEqualTo(1);
+  }
+
+  @Test
+  void sameArchiveCanLinkMoreInstrumentsLaterWithoutChangingTheFirstLinks() throws IOException {
+    byte[] file =
+        zip(
+            line("SYNTHA", "100", "105", "99", "104", "5000", ISIN_A),
+            line("SYNTHB", "50", "52", "49", "51", "7000", ISIN_B),
+            line("SYNTHC", "20", "22", "19", "21", "900", ISIN_C),
+            line("SYNTHD", "30", "33", "29", "32", "1200", ISIN_D));
+    Source source = source("day.zip", file, SPECIAL_DAY);
+
+    List<FileResult> first = importer().importFiles(List.of(source), Set.of(ISIN_A, ISIN_B));
+    assertThat(first.get(0).outcome()).isEqualTo("IMPORTED");
+    assertThat(selections()).isEqualTo(2);
+
+    List<FileResult> extended =
+        importer().importFiles(List.of(source), Set.of(ISIN_A, ISIN_B, ISIN_C, ISIN_D));
+    assertThat(extended.get(0).outcome()).isEqualTo("EXTENDED");
+    assertThat(extended.get(0).inserted()).isEqualTo(2);
+    assertThat(extended.get(0).alreadyPresent()).isEqualTo(2);
+    assertThat(selections()).isEqualTo(4);
+    assertThat(manifests()).isEqualTo(1);
+    assertThat(nseRows()).isEqualTo(4);
+  }
+
+  @Test
+  void replayRefusesWhenALinkedBarHasChanged() throws IOException {
+    Source source = source("day.zip", twoRowFile(), SPECIAL_DAY);
+    importer().importFiles(List.of(source), Set.of(ISIN_A, ISIN_B));
+    jdbc.sql(
+            "update candle set close = 103 where source = 'NSE_BHAVCOPY_RAW' and instrument_id = (select id from instrument where isin = :isin)")
+        .param("isin", ISIN_A)
+        .update();
+
+    assertThatThrownBy(() -> importer().importFiles(List.of(source), Set.of(ISIN_A, ISIN_B)))
+        .isInstanceOf(NseBhavcopyException.class)
+        .hasMessageContaining("missing or changed");
   }
 
   @Test

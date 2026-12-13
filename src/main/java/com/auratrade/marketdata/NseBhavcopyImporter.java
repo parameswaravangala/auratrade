@@ -18,7 +18,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.TreeSet;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -26,16 +25,18 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Imports verified NSE raw daily bars from local bhavcopy ZIPs into {@code candle} under source
- * {@link NseBhavcopyParser#SOURCE}, and records one provenance row per file in {@code
- * nse_bhavcopy_import}. Nothing here calls a provider or the network.
+ * {@link NseBhavcopyParser#SOURCE}, and records provenance in {@code nse_bhavcopy_archive} (one
+ * exact file per trading date) and {@code nse_bhavcopy_import_selection} (one row per instrument
+ * that archive linked). Nothing here calls a provider or the network.
  *
  * <p>Before any read: the trading date must lie in the 2014–2019 development window and be a
- * trading day in the verified calendar (an uncovered year throws). Then, per file and in one
- * transaction: the SHA256 must match, the parser must accept the file, each allowlisted ISIN must
- * map to exactly one NSE EQ instrument, and the bars are inserted or matched exactly, with the
- * provenance row written last. A second file for the same trading date is refused; the same file
- * again is a replay that writes nothing. Existing rows are never overwritten, and rows under other
- * sources are never read or changed.
+ * trading day in the verified calendar (an uncovered year throws). Then, in one transaction per
+ * file: the SHA256 must match, the parser must accept the file, and each allowlisted ISIN must map
+ * to exactly one NSE EQ instrument. A different file for a date that already has an archive is
+ * refused. For the same file, instruments already linked must still hold the exact stored bar
+ * (anything missing or changed fails closed), and new instruments are linked as INSERTED or, when
+ * an identical bar already exists, PRESENT. Existing rows are never overwritten, and rows under
+ * other sources are never read or changed.
  */
 @Component
 public class NseBhavcopyImporter {
@@ -49,9 +50,10 @@ public class NseBhavcopyImporter {
   public record Source(Path path, LocalDate tradingDate, String sha256) {}
 
   /**
-   * Per-file result. {@code outcome} is IMPORTED, REPLAYED (same file already recorded; nothing
-   * written), PLAN_IMPORT or PLAN_REPLAY (dry run; nothing written). Counts are the actual or
-   * planned figures, or for a replay the figures from the original import.
+   * Per-file result. Outcomes: IMPORTED (new archive), EXTENDED (same archive, new instruments
+   * linked), REPLAYED (nothing new; every linked bar verified), and PLAN_* equivalents for a dry
+   * run, which writes nothing. Counts are for this run: {@code inserted} is candles this run
+   * created, {@code alreadyPresent} is linked-and-verified plus identical bars this run linked.
    */
   public record FileResult(
       String fileName,
@@ -87,22 +89,22 @@ public class NseBhavcopyImporter {
   }
 
   public List<FileResult> importFiles(List<Source> files, Set<String> isins) {
-    return run(files, isins, false);
+    return run(files, isins, true);
   }
 
   /** Validates every file exactly as an import would and reports the plan; writes nothing. */
   public List<FileResult> planFiles(List<Source> files, Set<String> isins) {
-    return run(files, isins, true);
+    return run(files, isins, false);
   }
 
-  private List<FileResult> run(List<Source> files, Set<String> isins, boolean dryRun) {
+  private List<FileResult> run(List<Source> files, Set<String> isins, boolean write) {
     if (isins == null || isins.isEmpty()) {
       throw new NseBhavcopyException("an explicit ISIN allowlist is required");
     }
     Map<String, Long> instruments = resolveInstruments(isins);
     List<FileResult> results = new ArrayList<>();
     for (Source source : files) {
-      results.add(importOne(source, isins, instruments, dryRun));
+      results.add(importOne(source, isins, instruments, write));
     }
     return results;
   }
@@ -129,22 +131,21 @@ public class NseBhavcopyImporter {
   }
 
   private FileResult importOne(
-      Source source, Set<String> isins, Map<String, Long> instruments, boolean dryRun) {
+      Source source, Set<String> isins, Map<String, Long> instruments, boolean write) {
     checkScope(source.tradingDate());
     byte[] bytes = read(source.path());
-    String actual = sha256Hex(bytes);
+    String actual = sha256Hex(bytes).toLowerCase();
     if (!actual.equalsIgnoreCase(source.sha256())) {
       throw new NseBhavcopyException("SHA256 does not match the expected value for the file");
     }
     NseBhavcopyParser.Parsed parsed = NseBhavcopyParser.parse(bytes, source.tradingDate(), isins);
     String name = source.path().getFileName().toString();
-    String sha = actual.toLowerCase();
-    if (dryRun) {
-      return plan(name, source.tradingDate(), sha, bytes.length, parsed, instruments);
+    Plan plan = new Plan(name, source.tradingDate(), actual, bytes.length, parsed, instruments);
+    if (!write) {
+      return apply(plan, false, clock.instant());
     }
     Instant now = clock.instant();
-    return transactions.execute(
-        status -> write(name, source.tradingDate(), sha, bytes.length, parsed, instruments, now));
+    return transactions.execute(status -> apply(plan, true, now));
   }
 
   /** Fail closed before any read: window first, then the verified calendar. */
@@ -168,124 +169,160 @@ public class NseBhavcopyImporter {
     }
   }
 
-  private FileResult write(
+  private record Plan(
       String name,
       LocalDate date,
-      String sha,
+      String sha256,
       long bytes,
       NseBhavcopyParser.Parsed parsed,
-      Map<String, Long> instruments,
-      Instant now) {
-    Optional<Manifest> prior = manifest(date);
-    if (prior.isPresent()) {
-      return replay(name, date, sha, parsed, instruments, prior.get());
-    }
-    int inserted = 0;
-    int present = 0;
-    for (NseBhavcopyParser.Row row : parsed.rows()) {
-      long instrumentId = instruments.get(row.isin());
-      Optional<Stored> existing = stored(instrumentId, row.candle().ts());
-      if (existing.isPresent()) {
-        if (!existing.get().matches(row.candle())) {
-          throw new NseBhavcopyException(
-              "an existing NSE bar for this instrument and date differs; file refused");
-        }
-        present++;
-      } else {
-        insert(instrumentId, row.candle(), now);
-        inserted++;
-      }
-    }
-    jdbc.sql(
-            """
-            insert into nse_bhavcopy_import (trading_date, file_name, file_sha256, file_bytes,
-                                             source, data_rows, selected_isins, inserted,
-                                             already_present, ingested_at)
-            values (:date, :name, :sha, :bytes, :source, :rows, :isins, :inserted, :present, :now)
-            """)
-        .param("date", date)
-        .param("name", name)
-        .param("sha", sha)
-        .param("bytes", bytes)
-        .param("source", NseBhavcopyParser.SOURCE)
-        .param("rows", parsed.dataRows())
-        .param("isins", String.join(",", selected(parsed)))
-        .param("inserted", inserted)
-        .param("present", present)
-        .param("now", Timestamp.from(now))
-        .update();
-    return new FileResult(name, date, sha, parsed.dataRows(), inserted, present, "IMPORTED");
-  }
+      Map<String, Long> instruments) {}
 
-  private FileResult plan(
-      String name,
-      LocalDate date,
-      String sha,
-      long bytes,
-      NseBhavcopyParser.Parsed parsed,
-      Map<String, Long> instruments) {
-    Optional<Manifest> prior = manifest(date);
-    if (prior.isPresent()) {
-      Manifest m = prior.get();
-      replay(name, date, sha, parsed, instruments, m);
-      return new FileResult(
-          name, date, sha, parsed.dataRows(), m.inserted(), m.alreadyPresent(), "PLAN_REPLAY");
-    }
-    int inserted = 0;
-    int present = 0;
-    for (NseBhavcopyParser.Row row : parsed.rows()) {
-      Optional<Stored> existing = stored(instruments.get(row.isin()), row.candle().ts());
-      if (existing.isPresent()) {
-        if (!existing.get().matches(row.candle())) {
-          throw new NseBhavcopyException(
-              "an existing NSE bar for this instrument and date differs; file would be refused");
-        }
-        present++;
-      } else {
-        inserted++;
-      }
-    }
-    return new FileResult(name, date, sha, parsed.dataRows(), inserted, present, "PLAN_IMPORT");
-  }
-
-  /** The same file for the same date is a no-op; a different file for the same date is refused. */
-  private FileResult replay(
-      String name,
-      LocalDate date,
-      String sha,
-      NseBhavcopyParser.Parsed parsed,
-      Map<String, Long> instruments,
-      Manifest prior) {
-    if (!prior.sha256().equals(sha)) {
+  /** Shared by the write and dry-run paths; the dry run performs no insert. */
+  private FileResult apply(Plan plan, boolean write, Instant now) {
+    Optional<Archive> prior = archive(plan.date());
+    if (prior.isPresent() && !prior.get().sha256().equals(plan.sha256())) {
       throw new NseBhavcopyException(
           "a different file was already imported for this trading date; file refused");
     }
-    if (!prior.selectedIsins().equals(String.join(",", selected(parsed)))
-        || !instruments.keySet().equals(new TreeSet<>(List.of(prior.selectedIsins().split(","))))) {
-      throw new NseBhavcopyException(
-          "selected ISINs differ from the recorded import; file refused");
+    if (prior.isPresent()) {
+      checkIsinsConsistent(prior.get().id(), plan.instruments());
+    }
+    long archiveId = prior.map(Archive::id).orElse(0L);
+    if (prior.isEmpty() && write) {
+      archiveId = insertArchive(plan, now);
+    }
+
+    int inserted = 0;
+    int present = 0;
+    int replayed = 0;
+    for (NseBhavcopyParser.Row row : plan.parsed().rows()) {
+      long instrumentId = plan.instruments().get(row.isin());
+      Candle candle = row.candle();
+      Optional<Stored> stored = stored(instrumentId, candle.ts());
+      boolean linked = prior.isPresent() && linked(archiveId, instrumentId);
+      if (linked) {
+        if (stored.isEmpty() || !stored.get().matches(candle)) {
+          throw new NseBhavcopyException(
+              "a bar linked by this archive is missing or changed; file refused");
+        }
+        replayed++;
+        continue;
+      }
+      if (stored.isPresent()) {
+        if (!stored.get().matches(candle)) {
+          throw new NseBhavcopyException(
+              "an existing NSE bar for this instrument and date differs; file refused");
+        }
+        if (write) {
+          select(archiveId, instrumentId, row.isin(), candle, "PRESENT", now);
+        }
+        present++;
+      } else {
+        if (write) {
+          insert(instrumentId, candle, now);
+          select(archiveId, instrumentId, row.isin(), candle, "INSERTED", now);
+        }
+        inserted++;
+      }
+    }
+
+    boolean newArchive = prior.isEmpty();
+    boolean extended = !newArchive && (inserted + present) > 0;
+    String outcome;
+    if (newArchive) {
+      outcome = write ? "IMPORTED" : "PLAN_IMPORT";
+    } else if (extended) {
+      outcome = write ? "EXTENDED" : "PLAN_EXTEND";
+    } else {
+      outcome = write ? "REPLAYED" : "PLAN_REPLAY";
     }
     return new FileResult(
-        name, date, sha, parsed.dataRows(), prior.inserted(), prior.alreadyPresent(), "REPLAYED");
+        plan.name(),
+        plan.date(),
+        plan.sha256(),
+        plan.parsed().dataRows(),
+        inserted,
+        present + replayed,
+        outcome);
   }
 
-  private static List<String> selected(NseBhavcopyParser.Parsed parsed) {
-    return parsed.rows().stream().map(NseBhavcopyParser.Row::isin).sorted().toList();
+  /**
+   * Every selection this archive already holds for an allowlisted ISIN must point at the same id.
+   */
+  private void checkIsinsConsistent(long archiveId, Map<String, Long> instruments) {
+    List<Map.Entry<String, Long>> linked =
+        jdbc.sql(
+                """
+                select isin, instrument_id from nse_bhavcopy_import_selection
+                where archive_id = :id
+                """)
+            .param("id", archiveId)
+            .query((rs, n) -> Map.entry(rs.getString("isin"), rs.getLong("instrument_id")))
+            .list();
+    for (Map.Entry<String, Long> link : linked) {
+      Long resolved = instruments.get(link.getKey());
+      if (resolved != null && !resolved.equals(link.getValue())) {
+        throw new NseBhavcopyException(
+            "an ISIN now resolves to a different instrument than this archive recorded; refused");
+      }
+    }
   }
 
-  private Optional<Manifest> manifest(LocalDate date) {
+  private long insertArchive(Plan plan, Instant now) {
     return jdbc.sql(
             """
-            select file_sha256, selected_isins, inserted, already_present
-            from nse_bhavcopy_import where trading_date = :date
+            insert into nse_bhavcopy_archive (trading_date, file_name, file_sha256, file_bytes,
+                                              data_rows, first_ingested_at)
+            values (:date, :name, :sha, :bytes, :rows, :now)
+            returning id
+            """)
+        .param("date", plan.date())
+        .param("name", plan.name())
+        .param("sha", plan.sha256())
+        .param("bytes", plan.bytes())
+        .param("rows", plan.parsed().dataRows())
+        .param("now", Timestamp.from(now))
+        .query(Long.class)
+        .single();
+  }
+
+  private void select(
+      long archiveId, long instrumentId, String isin, Candle candle, String origin, Instant now) {
+    jdbc.sql(
+            """
+            insert into nse_bhavcopy_import_selection (archive_id, instrument_id, isin, ts, origin,
+                                                       selected_at)
+            values (:archive, :instrument, :isin, :ts, :origin, :now)
+            """)
+        .param("archive", archiveId)
+        .param("instrument", instrumentId)
+        .param("isin", isin)
+        .param("ts", Timestamp.from(candle.ts()))
+        .param("origin", origin)
+        .param("now", Timestamp.from(now))
+        .update();
+  }
+
+  private boolean linked(long archiveId, long instrumentId) {
+    return jdbc.sql(
+                """
+                select count(*) from nse_bhavcopy_import_selection
+                where archive_id = :archive and instrument_id = :instrument
+                """)
+            .param("archive", archiveId)
+            .param("instrument", instrumentId)
+            .query(Long.class)
+            .single()
+        > 0;
+  }
+
+  private Optional<Archive> archive(LocalDate date) {
+    return jdbc.sql(
+            """
+            select id, file_sha256 from nse_bhavcopy_archive where trading_date = :date
             """)
         .param("date", date)
-        .query((rs, n) ->
-            new Manifest(
-                rs.getString("file_sha256"),
-                rs.getString("selected_isins"),
-                rs.getInt("inserted"),
-                rs.getInt("already_present")))
+        .query((rs, n) -> new Archive(rs.getLong("id"), rs.getString("file_sha256")))
         .optional();
   }
 
@@ -327,7 +364,7 @@ public class NseBhavcopyImporter {
         .update();
   }
 
-  private record Manifest(String sha256, String selectedIsins, int inserted, int alreadyPresent) {}
+  private record Archive(long id, String sha256) {}
 
   private record Stored(
       BigDecimal open, BigDecimal high, BigDecimal low, BigDecimal close, long volume) {

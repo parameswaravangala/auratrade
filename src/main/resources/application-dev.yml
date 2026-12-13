@@ -16,6 +16,10 @@ auratrade:
       # All shares: paper trading needs the full universe (0 = no limit).
       max-instruments: 0
   marketdata:
+    nse-bhavcopy:
+      # Folder holding founder-downloaded NSE bhavcopy ZIPs (OM-27). Empty = the import endpoint
+      # refuses every request. Set in .env, e.g. NSE_BHAVCOPY_IMPORT_ROOT=C:/Users/you/Downloads
+      import-root: ${NSE_BHAVCOPY_IMPORT_ROOT:}
     upstox:
       stream:
         # Live feed over the NIFTY 500 is on in dev (still off by default elsewhere). Needs
