@@ -156,8 +156,8 @@ class MarketDataConfig {
                 new WindowRateLimiter.Limit(60, Duration.ofMinutes(1)),
                 new WindowRateLimiter.Limit(1600, Duration.ofMinutes(30))),
             clock);
-    return new UpstoxCandleProvider(http, token, limiter, clock,
-        d -> Thread.sleep(d.toMillis()), bulkPercent);
+    return new UpstoxCandleProvider(
+        http, token, limiter, clock, d -> Thread.sleep(d.toMillis()), bulkPercent);
   }
 
   /**
