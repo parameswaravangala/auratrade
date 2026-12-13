@@ -36,6 +36,8 @@ class CandleIngestionServiceIT extends PostgresIntegrationTest {
   static final class FakeProvider implements MarketDataProvider {
     private final String name;
     List<Candle> next = List.of();
+    List<Candle> bulkNext = List.of();
+    int bulkCalls;
 
     FakeProvider(String name) {
       this.name = name;
@@ -55,6 +57,13 @@ class CandleIngestionServiceIT extends PostgresIntegrationTest {
     public List<Candle> candles(
         String providerKey, Interval interval, LocalDate from, LocalDate to) {
       return next;
+    }
+
+    @Override
+    public List<Candle> bulkCandles(
+        String providerKey, Interval interval, LocalDate from, LocalDate to) {
+      bulkCalls++;
+      return bulkNext;
     }
   }
 
@@ -366,6 +375,87 @@ class CandleIngestionServiceIT extends PostgresIntegrationTest {
 
     assertThat(result.stored()).isZero();
     assertThat(result.issues()).extracting(QualityIssue::code).contains("NON_POSITIVE_PRICE");
+    assertThat(storedCount()).isZero();
+  }
+
+  @Test
+  void bulkIngestionCollapsesExactDuplicatesAndReportsCounts() {
+    var alpha = new FakeProvider("ALPHA");
+    alpha.bulkNext =
+        List.of(day("2026-01-23", "100"), day("2026-01-23", "100"), day("2026-01-27", "101"));
+
+    var result =
+        service(alpha)
+            .ingestBulk(
+                new CandleRepository.Target(
+                    jdbc.sql("select id from instrument where trading_symbol = 'ACMECOOK'")
+                        .query(Long.class)
+                        .single(),
+                    "ACMECOOK",
+                    "ALPHA|ACME"),
+                Interval.DAY,
+                LocalDate.parse("2026-01-23"),
+                LocalDate.parse("2026-01-27"));
+
+    assertThat(alpha.bulkCalls).isEqualTo(1);
+    assertThat(result.hasErrors()).isFalse();
+    assertThat(result.received()).isEqualTo(3);
+    assertThat(result.fetched()).isEqualTo(2);
+    assertThat(result.removed()).isEqualTo(1);
+    assertThat(result.stored()).isEqualTo(2);
+    assertThat(result.issues())
+        .extracting(QualityIssue::code)
+        .contains("EXACT_DUPLICATE_COLLAPSED");
+    assertThat(storedCount()).isEqualTo(2);
+  }
+
+  @Test
+  void bulkConflictingDuplicatesStoreNothing() {
+    var alpha = new FakeProvider("ALPHA");
+    alpha.bulkNext = List.of(day("2026-01-23", "100"), day("2026-01-23", "101"));
+
+    var result =
+        service(alpha)
+            .ingestBulk(
+                new CandleRepository.Target(
+                    jdbc.sql("select id from instrument where trading_symbol = 'ACMECOOK'")
+                        .query(Long.class)
+                        .single(),
+                    "ACMECOOK",
+                    "ALPHA|ACME"),
+                Interval.DAY,
+                LocalDate.parse("2026-01-23"),
+                LocalDate.parse("2026-01-23"));
+
+    assertThat(result.hasErrors()).isTrue();
+    assertThat(result.stored()).isZero();
+    assertThat(storedCount()).isZero();
+  }
+
+  @Test
+  void aNullFieldRefusesTheWholeBatchWithAClearDiagnostic() {
+    var alpha = new FakeProvider("ALPHA");
+    alpha.next =
+        List.of(
+            day("2026-01-23", "100"),
+            new Candle(
+                day("2026-01-26", "100").ts(),
+                null,
+                BigDecimal.ONE,
+                BigDecimal.ONE,
+                BigDecimal.ONE,
+                10));
+
+    var result =
+        service(alpha)
+            .ingest(
+                "ACMECOOK",
+                Interval.DAY,
+                LocalDate.parse("2026-01-23"),
+                LocalDate.parse("2026-01-27"));
+
+    assertThat(result.stored()).isZero();
+    assertThat(result.issues()).extracting(QualityIssue::code).contains("MALFORMED_CANDLE");
     assertThat(storedCount()).isZero();
   }
 }

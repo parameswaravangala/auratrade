@@ -1,11 +1,16 @@
 package com.auratrade.marketdata;
 
+import com.auratrade.platform.time.MarketZones;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Checks a series of candles (one instrument, one interval, oldest first) before it is used.
@@ -42,22 +47,98 @@ public final class CandleValidator {
     if (interval != Interval.DAY) {
       return new Cleaned(candles, List.of());
     }
+    Map<Instant, List<Candle>> byTs = groupByTimestamp(candles);
     List<Candle> kept = new ArrayList<>(candles.size());
     List<QualityIssue> dropped = new ArrayList<>();
+    Set<Instant> warned = new HashSet<>();
     for (Candle c : candles) {
-      // Only positive-priced bars are placeholders: a zero-price bar is malformed evidence and must
-      // reach validate() as NON_POSITIVE_PRICE rather than being removed silently.
-      if (isFlatAndEmpty(c) && isPositive(c) && !calendar.isTradingDay(c.tradingDate())) {
-        dropped.add(
-            warning(
-                "PLACEHOLDER_BAR_DROPPED",
-                c.ts(),
-                "flat zero-volume bar on closed day " + c.tradingDate() + " removed"));
+      List<Candle> copies = byTs.get(c.ts());
+      // A placeholder group is dropped only when every copy at that timestamp is the same
+      // placeholder. Zero-price bars are malformed evidence and conflicting copies are kept, so
+      // both reach validate() as errors rather than being removed silently.
+      boolean placeholderGroup =
+          isFlatAndEmpty(c)
+              && isPositive(c)
+              && !calendar.isTradingDay(c.tradingDate())
+              && copies.stream().allMatch(other -> identicalBar(c, other));
+      if (placeholderGroup) {
+        if (warned.add(c.ts())) {
+          dropped.add(
+              warning(
+                  "PLACEHOLDER_BAR_DROPPED",
+                  c.ts(),
+                  "flat zero-volume bar on closed day "
+                      + c.tradingDate()
+                      + " removed ("
+                      + copies.size()
+                      + " identical copies)"));
+        }
       } else {
         kept.add(c);
       }
     }
     return new Cleaned(List.copyOf(kept), List.copyOf(dropped));
+  }
+
+  /**
+   * Checks raw records before any normalization: null fields (MALFORMED_CANDLE), daily bars not at
+   * IST midnight (DAY_NOT_AT_MIDNIGHT), records out of order (OUT_OF_ORDER) and copies at one
+   * timestamp that differ (DUPLICATE_TIMESTAMP). Every check runs on the provider's records as
+   * received, so a placeholder removal or collapse cannot hide them. Returns ERROR issues only; an
+   * empty list means the raw records are sound.
+   */
+  public List<QualityIssue> preflight(Interval interval, List<Candle> raw) {
+    List<QualityIssue> issues = new ArrayList<>();
+    for (int i = 0; i < raw.size(); i++) {
+      Candle c = raw.get(i);
+      if (c == null
+          || c.ts() == null
+          || c.open() == null
+          || c.high() == null
+          || c.low() == null
+          || c.close() == null) {
+        issues.add(
+            error(
+                "MALFORMED_CANDLE",
+                c == null ? null : c.ts(),
+                "record " + i + " has a missing field; the batch is refused"));
+        return issues;
+      }
+      if (interval == Interval.DAY
+          && !c.ts().equals(c.tradingDate().atStartOfDay(MarketZones.IST).toInstant())) {
+        issues.add(
+            error("DAY_NOT_AT_MIDNIGHT", c.ts(), "daily candle not stamped at IST midnight"));
+      }
+    }
+    for (int i = 1; i < raw.size(); i++) {
+      if (raw.get(i).ts().isBefore(raw.get(i - 1).ts())) {
+        issues.add(
+            error(
+                "OUT_OF_ORDER",
+                raw.get(i).ts(),
+                "record " + i + " is earlier than record " + (i - 1)));
+      }
+    }
+    for (Map.Entry<Instant, List<Candle>> group : groupByTimestamp(raw).entrySet()) {
+      List<Candle> copies = group.getValue();
+      Candle first = copies.get(0);
+      if (copies.size() > 1 && copies.stream().anyMatch(other -> !identicalBar(first, other))) {
+        issues.add(
+            error(
+                "DUPLICATE_TIMESTAMP",
+                group.getKey(),
+                copies.size() + " copies at " + group.getKey() + " differ; none is chosen"));
+      }
+    }
+    return issues;
+  }
+
+  private static Map<Instant, List<Candle>> groupByTimestamp(List<Candle> candles) {
+    Map<Instant, List<Candle>> groups = new HashMap<>();
+    for (Candle c : candles) {
+      groups.computeIfAbsent(c.ts(), k -> new ArrayList<>()).add(c);
+    }
+    return groups;
   }
 
   /**

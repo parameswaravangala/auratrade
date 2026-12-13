@@ -33,12 +33,20 @@ public class CandleIngestionService {
       int stored,
       LocalDate newestDate,
       List<QualityIssue> issues,
-      List<LocalDate> tradingDates) {
+      List<LocalDate> tradingDates,
+      int received,
+      int removed) {
 
     public Result {
       tradingDates = List.copyOf(tradingDates);
     }
 
+    /**
+     * @param fetched candles left after placeholder removal and exact-duplicate collapse (the
+     *     normalized count, as before)
+     * @param received raw records the provider returned for the request
+     * @param removed raw records removed by normalization (received minus fetched)
+     */
     public Result(
         String symbol,
         String source,
@@ -49,7 +57,19 @@ public class CandleIngestionService {
         int stored,
         LocalDate newestDate,
         List<QualityIssue> issues) {
-      this(symbol, source, interval, from, to, fetched, stored, newestDate, issues, List.of());
+      this(
+          symbol,
+          source,
+          interval,
+          from,
+          to,
+          fetched,
+          stored,
+          newestDate,
+          issues,
+          List.of(),
+          fetched,
+          0);
     }
 
     public boolean hasErrors() {
@@ -216,22 +236,47 @@ public class CandleIngestionService {
       List<Candle> raw,
       boolean historicalResponse) {
     String tradingSymbol = target.tradingSymbol();
-    CandleValidator.Cleaned cleaned = validator.dropPlaceholderBars(interval, raw);
-    CandleValidator.Cleaned collapsed = validator.collapseExactDuplicates(interval, cleaned.kept());
-    List<Candle> fetched = collapsed.kept();
-    QualityReport validated = validator.validate(interval, fetched);
-    List<QualityIssue> all = new java.util.ArrayList<>(cleaned.dropped());
-    all.addAll(collapsed.dropped());
-    all.addAll(validated.issues());
+    List<QualityIssue> all = new java.util.ArrayList<>();
+    List<QualityIssue> preflight = validator.preflight(interval, raw);
+    all.addAll(preflight);
+    boolean malformed = preflight.stream().anyMatch(i -> i.code().equals("MALFORMED_CANDLE"));
+    List<Candle> fetched = List.of();
+    if (!malformed) {
+      // Normalization runs only after raw checks; identical copies collapse and placeholders go.
+      CandleValidator.Cleaned cleaned = validator.dropPlaceholderBars(interval, raw);
+      CandleValidator.Cleaned collapsed =
+          validator.collapseExactDuplicates(interval, cleaned.kept());
+      fetched = collapsed.kept();
+      all.addAll(cleaned.dropped());
+      all.addAll(collapsed.dropped());
+      java.util.Set<String> reportedAlready = new java.util.HashSet<>();
+      preflight.forEach(i -> reportedAlready.add(i.code()));
+      validator.validate(interval, fetched).issues().stream()
+          .filter(i -> !reportedAlready.contains(i.code()))
+          .forEach(all::add);
+    }
     for (Candle candle : raw) {
-      LocalDate date = candle.tradingDate();
-      if (date.isBefore(from) || date.isAfter(to)) {
+      LocalDate date = candle == null || candle.ts() == null ? null : candle.tradingDate();
+      if (date != null && (date.isBefore(from) || date.isAfter(to))) {
         all.add(
             new QualityIssue(
                 Severity.ERROR, "OUTSIDE_REQUEST_RANGE", candle.ts(), "unexpected date " + date));
       }
     }
     QualityReport report = new QualityReport(all);
+    int removed = raw.size() - fetched.size();
+    if (removed > 0) {
+      log.info(
+          "{} {} {}..{} from {}: received {}, normalized {} ({} removed; see issues)",
+          tradingSymbol,
+          interval,
+          from,
+          to,
+          provider.name(),
+          raw.size(),
+          fetched.size(),
+          removed);
+    }
     int stored = 0;
     if (report.hasErrors()) {
       log.warn(
@@ -262,7 +307,9 @@ public class CandleIngestionService {
         stored,
         fetched.isEmpty() ? null : fetched.get(fetched.size() - 1).tradingDate(),
         report.issues(),
-        fetched.stream().map(Candle::tradingDate).distinct().sorted().toList());
+        fetched.stream().map(Candle::tradingDate).distinct().sorted().toList(),
+        raw.size(),
+        removed);
   }
 
   public List<Candle> stored(

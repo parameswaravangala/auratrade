@@ -318,6 +318,79 @@ class CandleValidatorTest {
   }
 
   @Test
+  void conflictingPlaceholdersAtOneTimestampAreKeptAndReportedNotDropped() {
+    var a = day("2026-01-24", "100", "100", "100", "100", 0);
+    var b = day("2026-01-24", "101", "101", "101", "101", 0);
+
+    var cleaned = validator.dropPlaceholderBars(Interval.DAY, List.of(a, b));
+
+    assertThat(cleaned.kept()).containsExactly(a, b);
+    assertThat(cleaned.dropped()).isEmpty();
+    assertThat(validator.preflight(Interval.DAY, List.of(a, b)))
+        .extracting(QualityIssue::code)
+        .contains("DUPLICATE_TIMESTAMP");
+  }
+
+  @Test
+  void identicalPlaceholderCopiesDropAsOneGroupWithOneWarning() {
+    var a = day("2026-01-24", "100", "100", "100", "100", 0);
+    var copy = day("2026-01-24", "100", "100", "100", "100", 0);
+
+    var cleaned = validator.dropPlaceholderBars(Interval.DAY, List.of(a, copy));
+
+    assertThat(cleaned.kept()).isEmpty();
+    assertThat(cleaned.dropped())
+        .singleElement()
+        .extracting(QualityIssue::code)
+        .isEqualTo("PLACEHOLDER_BAR_DROPPED");
+  }
+
+  @Test
+  void aPlaceholderWithAMalformedDailyTimestampIsRefusedBeforeNormalization() {
+    var misstamped =
+        new Candle(
+            LocalDate.parse("2026-01-24")
+                .atTime(9, 15)
+                .atZone(java.time.ZoneId.of("Asia/Kolkata"))
+                .toInstant(),
+            new BigDecimal("100"),
+            new BigDecimal("100"),
+            new BigDecimal("100"),
+            new BigDecimal("100"),
+            0);
+
+    assertThat(validator.preflight(Interval.DAY, List.of(misstamped)))
+        .extracting(QualityIssue::code)
+        .contains("DAY_NOT_AT_MIDNIGHT");
+  }
+
+  @Test
+  void outOfOrderRawRecordsAreReportedEvenWhenAPlaceholderWouldBeRemoved() {
+    var saturdayPlaceholder = day("2026-01-24", "100", "100", "100", "100", 0);
+    var friday = day("2026-01-23", "100", "101", "99", "100", 10);
+
+    var issues = validator.preflight(Interval.DAY, List.of(saturdayPlaceholder, friday));
+
+    assertThat(issues).extracting(QualityIssue::code).contains("OUT_OF_ORDER");
+  }
+
+  @Test
+  void aNullFieldIsReportedAsMalformedAndNothingElseIsChecked() {
+    var broken =
+        new Candle(
+            day("2026-01-23", "100", "101", "99", "100", 10).ts(),
+            null,
+            new BigDecimal("101"),
+            new BigDecimal("99"),
+            new BigDecimal("100"),
+            10);
+
+    var issues = validator.preflight(Interval.DAY, List.of(broken));
+
+    assertThat(issues).singleElement().extracting(QualityIssue::code).isEqualTo("MALFORMED_CANDLE");
+  }
+
+  @Test
   void nullFieldsCannotOccurBecauseCandlesHoldPrimitiveValues() {
     // Candle.volume is a primitive long and prices are non-null BigDecimals. UpstoxCandleParser
     // rejects a missing or non-integral volume (null included) before collapse or validation.
