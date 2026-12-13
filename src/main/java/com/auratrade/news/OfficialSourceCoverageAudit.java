@@ -1,9 +1,11 @@
 package com.auratrade.news;
 
+import com.auratrade.platform.time.MarketZones;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -48,6 +50,9 @@ public class OfficialSourceCoverageAudit {
       Long p50DelayMs,
       Long p95DelayMs) {}
 
+  public record QualifiedCoverage(
+      LocalDate session, Instant observedThrough, List<SourceCoverage> sources) {}
+
   private record Identity(String source, String externalId) {}
 
   private final JdbcClient jdbc;
@@ -78,7 +83,49 @@ public class OfficialSourceCoverageAudit {
   }
 
   public List<SourceCoverage> summarize(List<Reference> references, Duration allowedDelay) {
-    return audit(references, allowedDelay).stream()
+    return summarizeObservations(audit(references, allowedDelay));
+  }
+
+  public QualifiedCoverage qualifiedCoverage(LocalDate session) {
+    Instant asOf = clock.instant();
+    List<Observation> observations =
+        jdbc.sql(
+                """
+                select expected.source_name, expected.external_id, expected.available_at,
+                       expected.allowed_delay_seconds, detected.source_seen_at
+                from official_source_expected_event expected
+                left join lateral (
+                  select doc.source_seen_at from market_intelligence_source_document doc
+                  where doc.source_name = expected.source_name and doc.external_id = expected.external_id
+                    and doc.source_seen_at <= :asOf and doc.ingested_at <= :asOf
+                  order by doc.source_seen_at limit 1
+                ) detected on true
+                where expected.available_at >= :sessionStart and expected.available_at < :sessionEnd
+                  and expected.qualified_at <= :asOf
+                """)
+            .param(
+                "sessionStart", Timestamp.from(session.atStartOfDay(MarketZones.IST).toInstant()))
+            .param(
+                "sessionEnd",
+                Timestamp.from(session.plusDays(1).atStartOfDay(MarketZones.IST).toInstant()))
+            .param("asOf", Timestamp.from(asOf))
+            .query((row, n) -> {
+              Timestamp detected = row.getTimestamp("source_seen_at");
+              return classify(
+                  new Reference(
+                      row.getString("source_name"),
+                      row.getString("external_id"),
+                      row.getTimestamp("available_at").toInstant()),
+                  detected == null ? null : detected.toInstant(),
+                  Duration.ofSeconds(row.getInt("allowed_delay_seconds")),
+                  asOf);
+            })
+            .list();
+    return new QualifiedCoverage(session, asOf, summarizeObservations(observations));
+  }
+
+  private static List<SourceCoverage> summarizeObservations(List<Observation> observations) {
+    return observations.stream()
         .collect(
             Collectors.groupingBy(
                 row -> row.reference().source(), TreeMap::new, Collectors.toList()))

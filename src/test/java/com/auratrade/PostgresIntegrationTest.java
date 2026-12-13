@@ -36,6 +36,7 @@ public abstract class PostgresIntegrationTest {
    */
   @BeforeEach
   protected void clearAppendOnlyFixturesBeforeLegacyInstrumentReset() {
+    clearCoverageFixtures();
     jdbc.sql("ALTER TABLE regime_snapshot DISABLE TRIGGER regime_snapshot_no_truncate").update();
     jdbc.sql("ALTER TABLE regime_fill_preview DISABLE TRIGGER regime_fill_preview_no_truncate")
         .update();
@@ -72,6 +73,13 @@ public abstract class PostgresIntegrationTest {
 
   @AfterEach
   protected void restoreRegimeFixtureConstraints() {
+    clearCoverageFixtures();
+    jdbc.sql(
+            "ALTER TABLE market_intelligence_duplicate_delivery ENABLE TRIGGER market_intelligence_duplicate_delivery_no_truncate")
+        .update();
+    jdbc.sql(
+            "ALTER TABLE official_source_expected_event ENABLE TRIGGER official_source_expected_event_no_truncate")
+        .update();
     jdbc.sql("ALTER TABLE regime_snapshot DISABLE TRIGGER regime_snapshot_no_truncate").update();
     jdbc.sql("ALTER TABLE regime_fill_preview DISABLE TRIGGER regime_fill_preview_no_truncate")
         .update();
@@ -128,6 +136,18 @@ public abstract class PostgresIntegrationTest {
             "ALTER TABLE intraday_evaluation_evidence ENABLE TRIGGER intraday_evidence_no_truncate")
         .update();
     jdbc.sql("ALTER TABLE strategy_evaluation ENABLE TRIGGER strategy_evaluation_no_truncate")
+        .update();
+  }
+
+  private void clearCoverageFixtures() {
+    jdbc.sql(
+            "ALTER TABLE market_intelligence_duplicate_delivery DISABLE TRIGGER market_intelligence_duplicate_delivery_no_truncate")
+        .update();
+    jdbc.sql(
+            "ALTER TABLE official_source_expected_event DISABLE TRIGGER official_source_expected_event_no_truncate")
+        .update();
+    jdbc.sql(
+            "TRUNCATE market_intelligence_duplicate_delivery, official_source_expected_event RESTART IDENTITY")
         .update();
   }
 }

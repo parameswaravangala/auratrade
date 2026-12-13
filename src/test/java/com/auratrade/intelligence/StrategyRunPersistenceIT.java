@@ -66,7 +66,7 @@ class StrategyRunPersistenceIT extends PostgresIntegrationTest {
         .update();
     assertThatThrownBy(() ->
             jdbc.sql(
-                    "truncate paper_position, paper_strategy_exit, paper_strategy_authorization, user_notification, strategy_evaluation, recommendation_revision, recommendation_market_evidence, recommendation_outbox, intraday_evaluation_evidence")
+                    "truncate paper_position, paper_strategy_exit, paper_strategy_authorization, user_notification, strategy_evaluation, replay_plan_outcome, recommendation_revision, recommendation_market_evidence, recommendation_outbox, intraday_evaluation_evidence")
                 .update())
         .rootCause()
         .hasMessageContaining("strategy_evaluation is append-only");
@@ -189,6 +189,21 @@ class StrategyRunPersistenceIT extends PostgresIntegrationTest {
         .contains(eligible)
         .doesNotContain(late);
 
+    long failedRunId = insertRun("b".repeat(64));
+    repository.insertEvaluations(
+        failedRunId,
+        List.of(
+            new StrategyRunRepository.EvaluationInsert(
+                instrument,
+                "EVENTFIXTURE",
+                "FAILED",
+                BigDecimal.ZERO,
+                "Entry condition failed",
+                "[]",
+                null,
+                null)),
+        cutoff);
+
     var report = new EodIntelligenceReport(jdbc);
     var reportTime = Instant.now().plusSeconds(1);
     assertThat(traces.find(java.util.UUID.fromString(eligible)).orElseThrow().reports()).isEmpty();
@@ -202,6 +217,204 @@ class StrategyRunPersistenceIT extends PostgresIntegrationTest {
                     reportTime,
                     org.assertj.core.api.Assertions.within(
                         1, java.time.temporal.ChronoUnit.MICROS)));
+    var session = LocalDate.of(2026, 1, 5);
+
+    jdbc.sql(
+            """
+            insert into market_intelligence_duplicate_delivery (event_id, received_at)
+            select id, :receivedAt
+            from market_intelligence_event where trace_id = :traceId
+            """)
+        .param("receivedAt", java.sql.Timestamp.from(cutoff))
+        .param("traceId", java.util.UUID.fromString(eligible))
+        .update();
+    assertThat(new EodEventCoverage(jdbc, () -> cutoff).forSession(session).sources())
+        .filteredOn(source -> source.source().equals("EVENT_FIXTURE"))
+        .singleElement()
+        .satisfies(source -> {
+          assertThat(source.documentRevisions()).isEqualTo(2);
+          assertThat(source.classifiedEvents()).isEqualTo(2);
+          assertThat(source.recordedDuplicates()).isEqualTo(1);
+          assertThat(source.highMaterialityEvents()).isEqualTo(2);
+          assertThat(source.releasedEvents()).isEqualTo(1);
+          assertThat(source.linkedEvents()).isZero();
+        });
+    var metrics = new EodReportLatency(jdbc, () -> reportTime.plusSeconds(120));
+    assertThat(traces.find(java.util.UUID.fromString(eligible)).orElseThrow().evaluationUses())
+        .filteredOn(use -> use.runId() == failedRunId)
+        .singleElement()
+        .satisfies(use -> {
+          assertThat(use.evaluationStatus()).isEqualTo("FAILED");
+          assertThat(use.evaluationReason()).isEqualTo("Entry condition failed");
+          assertThat(use.recommendationId()).isNull();
+        });
+    long reportId = metrics.latestReportId(session).orElseThrow();
+    var execution = new EodExecutionEvidence(jdbc, () -> reportTime.plusSeconds(120));
+    assertThat(execution.find(reportId))
+        .singleElement()
+        .satisfies(plan -> {
+          assertThat(plan.runId()).isEqualTo(runId);
+          assertThat(plan.orderId()).isNull();
+          assertThat(plan.shadowEntry()).isNull();
+        });
+    jdbc.sql(
+            """
+            with account as (
+              insert into paper_account (name, screen, initial_capital, cash, max_positions,
+                  risk_per_trade, max_position, atr_multiple, max_hold_sessions, regime_filter,
+                  slippage_bps, go_live_criteria, started_on, created_at)
+              values ('EOD fixture', 'relative-strength-leaders', 100000, 90000, 10,
+                  .01, .20, 3, 20, true, 5, 'fixture', '2026-01-05', now())
+              returning id
+            ), placed as (
+              insert into paper_order
+                  (account_id, instrument_id, symbol, side, quantity, reason, signal_date,
+                   fill_date, status, fill_price, filled_at, created_at)
+              select id, :instrument, 'EVENTFIXTURE', 'BUY', 10, 'ENTRY', '2026-01-05',
+                  '2026-01-06', 'FILLED', 100, now(), now() from account returning id
+            )
+            insert into paper_strategy_authorization
+                (entry_order_id, run_id, instrument_id, first_session, last_session)
+            select id, :run, :instrument, '2026-01-06', '2026-01-06' from placed
+            """)
+        .param("run", runId)
+        .param("instrument", instrument)
+        .update();
+    jdbc.sql(
+            """
+            insert into replay_plan_outcome
+                (recommendation_id, evaluated_revision, stage, outcome, candle_time, market_time,
+                 price, open, high, low, close, volume, policy)
+            values (:rec, 1, 'ENTRY', 'ENTRY_CLOSE', now(), now() + interval '1 minute',
+                    101, 100, 102, 99, 101, 10, 'CLOSE_ENTRY_OHLC_V1'),
+                   (:rec, null, 'EXIT', 'TARGET', now(), now() + interval '1 minute',
+                    105, 101, 106, 100, 105, 10, 'CLOSE_ENTRY_OHLC_V1')
+            """)
+        .param("rec", recommendationId)
+        .update();
+    assertThat(execution.find(reportId))
+        .singleElement()
+        .satisfies(plan -> {
+          assertThat(plan.orderId()).isNotNull();
+          assertThat(plan.orderStatus()).isEqualTo("FILLED");
+          assertThat(plan.fillPrice()).isEqualByComparingTo("100");
+          assertThat(plan.linkedRealizedPnl()).isNull();
+          assertThat(plan.shadowEntry()).isEqualTo("ENTRY_CLOSE");
+          assertThat(plan.shadowExit()).isNull();
+        });
+    jdbc.sql(
+            """
+            insert into paper_position
+                (account_id, instrument_id, symbol, quantity, entry_price, entry_date,
+                 entry_costs, stop_price, sessions_held, strategy_entry_order_id, strategy_entry_quantity)
+            select o.account_id, o.instrument_id, o.symbol, 10, 100, '2026-01-06',
+                   5, 90, 1, o.id, 10
+            from paper_order o join paper_strategy_authorization a on a.entry_order_id = o.id
+            where a.run_id = :run
+            """)
+        .param("run", runId)
+        .update();
+    jdbc.sql(
+            """
+            insert into candle
+                (instrument_id, bar_interval, ts, open, high, low, close, volume,
+                 source, ingested_at, history_confirmed_at)
+            values (:instrument,'DAY','2026-01-06T00:00:00+05:30',100,108,99,107,1000,'UPSTOX',now(),now()),
+                   (:instrument,'DAY','2026-01-07T00:00:00+05:30',107,111,106,110,1000,'UPSTOX',now(),null)
+            """)
+        .param("instrument", instrument)
+        .update();
+    assertThat(execution.find(reportId))
+        .singleElement()
+        .satisfies(plan -> {
+          assertThat(plan.openShares()).isEqualTo(10);
+          assertThat(plan.markSession()).isEqualTo(LocalDate.of(2026, 1, 6));
+          assertThat(plan.markPrice()).isEqualByComparingTo("107");
+          assertThat(plan.openMarkedPnl()).isEqualByComparingTo("65");
+          assertThat(plan.linkedRealizedPnl()).isNull();
+        });
+    jdbc.sql(
+            """
+            with entry as (
+              select o.* from paper_order o
+              join paper_strategy_authorization a on a.entry_order_id = o.id where a.run_id = :run
+            ), sell as (
+              insert into paper_order (account_id,instrument_id,symbol,side,quantity,reason,
+                  signal_date,fill_date,status,fill_price,filled_at,created_at)
+              select account_id,instrument_id,symbol,'SELL',4,'TARGET','2026-01-06','2026-01-06',
+                     'FILLED',105,now(),now() from entry returning id
+            ), closed as (
+              insert into paper_trade (account_id,instrument_id,symbol,quantity,entry_date,entry_price,
+                  exit_date,exit_price,exit_reason,sessions_held,costs,net_pnl)
+              select account_id,instrument_id,symbol,4,'2026-01-06',100,'2026-01-06',105,'TARGET',1,2,18
+              from entry returning id
+            ), remaining as (
+              update paper_position p set quantity = 6, entry_costs = 3
+              from entry where p.strategy_entry_order_id = entry.id
+            )
+            insert into paper_strategy_exit (entry_order_id, rule_key, exit_order_id, paper_trade_id,
+                provider_key, trigger_at, observed_price, condition_price)
+            select entry.id,'TARGET_1',sell.id,closed.id,'fixture',now(),105,105
+            from entry cross join sell cross join closed
+            """)
+        .param("run", runId)
+        .update();
+    assertThat(execution.find(reportId))
+        .singleElement()
+        .satisfies(plan -> {
+          assertThat(plan.linkedExitShares()).isEqualTo(4);
+          assertThat(plan.linkedRealizedPnl()).isEqualByComparingTo("18");
+          assertThat(plan.openShares()).isEqualTo(6);
+          assertThat(plan.openMarkedPnl()).isEqualByComparingTo("39");
+        });
+    assertThat(metrics.latest(session).orElseThrow().strategies())
+        .containsExactly(
+            new EodReportLatency.Strategy("test-run", "1.0.0", "FAILED", 0, 1),
+            new EodReportLatency.Strategy("test-run", "1.0.0", "PASSED", 1, 0));
+    jdbc.sql(
+            """
+            with legacy_user as (
+              insert into app_user(username, display_name, password_hash, role, status, created_at, created_by)
+              values ('fixture-legacy-inbox','Fixture legacy','fixture','ACCOUNT_USER','DISABLED',now(),'fixture')
+              returning id
+            )
+            insert into user_notification(user_id,kind,message,created_at,recommendation_event_id)
+            select u.id,'RECOMMENDATION_REVISED','Legacy receipt without a delivery time',now(),o.id
+              from legacy_user u cross join recommendation_outbox o
+             where o.recommendation_id = :rec and o.revision = 1
+            """)
+        .param("rec", recommendationId)
+        .update();
+    assertThat(metrics.latest(session).orElseThrow().stages())
+        .anySatisfy(stage -> {
+          assertThat(stage.name()).isEqualTo("EVENT_RELEASE_TO_RECOMMENDATION");
+          assertThat(stage.samples()).isEqualTo(1);
+          assertThat(stage.p50Ms()).isPositive();
+        })
+        .anySatisfy(stage -> {
+          assertThat(stage.name()).isEqualTo("RECOMMENDATION_TO_INBOX");
+          assertThat(stage.samples()).isZero();
+          assertThat(stage.missing()).isEqualTo(1);
+          assertThat(stage.p95Ms()).isNull();
+        });
+    jdbc.sql(
+            """
+            insert into app_user(username,display_name,password_hash,role,status,created_at,created_by)
+            values ('fixture-actual-inbox','Fixture actual','fixture','OWNER','ACTIVE',now(),'fixture')
+            """)
+        .update();
+    var sink = new RecommendationInboxSink(jdbc);
+    sink.publish(recommendationId, 1);
+    sink.publish(recommendationId, 1);
+    assertThat(metrics.latest(session).orElseThrow().stages())
+        .anySatisfy(stage -> {
+          assertThat(stage.name()).isEqualTo("RECOMMENDATION_TO_INBOX");
+          assertThat(stage.samples()).isEqualTo(1);
+          assertThat(stage.missing()).isZero();
+          assertThat(stage.invalid()).isZero();
+          assertThat(stage.p99Ms()).isPositive();
+        });
+
     assertThat(traces.find(java.util.UUID.fromString(late)).orElseThrow().reports()).isEmpty();
 
     assertThat(traces.find(java.util.UUID.fromString(late)).orElseThrow().evaluationUses())
@@ -269,7 +482,7 @@ class StrategyRunPersistenceIT extends PostgresIntegrationTest {
               universe_count,universe_hash,data_as_of,regime_read_seq,regime_snapshot_ids,canonical_inputs,
               input_hash,idempotency_key,evaluation_count,covered_count,passed_count,partial_count,failed_count,
               not_evaluated_count,skipped_count,error_count,coverage_pct,failure_code,app_version,started_at,completed_at)
-            values ('test-run','1.0.0',:session,:status,'upstox','ALL_EQ',0,:hash,:session,0,'[]'::jsonb,
+            values ('test-run','1.0.0',:session,:status,'UPSTOX','ALL_EQ',0,:hash,:session,0,'[]'::jsonb,
               '{}'::jsonb,:hash,:key,0,0,0,0,0,0,0,0,0,case when :status = 'FAILED_CLOSED' then 'TEST_FAILURE' else null end,'test',now(),now())
             returning id
             """)

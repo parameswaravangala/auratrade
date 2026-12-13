@@ -149,6 +149,7 @@ public class MarketIntelligenceIngestionService {
     var existing = findEvent(sourceId, subject);
     if (existing.isPresent()) {
       StoredEvent stored = existing.get();
+      recordDuplicate(stored.id(), ingestionStartedAt);
       return new IngestResult(
           sourceId,
           stored.id(),
@@ -218,6 +219,9 @@ public class MarketIntelligenceIngestionService {
             .query((rs, rowNum) -> storedEvent(rs))
             .optional();
     StoredEvent stored = eventInserted.orElseGet(() -> findEvent(sourceId, subject).orElseThrow());
+    if (eventInserted.isEmpty()) {
+      recordDuplicate(stored.id(), ingestionStartedAt);
+    }
     return new IngestResult(
         sourceId,
         stored.id(),
@@ -227,6 +231,14 @@ public class MarketIntelligenceIngestionService {
         eventInserted.isPresent(),
         hash,
         stored.traceId());
+  }
+
+  private void recordDuplicate(long eventId, Instant receivedAt) {
+    jdbc.sql(
+            "insert into market_intelligence_duplicate_delivery (event_id, received_at) values (:event, :at)")
+        .param("event", eventId)
+        .param("at", Timestamp.from(receivedAt))
+        .update();
   }
 
   private Optional<StoredEvent> findEvent(long sourceId, String subject) {
