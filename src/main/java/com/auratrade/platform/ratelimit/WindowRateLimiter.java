@@ -50,13 +50,15 @@ public final class WindowRateLimiter {
     return new WindowRateLimiter(limits, clock, d -> Thread.sleep(d.toMillis()));
   }
 
-  public synchronized void acquire() {
+  public void acquire() {
     while (true) {
-      Instant now = clock.instant();
+      Duration wait;
+      synchronized (this) {
+        Instant now = clock.instant();
       while (!granted.isEmpty() && !granted.peekFirst().isAfter(now.minus(longest))) {
         granted.pollFirst();
       }
-      Duration wait = Duration.ZERO;
+      wait = Duration.ZERO;
       for (Limit limit : limits) {
         Instant windowStart = now.minus(limit.window());
         int inWindow = 0;
@@ -79,6 +81,8 @@ public final class WindowRateLimiter {
         granted.addLast(now);
         return;
       }
+      }
+      // Never hold the limiter monitor while sleeping: other callers can check capacity.
       try {
         sleeper.sleep(wait);
       } catch (InterruptedException e) {
@@ -86,6 +90,32 @@ public final class WindowRateLimiter {
         throw new IllegalStateException("interrupted while waiting for a rate-limit permit", e);
       }
     }
+  }
+
+  /**
+   * Nonblocking low-priority acquisition. Reserve at least the specified fraction of every
+   * shared window for ordinary callers; all grants count toward the same limits.
+   */
+  public synchronized boolean tryAcquireBulk(int percent) {
+    if (percent < 1 || percent >= 100) {
+      throw new IllegalArgumentException("bulk share must be between 1 and 99 percent");
+    }
+    Instant now = clock.instant();
+    while (!granted.isEmpty() && !granted.peekFirst().isAfter(now.minus(longest))) {
+      granted.pollFirst();
+    }
+    for (Limit limit : limits) {
+      int cap = (int) ((long) limit.permits() * percent / 100);
+      int used = 0;
+      Instant start = now.minus(limit.window());
+      for (var it = granted.descendingIterator(); it.hasNext(); ) {
+        if (!it.next().isAfter(start)) break;
+        used++;
+      }
+      if (used >= cap) return false;
+    }
+    granted.addLast(now);
+    return true;
   }
 
   /** The n-th most recent grant (n = 1 is the newest). */
