@@ -1,13 +1,18 @@
 package com.auratrade.marketdata;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
+import java.time.format.ResolverStyle;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -20,13 +25,21 @@ import java.util.zip.ZipInputStream;
 /**
  * Parses one NSE capital-market daily bhavcopy ZIP (EQ bars) into daily candles. Pure: no I/O
  * beyond the bytes given, no database. Strict: any structural surprise, a wrong trade date, a
- * missing or duplicate allowlisted ISIN, or an OHLC violation rejects the whole file. ZIP CRCs are
- * checked as the entry is read.
+ * missing or duplicate allowlisted ISIN, an OHLC violation, or a price that the candle column
+ * cannot store exactly rejects the whole file. ZIP CRCs are checked as the entry is read.
  */
 public final class NseBhavcopyParser {
 
   /** Source key for exchange-raw bars; distinct from every provider source. */
   public static final String SOURCE = "NSE_BHAVCOPY_RAW";
+
+  /** Upper bound for the archive and for its decompressed CSV, in bytes. */
+  static final int MAX_BYTES = 8 * 1024 * 1024;
+
+  /** candle.open/high/low/close are NUMERIC(18,4): at most 4 decimals, 14 integer digits. */
+  static final int PRICE_SCALE = 4;
+
+  static final int PRICE_INTEGER_DIGITS = 14;
 
   static final String HEADER =
       "SYMBOL,SERIES,OPEN,HIGH,LOW,CLOSE,LAST,PREVCLOSE,TOTTRDQTY,TOTTRDVAL,TIMESTAMP,TOTALTRADES,ISIN,";
@@ -35,7 +48,8 @@ public final class NseBhavcopyParser {
       new DateTimeFormatterBuilder()
           .parseCaseInsensitive()
           .appendPattern("dd-MMM-uuuu")
-          .toFormatter(Locale.ENGLISH);
+          .toFormatter(Locale.ENGLISH)
+          .withResolverStyle(ResolverStyle.STRICT);
 
   private NseBhavcopyParser() {}
 
@@ -53,6 +67,9 @@ public final class NseBhavcopyParser {
   }
 
   public static Parsed parse(byte[] zip, LocalDate tradingDate, Set<String> isins) {
+    if (zip.length > MAX_BYTES) {
+      throw new NseBhavcopyException("archive exceeds the size limit");
+    }
     String csv = readSingleCsv(zip);
     List<String> lines = csv.lines().toList();
     if (lines.isEmpty() || !lines.get(0).equals(HEADER)) {
@@ -98,13 +115,40 @@ public final class NseBhavcopyParser {
       if (entry == null || entry.isDirectory() || !entry.getName().endsWith(".csv")) {
         throw new NseBhavcopyException("archive must contain one CSV file");
       }
-      byte[] data = in.readAllBytes();
+      byte[] data = readBounded(in);
       if (in.getNextEntry() != null) {
         throw new NseBhavcopyException("archive must contain exactly one entry");
       }
-      return new String(data, StandardCharsets.UTF_8);
+      return strictUtf8(data);
     } catch (IOException e) {
       throw new NseBhavcopyException("archive cannot be read: " + e.getClass().getSimpleName());
+    }
+  }
+
+  /** Reads the entry to its end (which verifies the CRC) but never more than the size limit. */
+  private static byte[] readBounded(ZipInputStream in) throws IOException {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    byte[] buffer = new byte[8192];
+    int n;
+    while ((n = in.read(buffer)) != -1) {
+      out.write(buffer, 0, n);
+      if (out.size() > MAX_BYTES) {
+        throw new NseBhavcopyException("decompressed CSV exceeds the size limit");
+      }
+    }
+    return out.toByteArray();
+  }
+
+  private static String strictUtf8(byte[] data) {
+    try {
+      return StandardCharsets.UTF_8
+          .newDecoder()
+          .onMalformedInput(CodingErrorAction.REPORT)
+          .onUnmappableCharacter(CodingErrorAction.REPORT)
+          .decode(ByteBuffer.wrap(data))
+          .toString();
+    } catch (CharacterCodingException e) {
+      throw new NseBhavcopyException("CSV is not valid UTF-8");
     }
   }
 
@@ -129,12 +173,8 @@ public final class NseBhavcopyParser {
       throw new NseBhavcopyException("row " + line + " violates OHLC rules");
     }
     long volume = volume(f[8], line);
-    return new Row(
-        isin, f[0].trim(), Candle.daily(tradeDate(f[10]), open, high, low, close, volume));
-  }
-
-  private static LocalDate tradeDate(String text) {
-    return LocalDate.parse(text.trim(), TRADE_DATE);
+    LocalDate date = LocalDate.parse(f[10].trim(), TRADE_DATE);
+    return new Row(isin, f[0].trim(), Candle.daily(date, open, high, low, close, volume));
   }
 
   private static BigDecimal price(String text, String name, int line) {
@@ -147,7 +187,15 @@ public final class NseBhavcopyParser {
     if (value.signum() <= 0) {
       throw new NseBhavcopyException("row " + line + " " + name + " must be positive");
     }
-    return value;
+    if (value.stripTrailingZeros().scale() > PRICE_SCALE) {
+      throw new NseBhavcopyException(
+          "row " + line + " " + name + " has more decimals than the candle column stores");
+    }
+    if (value.precision() - value.scale() > PRICE_INTEGER_DIGITS) {
+      throw new NseBhavcopyException(
+          "row " + line + " " + name + " is too large for the candle column");
+    }
+    return value.setScale(PRICE_SCALE);
   }
 
   private static long volume(String text, int line) {

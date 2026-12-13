@@ -74,7 +74,7 @@ class NseBhavcopyParserTest {
     assertThat(a.symbol()).isEqualTo("SYNTHA");
     assertThat(a.candle().tradingDate()).isEqualTo(DAY);
     assertThat(a.candle().volume()).isEqualTo(5000L);
-    assertThat(a.candle().close().toPlainString()).isEqualTo("104");
+    assertThat(a.candle().close().toPlainString()).isEqualTo("104.0000");
   }
 
   @Test
@@ -166,6 +166,85 @@ class NseBhavcopyParserTest {
   void refusesNotAZip() {
     assertThatThrownBy(() -> NseBhavcopyParser.parse("not a zip".getBytes(), DAY, Set.of(ISIN_A)))
         .isInstanceOf(NseBhavcopyException.class);
+  }
+
+  @Test
+  void refusesPriceWithMoreDecimalsThanTheColumnStores() throws IOException {
+    byte[] file =
+        zip(line("SYNTHA", "EQ", "100.12345", "105", "99", "104", "5000", DATE_TEXT, ISIN_A));
+    assertThatThrownBy(() -> NseBhavcopyParser.parse(file, DAY, Set.of(ISIN_A)))
+        .isInstanceOf(NseBhavcopyException.class)
+        .hasMessageContaining("more decimals");
+  }
+
+  @Test
+  void acceptsPriceWithTrailingZerosBeyondFourDecimals() throws IOException {
+    byte[] file =
+        zip(line("SYNTHA", "EQ", "100.1200000", "105", "99", "104", "5000", DATE_TEXT, ISIN_A));
+    NseBhavcopyParser.Parsed parsed = NseBhavcopyParser.parse(file, DAY, Set.of(ISIN_A));
+    assertThat(parsed.rows().get(0).candle().open().toPlainString()).isEqualTo("100.1200");
+  }
+
+  @Test
+  void refusesPriceTooLargeForTheColumn() throws IOException {
+    byte[] file =
+        zip(
+            line(
+                "SYNTHA",
+                "EQ",
+                "123456789012345",
+                "123456789012345",
+                "99",
+                "104",
+                "5000",
+                DATE_TEXT,
+                ISIN_A));
+    assertThatThrownBy(() -> NseBhavcopyParser.parse(file, DAY, Set.of(ISIN_A)))
+        .isInstanceOf(NseBhavcopyException.class)
+        .hasMessageContaining("too large");
+  }
+
+  @Test
+  void refusesImpossibleCalendarDate() throws IOException {
+    byte[] file =
+        zip(line("SYNTHA", "EQ", "100", "105", "99", "104", "5000", "31-FEB-2014", ISIN_A));
+    assertThatThrownBy(() -> NseBhavcopyParser.parse(file, DAY, Set.of(ISIN_A)))
+        .isInstanceOf(NseBhavcopyException.class)
+        .hasMessageContaining("trade date");
+  }
+
+  @Test
+  void refusesInvalidUtf8() throws IOException {
+    byte[] body =
+        ("SYNTHA,EQ,100,105,99,104,104,104,5000,1000,22-MAR-2014,10," + ISIN_A + ",\n")
+            .getBytes(StandardCharsets.ISO_8859_1);
+    body[0] = (byte) 0xFF;
+    String csv = HEADER + "\n";
+    byte[] raw = new byte[csv.length() + body.length];
+    System.arraycopy(csv.getBytes(StandardCharsets.UTF_8), 0, raw, 0, csv.length());
+    System.arraycopy(body, 0, raw, csv.length(), body.length);
+    byte[] file = zipBytes("synthetic.csv", raw);
+    assertThatThrownBy(() -> NseBhavcopyParser.parse(file, DAY, Set.of(ISIN_A)))
+        .isInstanceOf(NseBhavcopyException.class)
+        .hasMessageContaining("UTF-8");
+  }
+
+  @Test
+  void refusesArchiveOverSizeLimit() {
+    byte[] huge = new byte[NseBhavcopyParser.MAX_BYTES + 1];
+    assertThatThrownBy(() -> NseBhavcopyParser.parse(huge, DAY, Set.of(ISIN_A)))
+        .isInstanceOf(NseBhavcopyException.class)
+        .hasMessageContaining("size limit");
+  }
+
+  private static byte[] zipBytes(String name, byte[] content) throws IOException {
+    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+    try (ZipOutputStream out = new ZipOutputStream(bytes)) {
+      out.putNextEntry(new ZipEntry(name));
+      out.write(content);
+      out.closeEntry();
+    }
+    return bytes.toByteArray();
   }
 
   @Test

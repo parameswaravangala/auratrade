@@ -13,9 +13,11 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Set;
@@ -32,14 +34,19 @@ import org.springframework.transaction.PlatformTransactionManager;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class NseBhavcopyImporterIT extends PostgresIntegrationTest {
 
-  private static final LocalDate DAY = LocalDate.of(2014, 3, 22);
+  /** 2014-03-22 is a SPECIAL live session in the verified calendar (Saturday). */
+  private static final LocalDate SPECIAL_DAY = LocalDate.of(2014, 3, 22);
+
   private static final String ISIN_A = "INE000T00011";
   private static final String ISIN_B = "INE000T00012";
   private static final String DATE_TEXT = "22-MAR-2014";
   private static final String HEADER = NseBhavcopyParser.HEADER;
+  private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
 
   @Autowired JdbcClient jdbc;
   @Autowired PlatformTransactionManager transactions;
+  @Autowired TradingCalendar calendar;
+  @Autowired CandleRepository candles;
 
   @TempDir Path dir;
 
@@ -48,7 +55,10 @@ class NseBhavcopyImporterIT extends PostgresIntegrationTest {
   @BeforeEach
   void setUp() {
     jdbc.sql(
-            "truncate candle_quality, candle, instrument_provider_key, instrument restart identity cascade")
+            """
+            truncate nse_bhavcopy_import, candle_quality, candle, instrument_provider_key,
+                     instrument restart identity cascade
+            """)
         .update();
     insertInstrument(ISIN_A, "SYNTHA");
     insertInstrument(ISIN_B, "SYNTHB");
@@ -80,11 +90,11 @@ class NseBhavcopyImporterIT extends PostgresIntegrationTest {
         isin, "");
   }
 
-  private static byte[] zip(String csvBody) throws IOException {
+  private static byte[] zip(String... rows) throws IOException {
     ByteArrayOutputStream bytes = new ByteArrayOutputStream();
     try (ZipOutputStream out = new ZipOutputStream(bytes)) {
       out.putNextEntry(new ZipEntry("synthetic.csv"));
-      out.write((HEADER + "\n" + csvBody + "\n").getBytes(StandardCharsets.UTF_8));
+      out.write((HEADER + "\n" + String.join("\n", rows) + "\n").getBytes(StandardCharsets.UTF_8));
       out.closeEntry();
     }
     return bytes.toByteArray();
@@ -96,8 +106,12 @@ class NseBhavcopyImporterIT extends PostgresIntegrationTest {
     return path;
   }
 
+  private Source source(String name, byte[] bytes, LocalDate date) throws IOException {
+    return new Source(write(name, bytes), date, NseBhavcopyImporter.sha256Hex(bytes));
+  }
+
   private NseBhavcopyImporter importer() {
-    return new NseBhavcopyImporter(jdbc, transactions, clock);
+    return new NseBhavcopyImporter(jdbc, transactions, calendar, clock);
   }
 
   private long nseRows() {
@@ -106,71 +120,87 @@ class NseBhavcopyImporterIT extends PostgresIntegrationTest {
         .single();
   }
 
-  @Test
-  void storesVerifiedRowsAndIsIdempotentOnReplay() throws IOException {
-    byte[] file =
-        zip(
-            line("SYNTHA", "100", "105", "99", "104", "5000", ISIN_A)
-                + "\n"
-                + line("SYNTHB", "50", "52", "49", "51", "7000", ISIN_B));
-    Path path = write("day.zip", file);
-    List<Source> sources = List.of(new Source(path, DAY, NseBhavcopyImporter.sha256Hex(file)));
-
-    List<FileResult> first = importer().importFiles(sources, Set.of(ISIN_A, ISIN_B));
-    assertThat(first.get(0).inserted()).isEqualTo(2);
-    assertThat(first.get(0).alreadyPresent()).isZero();
-    assertThat(nseRows()).isEqualTo(2);
-
-    List<FileResult> replay = importer().importFiles(sources, Set.of(ISIN_A, ISIN_B));
-    assertThat(replay.get(0).inserted()).isZero();
-    assertThat(replay.get(0).alreadyPresent()).isEqualTo(2);
-    assertThat(nseRows()).isEqualTo(2);
+  private long manifests() {
+    return jdbc.sql("select count(*) from nse_bhavcopy_import").query(Long.class).single();
   }
 
-  @Test
-  void refusesWhenHashDoesNotMatch() throws IOException {
-    byte[] file = zip(line("SYNTHA", "100", "105", "99", "104", "5000", ISIN_A));
-    Path path = write("day.zip", file);
-    List<Source> sources = List.of(new Source(path, DAY, "0".repeat(64)));
-
-    assertThatThrownBy(() -> importer().importFiles(sources, Set.of(ISIN_A)))
-        .isInstanceOf(NseBhavcopyException.class)
-        .hasMessageContaining("SHA256");
-    assertThat(nseRows()).isZero();
-  }
-
-  @Test
-  void refusesFileWhoseExistingNseBarDiffers_andStoresNothingFromIt() throws IOException {
-    long instrumentA =
+  private void insertNseBar(String isin, String close) {
+    long id =
         jdbc.sql("select id from instrument where isin = :isin")
-            .param("isin", ISIN_A)
+            .param("isin", isin)
             .query(Long.class)
             .single();
     jdbc.sql(
             """
             insert into candle (instrument_id, bar_interval, source, ts, open, high, low, close,
                                 volume, ingested_at)
-            values (:id, 'DAY', 'NSE_BHAVCOPY_RAW', :ts, 99, 110, 98, 100, 1, now())
+            values (:id, 'DAY', 'NSE_BHAVCOPY_RAW', :ts, 99, 110, 98, :close, 1, now())
             """)
-        .param("id", instrumentA)
-        .param(
-            "ts",
-            java.sql.Timestamp.from(
-                DAY.atStartOfDay(java.time.ZoneId.of("Asia/Kolkata")).toInstant()))
+        .param("id", id)
+        .param("ts", Timestamp.from(SPECIAL_DAY.atStartOfDay(IST).toInstant()))
+        .param("close", new BigDecimal(close))
         .update();
+  }
 
-    byte[] file =
+  private byte[] twoRowFile() throws IOException {
+    return zip(
+        line("SYNTHA", "100", "105", "99", "104", "5000", ISIN_A),
+        line("SYNTHB", "50", "52", "49", "51", "7000", ISIN_B));
+  }
+
+  @Test
+  void importRecordsManifestAndReplayIsANoOp() throws IOException {
+    Source source = source("day.zip", twoRowFile(), SPECIAL_DAY);
+    List<FileResult> first = importer().importFiles(List.of(source), Set.of(ISIN_A, ISIN_B));
+    assertThat(first.get(0).outcome()).isEqualTo("IMPORTED");
+    assertThat(first.get(0).inserted()).isEqualTo(2);
+    assertThat(nseRows()).isEqualTo(2);
+    assertThat(manifests()).isEqualTo(1);
+
+    List<FileResult> replay = importer().importFiles(List.of(source), Set.of(ISIN_A, ISIN_B));
+    assertThat(replay.get(0).outcome()).isEqualTo("REPLAYED");
+    assertThat(nseRows()).isEqualTo(2);
+    assertThat(manifests()).isEqualTo(1);
+  }
+
+  @Test
+  void refusesDifferentFileForSameTradingDate_andWritesNothing() throws IOException {
+    importer()
+        .importFiles(List.of(source("a.zip", twoRowFile(), SPECIAL_DAY)), Set.of(ISIN_A, ISIN_B));
+
+    byte[] other =
         zip(
-            line("SYNTHA", "100", "105", "99", "104", "5000", ISIN_A)
-                + "\n"
-                + line("SYNTHB", "50", "52", "49", "51", "7000", ISIN_B));
-    Path path = write("day.zip", file);
-    List<Source> sources = List.of(new Source(path, DAY, NseBhavcopyImporter.sha256Hex(file)));
+            line("SYNTHA", "100", "105", "99", "104", "5000", ISIN_A),
+            line("SYNTHB", "50", "52", "49", "51", "7001", ISIN_B));
+    assertThatThrownBy(() ->
+            importer()
+                .importFiles(List.of(source("b.zip", other, SPECIAL_DAY)), Set.of(ISIN_A, ISIN_B)))
+        .isInstanceOf(NseBhavcopyException.class)
+        .hasMessageContaining("different file");
+    assertThat(nseRows()).isEqualTo(2);
+    assertThat(manifests()).isEqualTo(1);
+  }
 
+  @Test
+  void refusesWhenHashDoesNotMatch() throws IOException {
+    Path path = write("day.zip", twoRowFile());
+    List<Source> sources = List.of(new Source(path, SPECIAL_DAY, "0".repeat(64)));
     assertThatThrownBy(() -> importer().importFiles(sources, Set.of(ISIN_A, ISIN_B)))
+        .isInstanceOf(NseBhavcopyException.class)
+        .hasMessageContaining("SHA256");
+    assertThat(nseRows()).isZero();
+    assertThat(manifests()).isZero();
+  }
+
+  @Test
+  void conflictingExistingBarRollsBackWholeFile_andWritesNoManifest() throws IOException {
+    insertNseBar(ISIN_A, "100");
+    Source source = source("day.zip", twoRowFile(), SPECIAL_DAY);
+    assertThatThrownBy(() -> importer().importFiles(List.of(source), Set.of(ISIN_A, ISIN_B)))
         .isInstanceOf(NseBhavcopyException.class)
         .hasMessageContaining("differs");
     assertThat(nseRows()).isEqualTo(1);
+    assertThat(manifests()).isZero();
     BigDecimal close =
         jdbc.sql("select close from candle where source = 'NSE_BHAVCOPY_RAW'")
             .query(BigDecimal.class)
@@ -179,8 +209,37 @@ class NseBhavcopyImporterIT extends PostgresIntegrationTest {
   }
 
   @Test
+  void dryRunValidatesAndReportsButWritesNothing() throws IOException {
+    Source source = source("day.zip", twoRowFile(), SPECIAL_DAY);
+    List<FileResult> plan = importer().planFiles(List.of(source), Set.of(ISIN_A, ISIN_B));
+    assertThat(plan.get(0).outcome()).isEqualTo("PLAN_IMPORT");
+    assertThat(plan.get(0).inserted()).isEqualTo(2);
+    assertThat(nseRows()).isZero();
+    assertThat(manifests()).isZero();
+  }
+
+  @Test
+  void refusesClosedDayBeforeReadingAnything() throws IOException {
+    LocalDate sunday = LocalDate.of(2014, 3, 23);
+    Path missing = dir.resolve("never-read.zip");
+    List<Source> sources = List.of(new Source(missing, sunday, "0".repeat(64)));
+    assertThatThrownBy(() -> importer().importFiles(sources, Set.of(ISIN_A)))
+        .isInstanceOf(NseBhavcopyException.class)
+        .hasMessageContaining("not a trading day");
+  }
+
+  @Test
+  void refusesDateOutsideDevelopmentWindow() throws IOException {
+    LocalDate outside = LocalDate.of(2020, 1, 6);
+    List<Source> sources = List.of(new Source(dir.resolve("x.zip"), outside, "0".repeat(64)));
+    assertThatThrownBy(() -> importer().importFiles(sources, Set.of(ISIN_A)))
+        .isInstanceOf(NseBhavcopyException.class)
+        .hasMessageContaining("development window");
+  }
+
+  @Test
   void leavesUpstoxRowsUntouched() throws IOException {
-    long instrumentA =
+    long id =
         jdbc.sql("select id from instrument where isin = :isin")
             .param("isin", ISIN_A)
             .query(Long.class)
@@ -191,17 +250,14 @@ class NseBhavcopyImporterIT extends PostgresIntegrationTest {
                                 volume, ingested_at)
             values (:id, 'DAY', 'UPSTOX', :ts, 10, 12, 9, 11, 5, now())
             """)
-        .param("id", instrumentA)
-        .param(
-            "ts",
-            java.sql.Timestamp.from(
-                DAY.atStartOfDay(java.time.ZoneId.of("Asia/Kolkata")).toInstant()))
+        .param("id", id)
+        .param("ts", Timestamp.from(SPECIAL_DAY.atStartOfDay(IST).toInstant()))
         .update();
 
-    byte[] file = zip(line("SYNTHA", "100", "105", "99", "104", "5000", ISIN_A));
-    Path path = write("day.zip", file);
-    List<Source> sources = List.of(new Source(path, DAY, NseBhavcopyImporter.sha256Hex(file)));
-    importer().importFiles(sources, Set.of(ISIN_A));
+    Source source =
+        source(
+            "day.zip", zip(line("SYNTHA", "100", "105", "99", "104", "5000", ISIN_A)), SPECIAL_DAY);
+    importer().importFiles(List.of(source), Set.of(ISIN_A));
 
     BigDecimal upstoxClose =
         jdbc.sql("select close from candle where source = 'UPSTOX'")
@@ -209,5 +265,24 @@ class NseBhavcopyImporterIT extends PostgresIntegrationTest {
             .single();
     assertThat(upstoxClose).isEqualByComparingTo("11");
     assertThat(nseRows()).isEqualTo(1);
+  }
+
+  @Test
+  void existingReadersStayOnTheirOwnSourceAndSeeNoRawNseRows() throws IOException {
+    Source source =
+        source(
+            "day.zip", zip(line("SYNTHA", "100", "105", "99", "104", "5000", ISIN_A)), SPECIAL_DAY);
+    importer().importFiles(List.of(source), Set.of(ISIN_A));
+
+    long id =
+        jdbc.sql("select id from instrument where isin = :isin")
+            .param("isin", ISIN_A)
+            .query(Long.class)
+            .single();
+    CandleRepository repository = candles;
+    assertThat(repository.find(id, Interval.DAY, "UPSTOX", SPECIAL_DAY, SPECIAL_DAY)).isEmpty();
+    assertThat(
+            repository.find(id, Interval.DAY, NseBhavcopyParser.SOURCE, SPECIAL_DAY, SPECIAL_DAY))
+        .hasSize(1);
   }
 }
