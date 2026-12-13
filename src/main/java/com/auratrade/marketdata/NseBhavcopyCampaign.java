@@ -107,6 +107,35 @@ public class NseBhavcopyCampaign {
     return added == null ? 0 : added;
   }
 
+  /**
+   * Number of sessions per status, read-only. {@code exhausted} counts FAILED dates that have
+   * reached {@link #MAX_ATTEMPTS} and are no longer retried automatically.
+   */
+  public record StatusSummary(
+      long pending, long imported, long missing, long failed, long exhausted) {}
+
+  public StatusSummary summary() {
+    return jdbc.sql(
+            """
+            select
+              count(*) filter (where status = 'PENDING') as pending,
+              count(*) filter (where status = 'IMPORTED') as imported,
+              count(*) filter (where status = 'MISSING') as missing,
+              count(*) filter (where status = 'FAILED') as failed,
+              count(*) filter (where status = 'FAILED' and failed_attempts >= :max) as exhausted
+            from nse_bhavcopy_campaign_day
+            """)
+        .param("max", MAX_ATTEMPTS)
+        .query((rs, row) ->
+            new StatusSummary(
+                rs.getLong("pending"),
+                rs.getLong("imported"),
+                rs.getLong("missing"),
+                rs.getLong("failed"),
+                rs.getLong("exhausted")))
+        .single();
+  }
+
   /** Processes at most {@code maxDates} due dates from the folder, oldest first. */
   public RunReport run(Path root, Set<String> isins, int maxDates) {
     if (maxDates < 1 || maxDates > MAX_BATCH) {
