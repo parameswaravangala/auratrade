@@ -1,27 +1,36 @@
 package com.auratrade.intelligence;
 
+import com.auratrade.backtest.ReplayCapitalModel;
 import com.auratrade.marketdata.SimulationRuntime;
 import java.math.BigDecimal;
-import java.sql.Timestamp;
+import java.math.MathContext;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Read-only research results for the current isolated historical replay session. */
+/** Independent modeled results from the same published signals used for capital accounting. */
 @RestController
 @Profile("simulation")
 final class ReplayPerformanceController {
-  private final JdbcClient jdbc;
+  private static final MathContext MC = MathContext.DECIMAL128;
+
+  private record Strategy(String id, String version) {}
+
+  private final ReplaySignalReader signals;
   private final SimulationRuntime runtime;
 
-  ReplayPerformanceController(JdbcClient jdbc, SimulationRuntime runtime) {
-    this.jdbc = jdbc;
+  ReplayPerformanceController(ReplaySignalReader signals, SimulationRuntime runtime) {
+    this.signals = signals;
     this.runtime = runtime;
   }
 
@@ -37,74 +46,131 @@ final class ReplayPerformanceController {
       long ambiguous,
       long awaitingExit,
       long notEntered,
+      long unknownLineage,
+      long signalsWithCoverageGaps,
       BigDecimal winRatePct,
       BigDecimal averageGrossReturnPct,
-      BigDecimal averageRealizedR) {}
+      BigDecimal averageRealizedR,
+      long netModeled,
+      BigDecimal averageNetReturnPct) {}
 
-  record Performance(LocalDate session, Instant marketTime, List<Metrics> strategies) {}
+  record Performance(
+      LocalDate session,
+      Instant marketTime,
+      List<Metrics> strategies,
+      ReplayCapitalModel.ExecutionAssumptions assumptions,
+      String executionPolicy) {}
 
   @GetMapping("/api/v1/operations/simulation/performance")
-  Performance performance() {
+  Performance performance(
+      @RequestParam(defaultValue = "0") int costBps,
+      @RequestParam(defaultValue = "5") int slippageBps,
+      @RequestParam(defaultValue = "0") int spreadBps,
+      @RequestParam(defaultValue = "1") BigDecimal participationPct) {
+    ReplayCapitalModel.ExecutionAssumptions assumptions;
+    try {
+      assumptions =
+          new ReplayCapitalModel.ExecutionAssumptions(
+              costBps, slippageBps, spreadBps, participationPct.movePointLeft(2));
+    } catch (IllegalArgumentException failure) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, failure.getMessage());
+    }
     var status = runtime.status();
     if (!status.fullMarket() || status.replayDate() == null || status.marketTime() == null) {
       throw new ResponseStatusException(HttpStatus.CONFLICT, "Start full-market replay first");
     }
     var rows =
-        jdbc.sql(
-                """
-                with plans as (
-                  select h.strategy_id,h.strategy_version,h.id,a.price as entry_price,
-                         x.price as exit_price,x.outcome as exit_outcome,
-                         (e.trade_plan->>'stop')::numeric as stop_price
-                  from recommendation h
-                  join recommendation_revision r on r.recommendation_id=h.id and r.revision=1
-                  join intraday_run_window w on w.run_id=r.run_id
-                  join strategy_evaluation e on e.run_id=r.run_id and e.instrument_id=h.instrument_id
-                  left join replay_plan_outcome a on a.recommendation_id=h.id
-                    and a.stage='ENTRY' and a.market_time<=:now
-                  left join replay_plan_outcome x on x.recommendation_id=h.id
-                    and x.stage='EXIT' and x.market_time<=:now
-                  where h.style='INTRADAY' and h.signal_session=:date
-                    and w.candle_source='UPSTOX' and r.published_at<=:now
-                ), totals as (
-                  select strategy_id,strategy_version,count(*) as published,
-                    count(entry_price) as entered,
-                    count(exit_price) as resolved,
-                    count(*) filter (where exit_price>entry_price) as wins,
-                    count(*) filter (where exit_price<entry_price) as losses,
-                    count(*) filter (where exit_price=entry_price) as breakeven,
-                    count(*) filter (where exit_outcome='AMBIGUOUS') as ambiguous,
-                    count(*) filter (where entry_price is not null and exit_outcome is null) as awaiting_exit,
-                    count(*) filter (where entry_price is null) as not_entered,
-                    avg(100*(exit_price-entry_price)/nullif(entry_price,0)) as gross_return,
-                    avg((exit_price-entry_price)/nullif(entry_price-stop_price,0)) as realized_r
-                  from plans group by strategy_id,strategy_version
-                )
-                select strategy_id,strategy_version,published,entered,resolved,wins,losses,
-                       breakeven,ambiguous,awaiting_exit,not_entered,
-                       round(100.0*wins/nullif(resolved,0),2),
-                       round(gross_return,4),round(realized_r,4)
-                from totals order by strategy_id,strategy_version
-                """)
-            .param("date", status.replayDate())
-            .param("now", Timestamp.from(status.marketTime()))
-            .query((rs, n) ->
-                new Metrics(
-                    rs.getString(1),
-                    rs.getString(2),
-                    rs.getLong(3),
-                    rs.getLong(4),
-                    rs.getLong(5),
-                    rs.getLong(6),
-                    rs.getLong(7),
-                    rs.getLong(8),
-                    rs.getLong(9),
-                    rs.getLong(10),
-                    rs.getLong(11),
-                    rs.getBigDecimal(12),
-                    rs.getBigDecimal(13),
-                    rs.getBigDecimal(14)))
-            .list();
-    return new Performance(status.replayDate(), status.marketTime(), rows);
+        signals.at(status.replayDate(), status.marketTime()).stream()
+            .collect(
+                Collectors.groupingBy(
+                    signal -> new Strategy(signal.strategy(), signal.version()),
+                    LinkedHashMap::new,
+                    Collectors.toList()));
+    return new Performance(
+        status.replayDate(),
+        status.marketTime(),
+        rows.entrySet().stream().map(group -> summarize(group, assumptions)).toList(),
+        assumptions,
+        ReplayCapitalModel.EXECUTION_POLICY);
+  }
+
+  private static Metrics summarize(
+      Map.Entry<Strategy, List<ReplaySignalReader.Signal>> group,
+      ReplayCapitalModel.ExecutionAssumptions assumptions) {
+    long entered = 0;
+    long wins = 0;
+    long losses = 0;
+    long breakeven = 0;
+    long ambiguous = 0;
+    long awaiting = 0;
+    long notEntered = 0;
+    long unknown = 0;
+    long gaps = 0;
+    long netCount = 0;
+    long riskCount = 0;
+    BigDecimal grossSum = BigDecimal.ZERO;
+    BigDecimal riskSum = BigDecimal.ZERO;
+    BigDecimal netSum = BigDecimal.ZERO;
+    for (var signal : group.getValue()) {
+      if (signal.coverageGap()) gaps++;
+      if (signal.unknownLineage()) unknown++;
+      if (signal.entry() == null) {
+        if (!signal.unknownLineage()) notEntered++;
+        continue;
+      }
+      entered++;
+      if (signal.exit() == null) {
+        if (!signal.unknownLineage()) awaiting++;
+        continue;
+      }
+      if (signal.exit().price() == null) {
+        ambiguous++;
+        continue;
+      }
+      BigDecimal entry = signal.entry().price();
+      BigDecimal profit = signal.exit().price().subtract(entry);
+      int sign = profit.signum();
+      if (sign > 0) wins++;
+      if (sign < 0) losses++;
+      if (sign == 0) breakeven++;
+      grossSum = grossSum.add(profit.divide(entry, MC).movePointRight(2));
+      if (entry.compareTo(signal.stop()) != 0) {
+        riskCount++;
+        riskSum = riskSum.add(profit.divide(entry.subtract(signal.stop()), MC));
+      }
+      var net =
+          ReplayCapitalModel.independentNetReturn(
+              assumptions, signal.event(signal.entry(), true), signal.event(signal.exit(), false));
+      if (net.isPresent()) {
+        netCount++;
+        netSum = netSum.add(net.orElseThrow());
+      }
+    }
+    long resolved = wins + losses + breakeven;
+    return new Metrics(
+        group.getKey().id(),
+        group.getKey().version(),
+        group.getValue().size(),
+        entered,
+        resolved,
+        wins,
+        losses,
+        breakeven,
+        ambiguous,
+        awaiting,
+        notEntered,
+        unknown,
+        gaps,
+        average(BigDecimal.valueOf(wins).movePointRight(2), resolved, 2),
+        average(grossSum, resolved, 4),
+        average(riskSum, riskCount, 4),
+        netCount,
+        average(netSum, netCount, 4));
+  }
+
+  private static BigDecimal average(BigDecimal total, long samples, int precision) {
+    return samples == 0
+        ? null
+        : total.divide(BigDecimal.valueOf(samples), precision, RoundingMode.HALF_UP);
   }
 }

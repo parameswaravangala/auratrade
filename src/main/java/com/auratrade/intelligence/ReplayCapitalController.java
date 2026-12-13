@@ -22,16 +22,20 @@ import org.springframework.web.server.ResponseStatusException;
 final class ReplayCapitalController {
   private final JdbcClient jdbc;
   private final SimulationRuntime runtime;
+  private final ReplaySignalReader signals;
 
-  ReplayCapitalController(JdbcClient jdbc, SimulationRuntime runtime) {
+  ReplayCapitalController(JdbcClient jdbc, SimulationRuntime runtime, ReplaySignalReader signals) {
     this.jdbc = jdbc;
     this.runtime = runtime;
+    this.signals = signals;
   }
 
   record Portfolio(
       LocalDate session,
       Instant marketTime,
       ReplayCapitalModel.Settings settings,
+      String executionPolicy,
+      long eligibleSignals,
       ReplayCapitalModel.Result result) {}
 
   @GetMapping("/api/v1/operations/simulation/capital")
@@ -40,7 +44,10 @@ final class ReplayCapitalController {
       @RequestParam(defaultValue = "1") BigDecimal riskPct,
       @RequestParam(defaultValue = "20") BigDecimal positionPct,
       @RequestParam(defaultValue = "5") int maxPositions,
-      @RequestParam(defaultValue = "0") int costBps) {
+      @RequestParam(defaultValue = "0") int costBps,
+      @RequestParam(defaultValue = "5") int slippageBps,
+      @RequestParam(defaultValue = "0") int spreadBps,
+      @RequestParam(defaultValue = "1") BigDecimal participationPct) {
     ReplayCapitalModel.Settings settings;
     try {
       settings =
@@ -49,7 +56,10 @@ final class ReplayCapitalController {
               riskPct.movePointLeft(2),
               positionPct.movePointLeft(2),
               maxPositions,
-              costBps);
+              costBps,
+              slippageBps,
+              spreadBps,
+              participationPct.movePointLeft(2));
     } catch (IllegalArgumentException failure) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, failure.getMessage());
     }
@@ -57,33 +67,16 @@ final class ReplayCapitalController {
     if (!status.fullMarket() || status.replayDate() == null || status.marketTime() == null) {
       throw new ResponseStatusException(HttpStatus.CONFLICT, "Start full-market replay first");
     }
-    var events =
-        jdbc.sql(
-                """
-                select h.id,h.instrument_id,o.market_time,o.stage='ENTRY',o.price,
-                       (e.trade_plan->>'stop')::numeric,r.rank_in_run,e.score
-                from replay_plan_outcome o
-                join recommendation h on h.id=o.recommendation_id
-                join recommendation_revision r on r.recommendation_id=h.id and r.revision=1
-                join intraday_run_window w on w.run_id=r.run_id
-                join strategy_evaluation e on e.run_id=r.run_id and e.instrument_id=h.instrument_id
-                where h.style='INTRADAY' and h.signal_session=:date
-                  and w.candle_source='UPSTOX' and o.market_time<=:now
-                  and r.published_at<=:now
-                """)
-            .param("date", status.replayDate())
-            .param("now", Timestamp.from(status.marketTime()))
-            .query((rs, n) ->
-                new ReplayCapitalModel.Event(
-                    rs.getLong(1),
-                    rs.getLong(2),
-                    rs.getTimestamp(3).toInstant(),
-                    rs.getBoolean(4),
-                    rs.getBigDecimal(5),
-                    rs.getBigDecimal(6),
-                    rs.getInt(7),
-                    rs.getBigDecimal(8)))
-            .list();
+    var eligible = signals.at(status.replayDate(), status.marketTime());
+    var events = new ArrayList<ReplayCapitalModel.Event>();
+    for (var signal : eligible) {
+      if (signal.entry() != null) {
+        events.add(signal.event(signal.entry(), true));
+        if (signal.exit() != null) {
+          events.add(signal.event(signal.exit(), false));
+        }
+      }
+    }
     var marks =
         jdbc.sql(
                 """
@@ -96,6 +89,8 @@ final class ReplayCapitalController {
                   and pin.observed_at<=:now and pin.volume_complete and pin.volume>0
                   and exists (
                     select 1 from replay_plan_outcome a
+                    join replay_signal signal on signal.recommendation_id=a.recommendation_id
+                      and signal.publication_revision=a.evaluated_revision
                     join recommendation h on h.id=a.recommendation_id
                     where h.instrument_id=pin.instrument_id and h.signal_session=:date
                       and a.stage='ENTRY' and a.market_time<=w.window_end
@@ -118,6 +113,8 @@ final class ReplayCapitalController {
         status.replayDate(),
         status.marketTime(),
         settings,
+        ReplayCapitalModel.EXECUTION_POLICY,
+        eligible.size(),
         ReplayCapitalModel.calculate(settings, events, marks, boundaries));
   }
 }

@@ -9,18 +9,49 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /** Deterministic chronological accounting for modeled replay outcomes, not broker execution. */
 public final class ReplayCapitalModel {
+  public static final String EXECUTION_POLICY = "BPS_AND_BAR_VOLUME_V1";
+
   private static final MathContext MC = MathContext.DECIMAL128;
+
+  public record ExecutionAssumptions(
+      int costBps, int slippageBps, int spreadBps, BigDecimal participationFraction) {
+    public ExecutionAssumptions {
+      if (costBps < 0
+          || costBps > 1000
+          || slippageBps < 0
+          || slippageBps > 1000
+          || spreadBps < 0
+          || spreadBps > 1000
+          || participationFraction.signum() <= 0
+          || participationFraction.compareTo(BigDecimal.ONE) > 0) {
+        throw new IllegalArgumentException("Invalid execution assumptions");
+      }
+    }
+  }
 
   public record Settings(
       BigDecimal capital,
       BigDecimal riskFraction,
       BigDecimal positionFraction,
       int maxPositions,
-      int costBps) {
+      int costBps,
+      int slippageBps,
+      int spreadBps,
+      BigDecimal participationFraction) {
+    public Settings(
+        BigDecimal capital,
+        BigDecimal riskFraction,
+        BigDecimal positionFraction,
+        int maxPositions,
+        int costBps) {
+      this(capital, riskFraction, positionFraction, maxPositions, costBps, 0, 0, BigDecimal.ONE);
+    }
+
     public Settings {
       if (capital.signum() <= 0
           || capital.compareTo(new BigDecimal("1000000000")) > 0
@@ -29,11 +60,14 @@ public final class ReplayCapitalModel {
           || positionFraction.signum() <= 0
           || positionFraction.compareTo(BigDecimal.ONE) > 0
           || maxPositions < 1
-          || maxPositions > 500
-          || costBps < 0
-          || costBps > 1000) {
+          || maxPositions > 500) {
         throw new IllegalArgumentException("Invalid portfolio assumptions");
       }
+      new ExecutionAssumptions(costBps, slippageBps, spreadBps, participationFraction);
+    }
+
+    ExecutionAssumptions execution() {
+      return new ExecutionAssumptions(costBps, slippageBps, spreadBps, participationFraction);
     }
   }
 
@@ -45,7 +79,21 @@ public final class ReplayCapitalModel {
       BigDecimal price,
       BigDecimal stop,
       int rank,
-      BigDecimal score) {}
+      BigDecimal score,
+      BigDecimal entryCap,
+      Long tradedVolume) {
+    public Event(
+        long recommendationId,
+        long instrumentId,
+        Instant at,
+        boolean entry,
+        BigDecimal price,
+        BigDecimal stop,
+        int rank,
+        BigDecimal score) {
+      this(recommendationId, instrumentId, at, entry, price, stop, rank, score, null, null);
+    }
+  }
 
   public record Mark(long instrumentId, Instant at, BigDecimal price) {}
 
@@ -57,6 +105,7 @@ public final class ReplayCapitalModel {
       int closed,
       int open,
       int ambiguous,
+      int liquidityBlockedExits,
       BigDecimal cash,
       BigDecimal reservedEntryValue,
       BigDecimal realizedNetPnl,
@@ -79,6 +128,7 @@ public final class ReplayCapitalModel {
 
   public static Result calculate(
       Settings settings, List<Event> events, List<Mark> marks, List<Instant> boundaries) {
+    var execution = settings.execution();
     BigDecimal cash = settings.capital();
     BigDecimal reserved = BigDecimal.ZERO;
     BigDecimal pnl = BigDecimal.ZERO;
@@ -91,6 +141,7 @@ public final class ReplayCapitalModel {
     Map<Long, Position> positions = new HashMap<>();
     Set<Long> instruments = new HashSet<>();
     Set<Long> uncertain = new HashSet<>();
+    Set<Long> liquidityBlocked = new HashSet<>();
     var ordered =
         events.stream()
             .sorted(
@@ -129,22 +180,28 @@ public final class ReplayCapitalModel {
             rejected++;
             continue;
           }
+          BigDecimal entryPrice = modeledPrice(execution, event.price(), true);
+          if (event.entryCap() != null && entryPrice.compareTo(event.entryCap()) > 0) {
+            rejected++;
+            continue;
+          }
           long qty =
               PositionSizing.wholeShares(
-                  event.price().subtract(event.stop()),
-                  event.price(),
+                  entryPrice.subtract(modeledPrice(execution, event.stop(), false)),
+                  entryPrice,
                   cash.add(reserved),
                   cash,
                   settings.riskFraction(),
                   settings.positionFraction(),
-                  value -> fee(settings, value),
+                  value -> fee(execution, value),
                   MC);
+          qty = Math.min(qty, maxShares(execution, event));
           if (qty == 0) {
             rejected++;
             continue;
           }
-          BigDecimal value = event.price().multiply(BigDecimal.valueOf(qty));
-          BigDecimal fee = fee(settings, value);
+          BigDecimal value = entryPrice.multiply(BigDecimal.valueOf(qty));
+          BigDecimal fee = fee(execution, value);
           cash = cash.subtract(value).subtract(fee);
           reserved = reserved.add(value);
           costs = costs.add(fee);
@@ -159,14 +216,23 @@ public final class ReplayCapitalModel {
             uncertain.add(event.recommendationId());
             continue;
           }
-          BigDecimal value = event.price().multiply(BigDecimal.valueOf(position.quantity()));
-          BigDecimal fee = fee(settings, value);
+          if (position.quantity() > maxShares(execution, event)) {
+            uncertain.add(event.recommendationId());
+            liquidityBlocked.add(event.recommendationId());
+            continue;
+          }
+          BigDecimal value =
+              modeledPrice(execution, event.price(), false)
+                  .multiply(BigDecimal.valueOf(position.quantity()));
+          BigDecimal fee = fee(execution, value);
           cash = cash.add(value).subtract(fee);
           reserved = reserved.subtract(position.value());
           costs = costs.add(fee);
           pnl =
               pnl.add(value.subtract(position.value()).subtract(position.buyCost()).subtract(fee));
           positions.remove(event.recommendationId());
+          uncertain.remove(event.recommendationId());
+          liquidityBlocked.remove(event.recommendationId());
           instruments.remove(position.instrument());
           closed++;
         }
@@ -208,7 +274,8 @@ public final class ReplayCapitalModel {
         rejected,
         closed,
         positions.size() - uncertain.size(),
-        uncertain.size(),
+        uncertain.size() - liquidityBlocked.size(),
+        liquidityBlocked.size(),
         cash,
         reserved,
         pnl,
@@ -222,7 +289,38 @@ public final class ReplayCapitalModel {
         List.copyOf(curve));
   }
 
-  private static BigDecimal fee(Settings settings, BigDecimal value) {
+  public static Optional<BigDecimal> independentNetReturn(
+      ExecutionAssumptions assumptions, Event entry, Event exit) {
+    if (exit.price() == null
+        || maxShares(assumptions, entry) < 1
+        || maxShares(assumptions, exit) < 1) {
+      return Optional.empty();
+    }
+    BigDecimal buy = modeledPrice(assumptions, entry.price(), true);
+    if (entry.entryCap() != null && buy.compareTo(entry.entryCap()) > 0) return Optional.empty();
+    BigDecimal sell = modeledPrice(assumptions, exit.price(), false);
+    BigDecimal spent = buy.add(fee(assumptions, buy));
+    BigDecimal received = sell.subtract(fee(assumptions, sell));
+    return Optional.of(received.subtract(spent).divide(spent, MC).movePointRight(2));
+  }
+
+  private static long maxShares(ExecutionAssumptions settings, Event event) {
+    if (event.tradedVolume() == null) return Long.MAX_VALUE;
+    return BigDecimal.valueOf(event.tradedVolume())
+        .multiply(settings.participationFraction())
+        .longValue();
+  }
+
+  private static BigDecimal modeledPrice(
+      ExecutionAssumptions settings, BigDecimal price, boolean entry) {
+    BigDecimal adjustment =
+        BigDecimal.valueOf(settings.slippageBps() * 2L + settings.spreadBps())
+            .divide(BigDecimal.valueOf(20_000), MC);
+    return price.multiply(
+        entry ? BigDecimal.ONE.add(adjustment) : BigDecimal.ONE.subtract(adjustment), MC);
+  }
+
+  private static BigDecimal fee(ExecutionAssumptions settings, BigDecimal value) {
     return value
         .multiply(BigDecimal.valueOf(settings.costBps()))
         .movePointLeft(4)

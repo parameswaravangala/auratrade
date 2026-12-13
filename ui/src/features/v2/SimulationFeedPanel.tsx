@@ -29,6 +29,12 @@ export function SimulationFeedPanel() {
   const [importSymbol, setImportSymbol] = useState("");
   const [replayDate, setReplayDate] = useState("");
   const [replaySource, setReplaySource] = useState("");
+  const [execution, setExecution] = useState({
+    costBps: "0",
+    slippageBps: "5",
+    spreadBps: "0",
+    participationPct: "1",
+  });
   const key = ["operations", "simulation"] as const;
   const status = useQuery({
     queryKey: key,
@@ -298,8 +304,35 @@ export function SimulationFeedPanel() {
                 <h3>Expired recommendations: {data.canonicalExpired ?? 0}</h3>
                 <h3>Invalidated recommendations: {data.canonicalInvalidated ?? 0}</h3>
                 <p>Recorded research results. Modeled outcomes are not tick triggers or actual executions.</p>
-                {data.replayDate && <ReplayPerformancePanel session={data.replayDate} />}
-                {data.replayDate && <ReplayCapitalPanel session={data.replayDate} />}
+                {data.replayDate && (
+                  <>
+                    <fieldset>
+                      <legend>Execution assumptions for both replay views</legend>
+                      {(
+                        [
+                          ["costBps", "Costs per side (bps)"],
+                          ["slippageBps", "Slippage per side (bps)"],
+                          ["spreadBps", "Full spread (bps)"],
+                          ["participationPct", "Bar volume limit (%)"],
+                        ] as const
+                      ).map(([key, label]) => (
+                        <label key={key}>
+                          {label}
+                          <input
+                            type="number"
+                            value={execution[key]}
+                            onChange={(event) => {
+                              const value = event.target.value;
+                              setExecution((current) => ({ ...current, [key]: value }));
+                            }}
+                          />
+                        </label>
+                      ))}
+                    </fieldset>
+                    <ReplayPerformancePanel session={data.replayDate} execution={execution} />
+                    <ReplayCapitalPanel session={data.replayDate} execution={execution} />
+                  </>
+                )}
                 <RecommendationActivityPanel simulation />
               </>
             ) : (

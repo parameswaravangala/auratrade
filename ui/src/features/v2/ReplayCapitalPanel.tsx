@@ -8,12 +8,14 @@ import { simulationEndpoint } from "./simulation-schema";
 const schema = z.object({
   session: z.string(),
   marketTime: z.string(),
+  eligibleSignals: z.number().optional(),
   result: z.object({
     admitted: z.number(),
     rejected: z.number(),
     closed: z.number(),
     open: z.number(),
     ambiguous: z.number(),
+    liquidityBlockedExits: z.number().optional(),
     cash: z.number(),
     reservedEntryValue: z.number(),
     realizedNetPnl: z.number(),
@@ -60,25 +62,31 @@ function EquityCurve({ points }: { points: z.infer<typeof schema>["result"]["equ
   );
 }
 
-export function ReplayCapitalPanel({ session }: { session: string }) {
+export function ReplayCapitalPanel({
+  session,
+  execution,
+}: {
+  session: string;
+  execution: Record<string, string>;
+}) {
   const [capital, setCapital] = useState("100000");
   const [risk, setRisk] = useState("1");
   const [cap, setCap] = useState("20");
   const [slots, setSlots] = useState("5");
-  const [cost, setCost] = useState("0");
+
   const params = new URLSearchParams({
     capital,
     riskPct: risk,
     positionPct: cap,
     maxPositions: slots,
-    costBps: cost,
+    ...execution,
   }).toString();
   const query = useQuery({
     queryKey: ["operations", "simulation-capital", session, params],
     queryFn: ({ signal }) => getJson(simulationEndpoint + "/capital?" + params, schema, { signal }),
     refetchInterval: 5000,
     retry: false,
-    enabled: [capital, risk, cap, slots, cost].every((v) => v.trim() !== ""),
+    enabled: [capital, risk, cap, slots, ...Object.values(execution)].every((v) => v.trim() !== ""),
   });
   const result = query.data?.result;
   return (
@@ -89,14 +97,14 @@ export function ReplayCapitalPanel({ session }: { session: string }) {
       </header>
       <div className="oc-panel-body">
         <p>
-          Shared capital across strategies. Costs are hypothetical basis points per side; zero excludes costs.
+          Shared capital across strategies. Prices include adverse slippage and half the assumed spread per
+          side. Sizes are limited by the observed bar volume.
         </p>
         {[
           ["Initial capital (₹)", capital, setCapital],
           ["Risk per entry (%)", risk, setRisk],
           ["Position cap (%)", cap, setCap],
           ["Maximum open positions", slots, setSlots],
-          ["Costs per side (bps)", cost, setCost],
         ].map(([label, value, set]) => (
           <label key={String(label)}>
             {String(label)}
@@ -140,10 +148,22 @@ export function ReplayCapitalPanel({ session }: { session: string }) {
               <dd>
                 {result.bookDrawdownPct === null ? "Unavailable" : result.bookDrawdownPct.toFixed(2) + "%"}
               </dd>
+              {query.data.eligibleSignals !== undefined && (
+                <>
+                  <dt>Eligible replay signals</dt>
+                  <dd>{query.data.eligibleSignals}</dd>
+                </>
+              )}
               <dt>Admitted / rejected entries</dt>
               <dd>
                 {result.admitted} / {result.rejected}
               </dd>
+              {result.liquidityBlockedExits !== undefined && result.liquidityBlockedExits > 0 && (
+                <>
+                  <dt>Exits blocked by modeled liquidity</dt>
+                  <dd>{result.liquidityBlockedExits}</dd>
+                </>
+              )}
               <dt>Closed / open / ambiguous</dt>
               <dd>
                 {result.closed} / {result.open} / {result.ambiguous}

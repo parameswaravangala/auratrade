@@ -16,9 +16,13 @@ const metricSchema = z.object({
   ambiguous: z.number(),
   awaitingExit: z.number(),
   notEntered: z.number(),
+  unknownLineage: z.number().optional(),
+  signalsWithCoverageGaps: z.number().optional(),
   winRatePct: z.number().nullable(),
   averageGrossReturnPct: z.number().nullable(),
   averageRealizedR: z.number().nullable(),
+  netModeled: z.number().optional(),
+  averageNetReturnPct: z.number().nullish(),
 });
 
 const performanceSchema = z.object({
@@ -31,10 +35,19 @@ function display(value: number | null, suffix: string) {
   return value === null ? "Unavailable" : value.toFixed(2) + suffix;
 }
 
-export function ReplayPerformancePanel({ session }: { session: string }) {
+export function ReplayPerformancePanel({
+  session,
+  execution,
+}: {
+  session: string;
+  execution: Record<string, string>;
+}) {
+  const params = new URLSearchParams(execution).toString();
   const performance = useQuery({
-    queryKey: ["operations", "simulation-performance", session],
-    queryFn: ({ signal }) => getJson(simulationEndpoint + "/performance", performanceSchema, { signal }),
+    queryKey: ["operations", "simulation-performance", session, params],
+    queryFn: ({ signal }) =>
+      getJson(simulationEndpoint + "/performance?" + params, performanceSchema, { signal }),
+    enabled: Object.values(execution).every((value) => value.trim() !== ""),
     refetchInterval: 1000,
     retry: false,
   });
@@ -46,8 +59,8 @@ export function ReplayPerformancePanel({ session }: { session: string }) {
       </header>
       <div className="oc-panel-body">
         <p>
-          Independent modeled entries and exits, not portfolio returns. Costs and slippage are excluded. Win
-          rate uses resolved outcomes only; ambiguous and unresolved results are reported separately.
+          Each net result models one share under the shared execution assumptions. Gross returns use the
+          observed bar prices. Win rate uses resolved gross outcomes.
         </p>
         {performance.isPending && <p role="status">Loading research outcomes…</p>}
         {performance.isError && <p role="alert">Performance refresh failed.</p>}
@@ -71,6 +84,18 @@ export function ReplayPerformancePanel({ session }: { session: string }) {
                   </dd>
                   <dt>Not entered</dt>
                   <dd>{row.notEntered}</dd>
+                  {row.unknownLineage !== undefined && row.unknownLineage > 0 && (
+                    <>
+                      <dt>Unknown recommendation revision</dt>
+                      <dd>{row.unknownLineage}</dd>
+                    </>
+                  )}
+                  {row.signalsWithCoverageGaps !== undefined && row.signalsWithCoverageGaps > 0 && (
+                    <>
+                      <dt>Signals with missing data or zero volume</dt>
+                      <dd>{row.signalsWithCoverageGaps}</dd>
+                    </>
+                  )}
                   <dt>Wins / losses / breakeven</dt>
                   <dd>
                     {row.wins} / {row.losses} / {row.breakeven}
@@ -79,6 +104,14 @@ export function ReplayPerformancePanel({ session }: { session: string }) {
                   <dd>{display(row.winRatePct, "%")}</dd>
                   <dt>Average gross return per resolved outcome</dt>
                   <dd>{display(row.averageGrossReturnPct, "%")}</dd>
+                  <dt>Average net return per modeled outcome</dt>
+                  <dd>{display(row.averageNetReturnPct ?? null, "%")}</dd>
+                  {row.netModeled !== undefined && (
+                    <>
+                      <dt>Outcomes eligible under execution assumptions</dt>
+                      <dd>{row.netModeled}</dd>
+                    </>
+                  )}
                   <dt>Average realized reward / initial risk</dt>
                   <dd>{display(row.averageRealizedR, " R")}</dd>
                 </dl>

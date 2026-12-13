@@ -68,4 +68,67 @@ class ReplayCapitalModelTest {
     assertThat(result.cash()).isEqualByComparingTo("9000");
     assertThat(result.bookEquity()).isNull();
   }
+
+  @Test
+  void honorsModeledVolumeAndDoesNotInventAnIlliquidExit() {
+    var settings =
+        new ReplayCapitalModel.Settings(p("10000"), p("0.01"), p("0.2"), 5, 0, 0, 0, p("0.01"));
+    var entered =
+        new ReplayCapitalModel.Event(
+            1, 1, Instant.EPOCH, true, p("100"), p("90"), 1, p("90"), p("101"), 250L);
+    var exit =
+        new ReplayCapitalModel.Event(
+            1,
+            1,
+            Instant.EPOCH.plusSeconds(60),
+            false,
+            p("110"),
+            p("90"),
+            1,
+            p("90"),
+            p("101"),
+            199L);
+    var blocked = ReplayCapitalModel.calculate(settings, List.of(entered, exit));
+    assertThat(blocked.admitted()).isEqualTo(1);
+    assertThat(blocked.liquidityBlockedExits()).isEqualTo(1);
+    assertThat(blocked.closed()).isZero();
+    assertThat(blocked.cash()).isEqualByComparingTo("9800");
+    assertThat(blocked.realizedNetPnl()).isZero();
+  }
+
+  @Test
+  void includesAdverseSpreadAndSlippageInEntryCapAndNetPnl() {
+    var settings =
+        new ReplayCapitalModel.Settings(p("10000"), p("0.01"), p("0.2"), 5, 10, 20, 20, p("0.01"));
+    var aboveCap =
+        new ReplayCapitalModel.Event(
+            1, 1, Instant.EPOCH, true, p("100"), p("90"), 1, p("90"), p("100.2"), 200L);
+    assertThat(ReplayCapitalModel.calculate(settings, List.of(aboveCap)).rejected()).isEqualTo(1);
+
+    var withinCap =
+        new ReplayCapitalModel.Event(
+            1, 1, Instant.EPOCH, true, p("100"), p("90"), 1, p("90"), p("101"), 200L);
+    var exit =
+        new ReplayCapitalModel.Event(
+            1,
+            1,
+            Instant.EPOCH.plusSeconds(60),
+            false,
+            p("110"),
+            p("90"),
+            1,
+            p("90"),
+            p("101"),
+            200L);
+    var resolved = ReplayCapitalModel.calculate(settings, List.of(withinCap, exit));
+    assertThat(resolved.closed()).isEqualTo(1);
+    assertThat(resolved.costs()).isEqualByComparingTo("0.42");
+    assertThat(resolved.realizedNetPnl()).isEqualByComparingTo("18.32");
+    var independent =
+        ReplayCapitalModel.independentNetReturn(settings.execution(), withinCap, exit);
+    assertThat(independent)
+        .hasValueSatisfying(result -> assertThat(result).isBetween(p("9.12"), p("9.13")));
+    assertThat(ReplayCapitalModel.independentNetReturn(settings.execution(), aboveCap, exit))
+        .isEmpty();
+  }
 }
