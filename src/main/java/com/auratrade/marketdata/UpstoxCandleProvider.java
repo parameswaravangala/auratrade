@@ -55,6 +55,7 @@ final class UpstoxCandleProvider implements MarketDataProvider, SessionBarProvid
         fetch(
             providerKeys.size() + " quote keys",
             UpstoxCandleParser::parseSessionBars,
+            false,
             "/v3/market-quote/ohlc?interval=1d&instrument_key={keys}",
             String.join(",", providerKeys));
     Map<String, Candle> out = new java.util.HashMap<>();
@@ -88,6 +89,9 @@ final class UpstoxCandleProvider implements MarketDataProvider, SessionBarProvid
   private final WindowRateLimiter limiter;
   private final java.time.Clock clock;
   private final WindowRateLimiter.Sleeper sleeper;
+  private final int bulkPercent;
+  private final java.util.concurrent.atomic.AtomicReference<java.time.Instant> bulkResumeAt =
+      new java.util.concurrent.atomic.AtomicReference<>(java.time.Instant.MIN);
 
   /**
    * A 429 is retried after a pause, because one rejected call should not end a run of thousands.
@@ -134,6 +138,16 @@ final class UpstoxCandleProvider implements MarketDataProvider, SessionBarProvid
       WindowRateLimiter limiter,
       java.time.Clock clock,
       WindowRateLimiter.Sleeper sleeper) {
+    this(http, token, limiter, clock, sleeper, 50);
+  }
+
+  UpstoxCandleProvider(
+      RestClient http, String token, WindowRateLimiter limiter, java.time.Clock clock,
+      WindowRateLimiter.Sleeper sleeper, int bulkPercent) {
+    if (bulkPercent < 20 || bulkPercent > 80) {
+      throw new IllegalArgumentException("bulk capacity percent must be between 20 and 80");
+    }
+    this.bulkPercent = bulkPercent;
     this.sleeper = sleeper;
     this.http = http;
     this.token = token == null ? "" : token.trim();
@@ -153,6 +167,16 @@ final class UpstoxCandleProvider implements MarketDataProvider, SessionBarProvid
 
   @Override
   public List<Candle> candles(String providerKey, Interval interval, LocalDate from, LocalDate to) {
+    return candles(providerKey, interval, from, to, false);
+  }
+
+  @Override
+  public List<Candle> bulkCandles(String providerKey, Interval interval, LocalDate from, LocalDate to) {
+    return candles(providerKey, interval, from, to, true);
+  }
+
+  private List<Candle> candles(
+      String providerKey, Interval interval, LocalDate from, LocalDate to, boolean bulk) {
     Unit unit = UNITS.get(interval);
     if (unit == null) {
       throw new IllegalArgumentException(NAME + " does not support " + interval);
@@ -182,6 +206,7 @@ final class UpstoxCandleProvider implements MarketDataProvider, SessionBarProvid
       out.addAll(
           fetch(
               providerKey,
+              bulk,
               "/v3/historical-candle/{key}/{unit}/{interval}/{to}/{from}",
               providerKey,
               unit.unit(),
@@ -191,7 +216,7 @@ final class UpstoxCandleProvider implements MarketDataProvider, SessionBarProvid
       start = end.plusDays(1);
     }
     if (includesToday) {
-      fetch(providerKey, "/v3/historical-candle/intraday/{key}/days/1", providerKey).stream()
+      fetch(providerKey, bulk, "/v3/historical-candle/intraday/{key}/days/1", providerKey).stream()
           .filter(c -> c.tradingDate().equals(today))
           .forEach(out::add);
     }
@@ -218,20 +243,24 @@ final class UpstoxCandleProvider implements MarketDataProvider, SessionBarProvid
         .toList();
   }
 
-  private List<Candle> fetch(String key, String uriTemplate, Object... uriVariables) {
-    return fetch(key, UpstoxCandleParser::parse, uriTemplate, uriVariables);
+  private List<Candle> fetch(String key, boolean bulk, String uriTemplate, Object... uriVariables) {
+    return fetch(key, UpstoxCandleParser::parse, bulk, uriTemplate, uriVariables);
   }
 
   private <T> T fetch(
       String key,
       java.util.function.Function<String, T> parser,
+      boolean bulk,
       String uriTemplate,
       Object... uriVariables) {
     for (int attempt = 0; ; attempt++) {
       try {
-        return fetchOnce(key, parser, uriTemplate, uriVariables);
+        return fetchOnce(key, parser, bulk, uriTemplate, uriVariables);
       } catch (ProviderException.RateLimited e) {
         java.time.Duration pause = pauseFor(e);
+        bulkResumeAt.accumulateAndGet(clock.instant().plus(pause),
+            (old, next) -> old.isAfter(next) ? old : next);
+        if (bulk) throw e;
         if (attempt >= RATE_LIMIT_RETRIES || pause.compareTo(MAX_RATE_LIMIT_PAUSE) > 0) {
           throw e;
         }
@@ -248,9 +277,16 @@ final class UpstoxCandleProvider implements MarketDataProvider, SessionBarProvid
   private <T> T fetchOnce(
       String key,
       java.util.function.Function<String, T> parser,
+      boolean bulk,
       String uriTemplate,
       Object... uriVariables) {
-    limiter.acquire();
+    if (bulk) {
+      if (clock.instant().isBefore(bulkResumeAt.get()) || !limiter.tryAcquireBulk(bulkPercent)) {
+        throw new ProviderException.CapacityDeferred(NAME);
+      }
+    } else {
+      limiter.acquire();
+    }
     return http.get()
         .uri(uriTemplate, uriVariables)
         .accept(MediaType.APPLICATION_JSON)
