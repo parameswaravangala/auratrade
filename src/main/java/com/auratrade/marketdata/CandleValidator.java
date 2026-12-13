@@ -45,7 +45,9 @@ public final class CandleValidator {
     List<Candle> kept = new ArrayList<>(candles.size());
     List<QualityIssue> dropped = new ArrayList<>();
     for (Candle c : candles) {
-      if (isFlatAndEmpty(c) && !calendar.isTradingDay(c.tradingDate())) {
+      // Only positive-priced bars are placeholders: a zero-price bar is malformed evidence and must
+      // reach validate() as NON_POSITIVE_PRICE rather than being removed silently.
+      if (isFlatAndEmpty(c) && isPositive(c) && !calendar.isTradingDay(c.tradingDate())) {
         dropped.add(
             warning(
                 "PLACEHOLDER_BAR_DROPPED",
@@ -56,6 +58,62 @@ public final class CandleValidator {
       }
     }
     return new Cleaned(List.copyOf(kept), List.copyOf(dropped));
+  }
+
+  /**
+   * Collapses adjacent exact duplicates: consecutive candles with the same timestamp and identical
+   * OHLCV values (prices compared by value, so 1.5 and 1.50 are equal). One copy is kept and an
+   * EXACT_DUPLICATE_COLLAPSED warning records the timestamp and the number of copies removed.
+   *
+   * <p>Only adjacent copies collapse. Conflicting copies at the same timestamp are all kept, so
+   * {@link #validate} reports DUPLICATE_TIMESTAMP as an ERROR and the batch is not stored. Copies
+   * separated by another candle are not collapsed either, so out-of-order evidence is preserved. No
+   * winner is chosen between conflicting copies. Identical copies have the same validity, so the
+   * one kept is still validated.
+   */
+  public Cleaned collapseExactDuplicates(Interval interval, List<Candle> candles) {
+    List<Candle> kept = new ArrayList<>(candles.size());
+    List<QualityIssue> collapsed = new ArrayList<>();
+    int i = 0;
+    while (i < candles.size()) {
+      Candle first = candles.get(i);
+      int j = i + 1;
+      while (j < candles.size() && identicalBar(first, candles.get(j))) {
+        j++;
+      }
+      kept.add(first);
+      int copies = j - i;
+      if (copies > 1) {
+        collapsed.add(
+            warning(
+                "EXACT_DUPLICATE_COLLAPSED",
+                first.ts(),
+                copies
+                    + " identical copies at "
+                    + first.ts()
+                    + " collapsed to one; "
+                    + (copies - 1)
+                    + " removed"));
+      }
+      i = j;
+    }
+    return new Cleaned(List.copyOf(kept), List.copyOf(collapsed));
+  }
+
+  private static boolean identicalBar(Candle a, Candle b) {
+    return a.ts().equals(b.ts())
+        && a.volume() == b.volume()
+        && a.open().compareTo(b.open()) == 0
+        && a.high().compareTo(b.high()) == 0
+        && a.low().compareTo(b.low()) == 0
+        && a.close().compareTo(b.close()) == 0;
+  }
+
+  private static boolean isPositive(Candle c) {
+    return c.open().signum() > 0
+        && c.high().signum() > 0
+        && c.low().signum() > 0
+        && c.close().signum() > 0;
   }
 
   public QualityReport validate(Interval interval, List<Candle> candles) {

@@ -294,4 +294,78 @@ class CandleIngestionServiceIT extends PostgresIntegrationTest {
         .isInstanceOf(CalendarNotCoveredException.class);
     assertThat(storedCount()).isZero();
   }
+
+  @Test
+  void exactDuplicatesAreStoredOnceWithAnAuditWarning() {
+    var alpha = new FakeProvider("ALPHA");
+    alpha.next =
+        List.of(day("2026-01-23", "100"), day("2026-01-23", "100"), day("2026-01-27", "101"));
+
+    var result =
+        service(alpha)
+            .ingest(
+                "ACMECOOK",
+                Interval.DAY,
+                LocalDate.parse("2026-01-23"),
+                LocalDate.parse("2026-01-27"));
+
+    assertThat(result.hasErrors()).isFalse();
+    assertThat(result.fetched()).isEqualTo(2);
+    assertThat(result.stored()).isEqualTo(2);
+    assertThat(result.issues())
+        .extracting(QualityIssue::code)
+        .contains("EXACT_DUPLICATE_COLLAPSED");
+    assertThat(storedCount()).isEqualTo(2);
+  }
+
+  @Test
+  void conflictingDuplicatesStoreNothingFromTheBatch() {
+    var alpha = new FakeProvider("ALPHA");
+    alpha.next =
+        List.of(day("2026-01-23", "100"), day("2026-01-23", "101"), day("2026-01-27", "101"));
+
+    var result =
+        service(alpha)
+            .ingest(
+                "ACMECOOK",
+                Interval.DAY,
+                LocalDate.parse("2026-01-23"),
+                LocalDate.parse("2026-01-27"));
+
+    assertThat(result.hasErrors()).isTrue();
+    assertThat(result.stored()).isZero();
+    assertThat(result.issues()).extracting(QualityIssue::code).contains("DUPLICATE_TIMESTAMP");
+    assertThat(storedCount()).isZero();
+  }
+
+  @Test
+  void reingestingExactDuplicatesIsIdempotent() {
+    var alpha = new FakeProvider("ALPHA");
+    alpha.next = List.of(day("2026-01-23", "100"), day("2026-01-23", "100"));
+    var from = LocalDate.parse("2026-01-23");
+
+    service(alpha).ingest("ACMECOOK", Interval.DAY, from, from);
+    service(alpha).ingest("ACMECOOK", Interval.DAY, from, from);
+
+    assertThat(storedCount()).isEqualTo(1);
+  }
+
+  @Test
+  void aZeroPriceBarIsRefusedNotHiddenAsAPlaceholder() {
+    var alpha = new FakeProvider("ALPHA");
+    BigDecimal zero = BigDecimal.ZERO;
+    alpha.next = List.of(Candle.daily(LocalDate.parse("2026-01-24"), zero, zero, zero, zero, 0));
+
+    var result =
+        service(alpha)
+            .ingest(
+                "ACMECOOK",
+                Interval.DAY,
+                LocalDate.parse("2026-01-24"),
+                LocalDate.parse("2026-01-24"));
+
+    assertThat(result.stored()).isZero();
+    assertThat(result.issues()).extracting(QualityIssue::code).contains("NON_POSITIVE_PRICE");
+    assertThat(storedCount()).isZero();
+  }
 }

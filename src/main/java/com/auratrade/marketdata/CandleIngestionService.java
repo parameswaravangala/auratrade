@@ -217,9 +217,11 @@ public class CandleIngestionService {
       boolean historicalResponse) {
     String tradingSymbol = target.tradingSymbol();
     CandleValidator.Cleaned cleaned = validator.dropPlaceholderBars(interval, raw);
-    List<Candle> fetched = cleaned.kept();
+    CandleValidator.Cleaned collapsed = validator.collapseExactDuplicates(interval, cleaned.kept());
+    List<Candle> fetched = collapsed.kept();
     QualityReport validated = validator.validate(interval, fetched);
     List<QualityIssue> all = new java.util.ArrayList<>(cleaned.dropped());
+    all.addAll(collapsed.dropped());
     all.addAll(validated.issues());
     for (Candle candle : raw) {
       LocalDate date = candle.tradingDate();

@@ -194,4 +194,133 @@ class CandleValidatorTest {
     assertThat(validator.validate(Interval.DAY, cleaned.kept()).count("NOT_TRADING_DAY"))
         .isEqualTo(1);
   }
+
+  @Test
+  void aZeroPriceBarOnAClosedDayIsNotHiddenAsAPlaceholder() {
+    var malformed = day("2026-01-24", "0", "0", "0", "0", 0);
+
+    var cleaned = validator.dropPlaceholderBars(Interval.DAY, List.of(malformed));
+
+    assertThat(cleaned.kept()).containsExactly(malformed);
+    assertThat(cleaned.dropped()).isEmpty();
+    assertThat(validator.validate(Interval.DAY, cleaned.kept()).count("NON_POSITIVE_PRICE"))
+        .isEqualTo(1);
+  }
+
+  @Test
+  void exactDuplicatesCollapseToOneWithAnAuditWarning() {
+    var friday = day("2026-01-23", "100", "101", "99", "100", 10);
+    var copy = day("2026-01-23", "100", "101", "99", "100", 10);
+    var tuesday = day("2026-01-27", "100", "101", "99", "100", 10);
+
+    var cleaned = validator.collapseExactDuplicates(Interval.DAY, List.of(friday, copy, tuesday));
+
+    assertThat(cleaned.kept()).containsExactly(friday, tuesday);
+    assertThat(cleaned.dropped())
+        .singleElement()
+        .satisfies(issue -> {
+          assertThat(issue.code()).isEqualTo("EXACT_DUPLICATE_COLLAPSED");
+          assertThat(issue.severity()).isEqualTo(Severity.WARNING);
+          assertThat(issue.message()).contains("2 identical copies").contains("1 removed");
+        });
+    assertThat(validator.validate(Interval.DAY, cleaned.kept()).hasErrors()).isFalse();
+  }
+
+  @Test
+  void pricesEqualByValueCountAsIdenticalWhateverTheScale() {
+    var a = day("2026-01-23", "100", "101", "99", "100", 10);
+    var b = day("2026-01-23", "100.00", "101.0", "99.000", "100.0", 10);
+
+    var cleaned = validator.collapseExactDuplicates(Interval.DAY, List.of(a, b));
+
+    assertThat(cleaned.kept()).containsExactly(a);
+    assertThat(cleaned.dropped()).hasSize(1);
+  }
+
+  @Test
+  void conflictingDuplicatesAreAllKeptAndStillAnError() {
+    var first = day("2026-01-23", "100", "101", "99", "100", 10);
+    var conflicting = day("2026-01-23", "100", "101", "99", "100", 11); // volume differs
+
+    var cleaned = validator.collapseExactDuplicates(Interval.DAY, List.of(first, conflicting));
+
+    assertThat(cleaned.kept()).containsExactly(first, conflicting);
+    assertThat(cleaned.dropped()).isEmpty();
+    var report = validator.validate(Interval.DAY, cleaned.kept());
+    assertThat(report.hasErrors()).isTrue();
+    assertThat(report.count("DUPLICATE_TIMESTAMP")).isEqualTo(1);
+  }
+
+  @Test
+  void mixedGroupsCollapseIdenticalCopiesButKeepConflictingOnes() {
+    var a = day("2026-01-23", "100", "101", "99", "100", 10);
+    var aCopy = day("2026-01-23", "100", "101", "99", "100", 10);
+    var b = day("2026-01-27", "100", "101", "99", "100", 10);
+    var bConflict = day("2026-01-27", "100", "101", "99", "100", 99);
+
+    var cleaned = validator.collapseExactDuplicates(Interval.DAY, List.of(a, aCopy, b, bConflict));
+
+    assertThat(cleaned.kept()).containsExactly(a, b, bConflict);
+    assertThat(cleaned.dropped())
+        .singleElement()
+        .extracting(QualityIssue::code)
+        .isEqualTo("EXACT_DUPLICATE_COLLAPSED");
+    assertThat(validator.validate(Interval.DAY, cleaned.kept()).count("DUPLICATE_TIMESTAMP"))
+        .isEqualTo(1);
+  }
+
+  @Test
+  void copiesSeparatedByAnotherCandleAreNotCollapsed() {
+    var a = day("2026-01-23", "100", "101", "99", "100", 10);
+    var b = day("2026-01-27", "100", "101", "99", "100", 10);
+    var aAgain = day("2026-01-23", "100", "101", "99", "100", 10);
+
+    var cleaned = validator.collapseExactDuplicates(Interval.DAY, List.of(a, b, aAgain));
+
+    assertThat(cleaned.kept()).containsExactly(a, b, aAgain);
+    assertThat(cleaned.dropped()).isEmpty();
+    assertThat(validator.validate(Interval.DAY, cleaned.kept()).count("OUT_OF_ORDER")).isEqualTo(1);
+  }
+
+  @Test
+  void identicalMalformedCopiesCollapseButTheRemainingCopyIsStillAnError() {
+    var bad = day("2026-01-23", "100", "99", "95", "98", 10); // high below open
+    var copy = day("2026-01-23", "100", "99", "95", "98", 10);
+
+    var cleaned = validator.collapseExactDuplicates(Interval.DAY, List.of(bad, copy));
+
+    assertThat(cleaned.kept()).containsExactly(bad);
+    assertThat(validator.validate(Interval.DAY, cleaned.kept()).count("OHLC_INCONSISTENT"))
+        .isEqualTo(1);
+  }
+
+  @Test
+  void missingSpecialSessionsStayVisibleAsWarningsOnTheRealCalendar() throws Exception {
+    // 2015-02-28 is a SPECIAL (Saturday Budget) session in the repository calendar. A series that
+    // skips it must still warn; the calendar is not edited and no candle is synthesized.
+    TradingCalendar real;
+    try (var reader =
+        new java.io.InputStreamReader(
+            new org.springframework.core.io.ClassPathResource("calendar/nse-calendar.csv")
+                .getInputStream(),
+            java.nio.charset.StandardCharsets.UTF_8)) {
+      real = TradingCalendar.fromCsv(reader);
+    }
+    var realValidator = new CandleValidator(real, QualityRules.defaults());
+    var friday = day("2015-02-27", "100", "101", "99", "100", 10);
+    var monday = day("2015-03-02", "100", "101", "99", "100", 10);
+
+    var report = realValidator.validate(Interval.DAY, List.of(friday, monday));
+
+    assertThat(real.isTradingDay(LocalDate.parse("2015-02-28"))).isTrue();
+    assertThat(report.count("MISSING_TRADING_DAY")).isEqualTo(1);
+    assertThat(report.hasErrors()).isFalse();
+  }
+
+  @Test
+  void nullFieldsCannotOccurBecauseCandlesHoldPrimitiveValues() {
+    // Candle.volume is a primitive long and prices are non-null BigDecimals. UpstoxCandleParser
+    // rejects a missing or non-integral volume (null included) before collapse or validation.
+    assertThat(Candle.class.getRecordComponents()[5].getType()).isEqualTo(long.class);
+  }
 }
