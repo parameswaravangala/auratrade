@@ -386,9 +386,10 @@ public class BackfillService {
               item.instrumentId(), item.tradingSymbol(), item.providerKey());
       int attempts = item.attempts() + 1;
       try {
-        var result = recentCorrection(req)
-            ? ingestion.ingest(target, req.interval(), req.from(), req.to())
-            : ingestion.ingestBulk(target, req.interval(), req.from(), req.to());
+        var result =
+            recentCorrection(req)
+                ? ingestion.ingest(target, req.interval(), req.from(), req.to())
+                : ingestion.ingestBulk(target, req.interval(), req.from(), req.to());
         if (result.hasErrors()) {
           String codes =
               result.issues().stream()
