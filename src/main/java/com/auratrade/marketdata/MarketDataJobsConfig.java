@@ -100,13 +100,17 @@ class MarketDataJobsConfig {
       CandleIngestionService ingestion,
       TradingCalendar calendar,
       Clock clock,
-      @Value("${auratrade.jobs.backfill.max-attempts:3}") int maxAttempts) {
-    return new BackfillService(repository, ingestion, calendar, clock, maxAttempts);
+      @Value("${auratrade.jobs.backfill.max-attempts:3}") int maxAttempts,
+      @Value("${auratrade.jobs.backfill.bulk-max-items:100}") int maxBulkItems,
+      @Value("${auratrade.jobs.backfill.batch-budget-seconds:300}") long budgetSeconds) {
+    return new BackfillService(
+        repository, ingestion, calendar, clock, maxAttempts,
+        java.time.Duration.ofSeconds(budgetSeconds), maxBulkItems, System::nanoTime);
   }
 
   /**
-   * Default batch: 800 items, about 15 minutes at the Upstox limit we use, so the 15-minute
-   * schedule uses the whole 30-minute allowance (ADR 0078).
+   * Default requested batch: 800 items. Bulk work is subject to a separate cap and cooperative
+   * time budget in BackfillService.
    */
   @Bean
   BackfillJob backfillJob(
