@@ -24,6 +24,7 @@ import {
 import type { OperationsOverview, OpsLevel } from "@/api/schemas";
 import { duration, fmt, istWhen, relative } from "./jobs-format";
 import { AnswerView, OpsCopilotPanel } from "./OpsCopilotPanel";
+import { EodIntelligenceReport } from "./EodIntelligenceReport";
 import "./operations-center-v2.css";
 
 type Overview = OperationsOverview;
@@ -1083,6 +1084,9 @@ export function OperationsCenterV2() {
           <TradingCalendarHealth overview={o} />
           <RealtimeDiagnosticsPanel />
           <IntelligenceLatencyPanel />
+          <Panel title="End-of-day intelligence" className="oc-span-12">
+            <EodIntelligenceReport />
+          </Panel>
           <IntelligenceFeedsPanel />
           <InstrumentNewsPanel />
           <IntelligencePublicationPanel />

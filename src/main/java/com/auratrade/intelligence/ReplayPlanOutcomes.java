@@ -23,6 +23,7 @@ class ReplayPlanOutcomes {
 
   private record Plan(
       long id,
+      int revision,
       long instrumentId,
       Instant publishedAt,
       Instant validUntil,
@@ -53,7 +54,7 @@ class ReplayPlanOutcomes {
                 select h.id,h.instrument_id,h.first_published_at,p.valid_until,p.state,
                        (e.trade_plan->>'entry')::numeric,(e.trade_plan->>'maxEntry')::numeric,
                        (e.trade_plan->>'stop')::numeric,(e.trade_plan->>'target')::numeric,
-                       a.market_time
+                       a.market_time, p.revision
                 from recommendation h
                 cross join lateral (
                   select * from recommendation_revision where recommendation_id=h.id
@@ -73,6 +74,7 @@ class ReplayPlanOutcomes {
               Timestamp entered = rs.getTimestamp(10);
               return new Plan(
                   rs.getLong(1),
+                  rs.getInt(11),
                   rs.getLong(2),
                   rs.getTimestamp(3).toInstant(),
                   rs.getTimestamp(4).toInstant(),
@@ -90,26 +92,27 @@ class ReplayPlanOutcomes {
       if (plan.enteredAt() == null) {
         if (!now.isBefore(plan.validUntil()) || sessionEnd) continue;
         ReplayBarOutcomePolicy.entry(bar, plan.entry(), plan.cap())
-            .ifPresent(d -> append(plan.id(), "ENTRY", bar, now, d));
+            .ifPresent(d -> append(plan, "ENTRY", bar, now, d));
       } else if (!bar.ts().isBefore(plan.enteredAt())) {
         ReplayBarOutcomePolicy.exit(bar, plan.stop(), plan.target(), sessionEnd)
-            .ifPresent(d -> append(plan.id(), "EXIT", bar, now, d));
+            .ifPresent(d -> append(plan, "EXIT", bar, now, d));
       }
     }
   }
 
   private void append(
-      long id, String stage, Candle bar, Instant now, ReplayBarOutcomePolicy.Decision decision) {
+      Plan plan, String stage, Candle bar, Instant now, ReplayBarOutcomePolicy.Decision decision) {
     jdbc.sql(
             """
             insert into replay_plan_outcome
-              (recommendation_id,stage,outcome,candle_time,market_time,price,
+              (recommendation_id,evaluated_revision,stage,outcome,candle_time,market_time,price,
                open,high,low,close,volume,policy)
-            values (:id,:stage,:outcome,:time,:market,:price,
+            values (:id,:revision,:stage,:outcome,:time,:market,:price,
                     :open,:high,:low,:close,:volume,'CLOSE_ENTRY_OHLC_V1')
             on conflict (recommendation_id,stage) do nothing
             """)
-        .param("id", id)
+        .param("id", plan.id())
+        .param("revision", plan.revision())
         .param("stage", stage)
         .param("outcome", decision.outcome())
         .param("time", Timestamp.from(bar.ts()))

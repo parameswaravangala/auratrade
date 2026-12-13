@@ -18,6 +18,7 @@ class MarketIntelligenceIngestionServiceIT extends PostgresIntegrationTest {
   @Autowired SymbolResolverService resolver;
   @Autowired JdbcClient jdbc;
   @Autowired MarketIntelligenceTraceService traces;
+  @Autowired OfficialSourceCoverageAudit coverage;
 
   @Test
   void persistsSourceEvidenceDeduplicatesDeliveryAndResolvesOnlyCanonicalShares() {
@@ -76,6 +77,33 @@ class MarketIntelligenceIngestionServiceIT extends PostgresIntegrationTest {
     assertThat(duplicate.resolutionStatus()).isEqualTo(first.resolutionStatus());
     assertThat(duplicate.instrumentId()).isEqualTo(first.instrumentId());
     assertThat(first.traceId()).isNotNull().isEqualTo(duplicate.traceId());
+    jdbc.sql(
+            """
+            insert into official_source_expected_event
+                (source_name, external_id, available_at, qualified_at, reference_url,
+                 qualification_version, allowed_delay_seconds)
+            values ('test-source', :detected, '2026-12-01T05:00:00Z', now(), 'https://example.test/ref-1', 'fixture', 30),
+                   ('test-source', :absent, '2026-12-01T05:00:00Z', now(), 'https://example.test/ref-2', 'fixture', 30)
+            """)
+        .param("detected", externalId)
+        .param("absent", UUID.randomUUID().toString())
+        .update();
+    assertThat(coverage.qualifiedCoverage(java.time.LocalDate.of(2026, 12, 1)).sources())
+        .singleElement()
+        .satisfies(report -> {
+          assertThat(report.references()).isEqualTo(2);
+          assertThat(report.detected()).isEqualTo(1);
+          assertThat(report.outcomes())
+              .containsEntry(OfficialSourceCoverageAudit.Outcome.LATE, 1L)
+              .containsEntry(OfficialSourceCoverageAudit.Outcome.MISSING, 1L);
+        });
+    assertThat(
+            jdbc.sql(
+                    "select count(*) from market_intelligence_duplicate_delivery where event_id = :id")
+                .param("id", first.eventId())
+                .query(Long.class)
+                .single())
+        .isEqualTo(1);
     assertThat(traces.recentLatency())
         .anySatisfy(row -> {
           assertThat(row.source()).isEqualTo("test-source");
@@ -165,6 +193,13 @@ class MarketIntelligenceIngestionServiceIT extends PostgresIntegrationTest {
     assertThat(replay.eventCreated()).isTrue();
     assertThat(stored).isEqualTo("QUARANTINED");
     assertThat(replay.traceId()).isNotEqualTo(result.traceId());
+    assertThat(
+            jdbc.sql(
+                    "select count(*) from market_intelligence_duplicate_delivery where event_id in (:ids)")
+                .param("ids", java.util.List.of(result.eventId(), replay.eventId()))
+                .query(Long.class)
+                .single())
+        .isZero();
     assertThat(traces.recentLatency())
         .anySatisfy(row -> {
           assertThat(row.source()).isEqualTo("test-source");

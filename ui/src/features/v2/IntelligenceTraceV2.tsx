@@ -120,6 +120,8 @@ const detail = z.object({
         strategyId: z.string(),
         session: z.string(),
         evaluationAsOf: z.string(),
+        evaluationStatus: z.string().optional(),
+        evaluationReason: z.string().optional(),
         recommendationId: z.number().nullable(),
         revision: z.number().nullable(),
         recommendationPublishedAt: stamp,
@@ -436,6 +438,8 @@ function TraceDetail({ trace, preview }: { trace: z.infer<typeof detail>; previe
             <li key={`${String(use.runId)}:${String(use.recommendationId)}:${String(use.revision)}`}>
               {use.strategyId} · {use.session} · Run {use.runId}
               <div>Evaluation cutoff {when(use.evaluationAsOf)}</div>
+              {use.evaluationStatus && <div>Evaluation result {label(use.evaluationStatus)}</div>}
+              {use.evaluationReason && <div>{use.evaluationReason}</div>}
               {use.recommendationId === null ? (
                 <div>No recommendation publication was recorded for this evaluation.</div>
               ) : (

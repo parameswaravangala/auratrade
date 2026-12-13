@@ -225,7 +225,7 @@ final class StrategyRunRepository {
            condition_results, trade_plan, error_detail, validated_events)
         values (:runId, :instrumentId, :symbol, :status, :score, :explanation,
                 cast(:conditions as jsonb), cast(:plan as jsonb), :error,
-                case when :status = 'PASSED' then coalesce((
+                coalesce((
                   select jsonb_agg(jsonb_build_object(
                     'traceId', eligible.trace_id, 'draftVersion', eligible.draft_version,
                     'source', eligible.source_name, 'eventType', eligible.event_type,
@@ -246,7 +246,7 @@ final class StrategyRunRepository {
                     order by r.released_at desc, e.trace_id
                     limit 5
                   ) eligible
-                ), '[]'::jsonb) else '[]'::jsonb end)
+                ), '[]'::jsonb))
         """,
         rows);
   }

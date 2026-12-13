@@ -28,7 +28,7 @@ final class RecommendationInboxSink implements RecommendationEventDispatcher.Sin
                   select id from app_user where role='OWNER' and status='ACTIVE'
                 ), delivered as (
                   insert into user_notification
-                    (user_id,kind,message,link,created_at,recommendation_event_id)
+                    (user_id,kind,message,link,created_at,recommendation_event_id,recommendation_delivered_at)
                   select u.id,'RECOMMENDATION_REVISED',
                     left(e.trading_symbol || ' · ' || e.style || ' · ' || e.strategy_id
                       || ': ' || replace(e.state,'_',' ') || ' ('
@@ -38,7 +38,7 @@ final class RecommendationInboxSink implements RecommendationEventDispatcher.Sin
                            array(select jsonb_array_elements_text(e.warnings)), ', ')
                          else '' end,1000),
                     '/v2/alerts?recommendation=' || cast(:id as text),
-                    e.published_at,e.id
+                    e.published_at,e.id,clock_timestamp()
                   from event e cross join recipients u
                   on conflict (user_id,recommendation_event_id) do nothing
                   returning id

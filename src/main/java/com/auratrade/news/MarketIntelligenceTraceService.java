@@ -121,6 +121,8 @@ public class MarketIntelligenceTraceService {
       String strategyId,
       LocalDate session,
       Instant evaluationAsOf,
+      String evaluationStatus,
+      String evaluationReason,
       Long recommendationId,
       Integer revision,
       Instant recommendationPublishedAt) {}
@@ -492,6 +494,7 @@ public class MarketIntelligenceTraceService {
     return jdbc.sql(
             """
             select input.run_id, result.strategy_id, result.session_date,
+                   input.evaluation_status, input.explanation,
                    (event->>'evaluationAsOf')::timestamptz as evaluation_as_of,
                    published.recommendation_id, published.revision, published.published_at
             from strategy_evaluation input
@@ -512,6 +515,8 @@ public class MarketIntelligenceTraceService {
                 row.getString("strategy_id"),
                 row.getObject("session_date", LocalDate.class),
                 time(row, "evaluation_as_of"),
+                row.getString("evaluation_status"),
+                row.getString("explanation"),
                 row.getObject("recommendation_id", Long.class),
                 row.getObject("revision", Integer.class),
                 time(row, "published_at")))
