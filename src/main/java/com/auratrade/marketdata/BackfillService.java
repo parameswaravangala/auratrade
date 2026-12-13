@@ -45,6 +45,7 @@ public class BackfillService {
   private final TradingCalendar calendar;
   private final Clock clock;
   private final int maxAttempts;
+  private final java.time.Duration batchBudget;
 
   BackfillService(
       BackfillRepository repository,
@@ -52,6 +53,20 @@ public class BackfillService {
       TradingCalendar calendar,
       Clock clock,
       int maxAttempts) {
+    this(repository, ingestion, calendar, clock, maxAttempts, java.time.Duration.ofMinutes(5));
+  }
+
+  BackfillService(
+      BackfillRepository repository,
+      CandleIngestionService ingestion,
+      TradingCalendar calendar,
+      Clock clock,
+      int maxAttempts,
+      java.time.Duration batchBudget) {
+    if (batchBudget.isZero() || batchBudget.isNegative()) {
+      throw new IllegalArgumentException("backfill batch budget must be positive");
+    }
+    this.batchBudget = batchBudget;
     this.repository = repository;
     this.ingestion = ingestion;
     this.calendar = calendar;
@@ -293,6 +308,22 @@ public class BackfillService {
     return status(id);
   }
 
+  /** Only the most recent completed session can bypass the overnight bulk window. */
+  boolean executionAllowed(BackfillRepository.Request request) {
+    var local = clock.instant().atZone(com.auratrade.platform.time.MarketZones.IST);
+    if (local.toLocalTime().isBefore(java.time.LocalTime.of(6, 0))) {
+      return true;
+    }
+    if (request.interval() != Interval.DAY || !request.from().equals(request.to())) {
+      return false;
+    }
+    try {
+      return request.to().equals(calendar.previousTradingDay(local.toLocalDate()));
+    } catch (CalendarNotCoveredException e) {
+      return false;
+    }
+  }
+
   /** Works through up to {@code maxItems} pending items of the oldest open request. */
   public Optional<BatchResult> runBatch(int maxItems) {
     Optional<BackfillRepository.Request> open =
@@ -301,6 +332,7 @@ public class BackfillService {
       return Optional.empty();
     }
     BackfillRepository.Request req = open.get();
+    long started = System.nanoTime();
     int done = 0;
     int failed = 0;
     int retrying = 0;
@@ -309,6 +341,11 @@ public class BackfillService {
             ? calendar.tradingDaysBetween(req.from(), req.to())
             : List.of();
     for (BackfillRepository.Item item : repository.pendingItems(req.id(), maxItems)) {
+      // Cooperative deadline: never start another ingestion after the budget or window ends.
+      if (!executionAllowed(req)
+          || System.nanoTime() - started >= batchBudget.toNanos()) {
+        break;
+      }
       // Yield between provider calls when a higher-priority correction arrives.
       if (repository
           .nextOpenRequest(ingestion.providerName())
