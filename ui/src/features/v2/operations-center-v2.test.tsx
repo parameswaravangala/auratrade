@@ -110,6 +110,39 @@ function backend(data: OperationsOverview = OVERVIEW) {
 }
 
 describe("Operations Center", () => {
+  it("loads historical coverage only on request and keeps unknown denominators explicit", async () => {
+    backend();
+    let requests = 0;
+    server.use(
+      http.get("*/api/v1/operations/historical-coverage", () => {
+        requests++;
+        return HttpResponse.json({
+          generatedAt: "2026-12-03T17:30:00Z",
+          source: "UPSTOX",
+          basis: "Synthetic observation fixture",
+          years: [
+            { year: 2014, expectedSessions: null, observedSessions: 0, missingSessions: 0,
+              unexpectedDates: 0, candleRows: 0, confirmedRows: 0, instruments: 0,
+              status: "CALENDAR_UNVERIFIED" },
+            { year: 2018, expectedSessions: 200, observedSessions: 150, missingSessions: 50,
+              unexpectedDates: 1, candleRows: 500, confirmedRows: 300, instruments: 10,
+              status: "HISTORICAL_ELIGIBILITY_UNVERIFIED" },
+          ],
+        });
+      }),
+    );
+    renderApp("/v2/operations");
+    const panel = await screen.findByRole("region", { name: "Historical daily candle coverage" });
+    expect(requests).toBe(0);
+    await userEvent.click(within(panel).getByRole("button", { name: "Load coverage" }));
+    expect(await within(panel).findByText("75.00%")).toBeVisible();
+    expect(within(panel).getByText("Historical eligibility and research certification remain unverified.")).toBeVisible();
+    expect(within(panel).getAllByText("Unverified")).toHaveLength(2);
+    expect(requests).toBe(1);
+    await userEvent.click(within(panel).getByRole("button", { name: "Refresh coverage" }));
+    await waitFor(() => expect(requests).toBe(2));
+  });
+
   it("shows verified coverage and flags the missing next year without guessing sessions", async () => {
     backend({
       ...OVERVIEW,
