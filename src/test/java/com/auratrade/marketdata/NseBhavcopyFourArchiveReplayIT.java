@@ -176,7 +176,7 @@ class NseBhavcopyFourArchiveReplayIT extends PostgresIntegrationTest {
             count("select count(*) from nse_bhavcopy_import_selection where origin = 'INSERTED'"))
         .isEqualTo(12);
 
-    // Exact stored values for one instrument on one date (open 101, high 106, low 100, close 103).
+    // Exact stored close for the first instrument on the first date: seed 0 gives close 102.50.
     java.math.BigDecimal close =
         jdbc.sql(
                 """
