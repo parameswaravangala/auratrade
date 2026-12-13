@@ -1046,24 +1046,27 @@ const HistoricalCoverageSchema = z.object({
   generatedAt: z.string(),
   source: z.string(),
   basis: z.string(),
-  years: z.array(z.object({
-    year: z.number(),
-    expectedSessions: z.number().nullable(),
-    observedSessions: z.number(),
-    missingSessions: z.number(),
-    unexpectedDates: z.number(),
-    candleRows: z.number(),
-    confirmedRows: z.number(),
-    instruments: z.number(),
-    status: z.string(),
-  })),
+  years: z.array(
+    z.object({
+      year: z.number(),
+      expectedSessions: z.number().nullable(),
+      observedSessions: z.number(),
+      missingSessions: z.number(),
+      unexpectedDates: z.number(),
+      candleRows: z.number(),
+      confirmedRows: z.number(),
+      instruments: z.number(),
+      status: z.string(),
+    }),
+  ),
 });
 
 function HistoricalCoveragePanel() {
   const [requested, setRequested] = useState(false);
   const q = useQuery({
     queryKey: ["operations", "historical-coverage"],
-    queryFn: ({ signal }) => getJson("/api/v1/operations/historical-coverage", HistoricalCoverageSchema, { signal }),
+    queryFn: ({ signal }) =>
+      getJson("/api/v1/operations/historical-coverage", HistoricalCoverageSchema, { signal }),
     enabled: requested,
     staleTime: 60_000,
     refetchOnWindowFocus: false,
@@ -1071,38 +1074,66 @@ function HistoricalCoveragePanel() {
   });
   const data = q.data;
   return (
-    <Panel title="Historical daily candle coverage" meta="Development period · 2014–2019" className="oc-span-12">
-      <p className="oc-muted">Observed exchange sessions, not verified historical security completeness. Separate from backfill queue progress.</p>
-      <button type="button" className="oc-link" disabled={q.isFetching} onClick={() => {
-        if (!requested) setRequested(true);
-        else void q.refetch();
-      }}>{q.isFetching ? "Reading database…" : requested ? "Refresh coverage" : "Load coverage"}</button>
+    <Panel
+      title="Historical daily candle coverage"
+      meta="Development period · 2014–2019"
+      className="oc-span-12"
+    >
+      <p className="oc-muted">
+        Observed exchange sessions, not verified historical security completeness. Separate from backfill
+        queue progress.
+      </p>
+      <button
+        type="button"
+        className="oc-link"
+        disabled={q.isFetching}
+        onClick={() => {
+          if (!requested) setRequested(true);
+          else void q.refetch();
+        }}
+      >
+        {q.isFetching ? "Reading database…" : requested ? "Refresh coverage" : "Load coverage"}
+      </button>
       {q.isError && <p className="oc-text-fail">Historical coverage unavailable: {q.error.message}</p>}
       {data && (
         <>
-          <p className="oc-muted">{data.source} · {istWhen(data.generatedAt)} · {data.basis}</p>
+          <p className="oc-muted">
+            {data.source} · {istWhen(data.generatedAt)} · {data.basis}
+          </p>
           <div style={{ overflowX: "auto" }}>
             <table className="oc-table" aria-label="Historical daily candle coverage">
-              <thead><tr>
-                <th>Year</th><th>Expected sessions</th><th>Observed</th><th>Missing</th>
-                <th>Session coverage</th><th>Unexpected dates</th><th>Candle rows</th>
-                <th>History confirmed</th><th>Instruments</th>
-              </tr></thead>
-              <tbody>{data.years.map((y) => (
-                <tr key={y.year}>
-                  <td>{y.year}</td>
-                  <td>{y.expectedSessions ?? "Unverified"}</td>
-                  <td>{fmt(y.observedSessions)}</td>
-                  <td>{y.expectedSessions === null ? "—" : fmt(y.missingSessions)}</td>
-                  <td>{y.expectedSessions && y.expectedSessions > 0
-                    ? (100 * y.observedSessions / y.expectedSessions).toFixed(2) + "%"
-                    : "Unverified"}</td>
-                  <td>{y.expectedSessions === null ? "—" : fmt(y.unexpectedDates)}</td>
-                  <td>{fmt(y.candleRows)}</td>
-                  <td>{fmt(y.confirmedRows)}</td>
-                  <td>{fmt(y.instruments)}</td>
+              <thead>
+                <tr>
+                  <th>Year</th>
+                  <th>Expected sessions</th>
+                  <th>Observed</th>
+                  <th>Missing</th>
+                  <th>Session coverage</th>
+                  <th>Unexpected dates</th>
+                  <th>Candle rows</th>
+                  <th>History confirmed</th>
+                  <th>Instruments</th>
                 </tr>
-              ))}</tbody>
+              </thead>
+              <tbody>
+                {data.years.map((y) => (
+                  <tr key={y.year}>
+                    <td>{y.year}</td>
+                    <td>{y.expectedSessions ?? "Unverified"}</td>
+                    <td>{fmt(y.observedSessions)}</td>
+                    <td>{y.expectedSessions === null ? "—" : fmt(y.missingSessions)}</td>
+                    <td>
+                      {y.expectedSessions && y.expectedSessions > 0
+                        ? ((100 * y.observedSessions) / y.expectedSessions).toFixed(2) + "%"
+                        : "Unverified"}
+                    </td>
+                    <td>{y.expectedSessions === null ? "—" : fmt(y.unexpectedDates)}</td>
+                    <td>{fmt(y.candleRows)}</td>
+                    <td>{fmt(y.confirmedRows)}</td>
+                    <td>{fmt(y.instruments)}</td>
+                  </tr>
+                ))}
+              </tbody>
             </table>
           </div>
           <p className="oc-muted">Historical eligibility and research certification remain unverified.</p>
