@@ -62,6 +62,54 @@ class OperationsServiceIT extends PostgresIntegrationTest {
   }
 
   @Test
+  @org.springframework.transaction.annotation.Transactional
+  void historicalCoverageCountsExactDatesAndSeparatesConfirmationFromEligibility() {
+    jdbc.sql("delete from candle where bar_interval = 'DAY' and ts < '2020-01-01 00:00:00+05:30'")
+        .update();
+    long id =
+        jdbc.sql(
+                """
+                insert into instrument
+                  (exchange, trading_symbol, series, segment, instrument_type, tick_size,
+                   lot_size, first_seen_on, last_seen_on)
+                values ('NSE', 'COVERAGE_FIXTURE', 'EQ', 'NSE_EQ', 'EQ', 0.05, 1,
+                        '2026-12-03', '2026-12-03')
+                returning id
+                """)
+            .query(Long.class)
+            .single();
+    jdbc.sql(
+            """
+            insert into candle
+              (instrument_id, bar_interval, ts, open, high, low, close, volume, source,
+               ingested_at, history_confirmed_at)
+            values (:id, 'DAY', '2018-01-01 00:00:00+05:30', 100, 101, 99, 100, 10,
+                    'UPSTOX', :now, :now),
+                   (:id, 'DAY', '2018-01-06 00:00:00+05:30', 100, 101, 99, 100, 10,
+                    'UPSTOX', :now, null),
+                   (:id, 'DAY', '2018-01-02 00:00:00+05:30', 100, 101, 99, 100, 10,
+                    'SYNTHETIC', :now, null)
+            """)
+        .param("id", id)
+        .param("now", Timestamp.from(NOW))
+        .update();
+
+    var coverage = service.historicalCoverage();
+    assertThat(coverage.years()).hasSize(6);
+    assertThat(coverage.years().getFirst().year()).isEqualTo(2014);
+    assertThat(coverage.years().getFirst().observedSessions()).isZero();
+    var y = coverage.years().get(4);
+    assertThat(y.year()).isEqualTo(2018);
+    assertThat(y.observedSessions()).isEqualTo(1);
+    assertThat(y.missingSessions()).isEqualTo(y.expectedSessions() - 1);
+    assertThat(y.unexpectedDates()).isEqualTo(1);
+    assertThat(y.candleRows()).isEqualTo(2);
+    assertThat(y.confirmedRows()).isEqualTo(1);
+    assertThat(y.instruments()).isEqualTo(1);
+    assertThat(y.status()).isEqualTo("HISTORICAL_ELIGIBILITY_UNVERIFIED");
+  }
+
+  @Test
   void countsTodaysRunsInIstAndReportsTheChainServicesAndResources() {
     run("eod-candles", "SUCCEEDED", "2026-12-02T14:00:00Z", null); // yesterday in IST
     run("eod-candles", "FAILED", "2026-12-03T14:00:00Z", "benchmark NIFTY has no candle");
