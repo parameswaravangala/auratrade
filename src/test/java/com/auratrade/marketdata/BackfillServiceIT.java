@@ -145,10 +145,7 @@ class BackfillServiceIT extends PostgresIntegrationTest {
     var daytime = serviceAt(Instant.parse("2026-02-02T00:30:00Z"));
     assertThat(daytime.runBatch(10).orElseThrow().pending()).isEqualTo(3);
     assertThat(provider.calls).isZero();
-    assertThat(
-            jdbc.sql("select sum(attempts) from backfill_item")
-                .query(Long.class)
-                .single())
+    assertThat(jdbc.sql("select sum(attempts) from backfill_item").query(Long.class).single())
         .isZero();
     var midnight = serviceAt(Instant.parse("2026-02-02T18:30:00Z"));
     assertThat(midnight.runBatch(10).orElseThrow().done()).isEqualTo(3);
