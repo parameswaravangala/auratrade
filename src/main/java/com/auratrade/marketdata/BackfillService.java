@@ -386,7 +386,9 @@ public class BackfillService {
               item.instrumentId(), item.tradingSymbol(), item.providerKey());
       int attempts = item.attempts() + 1;
       try {
-        var result = ingestion.ingest(target, req.interval(), req.from(), req.to());
+        var result = recentCorrection(req)
+            ? ingestion.ingest(target, req.interval(), req.from(), req.to())
+            : ingestion.ingestBulk(target, req.interval(), req.from(), req.to());
         if (result.hasErrors()) {
           String codes =
               result.issues().stream()
@@ -434,6 +436,9 @@ public class BackfillService {
               req.id(), item.instrumentId(), "DONE", attempts, result.stored(), null, now());
           done++;
         }
+      } catch (ProviderException.CapacityDeferred e) {
+        log.info("Backfill #{} deferred: {}", req.id(), e.getMessage());
+        break;
       } catch (ProviderException.Auth | ProviderException.RateLimited e) {
         throw e; // every item would fail; leave them pending for the next run
       } catch (RuntimeException e) {
