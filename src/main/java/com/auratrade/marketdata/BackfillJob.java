@@ -46,7 +46,9 @@ public class BackfillJob implements ScheduledJob {
 
   @Override
   public Optional<JobWindow> plan(Optional<LocalDate> lastCompleted) {
-    return backfills.openRequest().filter(backfills::executionAllowed)
+    return backfills
+        .openRequest()
+        .filter(backfills::executionAllowed)
         .map(r -> new JobWindow(r.from(), r.to(), null));
   }
 
