@@ -150,6 +150,28 @@ class ReplayPlanOutcomes {
         .update();
   }
 
+  /**
+   * Marks a replay minute the driver skipped. Every signal of the session that has no exit yet gets
+   * a gap at that minute, so a later target cannot be attributed across it.
+   */
+  @Transactional
+  public void recordOmittedFrame(LocalDate session, Instant candleTime) {
+    jdbc.sql(
+            """
+            insert into replay_signal_coverage (recommendation_id, candle_time, reason)
+            select signal.recommendation_id, :at, 'FRAME_NOT_REPLAYED'
+            from replay_signal signal
+            join recommendation h on h.id=signal.recommendation_id
+            where h.signal_session=:session
+              and not exists (select 1 from replay_plan_outcome x
+                where x.recommendation_id=signal.recommendation_id and x.stage='EXIT')
+            on conflict (recommendation_id, candle_time) do nothing
+            """)
+        .param("session", session)
+        .param("at", Timestamp.from(candleTime))
+        .update();
+  }
+
   private void recordCoverageGap(long recommendationId, Instant candleTime, String reason) {
     jdbc.sql(
             """

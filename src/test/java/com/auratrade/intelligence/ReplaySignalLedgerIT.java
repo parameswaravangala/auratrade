@@ -171,10 +171,104 @@ class ReplaySignalLedgerIT extends PostgresIntegrationTest {
     assertThat(constrained.exitsWithheldAfterGap()).isEqualTo(1);
     assertThat(constrained.result().closed()).isZero();
     assertThat(constrained.result().realizedNetPnl()).isZero();
-    assertThat(constrained.result().open()).isEqualTo(1);
+    // The held position is uncertain: no certified book or market equity, and no new admissions.
+    assertThat(constrained.result().open()).isZero();
+    assertThat(constrained.result().ambiguous()).isEqualTo(1);
+    assertThat(constrained.result().bookEquity()).isNull();
+    assertThat(constrained.result().marketEquity()).isNull();
     // No cash is released: capital stays fully reserved, with zero costs and slippage.
     assertThat(constrained.result().cash().add(constrained.result().reservedEntryValue()))
         .isEqualByComparingTo("10000");
+  }
+
+  @Test
+  @Transactional
+  void skippedReplayMinuteIsRecordedAsGapAndWithholdsTheTarget() {
+    var fixture = fixture();
+    var outcomes = new ReplayPlanOutcomes(jdbc);
+    outcomes.assess(window(fixture.instrument(), 0, 101, 103, true), false);
+    outcomes.assess(window(fixture.instrument(), 1, 101, 103, true), false);
+    // The driver jumps from minute 1 to minute 3; minute 2 is recorded as an omitted frame.
+    outcomes.recordOmittedFrame(SESSION, OPEN.plusSeconds(120));
+    outcomes.assess(window(fixture.instrument(), 3, 105, 111, true), false);
+    assertThat(stages(fixture.recommendation())).containsExactly("1:ENTRY:ENTRY_CLOSE");
+    assertThat(new ReplaySignalReader(jdbc).at(SESSION, OPEN.plusSeconds(240)))
+        .singleElement()
+        .satisfies(signal -> {
+          assertThat(signal.postEntryGap()).isTrue();
+          assertThat(signal.firstPostEntryGap()).isEqualTo(OPEN.plusSeconds(180));
+          assertThat(signal.exit()).isNull();
+        });
+  }
+
+  @Test
+  @Transactional
+  void missedMinuteBeforeEntryMakesEntryConditionalAndOutOfCleanMetrics() {
+    var fixture = fixture();
+    var outcomes = new ReplayPlanOutcomes(jdbc);
+    outcomes.assess(window(fixture.instrument(), 0, 101, 103, true), false);
+    outcomes.assess(window(fixture.instrument(), 1, 101, 103, false), false);
+    outcomes.assess(window(fixture.instrument(), 2, 101, 103, true), false);
+    outcomes.assess(window(fixture.instrument(), 3, 105, 111, true), false);
+    assertThat(stages(fixture.recommendation()))
+        .containsExactly("1:ENTRY:ENTRY_CLOSE", "1:EXIT:TARGET");
+
+    var reader = new ReplaySignalReader(jdbc);
+    assertThat(reader.at(SESSION, OPEN.plusSeconds(240)))
+        .singleElement()
+        .satisfies(signal -> {
+          assertThat(signal.conditionalEntry()).isTrue();
+          assertThat(signal.postEntryGap()).isFalse();
+        });
+    var runtime = runtimeAt(OPEN.plusSeconds(240));
+    var independent =
+        new ReplayPerformanceController(reader, runtime).performance(0, 0, 0, BigDecimal.ONE);
+    assertThat(independent.strategies())
+        .singleElement()
+        .satisfies(strategy -> {
+          assertThat(strategy.conditionalEntries()).isEqualTo(1);
+          assertThat(strategy.entered()).isZero();
+          assertThat(strategy.resolved()).isZero();
+          assertThat(strategy.netModeled()).isZero();
+        });
+    var constrained =
+        new ReplayCapitalController(jdbc, runtime, reader)
+            .portfolio(
+                BigDecimal.valueOf(10_000),
+                BigDecimal.ONE,
+                BigDecimal.valueOf(20),
+                5,
+                0,
+                0,
+                0,
+                BigDecimal.ONE);
+    assertThat(constrained.conditionalEntries()).isEqualTo(1);
+    assertThat(constrained.result().admitted()).isZero();
+    assertThat(constrained.result().closed()).isZero();
+  }
+
+  @Test
+  @Transactional
+  void contiguousCleanSignalIsCertifiedAsResolved() {
+    var fixture = fixture();
+    var outcomes = new ReplayPlanOutcomes(jdbc);
+    outcomes.assess(window(fixture.instrument(), 0, 101, 103, true), false);
+    outcomes.assess(window(fixture.instrument(), 1, 101, 103, true), false);
+    outcomes.assess(window(fixture.instrument(), 2, 101, 103, true), false);
+    outcomes.assess(window(fixture.instrument(), 3, 105, 111, true), false);
+    var reader = new ReplaySignalReader(jdbc);
+    var runtime = runtimeAt(OPEN.plusSeconds(240));
+    var independent =
+        new ReplayPerformanceController(reader, runtime).performance(0, 0, 0, BigDecimal.ONE);
+    assertThat(independent.strategies())
+        .singleElement()
+        .satisfies(strategy -> {
+          assertThat(strategy.resolved()).isEqualTo(1);
+          assertThat(strategy.wins()).isEqualTo(1);
+          assertThat(strategy.netModeled()).isEqualTo(1);
+          assertThat(strategy.conditionalEntries()).isZero();
+          assertThat(strategy.exitsWithheldAfterGap()).isZero();
+        });
   }
 
   @Test

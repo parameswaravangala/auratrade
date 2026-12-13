@@ -37,6 +37,7 @@ final class ReplayCapitalController {
       String executionPolicy,
       long eligibleSignals,
       long excludedUnknownLineage,
+      long conditionalEntries,
       long exitsWithheldAfterGap,
       ReplayCapitalModel.Result result) {}
 
@@ -72,16 +73,19 @@ final class ReplayCapitalController {
     var eligible = signals.at(status.replayDate(), status.marketTime());
     var events = new ArrayList<ReplayCapitalModel.Event>();
     long excluded = 0;
+    long conditional = 0;
     long withheld = 0;
     for (var signal : eligible) {
       if (signal.unknownLineage()) excluded++;
-      if (signal.entry() != null) {
-        events.add(signal.event(signal.entry(), true));
-        if (signal.exit() != null) {
-          events.add(signal.event(signal.exit(), false));
-        } else if (signal.postEntryGap()) {
-          withheld++;
-        }
+      if (signal.conditionalEntry()) conditional++;
+      if (!signal.clean()) continue;
+      events.add(signal.event(signal.entry(), true));
+      if (signal.exit() != null) {
+        events.add(signal.event(signal.exit(), false));
+      } else if (signal.postEntryGap()) {
+        // Unknown path after a missed minute: held and uncertain, never released or certified.
+        events.add(signal.uncertainty(signal.firstPostEntryGap()));
+        withheld++;
       }
     }
     var marks =
@@ -123,6 +127,7 @@ final class ReplayCapitalController {
         ReplayCapitalModel.EXECUTION_POLICY,
         eligible.size(),
         excluded,
+        conditional,
         withheld,
         ReplayCapitalModel.calculate(settings, events, marks, boundaries));
   }

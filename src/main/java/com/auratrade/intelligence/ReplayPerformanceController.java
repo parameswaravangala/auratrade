@@ -46,6 +46,7 @@ final class ReplayPerformanceController {
       long ambiguous,
       long awaitingExit,
       long exitsWithheldAfterGap,
+      long conditionalEntries,
       long notEntered,
       long unknownLineage,
       long signalsWithCoverageGaps,
@@ -105,6 +106,7 @@ final class ReplayPerformanceController {
     long ambiguous = 0;
     long awaiting = 0;
     long withheld = 0;
+    long conditional = 0;
     long notEntered = 0;
     long unknown = 0;
     long gaps = 0;
@@ -116,6 +118,12 @@ final class ReplayPerformanceController {
     for (var signal : group.getValue()) {
       if (signal.coverageGap()) gaps++;
       if (signal.unknownLineage()) unknown++;
+      if (signal.conditionalEntry()) {
+        // A minute before entry was missing: the entry is an observed estimate, kept out of clean
+        // metrics.
+        conditional++;
+        continue;
+      }
       if (signal.entry() == null) {
         if (!signal.unknownLineage()) notEntered++;
         continue;
@@ -162,6 +170,7 @@ final class ReplayPerformanceController {
         ambiguous,
         awaiting,
         withheld,
+        conditional,
         notEntered,
         unknown,
         gaps,

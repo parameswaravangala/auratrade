@@ -18,6 +18,11 @@ import org.springframework.stereotype.Component;
 final class ReplaySignalReader {
   record Observation(Instant time, BigDecimal price, long volume, String outcome) {}
 
+  /**
+   * One eligible signal as known at a cutoff. {@code firstPostEntryGap} is the earliest missing
+   * minute after entry (its exit path is unknown); {@code conditionalEntry} means a minute before
+   * entry was missing, so the entry is only an observed estimate and stays out of clean metrics.
+   */
   record Signal(
       long id,
       long instrumentId,
@@ -31,7 +36,17 @@ final class ReplaySignalReader {
       Observation exit,
       boolean unknownLineage,
       boolean coverageGap,
-      boolean postEntryGap) {
+      Instant firstPostEntryGap,
+      boolean conditionalEntry) {
+    boolean postEntryGap() {
+      return firstPostEntryGap != null;
+    }
+
+    /** Entry that the capital model may use as a clean, certifiable position. */
+    boolean clean() {
+      return entry != null && !conditionalEntry;
+    }
+
     ReplayCapitalModel.Event event(Observation observation, boolean entry) {
       return new ReplayCapitalModel.Event(
           id,
@@ -44,6 +59,14 @@ final class ReplaySignalReader {
           score,
           entryCap,
           observation.volume());
+    }
+
+    /**
+     * Unknown exit path after a missing minute: the position is held and uncertain from then on.
+     */
+    ReplayCapitalModel.Event uncertainty(Instant at) {
+      return new ReplayCapitalModel.Event(
+          id, instrumentId, at, false, null, stop, rank, score, entryCap, null);
     }
   }
 
@@ -69,9 +92,12 @@ final class ReplaySignalReader {
                    exists(select 1 from replay_signal_coverage gap
                      where gap.recommendation_id=h.id
                        and gap.candle_time + interval '1 minute' <= :cutoff) as coverage_gap,
-                   exists(select 1 from replay_signal_coverage gap
+                   (select min(gap.candle_time + interval '1 minute') from replay_signal_coverage gap
                      where gap.recommendation_id=h.id and gap.candle_time>entry.candle_time
-                       and gap.candle_time + interval '1 minute' <= :cutoff) as post_entry_gap
+                       and gap.candle_time + interval '1 minute' <= :cutoff) as first_post_entry_gap,
+                   exists(select 1 from replay_signal_coverage gap
+                     where gap.recommendation_id=h.id and gap.candle_time<entry.candle_time
+                       and gap.candle_time + interval '1 minute' <= :cutoff) as pre_entry_gap
             from replay_signal signal
             join recommendation h on h.id=signal.recommendation_id
             join recommendation_revision r on r.recommendation_id=signal.recommendation_id
@@ -92,6 +118,8 @@ final class ReplaySignalReader {
           // Mixed-revision evidence is excluded from attribution: neither leg is returned, so no
           // controller can open a position or certify a result from it.
           boolean unknownLineage = row.getBoolean("unknown_lineage");
+          Timestamp firstGap = row.getTimestamp("first_post_entry_gap");
+          Observation entry = unknownLineage ? null : observation(row, "entry");
           return new Signal(
               row.getLong("id"),
               row.getLong("instrument_id"),
@@ -101,11 +129,12 @@ final class ReplaySignalReader {
               row.getBigDecimal("cap"),
               row.getInt("rank_in_run"),
               row.getBigDecimal("score"),
-              unknownLineage ? null : observation(row, "entry"),
+              entry,
               unknownLineage ? null : observation(row, "exit"),
               unknownLineage,
               row.getBoolean("coverage_gap"),
-              row.getBoolean("post_entry_gap"));
+              firstGap == null ? null : firstGap.toInstant(),
+              entry != null && row.getBoolean("pre_entry_gap"));
         })
         .list();
   }

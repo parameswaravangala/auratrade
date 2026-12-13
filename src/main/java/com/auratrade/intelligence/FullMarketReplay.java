@@ -65,6 +65,7 @@ public class FullMarketReplay implements FullMarketReplayPort {
     private final LocalDate date;
     private final Instant open;
     private final List<IntradayWindowReader.Member> members;
+    private int lastMinute = -1;
 
     private Session(LocalDate date, Instant open, List<IntradayWindowReader.Member> members) {
       this.date = date;
@@ -252,6 +253,10 @@ public class FullMarketReplay implements FullMarketReplayPort {
       throw new IllegalArgumentException("Invalid replay session");
     }
     var window = session.window(minute);
+    for (int skipped = session.lastMinute + 1; skipped < minute; skipped++) {
+      outcomes.recordOmittedFrame(session.date, session.window(skipped).start());
+    }
+    session.lastMinute = Math.max(session.lastMinute, minute);
     clock.advanceTo(window.start().plusSeconds(60));
     int expired = expiry.reconcile();
     int published =
