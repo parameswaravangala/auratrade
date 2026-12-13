@@ -56,6 +56,14 @@ class BackfillServiceIT extends PostgresIntegrationTest {
       return EnumSet.of(Interval.DAY, Interval.MINUTE_1);
     }
 
+    boolean deferBulk;
+
+    @Override
+    public List<Candle> bulkCandles(String key, Interval interval, LocalDate from, LocalDate to) {
+      if (deferBulk) throw new ProviderException.CapacityDeferred(name());
+      return candles(key, interval, from, to);
+    }
+
     @Override
     public List<Candle> candles(String key, Interval interval, LocalDate from, LocalDate to) {
       calls++;
@@ -490,6 +498,22 @@ class BackfillServiceIT extends PostgresIntegrationTest {
             service.createIntraday(
                 Interval.MINUTE_5, LocalDate.parse("2026-01-20"), TO, List.of("EQ")))
         .hasMessageContaining("does not provide");
+  }
+
+  @Test
+  void capacityDeferralPreservesPendingItemsAndAttempts() {
+    var request = service.create(FROM, TO, List.of("EQ"));
+    provider.deferBulk = true;
+    var paused = service.runBatch(10).orElseThrow();
+    assertThat(paused.pending()).isEqualTo(3);
+    assertThat(paused.failed()).isZero();
+    assertThat(paused.retrying()).isZero();
+    assertThat(provider.calls).isZero();
+    assertThat(jdbc.sql("select sum(attempts) from backfill_item").query(Long.class).single())
+        .isZero();
+    provider.deferBulk = false;
+    assertThat(service.runBatch(10).orElseThrow().done()).isEqualTo(3);
+    assertThat(service.status(request.id()).orElseThrow().status()).isEqualTo("DONE");
   }
 
   @Test
