@@ -112,6 +112,99 @@ public class OperationsService {
             backfillJob));
   }
 
+  public record AnnualCoverage(
+      int year,
+      Integer expectedSessions,
+      int observedSessions,
+      int missingSessions,
+      int unexpectedDates,
+      long candleRows,
+      long confirmedRows,
+      long instruments,
+      String status) {}
+
+  public record HistoricalCoverage(
+      Instant generatedAt, String source, String basis, List<AnnualCoverage> years) {}
+
+  /**
+   * Development-period observation coverage, not historical security eligibility. Separate from the
+   * frequently polled overview so the aggregate is only queried on explicit request.
+   */
+  public HistoricalCoverage historicalCoverage() {
+    var rows = new ArrayList<AnnualCoverage>();
+    for (int year = 2014; year <= 2019; year++) {
+      var from = java.time.LocalDate.of(year, 1, 1);
+      var to = from.plusYears(1);
+      var dates =
+          jdbc.sql(
+                  """
+                  select (c.ts at time zone 'Asia/Kolkata')::date as day
+                  from candle c join instrument i on i.id = c.instrument_id
+                  where c.bar_interval = 'DAY' and c.source = 'UPSTOX'
+                    and i.exchange = 'NSE' and i.series = 'EQ'
+                    and c.ts >= :from and c.ts < :to
+                  group by day
+                  """)
+              .param(
+                  "from",
+                  java.sql.Timestamp.from(from.atStartOfDay(JobsDashboardService.IST).toInstant()))
+              .param(
+                  "to",
+                  java.sql.Timestamp.from(to.atStartOfDay(JobsDashboardService.IST).toInstant()))
+              .query(java.time.LocalDate.class)
+              .list();
+      var counts =
+          jdbc.sql(
+                  """
+                  select count(*), count(c.history_confirmed_at), count(distinct c.instrument_id)
+                  from candle c join instrument i on i.id = c.instrument_id
+                  where c.bar_interval = 'DAY' and c.source = 'UPSTOX'
+                    and i.exchange = 'NSE' and i.series = 'EQ'
+                    and c.ts >= :from and c.ts < :to
+                  """)
+              .param(
+                  "from",
+                  java.sql.Timestamp.from(from.atStartOfDay(JobsDashboardService.IST).toInstant()))
+              .param(
+                  "to",
+                  java.sql.Timestamp.from(to.atStartOfDay(JobsDashboardService.IST).toInstant()))
+              .query((rs, n) -> new long[] {rs.getLong(1), rs.getLong(2), rs.getLong(3)})
+              .single();
+      if (!calendar.covers(year)) {
+        rows.add(
+            new AnnualCoverage(
+                year,
+                null,
+                dates.size(),
+                0,
+                0,
+                counts[0],
+                counts[1],
+                counts[2],
+                "CALENDAR_UNVERIFIED"));
+        continue;
+      }
+      var expected = new java.util.HashSet<>(calendar.tradingDaysBetween(from, to.minusDays(1)));
+      int observed = (int) dates.stream().filter(expected::contains).count();
+      rows.add(
+          new AnnualCoverage(
+              year,
+              expected.size(),
+              observed,
+              expected.size() - observed,
+              dates.size() - observed,
+              counts[0],
+              counts[1],
+              counts[2],
+              "HISTORICAL_ELIGIBILITY_UNVERIFIED"));
+    }
+    return new HistoricalCoverage(
+        clock.instant(),
+        "UPSTOX",
+        "NSE EQ rows mapped by current instrument metadata; observed exchange dates are not per-security completeness or research certification.",
+        List.copyOf(rows));
+  }
+
   static String calendarWarning(CalendarCoverage c) {
     if (!c.todayCovered()) {
       return "does not cover " + c.today().getYear() + "; date-based jobs fail closed";

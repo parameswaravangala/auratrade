@@ -44,6 +44,11 @@ class OperationsController {
     return operations.overview();
   }
 
+  @GetMapping("/historical-coverage")
+  OperationsService.HistoricalCoverage historicalCoverage() {
+    return operations.historicalCoverage();
+  }
+
   /**
    * JSON only: a "simple" content type could be sent by any web page's form without a CORS
    * preflight and spend budget.
