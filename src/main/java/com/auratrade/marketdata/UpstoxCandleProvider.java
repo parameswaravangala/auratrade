@@ -142,8 +142,12 @@ final class UpstoxCandleProvider implements MarketDataProvider, SessionBarProvid
   }
 
   UpstoxCandleProvider(
-      RestClient http, String token, WindowRateLimiter limiter, java.time.Clock clock,
-      WindowRateLimiter.Sleeper sleeper, int bulkPercent) {
+      RestClient http,
+      String token,
+      WindowRateLimiter limiter,
+      java.time.Clock clock,
+      WindowRateLimiter.Sleeper sleeper,
+      int bulkPercent) {
     if (bulkPercent < 20 || bulkPercent > 80) {
       throw new IllegalArgumentException("bulk capacity percent must be between 20 and 80");
     }
@@ -171,7 +175,8 @@ final class UpstoxCandleProvider implements MarketDataProvider, SessionBarProvid
   }
 
   @Override
-  public List<Candle> bulkCandles(String providerKey, Interval interval, LocalDate from, LocalDate to) {
+  public List<Candle> bulkCandles(
+      String providerKey, Interval interval, LocalDate from, LocalDate to) {
     return candles(providerKey, interval, from, to, true);
   }
 
@@ -258,8 +263,8 @@ final class UpstoxCandleProvider implements MarketDataProvider, SessionBarProvid
         return fetchOnce(key, parser, bulk, uriTemplate, uriVariables);
       } catch (ProviderException.RateLimited e) {
         java.time.Duration pause = pauseFor(e);
-        bulkResumeAt.accumulateAndGet(clock.instant().plus(pause),
-            (old, next) -> old.isAfter(next) ? old : next);
+        bulkResumeAt.accumulateAndGet(
+            clock.instant().plus(pause), (old, next) -> old.isAfter(next) ? old : next);
         if (bulk) throw e;
         if (attempt >= RATE_LIMIT_RETRIES || pause.compareTo(MAX_RATE_LIMIT_PAUSE) > 0) {
           throw e;
