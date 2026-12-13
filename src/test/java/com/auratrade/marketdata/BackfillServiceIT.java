@@ -33,7 +33,7 @@ class BackfillServiceIT extends PostgresIntegrationTest {
   @Autowired NamedParameterJdbcTemplate batch;
 
   private final TradingCalendar calendar = TestCalendars.fixture();
-  private final Clock clock = Clock.fixed(Instant.parse("2026-02-02T06:00:00Z"), ZoneOffset.UTC);
+  private final Clock clock = Clock.fixed(Instant.parse("2026-02-02T00:00:00Z"), ZoneOffset.UTC);
   private static final LocalDate FROM = LocalDate.parse("2026-01-19");
   private static final LocalDate TO = LocalDate.parse("2026-01-23");
 
@@ -129,6 +129,42 @@ class BackfillServiceIT extends PostgresIntegrationTest {
 
   private long storedCandles() {
     return jdbc.sql("select count(*) from candle").query(Long.class).single();
+  }
+
+  private BackfillService serviceAt(Instant instant) {
+    Clock fixed = Clock.fixed(instant, ZoneOffset.UTC);
+    var ingestion =
+        new CandleIngestionService(
+            provider, candles, new CandleValidator(calendar, QualityRules.defaults()), fixed);
+    return new BackfillService(new BackfillRepository(jdbc, batch), ingestion, calendar, fixed, 2);
+  }
+
+  @Test
+  void bulkPausesAtSixIstAndResumesAtMidnightWithoutConsumingAttempts() {
+    var request = service.create(FROM, TO, List.of("EQ"));
+    var daytime = serviceAt(Instant.parse("2026-02-02T00:30:00Z"));
+    assertThat(daytime.runBatch(10).orElseThrow().pending()).isEqualTo(3);
+    assertThat(provider.calls).isZero();
+    assertThat(
+            jdbc.sql("select sum(attempts) from backfill_item")
+                .query(Long.class)
+                .single())
+        .isZero();
+    var midnight = serviceAt(Instant.parse("2026-02-02T18:30:00Z"));
+    assertThat(midnight.runBatch(10).orElseThrow().done()).isEqualTo(3);
+    assertThat(midnight.status(request.id()).orElseThrow().status()).isEqualTo("DONE");
+  }
+
+  @Test
+  void onlyMostRecentSessionCanRunOutsideBulkWindow() {
+    var daytime = serviceAt(Instant.parse("2026-02-02T06:00:00Z"));
+    var old = daytime.create(FROM, FROM, List.of("EQ"));
+    assertThat(daytime.runBatch(10).orElseThrow().pending()).isEqualTo(3);
+    assertThat(provider.calls).isZero();
+    var recent = daytime.createCorrection(LocalDate.parse("2026-01-30"), List.of("EQ"));
+    assertThat(daytime.runBatch(10).orElseThrow().requestId()).isEqualTo(recent.id());
+    assertThat(provider.calls).isEqualTo(3);
+    assertThat(daytime.status(old.id()).orElseThrow().pending()).isEqualTo(3);
   }
 
   @Test
