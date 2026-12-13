@@ -31,35 +31,10 @@ class ReplaySignalLedgerIT extends PostgresIntegrationTest {
   @Test
   @Transactional
   void pinsPublicationBeforeUsingOnlySubsequentCompleteBars() {
-    long instrument =
-        jdbc.sql(
-                """
-                insert into instrument
-                  (exchange,trading_symbol,isin,series,segment,instrument_type,tick_size,
-                   lot_size,first_seen_on,last_seen_on)
-                values ('NSE','REPLAYFIX','INE00000A014','EQ','EQ','EQ',0.05,1,:date,:date)
-                returning id
-                """)
-            .param("date", SESSION)
-            .query(Long.class)
-            .single();
-    long run = completedRun(instrument);
-    long recommendation =
-        jdbc.sql(
-                """
-                insert into recommendation
-                  (strategy_id,strategy_version,instrument_id,style,signal_session,signal_type,
-                   setup_key,first_published_at)
-                values ('fixture-replay','1.0.0',:instrument,'INTRADAY',:date,'BREAKOUT',
-                        'BREAKOUT:' || cast(:date as text),:published)
-                returning id
-                """)
-            .param("instrument", instrument)
-            .param("date", SESSION)
-            .param("published", Timestamp.from(OPEN.plusSeconds(60)))
-            .query(Long.class)
-            .single();
-    publishRevision(recommendation, run, instrument, 1, "PUBLISHED", "NEW", OPEN.plusSeconds(60));
+    var fixture = fixture();
+    long instrument = fixture.instrument();
+    long run = fixture.run();
+    long recommendation = fixture.recommendation();
     var outcomes = new ReplayPlanOutcomes(jdbc);
 
     outcomes.assess(window(instrument, 0, 101, 103, true), false);
@@ -148,6 +123,200 @@ class ReplaySignalLedgerIT extends PostgresIntegrationTest {
                 .query(Long.class)
                 .single())
         .isZero();
+  }
+
+  @Test
+  @Transactional
+  void missedMinuteAfterEntryWithholdsTheTargetAndAnyCertifiedResult() {
+    var fixture = fixture();
+    var outcomes = new ReplayPlanOutcomes(jdbc);
+    outcomes.assess(window(fixture.instrument(), 0, 101, 103, true), false);
+    outcomes.assess(window(fixture.instrument(), 1, 101, 103, true), false);
+    outcomes.assess(window(fixture.instrument(), 2, 101, 103, false), false);
+    // Bar 3 would reach the target, but the path through the missing minute is unknown.
+    outcomes.assess(window(fixture.instrument(), 3, 105, 111, true), false);
+    assertThat(stages(fixture.recommendation())).containsExactly("1:ENTRY:ENTRY_CLOSE");
+
+    var reader = new ReplaySignalReader(jdbc);
+    assertThat(reader.at(SESSION, OPEN.plusSeconds(240)))
+        .singleElement()
+        .satisfies(signal -> {
+          assertThat(signal.entry()).isNotNull();
+          assertThat(signal.exit()).isNull();
+          assertThat(signal.postEntryGap()).isTrue();
+          assertThat(signal.unknownLineage()).isFalse();
+        });
+    var runtime = runtimeAt(OPEN.plusSeconds(240));
+    var independent =
+        new ReplayPerformanceController(reader, runtime).performance(0, 0, 0, BigDecimal.ONE);
+    assertThat(independent.strategies())
+        .singleElement()
+        .satisfies(strategy -> {
+          assertThat(strategy.resolved()).isZero();
+          assertThat(strategy.wins()).isZero();
+          assertThat(strategy.netModeled()).isZero();
+          assertThat(strategy.exitsWithheldAfterGap()).isEqualTo(1);
+        });
+    var constrained =
+        new ReplayCapitalController(jdbc, runtime, reader)
+            .portfolio(
+                BigDecimal.valueOf(10_000),
+                BigDecimal.ONE,
+                BigDecimal.valueOf(20),
+                5,
+                0,
+                0,
+                0,
+                BigDecimal.ONE);
+    assertThat(constrained.exitsWithheldAfterGap()).isEqualTo(1);
+    assertThat(constrained.result().closed()).isZero();
+    assertThat(constrained.result().realizedNetPnl()).isZero();
+    assertThat(constrained.result().open()).isEqualTo(1);
+    // No cash is released: capital stays fully reserved, with zero costs and slippage.
+    assertThat(constrained.result().cash().add(constrained.result().reservedEntryValue()))
+        .isEqualByComparingTo("10000");
+  }
+
+  @Test
+  @Transactional
+  void legacyExitBehindMatchedEntryIsExcludedNotOpenedAsPosition() {
+    var fixture = fixture();
+    new ReplayPlanOutcomes(jdbc).assess(window(fixture.instrument(), 0, 101, 103, true), false);
+    publishRevision(
+        fixture.recommendation(),
+        fixture.run(),
+        fixture.instrument(),
+        2,
+        "EXPIRED",
+        "EXPIRED",
+        EXPIRY);
+    insertOutcome(fixture.recommendation(), 1, "ENTRY", "ENTRY_CLOSE", 101, 1);
+    insertOutcome(fixture.recommendation(), 2, "EXIT", "TARGET", 110, 5);
+    assertLineageExcluded();
+  }
+
+  @Test
+  @Transactional
+  void matchedExitBehindLegacyEntryIsExcludedNotClassifiedAsResolved() {
+    var fixture = fixture();
+    new ReplayPlanOutcomes(jdbc).assess(window(fixture.instrument(), 0, 101, 103, true), false);
+    publishRevision(
+        fixture.recommendation(),
+        fixture.run(),
+        fixture.instrument(),
+        2,
+        "EXPIRED",
+        "EXPIRED",
+        EXPIRY);
+    insertOutcome(fixture.recommendation(), 2, "ENTRY", "ENTRY_CLOSE", 101, 1);
+    insertOutcome(fixture.recommendation(), 1, "EXIT", "TARGET", 110, 5);
+    assertLineageExcluded();
+  }
+
+  private void assertLineageExcluded() {
+    var reader = new ReplaySignalReader(jdbc);
+    assertThat(reader.at(SESSION, OPEN.plusSeconds(360)))
+        .singleElement()
+        .satisfies(signal -> {
+          assertThat(signal.unknownLineage()).isTrue();
+          assertThat(signal.entry()).isNull();
+          assertThat(signal.exit()).isNull();
+        });
+    var runtime = runtimeAt(OPEN.plusSeconds(360));
+    var independent =
+        new ReplayPerformanceController(reader, runtime).performance(0, 0, 0, BigDecimal.ONE);
+    assertThat(independent.strategies())
+        .singleElement()
+        .satisfies(strategy -> {
+          assertThat(strategy.unknownLineage()).isEqualTo(1);
+          assertThat(strategy.entered()).isZero();
+          assertThat(strategy.resolved()).isZero();
+        });
+    var constrained =
+        new ReplayCapitalController(jdbc, runtime, reader)
+            .portfolio(
+                BigDecimal.valueOf(10_000),
+                BigDecimal.ONE,
+                BigDecimal.valueOf(20),
+                5,
+                0,
+                0,
+                0,
+                BigDecimal.ONE);
+    assertThat(constrained.excludedUnknownLineage()).isEqualTo(1);
+    assertThat(constrained.result().admitted()).isZero();
+    assertThat(constrained.result().open()).isZero();
+  }
+
+  private record Fixture(long instrument, long run, long recommendation) {}
+
+  private Fixture fixture() {
+    long instrument =
+        jdbc.sql(
+                """
+                insert into instrument
+                  (exchange,trading_symbol,isin,series,segment,instrument_type,tick_size,
+                   lot_size,first_seen_on,last_seen_on)
+                values ('NSE','REPLAYFIX','INE00000A014','EQ','EQ','EQ',0.05,1,:date,:date)
+                returning id
+                """)
+            .param("date", SESSION)
+            .query(Long.class)
+            .single();
+    long run = completedRun(instrument);
+    long recommendation =
+        jdbc.sql(
+                """
+                insert into recommendation
+                  (strategy_id,strategy_version,instrument_id,style,signal_session,signal_type,
+                   setup_key,first_published_at)
+                values ('fixture-replay','1.0.0',:instrument,'INTRADAY',:date,'BREAKOUT',
+                        'BREAKOUT:' || cast(:date as text),:published)
+                returning id
+                """)
+            .param("instrument", instrument)
+            .param("date", SESSION)
+            .param("published", Timestamp.from(OPEN.plusSeconds(60)))
+            .query(Long.class)
+            .single();
+    publishRevision(recommendation, run, instrument, 1, "PUBLISHED", "NEW", OPEN.plusSeconds(60));
+    return new Fixture(instrument, run, recommendation);
+  }
+
+  private void insertOutcome(
+      long recommendation,
+      int evaluatedRevision,
+      String stage,
+      String outcome,
+      int price,
+      int minute) {
+    Instant candle = OPEN.plusSeconds(minute * 60L);
+    jdbc.sql(
+            """
+            insert into replay_plan_outcome
+              (recommendation_id,evaluated_revision,stage,outcome,candle_time,market_time,price,
+               open,high,low,close,volume,policy)
+            values (:id,:revision,:stage,:outcome,:candle,:market,:price,
+                    100,111,98,105,1000,'CLOSE_ENTRY_OHLC_V1')
+            """)
+        .param("id", recommendation)
+        .param("revision", evaluatedRevision)
+        .param("stage", stage)
+        .param("outcome", outcome)
+        .param("candle", Timestamp.from(candle))
+        .param("market", Timestamp.from(candle.plusSeconds(60)))
+        .param("price", BigDecimal.valueOf(price))
+        .update();
+  }
+
+  private static SimulationRuntime runtimeAt(Instant marketTime) {
+    var runtime = mock(SimulationRuntime.class);
+    var status = mock(SimulationRuntime.Status.class);
+    when(runtime.status()).thenReturn(status);
+    when(status.fullMarket()).thenReturn(true);
+    when(status.replayDate()).thenReturn(SESSION);
+    when(status.marketTime()).thenReturn(marketTime);
+    return runtime;
   }
 
   private List<String> stages(long recommendation) {

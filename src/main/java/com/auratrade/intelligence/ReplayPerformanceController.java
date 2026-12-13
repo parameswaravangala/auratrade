@@ -45,6 +45,7 @@ final class ReplayPerformanceController {
       long breakeven,
       long ambiguous,
       long awaitingExit,
+      long exitsWithheldAfterGap,
       long notEntered,
       long unknownLineage,
       long signalsWithCoverageGaps,
@@ -103,6 +104,7 @@ final class ReplayPerformanceController {
     long breakeven = 0;
     long ambiguous = 0;
     long awaiting = 0;
+    long withheld = 0;
     long notEntered = 0;
     long unknown = 0;
     long gaps = 0;
@@ -120,7 +122,8 @@ final class ReplayPerformanceController {
       }
       entered++;
       if (signal.exit() == null) {
-        if (!signal.unknownLineage()) awaiting++;
+        if (signal.postEntryGap()) withheld++;
+        else if (!signal.unknownLineage()) awaiting++;
         continue;
       }
       if (signal.exit().price() == null) {
@@ -158,6 +161,7 @@ final class ReplayPerformanceController {
         breakeven,
         ambiguous,
         awaiting,
+        withheld,
         notEntered,
         unknown,
         gaps,

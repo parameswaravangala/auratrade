@@ -30,7 +30,8 @@ final class ReplaySignalReader {
       Observation entry,
       Observation exit,
       boolean unknownLineage,
-      boolean coverageGap) {
+      boolean coverageGap,
+      boolean postEntryGap) {
     ReplayCapitalModel.Event event(Observation observation, boolean entry) {
       return new ReplayCapitalModel.Event(
           id,
@@ -67,7 +68,10 @@ final class ReplaySignalReader {
                        and prior.evaluated_revision is distinct from signal.publication_revision) as unknown_lineage,
                    exists(select 1 from replay_signal_coverage gap
                      where gap.recommendation_id=h.id
-                       and gap.candle_time + interval '1 minute' <= :cutoff) as coverage_gap
+                       and gap.candle_time + interval '1 minute' <= :cutoff) as coverage_gap,
+                   exists(select 1 from replay_signal_coverage gap
+                     where gap.recommendation_id=h.id and gap.candle_time>entry.candle_time
+                       and gap.candle_time + interval '1 minute' <= :cutoff) as post_entry_gap
             from replay_signal signal
             join recommendation h on h.id=signal.recommendation_id
             join recommendation_revision r on r.recommendation_id=signal.recommendation_id
@@ -84,20 +88,25 @@ final class ReplaySignalReader {
             """)
         .param("session", session)
         .param("cutoff", Timestamp.from(cutoff))
-        .query((row, n) ->
-            new Signal(
-                row.getLong("id"),
-                row.getLong("instrument_id"),
-                row.getString("strategy_id"),
-                row.getString("strategy_version"),
-                row.getBigDecimal("stop"),
-                row.getBigDecimal("cap"),
-                row.getInt("rank_in_run"),
-                row.getBigDecimal("score"),
-                observation(row, "entry"),
-                observation(row, "exit"),
-                row.getBoolean("unknown_lineage"),
-                row.getBoolean("coverage_gap")))
+        .query((row, n) -> {
+          // Mixed-revision evidence is excluded from attribution: neither leg is returned, so no
+          // controller can open a position or certify a result from it.
+          boolean unknownLineage = row.getBoolean("unknown_lineage");
+          return new Signal(
+              row.getLong("id"),
+              row.getLong("instrument_id"),
+              row.getString("strategy_id"),
+              row.getString("strategy_version"),
+              row.getBigDecimal("stop"),
+              row.getBigDecimal("cap"),
+              row.getInt("rank_in_run"),
+              row.getBigDecimal("score"),
+              unknownLineage ? null : observation(row, "entry"),
+              unknownLineage ? null : observation(row, "exit"),
+              unknownLineage,
+              row.getBoolean("coverage_gap"),
+              row.getBoolean("post_entry_gap"));
+        })
         .list();
   }
 

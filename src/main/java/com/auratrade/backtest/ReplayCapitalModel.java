@@ -43,15 +43,6 @@ public final class ReplayCapitalModel {
       int slippageBps,
       int spreadBps,
       BigDecimal participationFraction) {
-    public Settings(
-        BigDecimal capital,
-        BigDecimal riskFraction,
-        BigDecimal positionFraction,
-        int maxPositions,
-        int costBps) {
-      this(capital, riskFraction, positionFraction, maxPositions, costBps, 0, 0, BigDecimal.ONE);
-    }
-
     public Settings {
       if (capital.signum() <= 0
           || capital.compareTo(new BigDecimal("1000000000")) > 0
@@ -81,19 +72,12 @@ public final class ReplayCapitalModel {
       int rank,
       BigDecimal score,
       BigDecimal entryCap,
-      Long tradedVolume) {
-    public Event(
-        long recommendationId,
-        long instrumentId,
-        Instant at,
-        boolean entry,
-        BigDecimal price,
-        BigDecimal stop,
-        int rank,
-        BigDecimal score) {
-      this(recommendationId, instrumentId, at, entry, price, stop, rank, score, null, null);
-    }
-  }
+      Long tradedVolume) {}
+
+  /**
+   * Shares already matched in one instrument's minute; exits and re-entries draw on the same bar.
+   */
+  private record VolumeKey(long instrumentId, Instant at) {}
 
   public record Mark(long instrumentId, Instant at, BigDecimal price) {}
 
@@ -142,6 +126,7 @@ public final class ReplayCapitalModel {
     Set<Long> instruments = new HashSet<>();
     Set<Long> uncertain = new HashSet<>();
     Set<Long> liquidityBlocked = new HashSet<>();
+    Map<VolumeKey, Long> sharesMatched = new HashMap<>();
     var ordered =
         events.stream()
             .sorted(
@@ -195,11 +180,14 @@ public final class ReplayCapitalModel {
                   settings.positionFraction(),
                   value -> fee(execution, value),
                   MC);
-          qty = Math.min(qty, maxShares(execution, event));
+          VolumeKey key = new VolumeKey(event.instrumentId(), event.at());
+          long available = availableShares(execution, event, sharesMatched.get(key));
+          qty = Math.min(qty, available);
           if (qty == 0) {
             rejected++;
             continue;
           }
+          sharesMatched.merge(key, qty, Long::sum);
           BigDecimal value = entryPrice.multiply(BigDecimal.valueOf(qty));
           BigDecimal fee = fee(execution, value);
           cash = cash.subtract(value).subtract(fee);
@@ -216,11 +204,13 @@ public final class ReplayCapitalModel {
             uncertain.add(event.recommendationId());
             continue;
           }
-          if (position.quantity() > maxShares(execution, event)) {
+          VolumeKey key = new VolumeKey(event.instrumentId(), event.at());
+          if (position.quantity() > availableShares(execution, event, sharesMatched.get(key))) {
             uncertain.add(event.recommendationId());
             liquidityBlocked.add(event.recommendationId());
             continue;
           }
+          sharesMatched.merge(key, position.quantity(), Long::sum);
           BigDecimal value =
               modeledPrice(execution, event.price(), false)
                   .multiply(BigDecimal.valueOf(position.quantity()));
@@ -304,11 +294,21 @@ public final class ReplayCapitalModel {
     return Optional.of(received.subtract(spent).divide(spent, MC).movePointRight(2));
   }
 
+  /**
+   * Shares this bar can still absorb. A bar without traded volume is never executable under
+   * BPS_AND_BAR_VOLUME_V1, so it returns zero.
+   */
   private static long maxShares(ExecutionAssumptions settings, Event event) {
-    if (event.tradedVolume() == null) return Long.MAX_VALUE;
+    if (event.tradedVolume() == null) return 0;
     return BigDecimal.valueOf(event.tradedVolume())
         .multiply(settings.participationFraction())
         .longValue();
+  }
+
+  private static long availableShares(
+      ExecutionAssumptions settings, Event event, Long alreadyMatched) {
+    long remaining = maxShares(settings, event) - (alreadyMatched == null ? 0 : alreadyMatched);
+    return Math.max(0, remaining);
   }
 
   private static BigDecimal modeledPrice(

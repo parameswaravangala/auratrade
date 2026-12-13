@@ -32,7 +32,8 @@ class ReplayPlanOutcomes {
       BigDecimal cap,
       BigDecimal stop,
       BigDecimal target,
-      Instant enteredAt) {}
+      Instant enteredAt,
+      Instant enteredBarAt) {}
 
   @Transactional
   public void assess(IntradayWindowReader.Window window, boolean sessionEnd) {
@@ -55,7 +56,7 @@ class ReplayPlanOutcomes {
                 select h.id,h.instrument_id,p.valid_until,signal.outcome_policy,
                        (e.trade_plan->>'entry')::numeric,(e.trade_plan->>'maxEntry')::numeric,
                        (e.trade_plan->>'stop')::numeric,(e.trade_plan->>'target')::numeric,
-                       a.market_time, p.revision
+                       a.market_time, p.revision, a.candle_time
                 from replay_signal signal
                 join recommendation h on h.id=signal.recommendation_id
                 join recommendation_revision p on p.recommendation_id=signal.recommendation_id
@@ -79,6 +80,7 @@ class ReplayPlanOutcomes {
             .param("start", Timestamp.from(window.start()))
             .query((rs, n) -> {
               Timestamp entered = rs.getTimestamp(9);
+              Timestamp enteredBar = rs.getTimestamp(11);
               return new Plan(
                   rs.getLong(1),
                   rs.getInt(10),
@@ -89,7 +91,8 @@ class ReplayPlanOutcomes {
                   rs.getBigDecimal(6),
                   rs.getBigDecimal(7),
                   rs.getBigDecimal(8),
-                  entered == null ? null : entered.toInstant());
+                  entered == null ? null : entered.toInstant(),
+                  enteredBar == null ? null : enteredBar.toInstant());
             })
             .list();
     for (var plan : plans) {
@@ -107,11 +110,25 @@ class ReplayPlanOutcomes {
       } else if (entering) {
         ReplayBarOutcomePolicy.entry(bar, plan.entry(), plan.cap())
             .ifPresent(d -> append(plan, "ENTRY", bar, now, d));
-      } else {
+      } else if (!missedMinuteAfterEntry(plan)) {
+        // A missing minute after entry means the path to this bar is unknown: a later stop or
+        // target could have happened inside the gap. The exit is withheld, never estimated.
         ReplayBarOutcomePolicy.exit(bar, plan.stop(), plan.target(), sessionEnd)
             .ifPresent(d -> append(plan, "EXIT", bar, now, d));
       }
     }
+  }
+
+  private boolean missedMinuteAfterEntry(Plan plan) {
+    return jdbc.sql(
+            """
+            select exists(select 1 from replay_signal_coverage
+              where recommendation_id=:id and candle_time>:entered)
+            """)
+        .param("id", plan.id())
+        .param("entered", Timestamp.from(plan.enteredBarAt()))
+        .query(Boolean.class)
+        .single();
   }
 
   private void capturePublications(LocalDate session, Instant cutoff) {

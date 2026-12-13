@@ -36,6 +36,8 @@ final class ReplayCapitalController {
       ReplayCapitalModel.Settings settings,
       String executionPolicy,
       long eligibleSignals,
+      long excludedUnknownLineage,
+      long exitsWithheldAfterGap,
       ReplayCapitalModel.Result result) {}
 
   @GetMapping("/api/v1/operations/simulation/capital")
@@ -69,11 +71,16 @@ final class ReplayCapitalController {
     }
     var eligible = signals.at(status.replayDate(), status.marketTime());
     var events = new ArrayList<ReplayCapitalModel.Event>();
+    long excluded = 0;
+    long withheld = 0;
     for (var signal : eligible) {
+      if (signal.unknownLineage()) excluded++;
       if (signal.entry() != null) {
         events.add(signal.event(signal.entry(), true));
         if (signal.exit() != null) {
           events.add(signal.event(signal.exit(), false));
+        } else if (signal.postEntryGap()) {
+          withheld++;
         }
       }
     }
@@ -115,6 +122,8 @@ final class ReplayCapitalController {
         settings,
         ReplayCapitalModel.EXECUTION_POLICY,
         eligible.size(),
+        excluded,
+        withheld,
         ReplayCapitalModel.calculate(settings, events, marks, boundaries));
   }
 }
