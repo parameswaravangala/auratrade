@@ -1,5 +1,6 @@
 package com.auratrade.paperbroker;
 
+import com.auratrade.strategy.StoredTradePlan;
 import com.auratrade.strategy.TradePlan;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -8,9 +9,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.node.ObjectNode;
 
 /** Loads the exact plan attached to a completed swing evaluation. */
 final class PaperPlanSelection {
@@ -284,39 +283,7 @@ final class PaperPlanSelection {
         .longValueExact();
   }
 
-  /** Stored record JSON has structural subtypes and no class names or type tags. */
   static TradePlan decode(ObjectMapper json, String payload) {
-    JsonNode root = json.readTree(payload);
-    JsonNode trailing = root.required("trailing");
-    JsonNode invalidation = root.required("invalidation");
-    if (!(trailing instanceof ObjectNode)
-        || !(invalidation instanceof ObjectNode)
-        || !root.required("stop").isNumber()
-        || !root.required("stopReason").isString()
-        || !root.required("maxHoldSessions").isIntegralNumber()) {
-      throw new IllegalArgumentException("invalid stored paper strategy plan");
-    }
-    TradePlan.TrailingRule trail;
-    if (trailing.isEmpty()) {
-      trail = new TradePlan.TrailingRule.None();
-    } else if (trailing.has("multiple")) {
-      trail = json.treeToValue(trailing, TradePlan.TrailingRule.Atr.class);
-    } else {
-      trail = json.treeToValue(trailing, TradePlan.TrailingRule.Ema.class);
-    }
-    TradePlan.Invalidation invalidate =
-        invalidation.isEmpty()
-            ? new TradePlan.Invalidation.None()
-            : json.treeToValue(invalidation, TradePlan.Invalidation.CloseBelow.class);
-    List<TradePlan.Target> targets =
-        List.of(json.treeToValue(root.required("targets"), TradePlan.Target[].class));
-    return new TradePlan(
-        json.treeToValue(root.required("entry"), TradePlan.Entry.class),
-        root.required("stop").decimalValue(),
-        root.required("stopReason").asString(),
-        targets,
-        trail,
-        invalidate,
-        root.required("maxHoldSessions").asInt());
+    return StoredTradePlan.decode(json, payload);
   }
 }

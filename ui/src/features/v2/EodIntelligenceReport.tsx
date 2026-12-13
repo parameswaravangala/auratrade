@@ -4,6 +4,7 @@ import { z } from "zod";
 import { ApiError, getJson } from "@/api/client";
 import { istDate } from "@/lib/time";
 import { istWhen } from "./jobs-format";
+import { SwingShadowReplayPanel } from "./SwingShadowReplayPanel";
 
 const eodLatencyStageNames = {
   EVENT_RELEASE_TO_RECOMMENDATION: "Validated release to recommendation",
@@ -312,6 +313,7 @@ export function EodIntelligenceReport() {
       {session && session <= today && <EodEventCoverage session={session} />}
       {session && session <= today && <EodQualifiedCoverage session={session} />}
       {session && session <= today && <EodExecutionOutcomes session={session} />}
+      {session && session <= today && <SwingShadowReplayPanel key={session} session={session} />}
       {session && session <= today && query.isPending && <p className="oc-muted">Loading session timing…</p>}
       {query.isError && (
         <p className="oc-muted" role="status">

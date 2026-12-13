@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.auratrade.PostgresIntegrationTest;
+import com.auratrade.backtest.ReplayCapitalModel;
 import com.auratrade.marketdata.TradingCalendar;
 import com.auratrade.paperbroker.AccountExecutionPolicy;
 import com.auratrade.paperbroker.RecommendationDecisionPreview;
@@ -1050,6 +1051,100 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
     assertThat(count("recommendation_outbox")).isEqualTo(2);
   }
 
+  @Test
+  void swingShadowReplayPinsRevisionAndKeepsPartialExitSeparateFromOpenMark() {
+    var halfExit =
+        new TradePlan(
+            new TradePlan.Entry(
+                TradePlan.EntryType.BUY_STOP, BigDecimal.valueOf(100), BigDecimal.valueOf(105), 1),
+            BigDecimal.valueOf(90),
+            "fixture stop",
+            List.of(new TradePlan.Target(BigDecimal.ONE, new BigDecimal("0.5"))),
+            new TradePlan.TrailingRule.None(),
+            new TradePlan.Invalidation.None(),
+            5);
+    long original =
+        runWithPlan("1", "COMPLETED", "PASSED", json.writeValueAsString(halfExit), null, "UPSTOX");
+    var preOpenPublisher =
+        new SwingRecommendationPublisher(
+            jdbc,
+            new TransactionTemplate(transactions),
+            new TradingCalendar(Set.of(), Set.of(), Set.of(2026)),
+            json,
+            Clock.fixed(Instant.parse("2026-01-06T03:00:00Z"), ZoneOffset.UTC));
+    var published = preOpenPublisher.publish(original, instrument);
+    long alternate =
+        runWithPlan(
+            "2", "COMPLETED", "PASSED", json.writeValueAsString(plan("104")), null, "UPSTOX");
+    assertThat(preOpenPublisher.publish(alternate, instrument).revision()).isEqualTo(2);
+    jdbc.sql(
+            """
+            insert into candle (instrument_id,bar_interval,source,ts,open,high,low,close,
+                volume,ingested_at,history_confirmed_at)
+            values
+              (:instrument,'DAY','UPSTOX','2026-01-05T00:00:00+05:30',99,101,95,100,1000,
+                '2026-01-05T14:00:00Z','2026-01-05T14:00:00Z'),
+              (:instrument,'DAY','UPSTOX','2026-01-06T00:00:00+05:30',101,111,98,106,1000,
+                '2026-01-07T03:00:00Z','2026-01-07T03:00:00Z'),
+              (:instrument,'DAY','UPSTOX','2026-01-07T00:00:00+05:30',104,105,89,91,1000,
+                '2026-01-08T03:00:00Z','2026-01-08T03:00:00Z')
+            """)
+        .param("instrument", instrument)
+        .update();
+    var shadow =
+        new SwingShadowReplay(
+            jdbc,
+            json,
+            new TradingCalendar(Set.of(), Set.of(), Set.of(2026)),
+            () -> Instant.parse("2026-01-08T04:00:00Z"));
+    var date = LocalDate.of(2026, 1, 5);
+    var beforeConfirmation = shadow.replay(date, Instant.parse("2026-01-06T12:00:00Z")).getFirst();
+    assertThat(beforeConfirmation.result().required("state").asString()).isEqualTo("DATA_GAP");
+    assertThat(beforeConfirmation.result().required("entryPrice").isNull()).isTrue();
+    var cutoff = Instant.parse("2026-01-07T04:00:00Z");
+    var open = shadow.replay(date, cutoff).getFirst();
+    assertThat(open.recommendationId()).isEqualTo(published.recommendationId());
+    assertThat(open.revision()).isEqualTo(1);
+    assertThat(open.result().required("state").asString()).isEqualTo("OPEN");
+    assertThat(open.result().required("entryPrice").decimalValue()).isEqualByComparingTo("101");
+    assertThat(open.result().required("realizedGrossPerOriginalShare").decimalValue())
+        .isEqualByComparingTo("4.5");
+    assertThat(open.result().required("unrealizedGrossPerOriginalShare").decimalValue())
+        .isEqualByComparingTo("2.5");
+    assertThat(shadow.replay(date, cutoff).getFirst().id()).isEqualTo(open.id());
+    var closed = shadow.replay(date, Instant.parse("2026-01-08T04:00:00Z")).getFirst();
+    assertThat(closed.result().required("state").asString()).isEqualTo("CLOSED");
+    assertThat(closed.result().required("exits").size()).isEqualTo(2);
+    assertThat(closed.result().required("realizedGrossPerOriginalShare").decimalValue())
+        .isEqualByComparingTo("-1");
+    assertThat(shadow.latest(date)).containsExactly(closed);
+    var inputs =
+        new ReplayCapitalModel.Settings(
+            BigDecimal.valueOf(10_000),
+            new BigDecimal("0.01"),
+            new BigDecimal("0.2"),
+            5,
+            0,
+            0,
+            0,
+            new BigDecimal("0.1"));
+    var portfolio = new SwingShadowPortfolio(jdbc, json);
+    var openCapital = portfolio.value(date, cutoff, inputs);
+    assertThat(openCapital.eligibleSignals()).isEqualTo(1);
+    assertThat(openCapital.result().open()).isEqualTo(1);
+    assertThat(openCapital.result().realizedNetPnl()).isEqualByComparingTo("36");
+    assertThat(openCapital.result().unrealizedGrossPnl()).isEqualByComparingTo("25");
+    var closedCapital = portfolio.value(date, closed.evaluatedThrough(), inputs);
+    assertThat(closedCapital.result().closed()).isEqualTo(1);
+    assertThat(closedCapital.result().realizedNetPnl()).isEqualByComparingTo("-19");
+    assertThat(
+            jdbc.sql("select count(*) from paper_order where instrument_id=:id")
+                .param("id", instrument)
+                .query(Long.class)
+                .single())
+        .isZero();
+  }
+
   private SwingResearchRuntime swingRuntime() {
     return new SwingResearchRuntime(
         jdbc,
@@ -1162,6 +1257,11 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
 
   private long runWithPlan(
       String key, String status, String evaluation, String plan, Long regimeId) {
+    return runWithPlan(key, status, evaluation, plan, regimeId, "upstox");
+  }
+
+  private long runWithPlan(
+      String key, String status, String evaluation, String plan, Long regimeId, String provider) {
     long id =
         jdbc.sql(
                 """
@@ -1170,7 +1270,7 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
                   regime_snapshot_ids,canonical_inputs,input_hash,idempotency_key,evaluation_count,covered_count,
                   passed_count,partial_count,failed_count,not_evaluated_count,skipped_count,error_count,
                   coverage_pct,failure_code,app_version,started_at,completed_at)
-                values ('at18-test','1.0.0','2026-01-05',:status,'upstox','ALL_EQ',1,repeat('0',64),
+                values ('at18-test','1.0.0','2026-01-05',:status,:provider,'ALL_EQ',1,repeat('0',64),
                   '2026-01-05',0,cast(:regimeIds as jsonb),'{}',repeat('0',64),:key,1,1,
                   case when :evaluation='PASSED' then 1 else 0 end,0,
                   case when :evaluation='FAILED' then 1 else 0 end,0,0,0,100,
@@ -1180,6 +1280,7 @@ class SwingRecommendationPublisherIT extends PostgresIntegrationTest {
                 """)
             .param("status", status)
             .param("key", key.repeat(64))
+            .param("provider", provider)
             .param("regimeIds", regimeId == null ? "[]" : "[" + regimeId + "]")
             .param("evaluation", evaluation)
             .query(Long.class)

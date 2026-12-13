@@ -67,11 +67,13 @@ public abstract class PostgresIntegrationTest {
     jdbc.sql(
             "ALTER TABLE replay_signal_coverage DISABLE TRIGGER replay_signal_coverage_no_truncate")
         .update();
+    jdbc.sql("ALTER TABLE swing_shadow_replay DISABLE TRIGGER swing_shadow_replay_no_truncate")
+        .update();
     jdbc.sql("ALTER TABLE replay_signal DISABLE TRIGGER replay_signal_no_truncate").update();
     jdbc.sql("ALTER TABLE replay_plan_outcome DISABLE TRIGGER replay_plan_outcome_no_truncate")
         .update();
     jdbc.sql(
-            "TRUNCATE paper_position, paper_strategy_exit, paper_strategy_authorization, user_notification, replay_signal_coverage, replay_signal, replay_plan_outcome, recommendation_outbox, recommendation_market_evidence, recommendation_revision, recommendation, intraday_evaluation_evidence, intraday_run_window, strategy_evaluation, strategy_run, strategy_version RESTART IDENTITY")
+            "TRUNCATE paper_position, paper_strategy_exit, paper_strategy_authorization, user_notification, swing_shadow_replay, replay_signal_coverage, replay_signal, replay_plan_outcome, recommendation_outbox, recommendation_market_evidence, recommendation_revision, recommendation, intraday_evaluation_evidence, intraday_run_window, strategy_evaluation, strategy_run, strategy_version RESTART IDENTITY")
         .update();
   }
 
@@ -107,11 +109,13 @@ public abstract class PostgresIntegrationTest {
     jdbc.sql(
             "ALTER TABLE replay_signal_coverage DISABLE TRIGGER replay_signal_coverage_no_truncate")
         .update();
+    jdbc.sql("ALTER TABLE swing_shadow_replay DISABLE TRIGGER swing_shadow_replay_no_truncate")
+        .update();
     jdbc.sql("ALTER TABLE replay_signal DISABLE TRIGGER replay_signal_no_truncate").update();
     jdbc.sql("ALTER TABLE replay_plan_outcome DISABLE TRIGGER replay_plan_outcome_no_truncate")
         .update();
     jdbc.sql(
-            "TRUNCATE paper_position, paper_strategy_exit, paper_strategy_authorization, user_notification, replay_signal_coverage, replay_signal, replay_plan_outcome, recommendation_outbox, recommendation_market_evidence, recommendation_revision, recommendation, intraday_evaluation_evidence, intraday_run_window, strategy_evaluation, strategy_run, strategy_version RESTART IDENTITY")
+            "TRUNCATE paper_position, paper_strategy_exit, paper_strategy_authorization, user_notification, swing_shadow_replay, replay_signal_coverage, replay_signal, replay_plan_outcome, recommendation_outbox, recommendation_market_evidence, recommendation_revision, recommendation, intraday_evaluation_evidence, intraday_run_window, strategy_evaluation, strategy_run, strategy_version RESTART IDENTITY")
         .update();
     jdbc.sql(
             "ALTER TABLE strategy_evaluation ADD CONSTRAINT strategy_evaluation_instrument_id_fkey "
@@ -130,6 +134,8 @@ public abstract class PostgresIntegrationTest {
         .update();
     jdbc.sql("ALTER TABLE recommendation ENABLE TRIGGER recommendation_no_truncate").update();
     jdbc.sql("ALTER TABLE replay_signal_coverage ENABLE TRIGGER replay_signal_coverage_no_truncate")
+        .update();
+    jdbc.sql("ALTER TABLE swing_shadow_replay ENABLE TRIGGER swing_shadow_replay_no_truncate")
         .update();
     jdbc.sql("ALTER TABLE replay_signal ENABLE TRIGGER replay_signal_no_truncate").update();
     jdbc.sql("ALTER TABLE replay_plan_outcome ENABLE TRIGGER replay_plan_outcome_no_truncate")

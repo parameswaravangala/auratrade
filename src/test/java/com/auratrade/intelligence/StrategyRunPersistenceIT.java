@@ -66,7 +66,7 @@ class StrategyRunPersistenceIT extends PostgresIntegrationTest {
         .update();
     assertThatThrownBy(() ->
             jdbc.sql(
-                    "truncate paper_position, paper_strategy_exit, paper_strategy_authorization, user_notification, strategy_evaluation, replay_signal_coverage, replay_signal, replay_plan_outcome, recommendation_revision, recommendation_market_evidence, recommendation_outbox, intraday_evaluation_evidence")
+                    "truncate paper_position, paper_strategy_exit, paper_strategy_authorization, user_notification, strategy_evaluation, swing_shadow_replay, replay_signal_coverage, replay_signal, replay_plan_outcome, recommendation_revision, recommendation_market_evidence, recommendation_outbox, intraday_evaluation_evidence")
                 .update())
         .rootCause()
         .hasMessageContaining("strategy_evaluation is append-only");

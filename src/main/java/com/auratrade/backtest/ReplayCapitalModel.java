@@ -72,7 +72,33 @@ public final class ReplayCapitalModel {
       int rank,
       BigDecimal score,
       BigDecimal entryCap,
-      Long tradedVolume) {}
+      Long tradedVolume,
+      BigDecimal exitFraction) {
+    public Event(
+        long recommendationId,
+        long instrumentId,
+        Instant at,
+        boolean entry,
+        BigDecimal price,
+        BigDecimal stop,
+        int rank,
+        BigDecimal score,
+        BigDecimal entryCap,
+        Long tradedVolume) {
+      this(
+          recommendationId,
+          instrumentId,
+          at,
+          entry,
+          price,
+          stop,
+          rank,
+          score,
+          entryCap,
+          tradedVolume,
+          null);
+    }
+  }
 
   /**
    * Shares already matched in one instrument's minute; exits and re-entries draw on the same bar.
@@ -102,7 +128,20 @@ public final class ReplayCapitalModel {
       BigDecimal marketDrawdownPct,
       List<EquityPoint> equityCurve) {}
 
-  private record Position(long instrument, long quantity, BigDecimal value, BigDecimal buyCost) {}
+  private record Position(
+      long instrument, long originalQuantity, long quantity, BigDecimal value, BigDecimal buyCost) {
+    long exitShares(BigDecimal fraction) {
+      return fraction == null
+          ? quantity
+          : Math.min(quantity, fraction.multiply(BigDecimal.valueOf(originalQuantity)).longValue());
+    }
+
+    BigDecimal soldPart(BigDecimal basis, long shares) {
+      return shares == quantity
+          ? basis
+          : basis.multiply(BigDecimal.valueOf(shares)).divide(BigDecimal.valueOf(quantity), MC);
+    }
+  }
 
   private ReplayCapitalModel() {}
 
@@ -112,6 +151,24 @@ public final class ReplayCapitalModel {
 
   public static Result calculate(
       Settings settings, List<Event> events, List<Mark> marks, List<Instant> boundaries) {
+    return calculate(settings, events, marks, boundaries, false);
+  }
+
+  /**
+   * Daily OHLC has no intraday order between different signals. Reserve new entries before using
+   * exit proceeds.
+   */
+  public static Result calculateDaily(
+      Settings settings, List<Event> events, List<Mark> marks, List<Instant> boundaries) {
+    return calculate(settings, events, marks, boundaries, true);
+  }
+
+  private static Result calculate(
+      Settings settings,
+      List<Event> events,
+      List<Mark> marks,
+      List<Instant> boundaries,
+      boolean entriesFirst) {
     var execution = settings.execution();
     BigDecimal cash = settings.capital();
     BigDecimal reserved = BigDecimal.ZERO;
@@ -131,7 +188,7 @@ public final class ReplayCapitalModel {
         events.stream()
             .sorted(
                 Comparator.comparing(Event::at)
-                    .thenComparing(Event::entry)
+                    .thenComparing(event -> event.entry() != entriesFirst)
                     .thenComparing(Event::score, Comparator.reverseOrder())
                     .thenComparingInt(Event::rank)
                     .thenComparingLong(Event::recommendationId))
@@ -194,7 +251,7 @@ public final class ReplayCapitalModel {
           reserved = reserved.add(value);
           costs = costs.add(fee);
           positions.put(
-              event.recommendationId(), new Position(event.instrumentId(), qty, value, fee));
+              event.recommendationId(), new Position(event.instrumentId(), qty, qty, value, fee));
           instruments.add(event.instrumentId());
           admitted++;
         } else {
@@ -205,26 +262,40 @@ public final class ReplayCapitalModel {
             continue;
           }
           VolumeKey key = new VolumeKey(event.instrumentId(), event.at());
-          if (position.quantity() > availableShares(execution, event, sharesMatched.get(key))) {
+          long sold = position.exitShares(event.exitFraction());
+          if (sold == 0) continue;
+          if (entriesFirst && uncertain.contains(event.recommendationId())) continue;
+          if (sold > availableShares(execution, event, sharesMatched.get(key))) {
             uncertain.add(event.recommendationId());
             liquidityBlocked.add(event.recommendationId());
             continue;
           }
-          sharesMatched.merge(key, position.quantity(), Long::sum);
+          sharesMatched.merge(key, sold, Long::sum);
           BigDecimal value =
-              modeledPrice(execution, event.price(), false)
-                  .multiply(BigDecimal.valueOf(position.quantity()));
+              modeledPrice(execution, event.price(), false).multiply(BigDecimal.valueOf(sold));
           BigDecimal fee = fee(execution, value);
+          BigDecimal basis = position.soldPart(position.value(), sold);
+          BigDecimal buyFee = position.soldPart(position.buyCost(), sold);
           cash = cash.add(value).subtract(fee);
-          reserved = reserved.subtract(position.value());
+          reserved = reserved.subtract(basis);
           costs = costs.add(fee);
-          pnl =
-              pnl.add(value.subtract(position.value()).subtract(position.buyCost()).subtract(fee));
-          positions.remove(event.recommendationId());
-          uncertain.remove(event.recommendationId());
-          liquidityBlocked.remove(event.recommendationId());
-          instruments.remove(position.instrument());
-          closed++;
+          pnl = pnl.add(value.subtract(basis).subtract(buyFee).subtract(fee));
+          if (sold == position.quantity()) {
+            positions.remove(event.recommendationId());
+            uncertain.remove(event.recommendationId());
+            liquidityBlocked.remove(event.recommendationId());
+            instruments.remove(position.instrument());
+            closed++;
+          } else {
+            positions.put(
+                event.recommendationId(),
+                new Position(
+                    position.instrument(),
+                    position.originalQuantity(),
+                    position.quantity() - sold,
+                    position.value().subtract(basis),
+                    position.buyCost().subtract(buyFee)));
+          }
         }
         BigDecimal book = cash.add(reserved);
         peak = peak.max(book);
