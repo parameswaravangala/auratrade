@@ -26,6 +26,13 @@ public class ProviderException extends RuntimeException {
     }
   }
 
+  /** Local low-priority capacity exhausted; no retry attempt should be charged. */
+  public static class CapacityDeferred extends ProviderException {
+    public CapacityDeferred(String provider) {
+      super(provider, "historical workload deferred to reserve provider capacity");
+    }
+  }
+
   /** The provider throttled us despite the client-side limiter. */
   public static class RateLimited extends ProviderException {
     private final java.time.Duration retryAfter;
