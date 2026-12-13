@@ -162,9 +162,58 @@ class BackfillServiceIT extends PostgresIntegrationTest {
     assertThat(daytime.runBatch(10).orElseThrow().pending()).isEqualTo(3);
     assertThat(provider.calls).isZero();
     var recent = daytime.createCorrection(LocalDate.parse("2026-01-30"), List.of("EQ"));
-    assertThat(daytime.runBatch(10).orElseThrow().requestId()).isEqualTo(recent.id());
+    assertThat(daytime.runBatch(10).orElseThrow().pending()).isEqualTo(3);
+    assertThat(provider.calls).isZero();
+    var evening = serviceAt(Instant.parse("2026-02-02T12:00:00Z"));
+    assertThat(evening.runBatch(10).orElseThrow().requestId()).isEqualTo(recent.id());
     assertThat(provider.calls).isEqualTo(3);
     assertThat(daytime.status(old.id()).orElseThrow().pending()).isEqualTo(3);
+  }
+
+  @Test
+  void deadlineStopsBeforeSecondIngestionAndDoesNotConsumeRetries() {
+    var request = service.create(FROM, TO, List.of("EQ"));
+    var ingestion =
+        new CandleIngestionService(
+            provider, candles, new CandleValidator(calendar, QualityRules.defaults()), clock);
+    var ticks = new java.util.concurrent.atomic.AtomicInteger();
+    var guarded =
+        new BackfillService(
+            new BackfillRepository(jdbc, batch),
+            ingestion,
+            calendar,
+            clock,
+            2,
+            java.time.Duration.ofMinutes(5),
+            100,
+            () -> ticks.getAndIncrement() < 3 ? 0L : java.time.Duration.ofMinutes(5).toNanos());
+    var result = guarded.runBatch(10).orElseThrow();
+    assertThat(result.done()).isEqualTo(1);
+    assertThat(result.pending()).isEqualTo(2);
+    assertThat(provider.calls).isEqualTo(1);
+    assertThat(service.runBatch(10).orElseThrow().done()).isEqualTo(2);
+    assertThat(service.status(request.id()).orElseThrow().status()).isEqualTo("DONE");
+  }
+
+  @Test
+  void bulkItemCapAppliesEvenWithLargerRequestedBatch() {
+    var ingestion =
+        new CandleIngestionService(
+            provider, candles, new CandleValidator(calendar, QualityRules.defaults()), clock);
+    var guarded =
+        new BackfillService(
+            new BackfillRepository(jdbc, batch),
+            ingestion,
+            calendar,
+            clock,
+            2,
+            java.time.Duration.ofMinutes(5),
+            1,
+            () -> 0L);
+    var request = guarded.create(FROM, TO, List.of("EQ"));
+    assertThat(guarded.runBatch(800).orElseThrow().done()).isEqualTo(1);
+    assertThat(guarded.status(request.id()).orElseThrow().pending()).isEqualTo(2);
+    assertThat(provider.calls).isEqualTo(1);
   }
 
   @Test
