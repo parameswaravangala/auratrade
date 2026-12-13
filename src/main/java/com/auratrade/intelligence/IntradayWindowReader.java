@@ -25,7 +25,12 @@ final class IntradayWindowReader {
 
   record Member(String isin, String symbol, Long instrumentId, List<LiveCandleUpdate> history) {}
 
-  record Window(LocalDate session, Instant start, String source, List<Member> members) {}
+  record Window(
+      LocalDate session, Instant start, String source, List<Member> members, ReplayRoster roster) {
+    Window(LocalDate session, Instant start, String source, List<Member> members) {
+      this(session, start, source, members, null);
+    }
+  }
 
   Window read(Instant start, String source) {
     LocalDate session = start.atZone(MarketZones.IST).toLocalDate();

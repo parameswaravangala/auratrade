@@ -8,7 +8,9 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -146,6 +148,26 @@ public final class SimulationMasterData {
     }
     return new HistoricalUniverse(
         observation.observationId(), observation.observedAt(), List.copyOf(members));
+  }
+
+  /** Resolves stable storage keys for identities already qualified by a dated archive. */
+  public Map<String, Long> archivedStorageKeys(HistoricalUniverse universe) {
+    var symbols =
+        universe.members().stream()
+            .collect(Collectors.toMap(HistoricalMember::isin, HistoricalMember::symbol));
+    record Key(String isin, String symbol, long id) {}
+    return master
+        .sql(
+            """
+            select isin,trading_symbol,id from instrument
+            where exchange='NSE' and segment='EQ' and isin in (:isins)
+            """)
+        .param("isins", symbols.keySet())
+        .query((rs, n) -> new Key(rs.getString(1), rs.getString(2), rs.getLong(3)))
+        .list()
+        .stream()
+        .filter(k -> k.symbol().equals(symbols.get(k.isin())))
+        .collect(Collectors.toUnmodifiableMap(Key::isin, Key::id));
   }
 
   public record HistoricalBar(long instrumentId, Candle candle) {}

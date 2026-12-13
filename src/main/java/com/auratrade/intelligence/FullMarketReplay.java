@@ -37,6 +37,7 @@ public class FullMarketReplay implements FullMarketReplayPort {
   private final RegimeSnapshotRepository regimes;
   private final ReplayPlanOutcomes outcomes;
   private final HistoricalRegimeReconstruction reconstruction;
+  private final JsonMapper json = JsonMapper.builder().build();
 
   FullMarketReplay(
       SimulationMasterData master,
@@ -65,12 +66,18 @@ public class FullMarketReplay implements FullMarketReplayPort {
     private final LocalDate date;
     private final Instant open;
     private final List<IntradayWindowReader.Member> members;
+    private final ReplayRoster roster;
     private int lastMinute = -1;
 
-    private Session(LocalDate date, Instant open, List<IntradayWindowReader.Member> members) {
+    private Session(
+        LocalDate date,
+        Instant open,
+        List<IntradayWindowReader.Member> members,
+        ReplayRoster roster) {
       this.date = date;
       this.open = open;
       this.members = List.copyOf(members);
+      this.roster = roster;
     }
 
     IntradayWindowReader.Window window(int minute) {
@@ -87,8 +94,11 @@ public class FullMarketReplay implements FullMarketReplayPort {
                       m.isin(),
                       m.symbol(),
                       m.instrumentId(),
-                      List.copyOf(m.history().subList(0, minute + 1))))
-              .toList());
+                      m.history().isEmpty()
+                          ? List.of()
+                          : List.copyOf(m.history().subList(0, minute + 1))))
+              .toList(),
+          roster);
     }
   }
 
@@ -106,7 +116,9 @@ public class FullMarketReplay implements FullMarketReplayPort {
       throw new IllegalStateException("Use a fresh simulation database to replay this session");
     }
     var universe = master.universe(date);
-    if (universe.members().stream().anyMatch(m -> m.instrumentId() == null)) {
+    var roster = ReplayRoster.load(jdbc, json, date, open, universe).orElse(null);
+    var candleUniverse = roster == null ? universe : eligibleArchiveUniverse(universe, roster);
+    if (candleUniverse.members().stream().anyMatch(m -> m.instrumentId() == null)) {
       throw new IllegalArgumentException("Incomplete historical instrument mapping");
     }
     var prior = calendar.previousTradingDay(date);
@@ -125,12 +137,22 @@ public class FullMarketReplay implements FullMarketReplayPort {
       pinReconstructed(rebuilt, date, open);
     }
     Map<Long, List<com.auratrade.marketdata.Candle>> bars = new HashMap<>();
-    for (var bar : master.window(universe, open.plusSeconds((MINUTES - 1L) * 60))) {
+    for (var bar : master.window(candleUniverse, open.plusSeconds((MINUTES - 1L) * 60))) {
       bars.computeIfAbsent(bar.instrumentId(), ignored -> new ArrayList<>()).add(bar.candle());
     }
     List<IntradayWindowReader.Member> members = new ArrayList<>();
+    var storageIds = new HashMap<String, Long>();
+    for (var member : candleUniverse.members())
+      storageIds.put(member.isin(), member.instrumentId());
     for (var member : universe.members()) {
-      var history = bars.getOrDefault(member.instrumentId(), List.of());
+      String series = roster == null ? "EQ" : roster.series().get(member.isin());
+      if (!"EQ".equals(series)) {
+        members.add(
+            new IntradayWindowReader.Member(
+                member.isin(), member.symbol(), localInstrument(member, date, series), List.of()));
+        continue;
+      }
+      var history = bars.getOrDefault(storageIds.get(member.isin()), List.of());
       if (history.size() != MINUTES) {
         throw new IllegalArgumentException("Incomplete historical candles: " + member.symbol());
       }
@@ -139,7 +161,7 @@ public class FullMarketReplay implements FullMarketReplayPort {
           throw new IllegalArgumentException("Historical candle gap: " + member.symbol());
         }
       }
-      long id = localEquity(member, date);
+      long id = localInstrument(member, date, series);
       var updates =
           history.stream()
               .map(bar ->
@@ -148,23 +170,40 @@ public class FullMarketReplay implements FullMarketReplayPort {
               .toList();
       members.add(new IntradayWindowReader.Member(member.isin(), member.symbol(), id, updates));
     }
-    return new Session(date, open, members);
+    return new Session(date, open, members, roster);
   }
 
-  private long localEquity(SimulationMasterData.HistoricalMember member, LocalDate date) {
+  private SimulationMasterData.HistoricalUniverse eligibleArchiveUniverse(
+      SimulationMasterData.HistoricalUniverse universe, ReplayRoster roster) {
+    var storageKeys = master.archivedStorageKeys(universe);
+    return new SimulationMasterData.HistoricalUniverse(
+        universe.observationId(),
+        universe.observedAt(),
+        universe.members().stream()
+            .filter(member -> roster.exclusion(member.isin()) == null)
+            .map(member ->
+                new SimulationMasterData.HistoricalMember(
+                    member.isin(), member.symbol(), storageKeys.get(member.isin())))
+            .toList());
+  }
+
+  private long localInstrument(
+      SimulationMasterData.HistoricalMember member, LocalDate date, String series) {
     // Identity-only research rows. No broker/provider mapping or executable lot/tick metadata.
     return jdbc.sql(
             """
             insert into instrument(exchange,trading_symbol,series,segment,instrument_type,
               isin,tick_size,lot_size,first_seen_on,last_seen_on)
-            values ('NSE',:symbol,'EQ','EQ','EQ',:isin,0,0,:date,:date)
+            values ('NSE',:symbol,:series,'EQ',:series,:isin,0,0,:date,:date)
             on conflict (exchange,isin) where isin is not null do update
               set trading_symbol=excluded.trading_symbol,
+                  series=excluded.series,instrument_type=excluded.instrument_type,
                   last_seen_on=greatest(instrument.last_seen_on,excluded.last_seen_on),
                   first_seen_on=least(instrument.first_seen_on,excluded.first_seen_on)
             returning id
             """)
         .param("symbol", member.symbol())
+        .param("series", series)
         .param("isin", member.isin())
         .param("date", date)
         .query(Long.class)

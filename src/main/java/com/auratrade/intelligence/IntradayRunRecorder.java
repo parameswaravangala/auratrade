@@ -22,6 +22,7 @@ import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -118,6 +119,20 @@ class IntradayRunRecorder {
     List<Evaluated> evaluated = new ArrayList<>();
     for (var member : window.members()) {
       if (member.instrumentId() == null) continue;
+      String exclusion =
+          historical && window.roster() != null ? window.roster().exclusion(member.isin()) : null;
+      if (exclusion != null) {
+        for (var descriptor : IntradayDescriptors.all()) {
+          evaluated.add(
+              new Evaluated(
+                  member,
+                  new IntradayWindowEvaluator.Outcome(
+                      descriptor.id(), descriptor.version(), "SKIPPED", exclusion, null, null),
+                  null,
+                  List.of()));
+        }
+        continue;
+      }
       var outcomes =
           IntradayWindowEvaluator.evaluate(member.instrumentId(), window.start(), member.history());
       var memberActive =
@@ -302,6 +317,7 @@ class IntradayRunRecorder {
     int covered =
         (int) rows.stream().filter(e -> !e.outcome().status().equals("NOT_EVALUATED")).count();
     int passed = (int) rows.stream().filter(e -> e.outcome().status().equals("PASSED")).count();
+    int skipped = (int) rows.stream().filter(e -> e.outcome().status().equals("SKIPPED")).count();
     int count = window.members().size();
     BigDecimal coverage =
         BigDecimal.valueOf(covered * 100L)
@@ -327,21 +343,24 @@ class IntradayRunRecorder {
             .query((rs, n) ->
                 new PriorRegime(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getBoolean(4)))
             .optional();
-    String inputs =
-        json.writeValueAsString(
-            Map.of(
-                "window", window.start().toString(),
-                "source", window.source(),
-                "universeHash", hash(universeJson),
-                "candleHash", hash(json.writeValueAsString(window.members())),
-                "candidateNewsHash",
-                    hash(json.writeValueAsString(rows.stream().map(Evaluated::news).toList())),
-                "activeSetupsHash",
-                    hash(
-                        json.writeValueAsString(
-                            rows.stream().map(Evaluated::activeSetups).toList())),
-                "regimePolicy", "PRIOR_EOD_LONG_GATE_V1",
-                "regimeSnapshotId", regime.map(PriorRegime::id).orElse(0L)));
+    Map<String, Object> inputsEvidence =
+        Map.of(
+            "window", window.start().toString(),
+            "source", window.source(),
+            "universeHash", hash(universeJson),
+            "candleHash", hash(json.writeValueAsString(window.members())),
+            "candidateNewsHash",
+                hash(json.writeValueAsString(rows.stream().map(Evaluated::news).toList())),
+            "activeSetupsHash",
+                hash(json.writeValueAsString(rows.stream().map(Evaluated::activeSetups).toList())),
+            "regimePolicy", "PRIOR_EOD_LONG_GATE_V1",
+            "regimeSnapshotId", regime.map(PriorRegime::id).orElse(0L));
+    if (window.roster() != null) {
+      inputsEvidence = new TreeMap<>(inputsEvidence);
+      inputsEvidence.put("replayRosterPolicy", ReplayRoster.POLICY);
+      inputsEvidence.put("replayRoster", window.roster());
+    }
+    String inputs = json.writeValueAsString(inputsEvidence);
     String inputHash = hash(inputs);
     String key = hash(descriptor.ref() + "|" + inputHash);
     List<Ranked> ranked = rank(rows);
@@ -371,9 +390,9 @@ class IntradayRunRecorder {
                     covered,
                     passed,
                     0,
-                    covered - passed,
+                    covered - passed - skipped,
                     rows.size() - covered,
-                    0,
+                    skipped,
                     0,
                     coverage,
                     null,
