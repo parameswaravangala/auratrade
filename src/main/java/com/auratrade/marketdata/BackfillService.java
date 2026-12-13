@@ -338,9 +338,11 @@ public class BackfillService {
   private boolean recentCorrection(BackfillRepository.Request request) {
     if (request.interval() != Interval.DAY || !request.from().equals(request.to())) return false;
     try {
-      return request.to().equals(
-          calendar.previousTradingDay(LocalDate.now(clock.withZone(
-              com.auratrade.platform.time.MarketZones.IST))));
+      return request
+          .to()
+          .equals(
+              calendar.previousTradingDay(
+                  LocalDate.now(clock.withZone(com.auratrade.platform.time.MarketZones.IST))));
     } catch (CalendarNotCoveredException e) {
       return false;
     }
@@ -362,7 +364,9 @@ public class BackfillService {
         req.interval() == Interval.DAY
             ? calendar.tradingDaysBetween(req.from(), req.to())
             : List.of();
-    for (BackfillRepository.Item item : repository.pendingItems(req.id(), recentCorrection(req) ? maxItems : Math.min(maxItems, maxBulkItems))) {
+    for (BackfillRepository.Item item :
+        repository.pendingItems(
+            req.id(), recentCorrection(req) ? maxItems : Math.min(maxItems, maxBulkItems))) {
       // Cooperative deadline: never start another ingestion after the budget or window ends.
       if (!executionAllowed(req) || ticker.getAsLong() - started >= batchBudgetNanos) {
         break;
