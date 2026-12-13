@@ -127,8 +127,8 @@ public class OperationsService {
       Instant generatedAt, String source, String basis, List<AnnualCoverage> years) {}
 
   /**
-   * Development-period observation coverage, not historical security eligibility. Separate from
-   * the frequently polled overview so the aggregate is only queried on explicit request.
+   * Development-period observation coverage, not historical security eligibility. Separate from the
+   * frequently polled overview so the aggregate is only queried on explicit request.
    */
   public HistoricalCoverage historicalCoverage() {
     var rows = new ArrayList<AnnualCoverage>();
@@ -145,8 +145,12 @@ public class OperationsService {
                     and c.ts >= :from and c.ts < :to
                   group by day
                   """)
-              .param("from", java.sql.Timestamp.from(from.atStartOfDay(JobsDashboardService.IST).toInstant()))
-              .param("to", java.sql.Timestamp.from(to.atStartOfDay(JobsDashboardService.IST).toInstant()))
+              .param(
+                  "from",
+                  java.sql.Timestamp.from(from.atStartOfDay(JobsDashboardService.IST).toInstant()))
+              .param(
+                  "to",
+                  java.sql.Timestamp.from(to.atStartOfDay(JobsDashboardService.IST).toInstant()))
               .query(java.time.LocalDate.class)
               .list();
       var counts =
@@ -158,22 +162,45 @@ public class OperationsService {
                     and i.exchange = 'NSE' and i.series = 'EQ'
                     and c.ts >= :from and c.ts < :to
                   """)
-              .param("from", java.sql.Timestamp.from(from.atStartOfDay(JobsDashboardService.IST).toInstant()))
-              .param("to", java.sql.Timestamp.from(to.atStartOfDay(JobsDashboardService.IST).toInstant()))
+              .param(
+                  "from",
+                  java.sql.Timestamp.from(from.atStartOfDay(JobsDashboardService.IST).toInstant()))
+              .param(
+                  "to",
+                  java.sql.Timestamp.from(to.atStartOfDay(JobsDashboardService.IST).toInstant()))
               .query((rs, n) -> new long[] {rs.getLong(1), rs.getLong(2), rs.getLong(3)})
               .single();
       if (!calendar.covers(year)) {
-        rows.add(new AnnualCoverage(year, null, dates.size(), 0, 0, counts[0], counts[1],
-            counts[2], "CALENDAR_UNVERIFIED"));
+        rows.add(
+            new AnnualCoverage(
+                year,
+                null,
+                dates.size(),
+                0,
+                0,
+                counts[0],
+                counts[1],
+                counts[2],
+                "CALENDAR_UNVERIFIED"));
         continue;
       }
       var expected = new java.util.HashSet<>(calendar.tradingDaysBetween(from, to.minusDays(1)));
       int observed = (int) dates.stream().filter(expected::contains).count();
-      rows.add(new AnnualCoverage(year, expected.size(), observed, expected.size() - observed,
-          dates.size() - observed, counts[0], counts[1], counts[2],
-          "HISTORICAL_ELIGIBILITY_UNVERIFIED"));
+      rows.add(
+          new AnnualCoverage(
+              year,
+              expected.size(),
+              observed,
+              expected.size() - observed,
+              dates.size() - observed,
+              counts[0],
+              counts[1],
+              counts[2],
+              "HISTORICAL_ELIGIBILITY_UNVERIFIED"));
     }
-    return new HistoricalCoverage(clock.instant(), "UPSTOX",
+    return new HistoricalCoverage(
+        clock.instant(),
+        "UPSTOX",
         "NSE EQ rows mapped by current instrument metadata; observed exchange dates are not per-security completeness or research certification.",
         List.copyOf(rows));
   }
