@@ -158,7 +158,9 @@ describe("Operations Center", () => {
     expect(within(panel).getAllByText("Unverified")).toHaveLength(2);
     expect(requests).toBe(1);
     await userEvent.click(within(panel).getByRole("button", { name: "Refresh coverage" }));
-    await waitFor(() => expect(requests).toBe(2));
+    await waitFor(() => {
+      expect(requests).toBe(2);
+    });
   });
 
   it("shows verified coverage and flags the missing next year without guessing sessions", async () => {
