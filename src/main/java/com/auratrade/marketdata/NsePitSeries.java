@@ -481,6 +481,49 @@ public final class NsePitSeries {
   }
 
   /**
+   * SHA-256 over the produced output: outcome, block reasons and each series that exists, in a
+   * fixed text form. Audit-only counts (bars and actions after the cutoff) are not part of it. The
+   * same inputs must give the same value; the evidence writer checks this.
+   */
+  public static String outputHash(Result r) {
+    StringBuilder text =
+        new StringBuilder(r.version()).append('\n').append(r.outcome()).append('\n');
+    for (String reason : r.blockReasons()) {
+      text.append("R|").append(reason).append('\n');
+    }
+    appendSeries(text, "E", r.execution());
+    r.research().ifPresent(s -> appendSeries(text, "S", s));
+    r.totalReturn().ifPresent(s -> appendSeries(text, "T", s));
+    try {
+      byte[] digest =
+          MessageDigest.getInstance("SHA-256")
+              .digest(text.toString().getBytes(StandardCharsets.UTF_8));
+      return HexFormat.of().formatHex(digest);
+    } catch (java.security.NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  private static void appendSeries(StringBuilder text, String tag, List<Candle> series) {
+    for (Candle c : series) {
+      text.append(tag)
+          .append('|')
+          .append(c.ts())
+          .append('|')
+          .append(c.open().toPlainString())
+          .append('|')
+          .append(c.high().toPlainString())
+          .append('|')
+          .append(c.low().toPlainString())
+          .append('|')
+          .append(c.close().toPlainString())
+          .append('|')
+          .append(c.volume())
+          .append('\n');
+    }
+  }
+
+  /**
    * SHA-256 over the inputs that were used: the version, the cutoff, the expected start, the
    * calendar evidence for the interval, the bars in the series and every known action (including
    * rejected ones) in canonical order. Later bars and later actions do not change it.
