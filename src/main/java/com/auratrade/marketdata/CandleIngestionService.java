@@ -20,8 +20,18 @@ public class CandleIngestionService {
   private static final String EXCHANGE = "NSE";
 
   /**
+   * One ingestion outcome.
+   *
    * @param stored candles written; 0 when the report has errors
    * @param newestDate trading date of the newest candle fetched, or null if none came back
+   * @param received canonical Candle records the provider returned (after the parser, before any
+   *     normalization; the wire payload is not counted)
+   * @param removed records removed by normalization (received minus fetched); 0 when normalization
+   *     did not run
+   * @param normalized whether normalization ran (false when a record was malformed and the batch
+   *     was refused before normalization)
+   * @param evidence one line of audit evidence: instrument, source, interval, range, counts, and
+   *     each issue code with its count and sample timestamps
    */
   public record Result(
       String symbol,
@@ -33,12 +43,17 @@ public class CandleIngestionService {
       int stored,
       LocalDate newestDate,
       List<QualityIssue> issues,
-      List<LocalDate> tradingDates) {
+      List<LocalDate> tradingDates,
+      int received,
+      int removed,
+      boolean normalized,
+      String evidence) {
 
     public Result {
       tradingDates = List.copyOf(tradingDates);
     }
 
+    /** Outcome without raw-count accounting (session-bar results). */
     public Result(
         String symbol,
         String source,
@@ -49,7 +64,21 @@ public class CandleIngestionService {
         int stored,
         LocalDate newestDate,
         List<QualityIssue> issues) {
-      this(symbol, source, interval, from, to, fetched, stored, newestDate, issues, List.of());
+      this(
+          symbol,
+          source,
+          interval,
+          from,
+          to,
+          fetched,
+          stored,
+          newestDate,
+          issues,
+          List.of(),
+          fetched,
+          0,
+          false,
+          "");
     }
 
     public boolean hasErrors() {
@@ -216,14 +245,30 @@ public class CandleIngestionService {
       List<Candle> raw,
       boolean historicalResponse) {
     String tradingSymbol = target.tradingSymbol();
-    CandleValidator.Cleaned cleaned = validator.dropPlaceholderBars(interval, raw);
-    List<Candle> fetched = cleaned.kept();
-    QualityReport validated = validator.validate(interval, fetched);
-    List<QualityIssue> all = new java.util.ArrayList<>(cleaned.dropped());
-    all.addAll(validated.issues());
+    List<QualityIssue> all = new java.util.ArrayList<>();
+    List<QualityIssue> preflight = validator.preflight(interval, raw);
+    all.addAll(preflight);
+    boolean malformed = preflight.stream().anyMatch(i -> i.code().equals("MALFORMED_CANDLE"));
+    List<Candle> fetched = List.of();
+    int removed = 0;
+    if (!malformed) {
+      // Normalization runs only after the raw checks: identical copies collapse, placeholders go.
+      CandleValidator.Cleaned cleaned = validator.dropPlaceholderBars(interval, raw);
+      CandleValidator.Cleaned collapsed =
+          validator.collapseExactDuplicates(interval, cleaned.kept());
+      fetched = collapsed.kept();
+      removed = raw.size() - fetched.size();
+      all.addAll(cleaned.dropped());
+      all.addAll(collapsed.dropped());
+      java.util.Set<String> reportedAlready = new java.util.HashSet<>();
+      preflight.forEach(i -> reportedAlready.add(i.code()));
+      validator.validate(interval, fetched).issues().stream()
+          .filter(i -> !reportedAlready.contains(i.code()))
+          .forEach(all::add);
+    }
     for (Candle candle : raw) {
-      LocalDate date = candle.tradingDate();
-      if (date.isBefore(from) || date.isAfter(to)) {
+      LocalDate date = candle == null || candle.ts() == null ? null : candle.tradingDate();
+      if (date != null && (date.isBefore(from) || date.isAfter(to))) {
         all.add(
             new QualityIssue(
                 Severity.ERROR, "OUTSIDE_REQUEST_RANGE", candle.ts(), "unexpected date " + date));
@@ -250,6 +295,19 @@ public class CandleIngestionService {
           historicalResponse);
       stored = fetched.size();
     }
+    String evidence =
+        evidence(
+            tradingSymbol,
+            interval,
+            from,
+            to,
+            raw.size(),
+            fetched.size(),
+            removed,
+            !malformed,
+            stored,
+            report);
+    log.info("candle ingestion evidence: {}", evidence);
     return new Result(
         target.tradingSymbol(),
         provider.name(),
@@ -260,7 +318,64 @@ public class CandleIngestionService {
         stored,
         fetched.isEmpty() ? null : fetched.get(fetched.size() - 1).tradingDate(),
         report.issues(),
-        fetched.stream().map(Candle::tradingDate).distinct().sorted().toList());
+        fetched.stream().map(Candle::tradingDate).distinct().sorted().toList(),
+        raw.size(),
+        removed,
+        !malformed,
+        evidence);
+  }
+
+  /**
+   * Audit line for one ingestion: what was received, what normalization removed, whether the batch
+   * was refused, and each issue code with its count and up to three sample timestamps.
+   */
+  String evidence(
+      String symbol,
+      Interval interval,
+      LocalDate from,
+      LocalDate to,
+      int received,
+      int normalizedCount,
+      int removed,
+      boolean normalized,
+      int stored,
+      QualityReport report) {
+    String issues =
+        report.issues().stream()
+            .collect(
+                java.util.stream.Collectors.groupingBy(
+                    i -> i.severity() + ":" + i.code(),
+                    java.util.TreeMap::new,
+                    java.util.stream.Collectors.toList()))
+            .entrySet()
+            .stream()
+            .map(e ->
+                e.getKey()
+                    + " x"
+                    + e.getValue().size()
+                    + " at "
+                    + e.getValue().stream()
+                        .map(QualityIssue::ts)
+                        .filter(java.util.Objects::nonNull)
+                        .limit(3)
+                        .map(Object::toString)
+                        .toList())
+            .collect(java.util.stream.Collectors.joining("; "));
+    return String.format(
+        "instrument=%s source=%s interval=%s range=%s..%s raw=%d normalized=%s"
+            + " normalizedCount=%d removed=%d stored=%d refused=%s issues=[%s]",
+        symbol,
+        provider.name(),
+        interval,
+        from,
+        to,
+        received,
+        normalized,
+        normalizedCount,
+        removed,
+        stored,
+        report.hasErrors(),
+        issues);
   }
 
   public List<Candle> stored(
