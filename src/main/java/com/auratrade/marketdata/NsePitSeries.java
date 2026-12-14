@@ -109,11 +109,16 @@ public final class NsePitSeries {
   public record AppliedFactor(
       LocalDate exDate, Kind kind, BigDecimal priceFactor, BigDecimal quantityFactor) {}
 
+  /**
+   * A computed series. {@code expectedStart} is the interval the caller required; it is part of the
+   * input hash, so a result carries the interval its identity was computed under.
+   */
   public record Result(
       String version,
       Outcome outcome,
       List<String> blockReasons,
       LocalDate cutoff,
+      LocalDate expectedStart,
       List<Candle> execution,
       Optional<List<Candle>> research,
       Optional<List<Candle>> totalReturn,
@@ -136,6 +141,11 @@ public final class NsePitSeries {
       TradingCalendar calendar) {
     if (cutoff == null || expectedStart == null || calendar == null) {
       throw new IllegalArgumentException("cutoff, expectedStart and calendar are required");
+    }
+    if (expectedStart.isAfter(cutoff)) {
+      // A caller error, not a data outcome: no series can be computed for it, so no Result exists.
+      throw new IllegalArgumentException(
+          "expected start " + expectedStart + " is after the cutoff " + cutoff);
     }
     requireOrdered(rawBars);
     List<Candle> bars =
@@ -275,6 +285,7 @@ public final class NsePitSeries {
           Outcome.BLOCKED,
           reasons,
           cutoff,
+          expectedStart,
           execution,
           Optional.empty(),
           Optional.empty(),
@@ -291,6 +302,7 @@ public final class NsePitSeries {
         Outcome.READY,
         List.of(),
         cutoff,
+        expectedStart,
         execution,
         Optional.of(research),
         Optional.of(totalReturn),
@@ -343,9 +355,6 @@ public final class NsePitSeries {
    */
   private static List<String> coverageBlocks(
       List<Candle> bars, LocalDate cutoff, LocalDate expectedStart, TradingCalendar calendar) {
-    if (expectedStart.isAfter(cutoff)) {
-      return List.of("expected start " + expectedStart + " is after the cutoff " + cutoff);
-    }
     for (int year = expectedStart.getYear(); year <= cutoff.getYear(); year++) {
       if (!calendar.covers(year)) {
         return List.of("calendar does not cover " + year + "; certification refused");
@@ -478,6 +487,73 @@ public final class NsePitSeries {
       return "";
     }
     return value.replace("\\", "\\\\").replace("|", "\\|").replace("\n", "\\n");
+  }
+
+  /**
+   * SHA-256 over the produced output: version, outcome, block reasons (length-prefixed, so no
+   * reason can imitate another), the applied factors, and each series with an explicit presence
+   * flag for the optional ones. Numbers are canonical (no trailing zeros), so equal values hash
+   * equally. Audit-only counts (bars and actions after the cutoff) are deliberately not part of the
+   * digest. Same inputs must give the same value; the evidence writer checks this.
+   */
+  public static String outputHash(Result r) {
+    StringBuilder text =
+        new StringBuilder("OUT|").append(r.version()).append('|').append(r.outcome()).append('\n');
+    text.append("CUTOFF|").append(r.cutoff()).append('\n');
+    text.append("EXPECTED|").append(r.expectedStart()).append('\n');
+    text.append("REASONS|").append(r.blockReasons().size()).append('\n');
+    for (String reason : r.blockReasons()) {
+      text.append(reason.length()).append(':').append(reason).append('\n');
+    }
+    text.append("FACTORS|").append(r.factors().size()).append('\n');
+    for (AppliedFactor f : r.factors()) {
+      text.append("F|")
+          .append(f.exDate())
+          .append('|')
+          .append(f.kind())
+          .append('|')
+          .append(canonical(f.priceFactor()))
+          .append('|')
+          .append(f.quantityFactor() == null ? "-" : canonical(f.quantityFactor()))
+          .append('\n');
+    }
+    appendSeries(text, "E", r.execution());
+    text.append("RESEARCH|").append(r.research().isPresent() ? "present" : "absent").append('\n');
+    r.research().ifPresent(series -> appendSeries(text, "S", series));
+    text.append("TOTAL|").append(r.totalReturn().isPresent() ? "present" : "absent").append('\n');
+    r.totalReturn().ifPresent(series -> appendSeries(text, "T", series));
+    try {
+      byte[] digest =
+          MessageDigest.getInstance("SHA-256")
+              .digest(text.toString().getBytes(StandardCharsets.UTF_8));
+      return HexFormat.of().formatHex(digest);
+    } catch (java.security.NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  /** A number with no trailing zeros, so 0.5 and 0.50 print the same. */
+  static String canonical(BigDecimal value) {
+    return value.stripTrailingZeros().toPlainString();
+  }
+
+  private static void appendSeries(StringBuilder text, String tag, List<Candle> series) {
+    for (Candle c : series) {
+      text.append(tag)
+          .append('|')
+          .append(c.ts())
+          .append('|')
+          .append(canonical(c.open()))
+          .append('|')
+          .append(canonical(c.high()))
+          .append('|')
+          .append(canonical(c.low()))
+          .append('|')
+          .append(canonical(c.close()))
+          .append('|')
+          .append(c.volume())
+          .append('\n');
+    }
   }
 
   /**
