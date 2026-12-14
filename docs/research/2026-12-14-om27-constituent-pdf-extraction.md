@@ -131,9 +131,15 @@ Checks in `parse` (fixed layout, observed on the 72 files):
 
 ## Limits and open items
 
-- Representative row check (early and late layouts, 500 and 501 counts): NOT DONE. No PDF renderer is
-  installed here (no pdftoppm or mutool), so rows cannot be compared with the page image. The page-level
-  structure is checked by machine, not by eye.
+- Visual check (partial): Poppler 26.09.0 (`pdftoppm`, installed via winget) rendered the first and last
+  pages of three files (January 2014 with 500 rows, June 2016 with 501, December 2019 with 501) and the
+  first page of March 2016 (500). Rendered images stay in the git-ignored data folder.
+  Compared so far: January 2014 page 1, first six rows (symbol, name, close, market cap, weight) match
+  the parsed text; the wrapped name line sits under its row. December 2019 last page: disclaimer at the
+  bottom, no page number, title and date as expected. Not yet compared: the June 2016 and March 2016
+  pages, and any row-by-row check beyond one page. Renderer printed 'No display font' warnings, so some
+  glyphs are substituted in the images; layout and the compared values are unaffected.
+- The 500/501 count explanation is not done.
 - The symbolic-link refusal test is skipped on this machine (no symlink privilege); it runs where links are available.
 
 - Not certified: historical identity, membership, corporate-action adjustment, calendar.
