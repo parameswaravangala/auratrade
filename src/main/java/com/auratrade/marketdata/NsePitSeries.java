@@ -481,19 +481,36 @@ public final class NsePitSeries {
   }
 
   /**
-   * SHA-256 over the produced output: outcome, block reasons and each series that exists, in a
-   * fixed text form. Audit-only counts (bars and actions after the cutoff) are not part of it. The
-   * same inputs must give the same value; the evidence writer checks this.
+   * SHA-256 over the produced output: version, outcome, block reasons (length-prefixed, so no
+   * reason can imitate another), the applied factors, and each series with an explicit presence
+   * flag for the optional ones. Numbers are canonical (no trailing zeros), so equal values hash
+   * equally. Audit-only counts (bars and actions after the cutoff) are deliberately not part of the
+   * digest. Same inputs must give the same value; the evidence writer checks this.
    */
   public static String outputHash(Result r) {
     StringBuilder text =
-        new StringBuilder(r.version()).append('\n').append(r.outcome()).append('\n');
+        new StringBuilder("OUT|").append(r.version()).append('|').append(r.outcome()).append('\n');
+    text.append("REASONS|").append(r.blockReasons().size()).append('\n');
     for (String reason : r.blockReasons()) {
-      text.append("R|").append(reason).append('\n');
+      text.append(reason.length()).append(':').append(reason).append('\n');
+    }
+    text.append("FACTORS|").append(r.factors().size()).append('\n');
+    for (AppliedFactor f : r.factors()) {
+      text.append("F|")
+          .append(f.exDate())
+          .append('|')
+          .append(f.kind())
+          .append('|')
+          .append(canonical(f.priceFactor()))
+          .append('|')
+          .append(f.quantityFactor() == null ? "-" : canonical(f.quantityFactor()))
+          .append('\n');
     }
     appendSeries(text, "E", r.execution());
-    r.research().ifPresent(s -> appendSeries(text, "S", s));
-    r.totalReturn().ifPresent(s -> appendSeries(text, "T", s));
+    text.append("RESEARCH|").append(r.research().isPresent() ? "present" : "absent").append('\n');
+    r.research().ifPresent(series -> appendSeries(text, "S", series));
+    text.append("TOTAL|").append(r.totalReturn().isPresent() ? "present" : "absent").append('\n');
+    r.totalReturn().ifPresent(series -> appendSeries(text, "T", series));
     try {
       byte[] digest =
           MessageDigest.getInstance("SHA-256")
@@ -504,19 +521,24 @@ public final class NsePitSeries {
     }
   }
 
+  /** A number with no trailing zeros, so 0.5 and 0.50 print the same. */
+  static String canonical(BigDecimal value) {
+    return value.stripTrailingZeros().toPlainString();
+  }
+
   private static void appendSeries(StringBuilder text, String tag, List<Candle> series) {
     for (Candle c : series) {
       text.append(tag)
           .append('|')
           .append(c.ts())
           .append('|')
-          .append(c.open().toPlainString())
+          .append(canonical(c.open()))
           .append('|')
-          .append(c.high().toPlainString())
+          .append(canonical(c.high()))
           .append('|')
-          .append(c.low().toPlainString())
+          .append(canonical(c.low()))
           .append('|')
-          .append(c.close().toPlainString())
+          .append(canonical(c.close()))
           .append('|')
           .append(c.volume())
           .append('\n');
