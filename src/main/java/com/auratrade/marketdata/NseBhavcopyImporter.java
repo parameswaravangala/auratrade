@@ -47,6 +47,10 @@ public class NseBhavcopyImporter {
   public static final LocalDate WINDOW_END = LocalDate.of(2019, 12, 31);
 
   /** A local file, its trading date and its expected SHA256 (hex, any case). */
+  /**
+   * One file to import. {@code sha256} is the caller's expectation, or null when none is known; the
+   * importer always reads the file once and checks that read against the registered hash.
+   */
   public record Source(Path path, LocalDate tradingDate, String sha256) {}
 
   /**
@@ -135,25 +139,54 @@ public class NseBhavcopyImporter {
     checkScope(source.tradingDate());
     byte[] bytes = read(source.path());
     String actual = sha256Hex(bytes).toLowerCase();
-    if (!actual.equalsIgnoreCase(source.sha256())) {
+    if (source.sha256() != null && !actual.equalsIgnoreCase(source.sha256())) {
       throw new NseBhavcopyException("SHA256 does not match the expected value for the file");
     }
     NseBhavcopyParser.Parsed parsed = NseBhavcopyParser.parse(bytes, source.tradingDate(), isins);
     String name = source.path().getFileName().toString();
     Plan plan = new Plan(name, source.tradingDate(), actual, bytes.length, parsed, instruments);
     if (!write) {
+      requireRegisteredHash(source.tradingDate(), actual);
       return apply(plan, false, clock.instant());
     }
     Instant now = clock.instant();
     return transactions.execute(status -> {
-      // Same per-date lock the campaign takes (blocking here), so a direct import and a
-      // campaign run cannot write one date at the same time.
+      // Same per-date lock the campaign and registration take (blocking here), so nothing else
+      // writes or registers this date meanwhile. The registered hash is checked under that lock.
       jdbc.sql("select count(*) from (select pg_advisory_xact_lock(hashtextextended(:key, 0))) l")
           .param("key", dateLockKey(source.tradingDate()))
           .query(Long.class)
           .single();
+      requireRegisteredHash(source.tradingDate(), actual);
       return apply(plan, true, now);
     });
+  }
+
+  /**
+   * Refuses a file whose hash differs from the one registered for its date. Dates with nothing
+   * registered are not refused here; the caller records them as UNVERIFIED.
+   */
+  private void requireRegisteredHash(LocalDate date, String actual) {
+    List<String> registered =
+        jdbc.sql("select file_sha256 from nse_bhavcopy_expected_hash where trading_date = :day")
+            .param("day", date)
+            .query(String.class)
+            .list();
+    if (!registered.isEmpty() && !registered.get(0).equalsIgnoreCase(actual)) {
+      throw new NseBhavcopyException(
+          "file does not match the registered expected hash for " + date);
+    }
+  }
+
+  /**
+   * Resolves an ISIN allowlist without reading any file. Throws {@link NseBhavcopyException} for a
+   * configuration error, such as an ISIN that is not one NSE EQ instrument.
+   */
+  public void validateAllowlist(Set<String> isins) {
+    if (isins == null || isins.isEmpty()) {
+      throw new NseBhavcopyException("an explicit ISIN allowlist is required");
+    }
+    resolveInstruments(isins);
   }
 
   /** Advisory-lock key for one trading date, shared by the importer and the campaign. */

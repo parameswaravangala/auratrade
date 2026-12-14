@@ -4,7 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.auratrade.PostgresIntegrationTest;
+import com.auratrade.marketdata.NseBhavcopyCampaign.Registration;
 import com.auratrade.marketdata.NseBhavcopyCampaign.RunReport;
+import com.auratrade.marketdata.NseBhavcopyCampaign.Verification;
+import com.auratrade.marketdata.NseBhavcopyImporter.Source;
+import com.auratrade.marketdata.NseBhavcopyParser.NseBhavcopyException;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -16,8 +20,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -33,8 +40,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Date-wise campaign over a local folder, in an isolated test database (OM-27 item 2). Synthetic
- * archives only. Covers seeding, missing files, resume after a restart, failure with bounded retry,
- * batch bounds and the same-date lock.
+ * archives only. Covers seeding, missing files, resume, bounded failure retries, per-scope status
+ * (allowlist expansion and alternation), the capped expansion failure with explicit retry, batch
+ * bounds, the same-date lock, registered hashes (enforced on import, late matching and conflicting
+ * registration, concurrent registration) and the stale-failure guard.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class NseBhavcopyCampaignIT extends PostgresIntegrationTest {
@@ -42,12 +51,14 @@ class NseBhavcopyCampaignIT extends PostgresIntegrationTest {
   private static final String[] ISINS = {"INE000T00031", "INE000T00032", "INE000T00033"};
   private static final String[] SYMBOLS = {"CMPA", "CMPB", "CMPC"};
   private static final Set<String> ALLOWED = Set.of(ISINS);
+  private static final Set<String> FIRST = Set.of(ISINS[0]);
   private static final DateTimeFormatter BHAV_DATE =
       DateTimeFormatter.ofPattern("dd-MMM-uuuu", Locale.ENGLISH);
 
   @Autowired JdbcClient jdbc;
   @Autowired PlatformTransactionManager transactions;
   @Autowired NseBhavcopyCampaign campaign;
+  @Autowired NseBhavcopyImporter importer;
   @Autowired TradingCalendar calendar;
 
   @TempDir Path dir;
@@ -58,7 +69,8 @@ class NseBhavcopyCampaignIT extends PostgresIntegrationTest {
   void setUp() {
     jdbc.sql(
             """
-            truncate nse_bhavcopy_campaign_day, nse_bhavcopy_expected_hash,
+            truncate nse_bhavcopy_campaign_day, nse_bhavcopy_campaign_scope,
+                     nse_bhavcopy_campaign_session, nse_bhavcopy_expected_hash,
                      nse_bhavcopy_import_selection, nse_bhavcopy_archive,
                      candle_quality, candle, instrument_provider_key, instrument restart identity cascade
             """)
@@ -116,15 +128,33 @@ class NseBhavcopyCampaignIT extends PostgresIntegrationTest {
     Files.write(dir.resolve(NseBhavcopyCampaign.fileName(day)), bytes.toByteArray());
   }
 
-  private String status(LocalDate day) {
-    return jdbc.sql("select status from nse_bhavcopy_campaign_day where trading_date = :d")
+  /** Status of a session under the given allowlist's scope. */
+  private String statusFor(LocalDate day, Set<String> isins) {
+    return jdbc.sql(
+            "select status from nse_bhavcopy_campaign_day where trading_date = :d and scope_sha256 = :s")
         .param("d", day)
+        .param("s", NseBhavcopyCampaign.scopeHash(isins))
         .query(String.class)
         .single();
   }
 
+  private String status(LocalDate day) {
+    return statusFor(day, ALLOWED);
+  }
+
   private long count(String sql) {
     return jdbc.sql(sql).query(Long.class).single();
+  }
+
+  private String actualHash(LocalDate day) throws IOException {
+    return NseBhavcopyImporter.sha256Hex(
+            Files.readAllBytes(dir.resolve(NseBhavcopyCampaign.fileName(day))))
+        .toLowerCase(Locale.ROOT);
+  }
+
+  private static String otherHash(String real) {
+    char first = real.charAt(0);
+    return real.replace(first, first == 'a' ? 'b' : 'a');
   }
 
   @Test
@@ -155,8 +185,6 @@ class NseBhavcopyCampaignIT extends PostgresIntegrationTest {
     assertThat(status(first)).isEqualTo("IMPORTED");
     assertThat(status(days.get(1))).isEqualTo("MISSING");
 
-    // Restart: the imported date is not selected again; the missing ones are picked up once
-    // present.
     for (LocalDate day : days.subList(1, days.size())) {
       writeArchive(day);
     }
@@ -176,26 +204,14 @@ class NseBhavcopyCampaignIT extends PostgresIntegrationTest {
     LocalDate broken = days.get(0);
     Files.write(dir.resolve(NseBhavcopyCampaign.fileName(broken)), "not a zip".getBytes());
 
-    // A batch that covers every date: the broken date is retried in each run (least recently
-    // touched order would otherwise move past it in a batch of one).
+    // A batch that covers every date: the broken date is retried in each run.
     for (int run = 1; run <= NseBhavcopyCampaign.MAX_ATTEMPTS; run++) {
       RunReport report = campaign.run(dir, ALLOWED, 50);
       assertThat(report.failed()).isEqualTo(1);
       assertThat(status(broken)).isEqualTo("FAILED");
     }
-    assertThat(
-            jdbc.sql(
-                    "select failed_attempts from nse_bhavcopy_campaign_day where trading_date = :d")
-                .param("d", broken)
-                .query(Integer.class)
-                .single())
-        .isEqualTo(NseBhavcopyCampaign.MAX_ATTEMPTS);
-    assertThat(
-            jdbc.sql("select last_error from nse_bhavcopy_campaign_day where trading_date = :d")
-                .param("d", broken)
-                .query(String.class)
-                .single())
-        .isNotBlank();
+    assertThat(failedAttempts(broken, ALLOWED)).isEqualTo(NseBhavcopyCampaign.MAX_ATTEMPTS);
+    assertThat(lastError(broken, ALLOWED)).isNotBlank();
     assertThat(
             count(
                 "select count(*) from nse_bhavcopy_archive where trading_date = '" + broken + "'"))
@@ -205,6 +221,24 @@ class NseBhavcopyCampaignIT extends PostgresIntegrationTest {
     RunReport afterLimit = campaign.run(dir, ALLOWED, 50);
     assertThat(afterLimit.failed()).isZero();
     assertThat(status(broken)).isEqualTo("FAILED");
+  }
+
+  private int failedAttempts(LocalDate day, Set<String> isins) {
+    return jdbc.sql(
+            "select failed_attempts from nse_bhavcopy_campaign_day where trading_date = :d and scope_sha256 = :s")
+        .param("d", day)
+        .param("s", NseBhavcopyCampaign.scopeHash(isins))
+        .query(Integer.class)
+        .single();
+  }
+
+  private String lastError(LocalDate day, Set<String> isins) {
+    return jdbc.sql(
+            "select last_error from nse_bhavcopy_campaign_day where trading_date = :d and scope_sha256 = :s")
+        .param("d", day)
+        .param("s", NseBhavcopyCampaign.scopeHash(isins))
+        .query(String.class)
+        .single();
   }
 
   @Test
@@ -230,9 +264,8 @@ class NseBhavcopyCampaignIT extends PostgresIntegrationTest {
 
   @Test
   void aSecondRunOfTheSameDateIsRefusedWhileTheFirstHoldsTheLock() throws Exception {
-    List<LocalDate> days =
-        calendar.tradingDaysBetween(LocalDate.of(2017, 10, 16), LocalDate.of(2017, 10, 16));
-    LocalDate day = days.get(0);
+    LocalDate day =
+        calendar.tradingDaysBetween(LocalDate.of(2017, 10, 16), LocalDate.of(2017, 10, 16)).get(0);
     campaign.seed(day, day);
     writeArchive(day);
 
@@ -269,12 +302,10 @@ class NseBhavcopyCampaignIT extends PostgresIntegrationTest {
       writeArchive(day);
     }
 
-    RunReport narrow = campaign.run(dir, Set.of(ISINS[0]), 50);
+    RunReport narrow = campaign.run(dir, FIRST, 50);
     assertThat(narrow.imported()).isEqualTo(days.size());
     assertThat(count("select count(*) from nse_bhavcopy_import_selection")).isEqualTo(days.size());
 
-    // The same dates are imported again for the larger allowlist: not skipped, and the same file
-    // adds the new selections.
     RunReport expanded = campaign.run(dir, ALLOWED, 50);
     assertThat(expanded.selected()).isEqualTo(days.size());
     assertThat(expanded.imported()).isEqualTo(days.size());
@@ -283,8 +314,85 @@ class NseBhavcopyCampaignIT extends PostgresIntegrationTest {
     assertThat(count("select count(*) from nse_bhavcopy_import_selection"))
         .isEqualTo(3L * days.size());
 
-    // Nothing more is due once the scope matches.
     assertThat(campaign.run(dir, ALLOWED, 50).selected()).isZero();
+  }
+
+  @Test
+  void alternatingAllowlistsNeverReprocessAScopeThatIsAlreadyComplete() throws IOException {
+    LocalDate from = LocalDate.of(2014, 3, 20);
+    LocalDate to = LocalDate.of(2014, 3, 21);
+    List<LocalDate> days = calendar.tradingDaysBetween(from, to);
+    campaign.seed(from, to);
+    for (LocalDate day : days) {
+      writeArchive(day);
+    }
+
+    assertThat(campaign.run(dir, FIRST, 50).imported()).isEqualTo(days.size());
+    assertThat(campaign.run(dir, ALLOWED, 50).imported()).isEqualTo(days.size());
+    // Going back to the smaller set, and again to the larger one: nothing is due.
+    assertThat(campaign.run(dir, FIRST, 50).selected()).isZero();
+    assertThat(campaign.run(dir, ALLOWED, 50).selected()).isZero();
+    assertThat(count("select count(*) from nse_bhavcopy_import_selection"))
+        .isEqualTo(3L * days.size());
+    assertThat(count("select count(*) from nse_bhavcopy_archive")).isEqualTo(days.size());
+  }
+
+  @Test
+  void aFailedExpansionIsCappedKeepsTheBaseScopeAndIsRetriedOnlyOnRequest() throws IOException {
+    LocalDate day =
+        calendar.tradingDaysBetween(LocalDate.of(2014, 3, 24), LocalDate.of(2014, 3, 24)).get(0);
+    campaign.seed(day, day);
+    writeArchive(day);
+    campaign.run(dir, FIRST, 5);
+    assertThat(statusFor(day, FIRST)).isEqualTo("IMPORTED");
+
+    Files.write(
+        dir.resolve(NseBhavcopyCampaign.fileName(day)), "changed".getBytes(StandardCharsets.UTF_8));
+    for (int run = 1; run <= NseBhavcopyCampaign.MAX_ATTEMPTS; run++) {
+      assertThat(campaign.run(dir, ALLOWED, 5).failed()).isEqualTo(1);
+    }
+    assertThat(campaign.run(dir, ALLOWED, 5).selected()).isZero();
+    assertThat(campaign.summary().exhausted()).isEqualTo(1);
+    assertThat(statusFor(day, FIRST)).isEqualTo("IMPORTED");
+
+    assertThat(campaign.retryFailed(ALLOWED).reset()).isEqualTo(1);
+    assertThat(campaign.run(dir, ALLOWED, 5).failed()).isEqualTo(1);
+    assertThat(failedAttempts(day, ALLOWED)).isEqualTo(1);
+    assertThat(statusFor(day, FIRST)).isEqualTo("IMPORTED");
+  }
+
+  @Test
+  void aStaleFailureIsNotWrittenOverANewerOutcome() throws IOException {
+    LocalDate day =
+        calendar.tradingDaysBetween(LocalDate.of(2014, 3, 25), LocalDate.of(2014, 3, 25)).get(0);
+    campaign.seed(day, day);
+    campaign.run(dir, ALLOWED, 5); // no file: MISSING, which moves the row's generation
+    String scope = NseBhavcopyCampaign.scopeHash(ALLOWED);
+    long current =
+        jdbc.sql(
+                "select touch_seq from nse_bhavcopy_campaign_day where trading_date = :d and scope_sha256 = :s")
+            .param("d", day)
+            .param("s", scope)
+            .query(Long.class)
+            .single();
+
+    assertThat(campaign.recordFailureIfCurrent(day, scope, current - 1, "stale")).isFalse();
+    assertThat(failedAttempts(day, ALLOWED)).isZero();
+    assertThat(campaign.recordFailureIfCurrent(day, scope, current, "current")).isTrue();
+    assertThat(failedAttempts(day, ALLOWED)).isEqualTo(1);
+  }
+
+  @Test
+  void anAllowlistWithAnUnknownIsinIsRefusedBeforeAnySessionIsTouched() throws IOException {
+    LocalDate day =
+        calendar.tradingDaysBetween(LocalDate.of(2014, 3, 26), LocalDate.of(2014, 3, 26)).get(0);
+    campaign.seed(day, day);
+    writeArchive(day);
+
+    assertThatThrownBy(() -> campaign.run(dir, Set.of("INE000T00099"), 5))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThat(count("select count(*) from nse_bhavcopy_campaign_day")).isZero();
+    assertThat(count("select count(*) from nse_bhavcopy_archive")).isZero();
   }
 
   @Test
@@ -296,8 +404,6 @@ class NseBhavcopyCampaignIT extends PostgresIntegrationTest {
     assertThat(days.size()).isGreaterThanOrEqualTo(6);
     campaign.seed(from, to);
 
-    // No files at all: every date stays MISSING. Three batches of two must reach six distinct dates
-    // rather than returning to the first two each time.
     campaign.run(dir, ALLOWED, 2);
     campaign.run(dir, ALLOWED, 2);
     campaign.run(dir, ALLOWED, 2);
@@ -308,18 +414,19 @@ class NseBhavcopyCampaignIT extends PostgresIntegrationTest {
   }
 
   @Test
-  void aRegisteredHashIsEnforcedAndAMismatchImportsNothing() throws IOException {
+  void aRegisteredHashIsEnforcedOnTheCampaignPathAndAMismatchImportsNothing() throws IOException {
     LocalDate day =
         calendar.tradingDaysBetween(LocalDate.of(2014, 3, 20), LocalDate.of(2014, 3, 20)).get(0);
     campaign.seed(day, day);
     writeArchive(day);
     String real = actualHash(day);
-    char first = real.charAt(0);
-    String wrong = real.replace(first, first == 'a' ? 'b' : 'a');
+    String wrong = otherHash(real);
 
-    assertThat(campaign.registerExpectedHash(day, wrong, "founder-note")).isTrue();
-    // Same value again changes nothing; a different value is refused.
-    assertThat(campaign.registerExpectedHash(day, wrong, "founder-note")).isFalse();
+    Registration first = campaign.registerExpectedHash(day, wrong, "founder-note");
+    assertThat(first.newlyRegistered()).isTrue();
+    assertThat(first.verification()).isEqualTo(Verification.REGISTERED_NOT_IMPORTED);
+    assertThat(campaign.registerExpectedHash(day, wrong, "founder-note").newlyRegistered())
+        .isFalse();
     assertThatThrownBy(() -> campaign.registerExpectedHash(day, real, "other-note"))
         .isInstanceOf(IllegalArgumentException.class);
 
@@ -331,6 +438,40 @@ class NseBhavcopyCampaignIT extends PostgresIntegrationTest {
   }
 
   @Test
+  void theDirectImporterAlsoRefusesAFileThatDiffersFromTheRegisteredHash() throws IOException {
+    LocalDate day =
+        calendar.tradingDaysBetween(LocalDate.of(2014, 3, 27), LocalDate.of(2014, 3, 27)).get(0);
+    writeArchive(day);
+    String real = actualHash(day);
+    campaign.registerExpectedHash(day, otherHash(real), "founder-note");
+
+    Source source = new Source(dir.resolve(NseBhavcopyCampaign.fileName(day)), day, null);
+    assertThatThrownBy(() -> importer.importFiles(List.of(source), ALLOWED))
+        .isInstanceOf(NseBhavcopyException.class);
+    assertThat(count("select count(*) from nse_bhavcopy_archive")).isZero();
+  }
+
+  @Test
+  void aMatchingHashRegisteredBeforeImportIsStoredAndVerified() throws IOException {
+    LocalDate day =
+        calendar.tradingDaysBetween(LocalDate.of(2014, 3, 28), LocalDate.of(2014, 3, 28)).get(0);
+    campaign.seed(day, day);
+    writeArchive(day);
+    String real = actualHash(day);
+    campaign.registerExpectedHash(day, real, "founder-note");
+
+    campaign.run(dir, ALLOWED, 5);
+    assertThat(status(day)).isEqualTo("IMPORTED");
+    assertThat(
+            jdbc.sql("select file_sha256 from nse_bhavcopy_campaign_day where trading_date = :d")
+                .param("d", day)
+                .query(String.class)
+                .single())
+        .isEqualTo(real);
+    assertThat(campaign.verificationOf(day)).isEqualTo(Verification.VERIFIED);
+  }
+
+  @Test
   void aFileWithoutARegisteredHashIsImportedAndMarkedUnverified() throws IOException {
     LocalDate day =
         calendar.tradingDaysBetween(LocalDate.of(2014, 3, 21), LocalDate.of(2014, 3, 21)).get(0);
@@ -339,50 +480,66 @@ class NseBhavcopyCampaignIT extends PostgresIntegrationTest {
 
     campaign.run(dir, ALLOWED, 5);
     assertThat(status(day)).isEqualTo("IMPORTED");
-    assertThat(
-            jdbc.sql(
-                    "select hash_verification from nse_bhavcopy_campaign_day where trading_date = :d")
-                .param("d", day)
-                .query(String.class)
-                .single())
-        .isEqualTo("UNVERIFIED");
+    assertThat(campaign.verificationOf(day)).isEqualTo(Verification.UNVERIFIED);
   }
 
   @Test
-  void aFailedScopeExpansionKeepsTheImportedDateAndOnlyRecordsTheError() throws IOException {
+  void aLateMatchingRegistrationVerifiesAnImportedFile() throws IOException {
     LocalDate day =
-        calendar.tradingDaysBetween(LocalDate.of(2014, 3, 24), LocalDate.of(2014, 3, 24)).get(0);
+        calendar.tradingDaysBetween(LocalDate.of(2014, 3, 31), LocalDate.of(2014, 3, 31)).get(0);
     campaign.seed(day, day);
     writeArchive(day);
-    campaign.run(dir, Set.of(ISINS[0]), 5);
-    assertThat(status(day)).isEqualTo("IMPORTED");
+    campaign.run(dir, ALLOWED, 5);
+    assertThat(campaign.verificationOf(day)).isEqualTo(Verification.UNVERIFIED);
 
-    // The same name now holds different bytes: the expansion must fail, and the date must not be
-    // downgraded.
-    Files.write(
-        dir.resolve(NseBhavcopyCampaign.fileName(day)), "changed".getBytes(StandardCharsets.UTF_8));
-    RunReport expanded = campaign.run(dir, ALLOWED, 5);
-    assertThat(expanded.failed()).isEqualTo(1);
+    Registration late = campaign.registerExpectedHash(day, actualHash(day), "late-note");
+    assertThat(late.newlyRegistered()).isTrue();
+    assertThat(late.verification()).isEqualTo(Verification.VERIFIED);
     assertThat(status(day)).isEqualTo("IMPORTED");
-    assertThat(
-            jdbc.sql(
-                    "select failed_attempts from nse_bhavcopy_campaign_day where trading_date = :d")
-                .param("d", day)
-                .query(Integer.class)
-                .single())
-        .isZero();
-    assertThat(
-            jdbc.sql("select last_error from nse_bhavcopy_campaign_day where trading_date = :d")
-                .param("d", day)
-                .query(String.class)
-                .single())
-        .isNotBlank();
   }
 
-  private String actualHash(LocalDate day) throws IOException {
-    return NseBhavcopyImporter.sha256Hex(
-            Files.readAllBytes(dir.resolve(NseBhavcopyCampaign.fileName(day))))
-        .toLowerCase(Locale.ROOT);
+  @Test
+  void aLateConflictingRegistrationIsFlaggedAsMismatchAndNothingIsOverwritten() throws IOException {
+    LocalDate day =
+        calendar.tradingDaysBetween(LocalDate.of(2014, 3, 19), LocalDate.of(2014, 3, 19)).get(0);
+    campaign.seed(day, day);
+    writeArchive(day);
+    campaign.run(dir, ALLOWED, 5);
+    String real = actualHash(day);
+
+    Registration late = campaign.registerExpectedHash(day, otherHash(real), "late-note");
+    assertThat(late.verification()).isEqualTo(Verification.MISMATCH);
+    assertThat(campaign.verificationOf(day)).isEqualTo(Verification.MISMATCH);
+    // The stored bars are not removed silently; the mismatch is what is reported.
+    assertThat(count("select count(*) from nse_bhavcopy_archive")).isEqualTo(1);
+    assertThatThrownBy(() -> campaign.registerExpectedHash(day, real, "other-note"))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void concurrentRegistrationOfTheSameHashRegistersExactlyOnce() throws Exception {
+    LocalDate day =
+        calendar.tradingDaysBetween(LocalDate.of(2014, 3, 18), LocalDate.of(2014, 3, 18)).get(0);
+    campaign.seed(day, day);
+    String sha = "a".repeat(64);
+    ExecutorService pool = Executors.newFixedThreadPool(2);
+    try {
+      CountDownLatch start = new CountDownLatch(1);
+      Callable<Registration> task =
+          () -> {
+            start.await();
+            return campaign.registerExpectedHash(day, sha, "concurrent-note");
+          };
+      Future<Registration> a = pool.submit(task);
+      Future<Registration> b = pool.submit(task);
+      start.countDown();
+      List<Registration> results =
+          List.of(a.get(30, TimeUnit.SECONDS), b.get(30, TimeUnit.SECONDS));
+      assertThat(results.stream().filter(Registration::newlyRegistered).count()).isEqualTo(1);
+      assertThat(count("select count(*) from nse_bhavcopy_expected_hash")).isEqualTo(1);
+    } finally {
+      pool.shutdownNow();
+    }
   }
 
   @Test

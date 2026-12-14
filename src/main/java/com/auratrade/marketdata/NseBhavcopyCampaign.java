@@ -1,8 +1,8 @@
 package com.auratrade.marketdata;
 
+import com.auratrade.marketdata.NseBhavcopyImporter.FileResult;
 import com.auratrade.marketdata.NseBhavcopyImporter.Source;
 import com.auratrade.marketdata.NseBhavcopyParser.NseBhavcopyException;
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -23,37 +23,63 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Date-wise NSE bhavcopy campaign over a local folder (OM-27 item 2). It never touches the network.
  *
- * <p>{@link #seed} creates one status row per trading session in the window, from the calendar
- * (fails closed for uncovered years). {@link #run} takes a bounded batch of due dates, least
- * recently touched first, and for each runs the existing importer inside one transaction together
- * with the status update, so a failed date leaves no partial bars.
+ * <p>{@link #seed} records the trading sessions in the window, from the calendar (fails closed for
+ * uncovered years). {@link #run} takes an ISIN allowlist, its <em>scope</em>, and processes a
+ * bounded batch of that scope's due sessions, least recently touched first. Every (session, scope)
+ * has its own status and retry count, so a larger allowlist imports only what it adds, a failed
+ * expansion is retried at most {@link #MAX_ATTEMPTS} times, and the scope already imported is never
+ * reprocessed or downgraded.
  *
- * <p>A date is bound to the ISIN allowlist it was imported for. A larger allowlist makes an
- * imported date due again; the importer adds the new selections from the same file. A file is
- * checked against a hash registered beforehand ({@link #registerExpectedHash}) when one exists;
- * otherwise the row is marked UNVERIFIED, because the hash is then only the file's own fingerprint.
- *
- * <p>The per-date advisory lock is shared with the direct importer. Due status is rechecked under
- * the lock, and a failure is recorded under the lock without downgrading a date already imported.
+ * <p>The campaign does not read the file for its hash. The importer reads it once and checks that
+ * read against the hash registered for the date, under the same per-date lock that registration
+ * takes. Verification is derived from the archive and the registered hash ({@link
+ * #verificationOf}), never stored separately.
  */
 @Component
 public class NseBhavcopyCampaign {
 
-  /** Most dates one run may touch, so one call has a bounded cost. */
+  /** Most sessions one run may touch, so one call has a bounded cost. */
   public static final int MAX_BATCH = 100;
 
-  /** Failures after which a date stops being retried automatically. */
+  /** Failures after which a session stops being retried automatically for its scope. */
   public static final int MAX_ATTEMPTS = 3;
 
   private static final DateTimeFormatter FILE_DATE =
       DateTimeFormatter.ofPattern("ddMMMuuuu", Locale.ENGLISH);
 
-  /**
-   * Result of one run. {@code skipped} counts dates that were no longer due when their lock was
-   * taken, so a concurrent run had already handled them.
-   */
+  /** Result of one run; {@code skipped} counts dates no longer due under their lock. */
   public record RunReport(
       int selected, int imported, int missing, int failed, int busy, int skipped) {}
+
+  /**
+   * Counts of (session, scope) rows per status. {@code exhausted} counts FAILED rows that reached
+   * {@link #MAX_ATTEMPTS} and are no longer retried until {@link #retryFailed} resets them.
+   */
+  public record StatusSummary(
+      long pending, long imported, long missing, long failed, long exhausted) {}
+
+  /** Whether a session's file is verified against an independent hash. */
+  public enum Verification {
+    /** No archive for the session yet, and no hash registered. */
+    NOT_IMPORTED,
+    /** Imported, but no independent hash is registered for it. */
+    UNVERIFIED,
+    /** A hash is registered and no archive exists yet; the importer will enforce it. */
+    REGISTERED_NOT_IMPORTED,
+    /** Imported, and the archive hash equals the registered hash. */
+    VERIFIED,
+    /** Imported, and the archive hash differs from the registered hash. Quarantine for review. */
+    MISMATCH
+  }
+
+  /**
+   * Result of registering a hash. {@code newlyRegistered} is false when the same value was already
+   * registered; {@code verification} is the state after registration.
+   */
+  public record Registration(boolean newlyRegistered, Verification verification) {}
+
+  /** Number of (session, scope) rows reset from FAILED back to PENDING. */
+  public record RetryReport(int reset) {}
 
   enum Outcome {
     IMPORTED,
@@ -90,35 +116,33 @@ public class NseBhavcopyCampaign {
     return "cm" + date.format(FILE_DATE).toUpperCase(Locale.ROOT) + "bhav.csv.zip";
   }
 
-  /** Canonical SHA-256 of an ISIN allowlist; the same set always gives the same value. */
+  /** Canonical form of an allowlist: sorted, one ISIN per line. */
+  static String canonicalList(Set<String> isins) {
+    return isins.stream().sorted().collect(Collectors.joining("\n"));
+  }
+
+  /** Scope key of an allowlist; the same set always gives the same value. */
   static String scopeHash(Set<String> isins) {
-    String canonical = isins.stream().sorted().collect(Collectors.joining("\n"));
-    return NseBhavcopyImporter.sha256Hex(canonical.getBytes(StandardCharsets.UTF_8))
+    return NseBhavcopyImporter.sha256Hex(canonicalList(isins).getBytes(StandardCharsets.UTF_8))
         .toLowerCase(Locale.ROOT);
   }
 
-  /**
-   * Adds a PENDING row for every trading session in the range that has none yet. Returns rows
-   * added.
-   */
+  /** Records the sessions of the range that are not recorded yet. Returns sessions added. */
   public int seed(LocalDate from, LocalDate toInclusive) {
     requireWindow(from, toInclusive);
     List<LocalDate> sessions = calendar.tradingDaysBetween(from, toInclusive);
     Integer added =
         transactions.execute(status -> {
           int count = 0;
-          Timestamp now = Timestamp.from(clock.instant());
           for (LocalDate day : sessions) {
             count +=
                 jdbc.sql(
                         """
-                        insert into nse_bhavcopy_campaign_day
-                          (trading_date, status, failed_attempts, touch_seq, updated_at)
-                        values (:day, 'PENDING', 0, 0, :now)
+                        insert into nse_bhavcopy_campaign_session (trading_date)
+                        values (:day)
                         on conflict (trading_date) do nothing
                         """)
                     .param("day", day)
-                    .param("now", now)
                     .update();
           }
           return count;
@@ -127,10 +151,11 @@ public class NseBhavcopyCampaign {
   }
 
   /**
-   * Registers the expected SHA-256 of one session's file, from an independent source. Registering
-   * the same value again changes nothing (returns false); a different value is refused.
+   * Registers the expected SHA-256 of one session's file, from an independent source. Taken under
+   * the date lock, so an import cannot run between the check and the registration. The same value
+   * again changes nothing; a different value is refused, never overwritten.
    */
-  public boolean registerExpectedHash(LocalDate date, String sha256, String sourceRef) {
+  public Registration registerExpectedHash(LocalDate date, String sha256, String sourceRef) {
     requireWindow(date, date);
     if (sha256 == null || !sha256.matches("[0-9a-f]{64}")) {
       throw new IllegalArgumentException("sha256 must be 64 lowercase hex characters");
@@ -138,41 +163,54 @@ public class NseBhavcopyCampaign {
     if (sourceRef == null || sourceRef.isBlank() || sourceRef.length() > 300) {
       throw new IllegalArgumentException("sourceRef must be 1 to 300 characters");
     }
-    Boolean inserted =
-        transactions.execute(status -> {
-          int rows =
-              jdbc.sql(
-                      """
-                      insert into nse_bhavcopy_expected_hash
-                        (trading_date, file_sha256, source_ref, registered_at)
-                      values (:day, :sha, :ref, :now)
-                      on conflict (trading_date) do nothing
-                      """)
-                  .param("day", date)
-                  .param("sha", sha256)
-                  .param("ref", sourceRef)
-                  .param("now", Timestamp.from(clock.instant()))
-                  .update();
-          if (rows == 1) {
-            return true;
-          }
-          String existing = expectedHash(date).orElseThrow();
-          if (!existing.equals(sha256)) {
-            throw new IllegalArgumentException(
-                "a different expected hash is already registered for " + date);
-          }
-          return false;
-        });
-    return Boolean.TRUE.equals(inserted);
+    return transactions.execute(status -> {
+      lockBlocking(date);
+      int rows =
+          jdbc.sql(
+                  """
+                  insert into nse_bhavcopy_expected_hash
+                    (trading_date, file_sha256, source_ref, registered_at)
+                  values (:day, :sha, :ref, :now)
+                  on conflict (trading_date) do nothing
+                  """)
+              .param("day", date)
+              .param("sha", sha256)
+              .param("ref", sourceRef)
+              .param("now", Timestamp.from(clock.instant()))
+              .update();
+      boolean newly = rows == 1;
+      if (!newly) {
+        String existing = expectedHash(date).orElseThrow();
+        if (!existing.equals(sha256)) {
+          throw new IllegalArgumentException(
+              "a different expected hash is already registered for " + date);
+        }
+      }
+      return new Registration(newly, verificationOf(date));
+    });
   }
 
   /**
-   * Number of sessions per status, read-only. {@code exhausted} counts FAILED dates that have
-   * reached {@link #MAX_ATTEMPTS} and are no longer retried automatically.
+   * Verification of one session, derived from the stored archive and the registered hash. Nothing
+   * is cached, so a late registration is reflected at once.
    */
-  public record StatusSummary(
-      long pending, long imported, long missing, long failed, long exhausted) {}
+  public Verification verificationOf(LocalDate date) {
+    Optional<String> expected = expectedHash(date);
+    Optional<String> archive =
+        jdbc.sql("select file_sha256 from nse_bhavcopy_archive where trading_date = :day")
+            .param("day", date)
+            .query(String.class)
+            .optional();
+    if (expected.isEmpty()) {
+      return archive.isEmpty() ? Verification.NOT_IMPORTED : Verification.UNVERIFIED;
+    }
+    if (archive.isEmpty()) {
+      return Verification.REGISTERED_NOT_IMPORTED;
+    }
+    return expected.get().equals(archive.get()) ? Verification.VERIFIED : Verification.MISMATCH;
+  }
 
+  /** Counts of (session, scope) rows per status, read-only. */
   public StatusSummary summary() {
     return jdbc.sql(
             """
@@ -195,7 +233,27 @@ public class NseBhavcopyCampaign {
         .single();
   }
 
-  /** Processes at most {@code maxDates} due dates from the folder, least recently touched first. */
+  /**
+   * Resets the exhausted or failed sessions of one scope so they are retried. The explicit owner
+   * action; nothing retries them automatically after the limit.
+   */
+  public RetryReport retryFailed(Set<String> isins) {
+    requireAllowlist(isins);
+    int reset =
+        jdbc.sql(
+                """
+                update nse_bhavcopy_campaign_day
+                   set status = 'PENDING', failed_attempts = 0, last_error = null,
+                       touch_seq = nextval('nse_bhavcopy_campaign_touch_seq'), updated_at = :now
+                 where scope_sha256 = :scope and status = 'FAILED'
+                """)
+            .param("scope", scopeHash(isins))
+            .param("now", Timestamp.from(clock.instant()))
+            .update();
+    return new RetryReport(reset);
+  }
+
+  /** Processes at most {@code maxDates} due sessions of this allowlist's scope. */
   public RunReport run(Path root, Set<String> isins, int maxDates) {
     if (maxDates < 1 || maxDates > MAX_BATCH) {
       throw new IllegalArgumentException("maxDates must be between 1 and " + MAX_BATCH);
@@ -203,22 +261,48 @@ public class NseBhavcopyCampaign {
     if (root == null || !Files.isDirectory(root)) {
       throw new IllegalArgumentException("import root is not a directory");
     }
-    if (isins == null || isins.isEmpty()) {
-      throw new IllegalArgumentException("an explicit ISIN allowlist is required");
+    requireAllowlist(isins);
+    try {
+      importer.validateAllowlist(isins);
+    } catch (NseBhavcopyException e) {
+      // A configuration error: refused before any session is touched, so no attempt is counted.
+      throw new IllegalArgumentException(e.getMessage());
     }
     String scope = scopeHash(isins);
+    Timestamp now = Timestamp.from(clock.instant());
+    jdbc.sql(
+            """
+            insert into nse_bhavcopy_campaign_scope (scope_sha256, isin_list, created_at)
+            values (:scope, :list, :now)
+            on conflict (scope_sha256) do nothing
+            """)
+        .param("scope", scope)
+        .param("list", canonicalList(isins))
+        .param("now", now)
+        .update();
+    jdbc.sql(
+            """
+            insert into nse_bhavcopy_campaign_day
+              (trading_date, scope_sha256, status, failed_attempts, touch_seq, updated_at)
+            select trading_date, :scope, 'PENDING', 0, 0, :now
+              from nse_bhavcopy_campaign_session
+            on conflict (trading_date, scope_sha256) do nothing
+            """)
+        .param("scope", scope)
+        .param("now", now)
+        .update();
     List<LocalDate> due =
         jdbc.sql(
                 """
                 select trading_date from nse_bhavcopy_campaign_day
-                where status in ('PENDING', 'MISSING')
-                   or (status = 'FAILED' and failed_attempts < :max)
-                   or (status = 'IMPORTED' and isin_scope_sha256 <> :scope)
+                where scope_sha256 = :scope
+                  and (status in ('PENDING', 'MISSING')
+                       or (status = 'FAILED' and failed_attempts < :max))
                 order by touch_seq, trading_date
                 limit :limit
                 """)
-            .param("max", MAX_ATTEMPTS)
             .param("scope", scope)
+            .param("max", MAX_ATTEMPTS)
             .param("limit", maxDates)
             .query(LocalDate.class)
             .list();
@@ -240,51 +324,92 @@ public class NseBhavcopyCampaign {
   }
 
   private Outcome attempt(Path root, LocalDate day, Set<String> isins, String scope) {
+    long generation = generation(day, scope);
     try {
       Outcome result =
           transactions.execute(status -> {
             if (!lock(day)) {
               return Outcome.BUSY;
             }
-            if (!stillDue(day, scope)) {
+            if (!stillDue(day, scope, generation)) {
               return Outcome.SKIPPED;
             }
             Path file = root.resolve(fileName(day)).normalize();
             if (!regularFileNoLink(file)) {
-              markNotFound(day);
+              markMissing(day, scope);
               return Outcome.MISSING;
             }
-            byte[] bytes = readBounded(file);
-            String actual = NseBhavcopyImporter.sha256Hex(bytes).toLowerCase(Locale.ROOT);
-            Optional<String> expected = expectedHash(day);
-            // A registered hash makes the importer refuse any other file. Without one the file is
-            // only fingerprinted, and the row says UNVERIFIED.
-            importer.importFiles(List.of(new Source(file, day, expected.orElse(actual))), isins);
-            markImported(day, actual, expected.isPresent() ? "VERIFIED" : "UNVERIFIED", scope);
+            // The importer reads the file once and enforces any registered hash on that read.
+            List<FileResult> results =
+                importer.importFiles(List.of(new Source(file, day, null)), isins);
+            markImported(day, scope, results.get(0).sha256());
             return Outcome.IMPORTED;
           });
       return result == null ? Outcome.FAILED : result;
     } catch (RuntimeException e) {
-      // The transaction above rolled back, so no bars or archive rows from this date survive.
-      recordFailure(day, e);
+      // The transaction above rolled back, so no bars or archive rows from this attempt survive.
+      String error = truncate(e.getClass().getSimpleName() + ": " + e.getMessage(), 300);
+      recordFailureIfCurrent(day, scope, generation, error);
       return Outcome.FAILED;
     }
   }
 
-  /** Rechecks, under the lock, that the date is still due for this allowlist. */
-  private boolean stillDue(LocalDate day, String scope) {
+  /**
+   * Records a failure under the date lock, only if nothing touched the row since the attempt began
+   * ({@code generation} still matches) and the row is not IMPORTED. Returns false when the failure
+   * was stale or the date is held by another run. Package-private so the race can be tested.
+   */
+  boolean recordFailureIfCurrent(LocalDate day, String scope, long generation, String error) {
+    Boolean recorded =
+        transactions.execute(status -> {
+          if (!lock(day)) {
+            return false;
+          }
+          int rows =
+              jdbc.sql(
+                      """
+                      update nse_bhavcopy_campaign_day
+                         set status = 'FAILED', failed_attempts = failed_attempts + 1,
+                             last_error = :error,
+                             touch_seq = nextval('nse_bhavcopy_campaign_touch_seq'),
+                             updated_at = :now
+                       where trading_date = :day and scope_sha256 = :scope
+                         and touch_seq = :generation and status <> 'IMPORTED'
+                      """)
+                  .param("error", error)
+                  .param("now", Timestamp.from(clock.instant()))
+                  .param("day", day)
+                  .param("scope", scope)
+                  .param("generation", generation)
+                  .update();
+          return rows == 1;
+        });
+    return Boolean.TRUE.equals(recorded);
+  }
+
+  private long generation(LocalDate day, String scope) {
+    return jdbc.sql(
+            "select touch_seq from nse_bhavcopy_campaign_day where trading_date = :day and scope_sha256 = :scope")
+        .param("day", day)
+        .param("scope", scope)
+        .query(Long.class)
+        .single();
+  }
+
+  /** Rechecks, under the lock, that the row is still due and nothing touched it since. */
+  private boolean stillDue(LocalDate day, String scope, long generation) {
     Long due =
         jdbc.sql(
                 """
                 select count(*) from nse_bhavcopy_campaign_day
-                where trading_date = :day and (
-                      status in ('PENDING', 'MISSING')
-                   or (status = 'FAILED' and failed_attempts < :max)
-                   or (status = 'IMPORTED' and isin_scope_sha256 <> :scope))
+                where trading_date = :day and scope_sha256 = :scope and touch_seq = :generation
+                  and (status in ('PENDING', 'MISSING')
+                       or (status = 'FAILED' and failed_attempts < :max))
                 """)
             .param("day", day)
-            .param("max", MAX_ATTEMPTS)
             .param("scope", scope)
+            .param("generation", generation)
+            .param("max", MAX_ATTEMPTS)
             .query(Long.class)
             .single();
     return due > 0;
@@ -306,75 +431,45 @@ public class NseBhavcopyCampaign {
     return Boolean.TRUE.equals(acquired);
   }
 
-  private void markImported(LocalDate day, String sha, String verification, String scope) {
+  private void lockBlocking(LocalDate day) {
+    jdbc.sql("select count(*) from (select pg_advisory_xact_lock(hashtextextended(:key, 0))) l")
+        .param("key", NseBhavcopyImporter.dateLockKey(day))
+        .query(Long.class)
+        .single();
+  }
+
+  private void markImported(LocalDate day, String scope, String sha) {
     jdbc.sql(
             """
             update nse_bhavcopy_campaign_day
-               set status = 'IMPORTED', file_sha256 = :sha, hash_verification = :verification,
-                   isin_scope_sha256 = :scope, last_error = null,
+               set status = 'IMPORTED', file_sha256 = :sha, last_error = null,
                    touch_seq = nextval('nse_bhavcopy_campaign_touch_seq'), updated_at = :now
-             where trading_date = :day
+             where trading_date = :day and scope_sha256 = :scope
             """)
         .param("sha", sha)
-        .param("verification", verification)
-        .param("scope", scope)
         .param("now", Timestamp.from(clock.instant()))
         .param("day", day)
+        .param("scope", scope)
         .update();
   }
 
-  /** A missing file leaves an IMPORTED date imported; only its scope-expansion is retried. */
-  private void markNotFound(LocalDate day) {
+  private void markMissing(LocalDate day, String scope) {
     jdbc.sql(
             """
             update nse_bhavcopy_campaign_day
-               set status = case when status = 'IMPORTED' then status else 'MISSING' end,
-                   last_error = case when status = 'IMPORTED'
-                                     then 'file missing for the expanded ISIN scope' end,
+               set status = 'MISSING', last_error = null,
                    touch_seq = nextval('nse_bhavcopy_campaign_touch_seq'), updated_at = :now
-             where trading_date = :day
+             where trading_date = :day and scope_sha256 = :scope
             """)
         .param("now", Timestamp.from(clock.instant()))
         .param("day", day)
+        .param("scope", scope)
         .update();
   }
 
-  /**
-   * Records a failure under the same lock. If another run holds the date, that run records its own
-   * outcome. An IMPORTED date keeps its status; only the error and its retry position change.
-   */
-  private void recordFailure(LocalDate day, RuntimeException e) {
-    String error = truncate(e.getClass().getSimpleName() + ": " + e.getMessage(), 300);
-    transactions.executeWithoutResult(status -> {
-      if (!lock(day)) {
-        return;
-      }
-      jdbc.sql(
-              """
-              update nse_bhavcopy_campaign_day
-                 set status = case when status = 'IMPORTED' then status else 'FAILED' end,
-                     failed_attempts = case when status = 'IMPORTED' then failed_attempts
-                                            else failed_attempts + 1 end,
-                     last_error = :error,
-                     touch_seq = nextval('nse_bhavcopy_campaign_touch_seq'),
-                     updated_at = :now
-               where trading_date = :day
-              """)
-          .param("error", error)
-          .param("now", Timestamp.from(clock.instant()))
-          .param("day", day)
-          .update();
-    });
-  }
-
-  private static byte[] readBounded(Path file) {
-    try {
-      if (Files.size(file) > NseBhavcopyParser.MAX_BYTES) {
-        throw new NseBhavcopyException("archive exceeds the size limit");
-      }
-      return Files.readAllBytes(file);
-    } catch (IOException e) {
-      throw new NseBhavcopyException("archive could not be read");
+  private static void requireAllowlist(Set<String> isins) {
+    if (isins == null || isins.isEmpty()) {
+      throw new IllegalArgumentException("an explicit ISIN allowlist is required");
     }
   }
 

@@ -1,6 +1,7 @@
 package com.auratrade.api;
 
 import com.auratrade.marketdata.NseBhavcopyCampaign;
+import com.auratrade.marketdata.NseBhavcopyCampaign.Registration;
 import com.auratrade.marketdata.NseBhavcopyCampaign.RunReport;
 import com.auratrade.marketdata.NseBhavcopyCampaign.StatusSummary;
 import java.nio.file.Path;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -35,6 +37,8 @@ class NseBhavcopyCampaignDevController {
   record RunRequest(Set<String> isins, Integer maxDates) {}
 
   record ExpectedHashRequest(LocalDate date, String sha256, String sourceRef) {}
+
+  record RetryRequest(Set<String> isins) {}
 
   private final NseBhavcopyCampaign campaign;
   private final String importRoot;
@@ -78,9 +82,32 @@ class NseBhavcopyCampaignDevController {
           .body(Map.of("error", "date, sha256 and sourceRef are required"));
     }
     try {
-      boolean added =
+      Registration registration =
           campaign.registerExpectedHash(request.date(), request.sha256(), request.sourceRef());
-      return ResponseEntity.ok(Map.of("registered", added));
+      return ResponseEntity.ok(
+          Map.of(
+              "newlyRegistered", registration.newlyRegistered(),
+              "verification", registration.verification().name()));
+    } catch (IllegalArgumentException e) {
+      return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+    }
+  }
+
+  /** Verification of one session: derived from the archive and the registered hash. */
+  @GetMapping("/verification")
+  ResponseEntity<?> verification(@RequestParam LocalDate date) {
+    return ResponseEntity.ok(Map.of("verification", campaign.verificationOf(date).name()));
+  }
+
+  /** Owner action: resets this allowlist's FAILED sessions so they are retried. */
+  @PostMapping("/retry")
+  ResponseEntity<?> retry(@RequestBody RetryRequest request) {
+    if (request == null || request.isins() == null || request.isins().isEmpty()) {
+      return ResponseEntity.badRequest()
+          .body(Map.of("error", "an explicit ISIN allowlist is required"));
+    }
+    try {
+      return ResponseEntity.ok(campaign.retryFailed(request.isins()));
     } catch (IllegalArgumentException e) {
       return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
     }
