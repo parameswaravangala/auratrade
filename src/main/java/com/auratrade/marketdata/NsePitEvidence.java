@@ -4,9 +4,11 @@ import com.auratrade.marketdata.NsePitSeries.AppliedFactor;
 import com.auratrade.marketdata.NsePitSeries.Outcome;
 import com.auratrade.marketdata.NsePitSeries.Result;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -94,7 +96,7 @@ public class NsePitEvidence {
             .param("classification", STRUCTURAL_UNCERTIFIED)
             .param("provenance", provenance.name())
             .param("expectedStart", result.expectedStart())
-            .param("reasons", String.join("\n", result.blockReasons()))
+            .param("reasons", encodeReasons(result.blockReasons()))
             .param("bars", result.execution().size())
             .param("barsAfter", result.barsAfterCutoff())
             .param("actionsAfter", result.actionsAfterCutoff())
@@ -126,9 +128,35 @@ public class NsePitEvidence {
   }
 
   /**
-   * Structural checks only: the metadata matches the contents, the series are non-empty, ordered,
-   * inside the interval and aligned with each other. A malformed result is refused before any
-   * write.
+   * Stored reasons, one per line. A backslash is written as {@code \\}, a newline as {@code \n},
+   * and a carriage return as {@code \r}, so any reason text round-trips and no two lists encode
+   * alike.
+   */
+  static String encodeReasons(List<String> reasons) {
+    StringBuilder sb = new StringBuilder();
+    boolean first = true;
+    for (String reason : reasons) {
+      if (!first) {
+        sb.append('\n');
+      }
+      first = false;
+      sb.append(reason.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r"));
+    }
+    return sb.toString();
+  }
+
+  private static final EnumSet<CorporateActionPurposeClassifier.Kind> SUPPORTED_FACTOR_KINDS =
+      EnumSet.of(
+          CorporateActionPurposeClassifier.Kind.BONUS,
+          CorporateActionPurposeClassifier.Kind.SPLIT,
+          CorporateActionPurposeClassifier.Kind.DIVIDEND);
+
+  /**
+   * Structural checks only: the metadata matches the contents, series are non-empty where a READY
+   * needs them, ordered, inside the interval and aligned; applied factors are of a supported kind,
+   * dated on or before the cutoff, with the share multiplier the builder would compute. BLOCKED
+   * evidence is accepted as long as it is structurally sound, including repeated trading dates from
+   * raw bars, because a blocked outcome must be recorded, not dropped.
    */
   static void requireConsistent(Result r, Provenance provenance) {
     if (r == null || provenance == null) {
@@ -157,11 +185,10 @@ public class NsePitEvidence {
       throw new IllegalArgumentException("result has a missing list or optional");
     }
     for (String reason : r.blockReasons()) {
-      if (reason == null || reason.isBlank() || reason.contains("\n")) {
-        throw new IllegalArgumentException("block reasons must be non-blank single lines");
+      if (reason == null || reason.isBlank()) {
+        throw new IllegalArgumentException("block reasons must be non-blank");
       }
     }
-    requireOrderedWithin(r.execution(), "execution", r);
     if (r.outcome() == Outcome.READY) {
       if (!r.blockReasons().isEmpty()) {
         throw new IllegalArgumentException("READY result must have no block reasons");
@@ -169,8 +196,9 @@ public class NsePitEvidence {
       if (r.research().isEmpty() || r.totalReturn().isEmpty()) {
         throw new IllegalArgumentException("READY result must have adjusted series");
       }
-      requireOrderedWithin(r.research().get(), "research", r);
-      requireOrderedWithin(r.totalReturn().get(), "total return", r);
+      requireWithin(r.execution(), "execution", r, true);
+      requireWithin(r.research().get(), "research", r, true);
+      requireWithin(r.totalReturn().get(), "total return", r, true);
       requireAligned(r.execution(), r.research().get(), "research");
       requireAligned(r.execution(), r.totalReturn().get(), "total return");
       if (r.execution().isEmpty()
@@ -185,33 +213,58 @@ public class NsePitEvidence {
         throw new IllegalArgumentException(
             "BLOCKED result must have no adjusted series or factors");
       }
+      requireWithin(r.execution(), "execution", r, false);
     } else {
       throw new IllegalArgumentException("unknown outcome");
     }
     for (AppliedFactor f : r.factors()) {
-      boolean dividend = f.kind() == CorporateActionPurposeClassifier.Kind.DIVIDEND;
-      if (f.exDate() == null
-          || f.kind() == null
-          || f.priceFactor() == null
-          || f.priceFactor().signum() <= 0
-          || f.priceFactor().compareTo(BigDecimal.ONE) >= 0) {
-        throw new IllegalArgumentException("applied factor is malformed");
-      }
-      if (dividend != (f.quantityFactor() == null)) {
-        throw new IllegalArgumentException("only dividends carry no quantity factor");
-      }
+      requireFactor(f, r.cutoff());
     }
   }
 
-  private static void requireOrderedWithin(List<Candle> series, String name, Result r) {
+  /**
+   * One applied factor, as the builder writes it: supported kind, dated by the cutoff, exact share
+   * multiplier.
+   */
+  private static void requireFactor(AppliedFactor f, LocalDate cutoff) {
+    if (f.exDate() == null || f.kind() == null || !SUPPORTED_FACTOR_KINDS.contains(f.kind())) {
+      throw new IllegalArgumentException("applied factor has no supported kind");
+    }
+    if (f.exDate().isAfter(cutoff)) {
+      throw new IllegalArgumentException("applied factor is dated after the cutoff");
+    }
+    if (f.priceFactor() == null
+        || f.priceFactor().signum() <= 0
+        || f.priceFactor().compareTo(BigDecimal.ONE) >= 0) {
+      throw new IllegalArgumentException("applied factor has no valid price factor");
+    }
+    if (f.kind() == CorporateActionPurposeClassifier.Kind.DIVIDEND) {
+      if (f.quantityFactor() != null) {
+        throw new IllegalArgumentException("only dividends carry no quantity factor");
+      }
+      return;
+    }
+    BigDecimal expected = BigDecimal.ONE.divide(f.priceFactor(), 8, RoundingMode.HALF_UP);
+    if (f.quantityFactor() == null || f.quantityFactor().compareTo(expected) != 0) {
+      throw new IllegalArgumentException("share multiplier is not the builder's reciprocal");
+    }
+  }
+
+  /**
+   * Series are inside the interval and in time order. A READY series is strictly ordered by date; a
+   * BLOCKED one may repeat a trading date (raw bars with two timestamps on one day), which is
+   * evidence of the blocked outcome and is kept.
+   */
+  private static void requireWithin(
+      List<Candle> series, String name, Result r, boolean strictDates) {
     LocalDate previous = null;
-    for (var c : series) {
+    for (Candle c : series) {
       LocalDate d = c.tradingDate();
       if (d == null || d.isAfter(r.cutoff()) || d.isBefore(r.expectedStart())) {
         throw new IllegalArgumentException(name + " series is outside the interval");
       }
-      if (previous != null && !d.isAfter(previous)) {
-        throw new IllegalArgumentException(name + " series is not strictly ordered");
+      if (previous != null && (d.isBefore(previous) || (strictDates && d.equals(previous)))) {
+        throw new IllegalArgumentException(name + " series is not in order");
       }
       previous = d;
     }

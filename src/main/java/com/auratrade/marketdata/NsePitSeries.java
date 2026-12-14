@@ -142,6 +142,11 @@ public final class NsePitSeries {
     if (cutoff == null || expectedStart == null || calendar == null) {
       throw new IllegalArgumentException("cutoff, expectedStart and calendar are required");
     }
+    if (expectedStart.isAfter(cutoff)) {
+      // A caller error, not a data outcome: no series can be computed for it, so no Result exists.
+      throw new IllegalArgumentException(
+          "expected start " + expectedStart + " is after the cutoff " + cutoff);
+    }
     requireOrdered(rawBars);
     List<Candle> bars =
         rawBars.stream()
@@ -350,9 +355,6 @@ public final class NsePitSeries {
    */
   private static List<String> coverageBlocks(
       List<Candle> bars, LocalDate cutoff, LocalDate expectedStart, TradingCalendar calendar) {
-    if (expectedStart.isAfter(cutoff)) {
-      return List.of("expected start " + expectedStart + " is after the cutoff " + cutoff);
-    }
     for (int year = expectedStart.getYear(); year <= cutoff.getYear(); year++) {
       if (!calendar.covers(year)) {
         return List.of("calendar does not cover " + year + "; certification refused");
@@ -497,6 +499,8 @@ public final class NsePitSeries {
   public static String outputHash(Result r) {
     StringBuilder text =
         new StringBuilder("OUT|").append(r.version()).append('|').append(r.outcome()).append('\n');
+    text.append("CUTOFF|").append(r.cutoff()).append('\n');
+    text.append("EXPECTED|").append(r.expectedStart()).append('\n');
     text.append("REASONS|").append(r.blockReasons().size()).append('\n');
     for (String reason : r.blockReasons()) {
       text.append(reason.length()).append(':').append(reason).append('\n');

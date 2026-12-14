@@ -9,11 +9,13 @@ import com.auratrade.marketdata.CorporateActionPurposeClassifier.Status;
 import com.auratrade.marketdata.NsePitEvidence.Provenance;
 import com.auratrade.marketdata.NsePitSeries.Action;
 import com.auratrade.marketdata.NsePitSeries.AppliedFactor;
+import com.auratrade.marketdata.NsePitSeries.Outcome;
 import com.auratrade.marketdata.NsePitSeries.Result;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -129,6 +131,28 @@ class NsePitEvidenceIT extends PostgresIntegrationTest {
         r.barsAfterCutoff(),
         r.actionsAfterCutoff(),
         r.inputSha256());
+  }
+
+  /** The same result with another expected start (the input hash is kept, as a replay would). */
+  private static Result withExpectedStart(Result r, LocalDate expectedStart) {
+    return new Result(
+        r.version(),
+        r.outcome(),
+        r.blockReasons(),
+        r.cutoff(),
+        expectedStart,
+        r.execution(),
+        r.research(),
+        r.totalReturn(),
+        r.factors(),
+        r.barsAfterCutoff(),
+        r.actionsAfterCutoff(),
+        r.inputSha256());
+  }
+
+  private static AppliedFactor factor(LocalDate exDate, Kind kind, String price, String quantity) {
+    return new AppliedFactor(
+        exDate, kind, new BigDecimal(price), quantity == null ? null : new BigDecimal(quantity));
   }
 
   /**
@@ -496,6 +520,144 @@ class NsePitEvidenceIT extends PostgresIntegrationTest {
         .single();
 
     refused(() -> jdbc.sql("truncate nse_pit_evidence").update(), "append-only");
+  }
+
+  @Test
+  void aReplayWithAnotherExpectedStartIsRefusedInEitherOrder() {
+    LocalDate earlier = START.minusDays(1);
+    Result original = readyResult();
+    Result altered = withExpectedStart(original, earlier);
+    assertThat(altered.inputSha256()).isEqualTo(original.inputSha256());
+
+    long first = newInstrument("INE000T00060");
+    evidence.record(first, original, Provenance.SYNTHETIC, NOW);
+    refused(
+        () -> evidence.record(first, altered, Provenance.SYNTHETIC, NOW),
+        "point-in-time output differs");
+
+    long second = newInstrument("INE000T00061");
+    evidence.record(second, altered, Provenance.SYNTHETIC, NOW);
+    refused(
+        () -> evidence.record(second, original, Provenance.SYNTHETIC, NOW),
+        "point-in-time output differs");
+  }
+
+  @Test
+  void aStartAfterTheCutoffIsRefusedAtTheBuilderNotRecordedAsBlocked() {
+    assertThatThrownBy(
+            () -> NsePitSeries.build(bars(), List.of(), CUTOFF, CUTOFF.plusDays(1), calendar))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("after the cutoff");
+  }
+
+  @Test
+  void aBlockedOutcomeWithARepeatedTradingDateIsRecorded() {
+    long id = newInstrument("INE000T00062");
+    List<Candle> withSecondStamp = new ArrayList<>(bars());
+    // A second bar on 2017-09-07 at 10:00 IST: strictly ascending in time, same trading date.
+    withSecondStamp.add(
+        new Candle(
+            LocalDate.of(2017, 9, 7).atTime(10, 0).atZone(ZoneId.of("Asia/Kolkata")).toInstant(),
+            new BigDecimal("500"),
+            new BigDecimal("501"),
+            new BigDecimal("499"),
+            new BigDecimal("500"),
+            200));
+    Result blocked = NsePitSeries.build(withSecondStamp, List.of(), CUTOFF, START, calendar);
+    assertThat(blocked.outcome()).isEqualTo(Outcome.BLOCKED);
+
+    assertThat(evidence.record(id, blocked, Provenance.SYNTHETIC, NOW)).isTrue();
+    assertThat(count(id)).isEqualTo(1);
+  }
+
+  @Test
+  void aBlockReasonWithNewlinesIsEncodedLosslesslyAndRecorded() {
+    long id = newInstrument("INE000T00063");
+    Action multiLine =
+        new Action(
+            LocalDate.of(2017, 9, 7),
+            LocalDate.of(2017, 8, 20),
+            Kind.RIGHTS,
+            Status.QUARANTINED,
+            null,
+            null,
+            "line one\nline two",
+            "synthetic-multiline");
+    Result blocked = NsePitSeries.build(bars(), List.of(multiLine), CUTOFF, START, calendar);
+    assertThat(blocked.outcome()).isEqualTo(Outcome.BLOCKED);
+
+    assertThat(evidence.record(id, blocked, Provenance.SYNTHETIC, NOW)).isTrue();
+    var row =
+        evidence
+            .find(id, CUTOFF, NsePitSeries.VERSION, blocked.inputSha256(), Provenance.SYNTHETIC)
+            .orElseThrow();
+    assertThat(row.blockReasons()).contains("line one\\nline two");
+    assertThat(row.blockReasons()).doesNotContain("line one\nline two");
+  }
+
+  @Test
+  void aMalformedAppliedFactorIsRefusedOnTheFirstInsert() {
+    long id = newInstrument("INE000T00064");
+    Result ready = readyResult();
+    LocalDate exDate = LocalDate.of(2017, 9, 7);
+
+    assertThatThrownBy(() ->
+            evidence.record(
+                id,
+                copy(
+                    ready,
+                    ready.version(),
+                    List.of(),
+                    ready.execution(),
+                    ready.research(),
+                    List.of(factor(exDate, Kind.RIGHTS, "0.5", "2"))),
+                Provenance.SYNTHETIC,
+                NOW))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("supported kind");
+    assertThatThrownBy(() ->
+            evidence.record(
+                id,
+                copy(
+                    ready,
+                    ready.version(),
+                    List.of(),
+                    ready.execution(),
+                    ready.research(),
+                    List.of(factor(exDate.plusDays(1), Kind.BONUS, "0.5", "2"))),
+                Provenance.SYNTHETIC,
+                NOW))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("after the cutoff");
+    assertThatThrownBy(() ->
+            evidence.record(
+                id,
+                copy(
+                    ready,
+                    ready.version(),
+                    List.of(),
+                    ready.execution(),
+                    ready.research(),
+                    List.of(factor(exDate, Kind.BONUS, "0.5", "3"))),
+                Provenance.SYNTHETIC,
+                NOW))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("reciprocal");
+    assertThatThrownBy(() ->
+            evidence.record(
+                id,
+                copy(
+                    ready,
+                    ready.version(),
+                    List.of(),
+                    ready.execution(),
+                    ready.research(),
+                    List.of(factor(exDate, Kind.DIVIDEND, "0.99", "1"))),
+                Provenance.SYNTHETIC,
+                NOW))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("only dividends");
+    assertThat(count(id)).isZero();
   }
 
   @Test
