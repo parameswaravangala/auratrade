@@ -24,19 +24,25 @@ python -I scripts/research/om27/cross_check_constituents_bhavcopy.py data/nse-hi
 python -m unittest discover -s scripts/research/om27 -p "test_*.py"
 ```
 
-Checks in `parse`:
+Checks in `parse` (fixed layout, observed on the 72 files):
 - Each PDF's SHA-256 and size match `MANIFEST.txt`; each text output's SHA-256 matches `extraction.json`.
+- The PDF's own page count (page objects in the file) must equal the number of text pages.
 - Manifest: exactly one PDF per month, Jan 2014 to Dec 2019 (72). Duplicate, missing, out-of-scope or
   unexpected names fail.
-- Strict UTF-8. Text is split into pages on form feeds. Every page must carry exactly one header date,
-  every header date must agree across pages and match the file month.
-- Page-number lines must equal the page ordinal. Title lines are whitelisted. Any other line with a digit
-  that is not a row fails.
-- Rows: symbol, name, close (2 dp), market cap (integer), weight (2 dp, 0.00 to 100.00). Weight 0.00 is
-  valid (rounded). Duplicate symbols within a month fail. Counts must be 500 or 501. Weight total must
-  be within 100 +/- 0.5. This tolerance is a sanity bound, not a completeness proof.
-- Outputs are written only after every check passes, and a parse-run manifest binds them by SHA-256.
-  A failed rerun removes the previous manifest.
+- Strict UTF-8. Pages are split on form feeds; a blank interior page fails.
+- Every page but the last has exactly one title, one header date, one column header (exact text), one
+  page number equal to its ordinal, and at least one row. The last page has the disclaimer and no page
+  number. Header dates agree across pages and match the file month.
+- Non-row text is limited to: the fixed title, header date, column header and units line; name lines
+  wrapped directly under a row (no digits, not a symbol with a column gap); the disclaimer on the last
+  page only. Any other line with a digit, and any other text, fails.
+- Rows: symbol, name, close (2 dp), market cap (integer), weight (2 dp, 0.00 to 100.00). Duplicate symbols
+  fail. Counts must be 500 or 501. Weight total within 100 +/- 0.5, a chosen sanity bound, not a
+  completeness proof.
+- Outputs are written only after every check passes. The parse-run manifest binds them by SHA-256; a
+  failed rerun removes the previous manifest. Digests are local self-generated fingerprints, not
+  independent provenance and not cryptographic authenticity.
+- The cross-check then binds every derived PDF digest to the staging `MANIFEST.txt` entry for that PDF.
 
 ## Result
 
@@ -124,6 +130,11 @@ Checks in `parse`:
 | 2019-12 | 2019-12-31 | 19 | 501 | 100.03 | 2636f72b2cbeec50 |
 
 ## Limits and open items
+
+- Representative row check (early and late layouts, 500 and 501 counts): NOT DONE. No PDF renderer is
+  installed here (no pdftoppm or mutool), so rows cannot be compared with the page image. The page-level
+  structure is checked by machine, not by eye.
+- The symbolic-link refusal test is skipped on this machine (no symlink privilege); it runs where links are available.
 
 - Not certified: historical identity, membership, corporate-action adjustment, calendar.
 - The earlier split (62 files at 499, 10 at 500 in comment 10784, and an earlier 27/45 line-count proxy)

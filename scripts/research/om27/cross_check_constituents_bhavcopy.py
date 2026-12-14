@@ -1,32 +1,27 @@
 """Series-aware cross-check of constituent PDFs against the four pinned bhavcopy archives (OM-27).
 
-Inputs are verified first: the parse-run manifest must match every derived file (rows, summary,
-counts, months). Each archive must match its pinned digest (OM-27 10728) and MANIFEST.txt, and must
-pass the strict structural read: one CSV member, exact header, 14 fields with an empty terminal field,
-no blank SYMBOL or SERIES, a well-formed ISIN when present, every TIMESTAMP equal to the archive date.
+Order of checks (each failure stops the run and removes this script's earlier outputs):
+  1. The derived bundle verifies against its parse-run manifest (row lineage, summary file and header
+     month, page bounds, counts).
+  2. Every derived PDF digest equals the staging MANIFEST.txt entry for that exact PDF (shared
+     duplicate-rejecting loader). These are local self-generated fingerprints, not independent
+     provenance.
+  3. Each archive matches its pinned digest (OM-27 10728) and MANIFEST.txt, then passes a strict read:
+     one CSV member, exact header, documented width with an empty terminal field, no blank SYMBOL or
+     SERIES, a well-formed ISIN when present, TIMESTAMP equal to the archive date, csv strict mode.
 
-For each archive, the constituent PDF of the same calendar month is compared with the archive rows
-for that symbol. Classes (per constituent-pair):
-
-  EQ_EXCLUSIVE           EQ rows only, one ISIN
-  EQ_PLUS_OTHER          EQ rows (one ISIN) plus other series rows; other-series ISIN status reported
-  BE_ONLY                BE rows only (BE is an equity series); not EQ tradability
-  BE_PLUS_OTHER          BE rows plus other series rows
-  UNVERIFIED_OTHER_ONLY only non-equity/unverified series rows; not an equity identity observation
-  ABSENT                 no row for the symbol in this archive
-  MISSING_IDENTITY       the relevant rows have a blank ISIN
-  AMBIGUOUS_IDENTITY     the relevant rows carry more than one ISIN
-
+Classes per constituent-pair (relevant rows are EQ if any exist, otherwise BE, otherwise other series):
+  EQ_EXCLUSIVE, EQ_PLUS_OTHER (other-series ISIN status reported), BE_ONLY, BE_PLUS_OTHER,
+  UNVERIFIED_OTHER_ONLY (non-equity or unverified series; not an equity identity observation),
+  ABSENT, MISSING_IDENTITY, AMBIGUOUS_IDENTITY.
 Other-series presence is never EQ tradability or membership certification.
-Pair relation: 'exact' when the PDF header date equals the archive date, else 'noncontemporaneous'.
-Row-level output stays in the git-ignored local folder; stdout and the committed notes hold counts only.
+Row-level output stays in git-ignored local folders; stdout and committed notes hold counts only.
 """
 
 from __future__ import annotations
 
 import csv
 import datetime as dt
-import hashlib
 import io
 import json
 import os
@@ -35,10 +30,12 @@ import sys
 import zipfile
 from collections import Counter, defaultdict
 
-# Isolated mode (-I) drops the script folder from sys.path; add it explicitly.
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from om27_guard import GuardError, assert_git_ignored
-from parse_constituent_tables import ValidationError, verify_parse_manifest
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # isolated mode (-I) omits it
+from om27_guard import GuardError, assert_git_ignored, assert_safe_file  # noqa: E402
+from parse_constituent_tables import (  # noqa: E402
+    PROVENANCE, ValidationError, bind_to_staging, load_manifest, sha256_bytes, sha256_file,
+    verify_parse_manifest,
+)
 
 ARCHIVES = {
     "cm22MAR2014bhav.csv.zip": (dt.date(2014, 3, 22),
@@ -56,14 +53,11 @@ ISIN_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
 CLASSES = ("EQ_EXCLUSIVE", "EQ_PLUS_OTHER", "BE_ONLY", "BE_PLUS_OTHER", "UNVERIFIED_OTHER_ONLY",
            "ABSENT", "MISSING_IDENTITY", "AMBIGUOUS_IDENTITY")
 OTHER_ISIN_STATUS = ("OTHER_SAME_AS_EQ", "OTHER_DIFFERENT_FROM_EQ", "OTHER_MISSING_ISIN")
+OUTPUTS = ("per_constituent.jsonl", "trace.jsonl", "cross-check-manifest.json")
 
 
 class CheckError(Exception):
     pass
-
-
-def sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
 
 
 def parse_archive(zip_bytes: bytes, archive_date: dt.date, expected_rows: int, label: str) -> list[dict]:
@@ -171,30 +165,49 @@ def trace_label(rec: dict, elsewhere: dict[str, dict]) -> str:
     return "UNRESOLVED"
 
 
+def clear_outputs(out_dir: str) -> None:
+    for name in OUTPUTS:
+        path = os.path.join(out_dir, name)
+        if os.path.lexists(path):
+            os.remove(path)  # removes a link itself, never its target
+
+
 def run(bhav_dir: str, constituent_dir: str, out_dir: str, manifest_path: str) -> dict:
-    # 1. Derived inputs must match the parse-run manifest before anything is compared.
-    monthly_rows, rows = verify_parse_manifest(constituent_dir)
-    monthly = {r["month"]: r for r in monthly_rows}
+    inputs = (bhav_dir, constituent_dir)
+    for name in OUTPUTS:
+        assert_safe_file(os.path.join(out_dir, name), inputs)
+    clear_outputs(out_dir)  # a failed run must not leave an earlier success behind
+    try:
+        return _run(bhav_dir, constituent_dir, out_dir, manifest_path)
+    except BaseException:
+        clear_outputs(out_dir)
+        raise
+
+
+def _run(bhav_dir: str, constituent_dir: str, out_dir: str, manifest_path: str) -> dict:
+    inputs = (bhav_dir, constituent_dir)
+    # 1-2. Derived bundle, then binding to the staging manifest.
+    summary, rows = verify_parse_manifest(constituent_dir)
+    parse_manifest_sha = sha256_file(os.path.join(constituent_dir, "parse-manifest.json"))
+    staging = load_manifest(manifest_path)
+    bind_to_staging(summary, staging)
+    monthly = {s["month"]: s for s in summary}
     symbols_by_month: dict[str, list[str]] = defaultdict(list)
     for r in rows:
         symbols_by_month[r["month"]].append(r["symbol"])
 
-    manifest = {}
-    with open(manifest_path, encoding="utf-8") as fh:
-        for line in fh:
-            if line.strip() and not line.startswith("#"):
-                parts = line.split(None, 2)
-                manifest[parts[2].strip()] = parts[0]
-
-    # 2. Archives: pinned digest, MANIFEST digest, strict structural read.
+    # 3. Archives: pinned digest, staging digest, strict structural read.
     archive_index: dict[str, dict] = {}
+    archive_digests: dict[str, str] = {}
     for name, (adate, pinned_sha, pinned_rows) in ARCHIVES.items():
         with open(os.path.join(bhav_dir, name), "rb") as fh:
             data = fh.read()
         if sha256_bytes(data) != pinned_sha:
             raise CheckError(f"{name}: digest differs from pinned OM-27 10728 value")
-        if manifest.get(f"bhavcopy-samples/{name}") != pinned_sha:
+        rel = f"bhavcopy-samples/{name}"
+        if rel not in staging or staging[rel][0] != pinned_sha:
             raise CheckError(f"{name}: digest differs from MANIFEST.txt")
+        archive_digests[name] = pinned_sha
         archive_index[name] = index_by_symbol(parse_archive(data, adate, pinned_rows, name))
 
     per_constituent, pair_summary, trace = [], [], []
@@ -204,8 +217,8 @@ def run(bhav_dir: str, constituent_dir: str, out_dir: str, manifest_path: str) -
         if pdf is None:
             raise CheckError(f"{name}: no constituent PDF for {month}")
         rel = contemporaneity(dt.date.fromisoformat(pdf["header_date"]), adate)
-        counts = Counter()
-        other_status = Counter()
+        counts: Counter = Counter()
+        other_status: Counter = Counter()
         for sym in symbols_by_month[month]:
             rec = classify(sym, archive_index[name])
             counts[rec["class"]] += 1
@@ -221,13 +234,34 @@ def run(bhav_dir: str, constituent_dir: str, out_dir: str, manifest_path: str) -
                              **{c: counts.get(c, 0) for c in CLASSES},
                              **{s: other_status.get(s, 0) for s in OTHER_ISIN_STATUS}})
 
+    # Publish: temp files, then replace, then the completion manifest last.
+    per_path = os.path.join(out_dir, "per_constituent.jsonl")
+    trace_path = os.path.join(out_dir, "trace.jsonl")
+    man_path = os.path.join(out_dir, "cross-check-manifest.json")
     os.makedirs(out_dir, exist_ok=True)
-    with open(os.path.join(out_dir, "per_constituent.jsonl"), "w", encoding="utf-8") as fh:
+    for dest in (per_path, trace_path):
+        assert_safe_file(dest + ".tmp", inputs)
+    with open(per_path + ".tmp", "w", encoding="utf-8") as fh:
         for r in per_constituent:
             fh.write(json.dumps(r, sort_keys=True) + "\n")
-    with open(os.path.join(out_dir, "trace.jsonl"), "w", encoding="utf-8") as fh:
+    with open(trace_path + ".tmp", "w", encoding="utf-8") as fh:
         for t in trace:
             fh.write(json.dumps(t, sort_keys=True) + "\n")
+    os.replace(per_path + ".tmp", per_path)
+    os.replace(trace_path + ".tmp", trace_path)
+    completion = {
+        "provenance": PROVENANCE,
+        "parse_manifest_sha256": parse_manifest_sha,
+        "staging_manifest_sha256": sha256_file(manifest_path),
+        "archive_sha256": archive_digests,
+        "output_sha256": {"per_constituent.jsonl": sha256_file(per_path),
+                          "trace.jsonl": sha256_file(trace_path)},
+        "pairs": [{k: p[k] for k in ("archive", "pdf_month", "relation", "pdf_rows")} for p in pair_summary],
+    }
+    assert_safe_file(man_path + ".tmp", inputs)
+    with open(man_path + ".tmp", "w", encoding="utf-8") as fh:
+        json.dump(completion, fh, indent=1, sort_keys=True)
+    os.replace(man_path + ".tmp", man_path)
     return {"pairs": pair_summary, "trace_labels": dict(Counter(t["label"] for t in trace))}
 
 

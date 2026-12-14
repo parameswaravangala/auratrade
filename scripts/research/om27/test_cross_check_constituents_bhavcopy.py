@@ -2,10 +2,15 @@
 
 import datetime as dt
 import io
+import os
+import shutil
 import unittest
+import uuid
 import zipfile
 
 import cross_check_constituents_bhavcopy as c
+from om27_guard import REPO
+from parse_constituent_tables import ValidationError
 
 HDR = "SYMBOL,SERIES,OPEN,HIGH,LOW,CLOSE,LAST,PREVCLOSE,TOTTRDQTY,TOTTRDVAL,TIMESTAMP,TOTALTRADES,ISIN,"
 D = dt.date(2016, 10, 30)
@@ -81,8 +86,7 @@ class ArchiveReadTests(unittest.TestCase):
 
 class ClassifyTests(unittest.TestCase):
     def test_exclusive_eq(self):
-        r = c.classify("AAA", index([line("AAA", "EQ", GOOD)]))
-        self.assertEqual(r["class"], "EQ_EXCLUSIVE")
+        self.assertEqual(c.classify("AAA", index([line("AAA", "EQ", GOOD)]))["class"], "EQ_EXCLUSIVE")
 
     def test_eq_plus_other_with_different_isin_is_reported(self):
         r = c.classify("AAA", index([line("AAA", "EQ", GOOD), line("AAA", "N1", OTHER)]))
@@ -132,6 +136,27 @@ class TraceTests(unittest.TestCase):
                          "MISSING_IDENTITY")
         self.assertEqual(c.trace_label({"class": "AMBIGUOUS_IDENTITY", "isins": [GOOD, OTHER],
                                         "other_isin_status": []}, {}), "AMBIGUOUS_IDENTITY_IN_PAIR")
+
+
+class InvalidationTests(unittest.TestCase):
+    """A failed run removes this script's earlier outputs; it never leaves a stale success behind."""
+
+    def test_failed_run_removes_stale_outputs(self):
+        base = os.path.join(REPO, "data", "om27-test-" + uuid.uuid4().hex)
+        out = os.path.join(base, "out")
+        empty = os.path.join(base, "constituent-parse")  # no parse manifest, so verification fails
+        os.makedirs(out)
+        os.makedirs(empty)
+        try:
+            for name in c.OUTPUTS:
+                with open(os.path.join(out, name), "w", encoding="utf-8") as fh:
+                    fh.write("stale success\n")
+            with self.assertRaises(ValidationError):
+                c.run(os.path.join(base, "bhav"), empty, out, os.path.join(base, "MANIFEST.txt"))
+            for name in c.OUTPUTS:
+                self.assertFalse(os.path.exists(os.path.join(out, name)), name)
+        finally:
+            shutil.rmtree(base, ignore_errors=True)
 
 
 if __name__ == "__main__":
