@@ -6,35 +6,49 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.auratrade.marketdata.CohortEligibility.DayCount;
 import com.auratrade.marketdata.CohortEligibility.Member;
 import com.auratrade.marketdata.CohortEligibility.Stratum;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Random;
 import java.util.Set;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
-/** Synthetic cohort and eligibility tests (OM-27, 10789). No source data. */
+/** Synthetic cohort tests (OM-27, 10789 and 10791). No source data. */
 class CohortEligibilityTest {
 
   private static final LocalDate START = LocalDate.of(2014, 1, 1);
 
-  /** Consecutive synthetic sessions; the calendar is not needed for these rules. */
+  /** Consecutive synthetic sessions for rules that do not need the calendar. */
   private static List<LocalDate> sessions(int n) {
     return IntStream.range(0, n).mapToObj(START::plusDays).toList();
   }
 
   private static Set<LocalDate> bars(List<LocalDate> sessions, int from, int to) {
-    List<LocalDate> out = new ArrayList<>();
+    Set<LocalDate> out = new HashSet<>();
     for (int i = from; i <= to; i++) {
       out.add(sessions.get(i));
     }
-    return Set.copyOf(out);
+    return out;
+  }
+
+  /** The runtime development calendar, read exactly as the application reads it. */
+  private static List<LocalDate> runtimeSessions(LocalDate from, LocalDate to) throws IOException {
+    try (var reader =
+        new InputStreamReader(
+            CohortEligibilityTest.class.getResourceAsStream("/calendar/nse-calendar.csv"),
+            StandardCharsets.UTF_8)) {
+      return TradingCalendar.fromCsv(reader).tradingDaysBetween(from, to);
+    }
   }
 
   @Test
   void listingBoundariesDecideEligibilityOnlyInsideTheTrailingWindow() {
     List<LocalDate> s = sessions(120);
-    // listed from session 30 onwards with full bars: first eligible session is 30 + 19 = 49.
     Member m = new Member("A", Stratum.NEWLY_LISTED, s.get(30), s.get(80), bars(s, 30, 80));
 
     List<DayCount> c = CohortEligibility.counts(s, List.of(m));
@@ -42,28 +56,37 @@ class CohortEligibilityTest {
     assertThat(c.get(29).listed()).isZero();
     assertThat(c.get(30).listed()).isEqualTo(1);
     assertThat(c.get(48).eligible()).isZero(); // window would reach before listing
-    assertThat(c.get(49).eligible()).isEqualTo(1);
+    assertThat(c.get(49).eligible()).isEqualTo(1); // first full 20-session window
     assertThat(c.get(80).eligible()).isEqualTo(1);
-    assertThat(c.get(81).listed()).isZero(); // delisted after session 80
+    assertThat(c.get(81).listed()).isZero();
     assertThat(c.get(81).eligible()).isZero();
   }
 
   @Test
   void gapAgesOutExactlyWhenItLeavesTheTrailingWindow() {
     List<LocalDate> s = sessions(200);
-    // bars everywhere except sessions 100, 101, 102 (a three-session gap).
-    Set<LocalDate> b = new java.util.HashSet<>(bars(s, 0, 199));
-    b.removeAll(bars(s, 100, 102));
+    Set<LocalDate> b = bars(s, 0, 199);
+    b.removeAll(bars(s, 100, 102)); // three-session gap
     Member m = new Member("G", Stratum.CONTINUING, s.get(0), s.get(199), b);
 
     List<DayCount> c = CohortEligibility.counts(s, List.of(m));
 
     assertThat(c.get(101).eligible()).isZero();
-    assertThat(c.get(102).eligible()).isZero();
-    // window of 20 ending at i is [i-19, i]; it excludes 100..102 first when i-19 >= 103.
-    assertThat(c.get(121).eligible()).isZero();
-    assertThat(c.get(122).eligible()).isEqualTo(1);
-    assertThat(c.get(121).listed()).isEqualTo(1); // gap never shrinks the listed denominator
+    assertThat(c.get(121).eligible()).isZero(); // window [102..121] still holds session 102
+    assertThat(c.get(122).eligible()).isEqualTo(1); // window [103..122] is clear
+    assertThat(c.get(100).missing()).isEqualTo(1); // the gap is missing on its own days
+  }
+
+  @Test
+  void observedLayerReportsMissingBarsWithoutShrinkingListed() {
+    List<LocalDate> s = sessions(60);
+    Member holes = new Member("H", Stratum.CONTINUING, s.get(0), s.get(59), bars(s, 0, 10));
+
+    List<DayCount> c = CohortEligibility.counts(s, List.of(holes));
+
+    assertThat(c.get(5)).isEqualTo(new DayCount(s.get(5), 1, 1, 0));
+    assertThat(c.get(30)).isEqualTo(new DayCount(s.get(30), 1, 0, 0));
+    assertThat(c.get(30).missing()).isEqualTo(1);
   }
 
   @Test
@@ -81,6 +104,22 @@ class CohortEligibilityTest {
   }
 
   @Test
+  void eligibilityOnASessionIsUnchangedByLaterBarsOrListings() {
+    List<LocalDate> s = sessions(120);
+    Set<LocalDate> full = bars(s, 0, 119);
+    Set<LocalDate> truncated = bars(s, 0, 79); // same member, later sessions unseen
+    Member m = new Member("N", Stratum.CONTINUING, s.get(0), s.get(119), full);
+    Member mTrunc = new Member("N", Stratum.CONTINUING, s.get(0), s.get(119), truncated);
+
+    List<DayCount> withFuture = CohortEligibility.counts(s, List.of(m));
+    List<DayCount> withoutFuture = CohortEligibility.counts(s, List.of(mTrunc));
+
+    for (int i = 0; i <= 79; i++) {
+      assertThat(withFuture.get(i).eligible()).isEqualTo(withoutFuture.get(i).eligible());
+    }
+  }
+
+  @Test
   void zeroEligibleDatesStayExplicitAndNothingIsBackfilled() {
     List<LocalDate> s = sessions(30);
     Member late = new Member("L", Stratum.NEWLY_LISTED, s.get(25), s.get(29), bars(s, 25, 29));
@@ -88,8 +127,8 @@ class CohortEligibilityTest {
     List<DayCount> c = CohortEligibility.counts(s, List.of(late));
 
     assertThat(c).hasSize(30);
-    assertThat(c.get(10)).isEqualTo(new DayCount(s.get(10), 0, 0));
-    assertThat(c.get(29).eligible()).isZero(); // five sessions of history, not twenty
+    assertThat(c.get(10)).isEqualTo(new DayCount(s.get(10), 0, 0, 0));
+    assertThat(c.get(29).eligible()).isZero();
   }
 
   @Test
@@ -106,30 +145,113 @@ class CohortEligibilityTest {
   }
 
   @Test
-  void symbolChangeKeepsIdentityBecauseTheKeyIsTheCohortId() {
+  void renamedShareKeepsItsIdentityBecauseTheKeyIsTheCohortId() {
     List<LocalDate> s = sessions(40);
-    // one identity; the trading symbol before and after a rename is outside this model.
     Member renamed =
         new Member("ID-1", Stratum.CHANGED_OR_DELISTED, s.get(0), s.get(39), bars(s, 0, 39));
 
     assertThat(CohortEligibility.eligibleOn(s, List.of(renamed), s.get(39)))
         .containsExactly("ID-1");
-    assertThatThrownBy(() ->
-            CohortEligibility.counts(
-                s,
-                List.of(
-                    renamed,
-                    new Member("ID-1", Stratum.CONTINUING, s.get(0), s.get(39), bars(s, 0, 39)))))
-        .isInstanceOf(IllegalArgumentException.class)
+  }
+
+  @Test
+  void duplicateIdsFailOnEveryEntryPoint() {
+    List<LocalDate> s = sessions(40);
+    Member a = new Member("ID-1", Stratum.CONTINUING, s.get(0), s.get(39), bars(s, 0, 39));
+    Member b = new Member("ID-1", Stratum.CHANGED_OR_DELISTED, s.get(0), s.get(39), bars(s, 0, 39));
+
+    assertThatThrownBy(() -> CohortEligibility.counts(s, List.of(a, b)))
+        .hasMessageContaining("duplicate cohort id");
+    assertThatThrownBy(() -> CohortEligibility.eligibleOn(s, List.of(a, b), s.get(39)))
         .hasMessageContaining("duplicate cohort id");
   }
 
   @Test
-  void rejectsInvalidMembersAndUnsortedSessions() {
+  void rejectsInvalidMembersUnsortedSessionsAndWrongAuditBoundary() {
     List<LocalDate> s = sessions(5);
     assertThatThrownBy(() -> new Member("X", Stratum.CONTINUING, s.get(4), s.get(0), Set.of()))
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> CohortEligibility.counts(List.of(s.get(2), s.get(1)), List.of()))
         .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> CohortEligibility.requireAuditCohort(List.of()))
+        .hasMessageContaining("needs 25");
+  }
+
+  @Test
+  void auditCohortNeedsTwentyFiveDistinctMembersInFifteenFiveFive() throws IOException {
+    List<LocalDate> cal = runtimeSessions(LocalDate.of(2014, 1, 1), LocalDate.of(2019, 12, 31));
+    assertThat(cal).hasSize(1478);
+
+    List<Member> cohort = syntheticAuditCohort(cal, 20141219L);
+    CohortEligibility.requireAuditCohort(cohort);
+
+    List<Member> wrongStrata = new ArrayList<>(cohort);
+    wrongStrata.set(
+        0, new Member("SYN-X", Stratum.NEWLY_LISTED, cal.get(0), cal.get(1477), Set.of()));
+    assertThatThrownBy(() -> CohortEligibility.requireAuditCohort(wrongStrata))
+        .hasMessageContaining("15/5/5");
+  }
+
+  @Test
+  void syntheticAuditCohortOnTheRealCalendarIsDeterministicAndFailsClosed() throws IOException {
+    List<LocalDate> cal = runtimeSessions(LocalDate.of(2014, 1, 1), LocalDate.of(2019, 12, 31));
+    List<Member> cohort = syntheticAuditCohort(cal, 20141219L);
+    List<Member> replay = syntheticAuditCohort(cal, 20141219L);
+    assertThat(cohort).isEqualTo(replay);
+
+    List<DayCount> counts = CohortEligibility.counts(cal, cohort);
+    assertThat(counts).hasSize(1478);
+    // listed never exceeds the cohort, and eligible never exceeds observed
+    for (DayCount c : counts) {
+      assertThat(c.listed()).isBetween(0, 25);
+      assertThat(c.observed()).isBetween(0, c.listed());
+      assertThat(c.eligible()).isBetween(0, c.observed());
+    }
+    // zero-eligible dates occur (listings start late) and are reported, not filled
+    assertThat(counts.stream().filter(c -> c.eligible() == 0)).isNotEmpty();
+    // the denominator for the first session counts only members listed on it
+    assertThat(counts.get(0).listed())
+        .isEqualTo((int) cohort.stream().filter(m -> !m.listedFrom().isAfter(cal.get(0))).count());
+  }
+
+  /** Deterministic synthetic cohort on the real calendar. Identities are invented. */
+  static List<Member> syntheticAuditCohort(List<LocalDate> cal, long seed) {
+    Random rng = new Random(seed);
+    List<Member> out = new ArrayList<>();
+    int last = cal.size() - 1;
+    for (int i = 0; i < 15; i++) {
+      out.add(
+          new Member(
+              "SYN-C" + i, Stratum.CONTINUING, cal.get(0), cal.get(last), range(cal, 0, last)));
+    }
+    for (int i = 0; i < 5; i++) {
+      int end = 300 + rng.nextInt(800);
+      out.add(
+          new Member(
+              "SYN-R" + i,
+              Stratum.CHANGED_OR_DELISTED,
+              cal.get(0),
+              cal.get(end),
+              range(cal, 0, end)));
+    }
+    for (int i = 0; i < 5; i++) {
+      int start = 200 + rng.nextInt(1000);
+      out.add(
+          new Member(
+              "SYN-N" + i,
+              Stratum.NEWLY_LISTED,
+              cal.get(start),
+              cal.get(last),
+              range(cal, start, last)));
+    }
+    return out;
+  }
+
+  private static Set<LocalDate> range(List<LocalDate> cal, int from, int to) {
+    Set<LocalDate> out = new HashSet<>();
+    for (int i = from; i <= to; i++) {
+      out.add(cal.get(i));
+    }
+    return out;
   }
 }
