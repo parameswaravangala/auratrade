@@ -9,13 +9,15 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HexFormat;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 /**
@@ -32,24 +34,36 @@ import java.util.stream.Collectors;
  *       adjustment, not an exact reinvested total-return index (see {@link #TOTAL_RETURN_METHOD}).
  * </ul>
  *
+ * <p>Structural READY is not certification. {@link Outcome#READY} means the inputs passed the
+ * structural gates below. Certifying a series also needs independent evidence of the source and of
+ * action completeness, which this class does not decide.
+ *
  * <p>Decision contract (end of day only): the cutoff is a trading session and the decision is taken
  * after its close. An action is known at the cutoff only when its {@code observedOn} is strictly
  * before the cutoff session, so an announcement made on the cutoff day itself is not used. An
- * action with no {@code observedOn} has unknown provenance and blocks the result. Only actions
- * whose ex-date is on or before the cutoff are applied; a known action effective later is recorded
- * in the hash but does not change any bar.
+ * action with no {@code observedOn} has unknown provenance and blocks the result.
  *
- * <p>Coverage gate: the result is READY only when the bars on or before the cutoff are exactly the
- * trading sessions of the calendar (no gaps, no non-session bars) and every year is covered. Known
- * actions that cannot be priced block the adjusted series, and the reasons are listed. The
- * execution series is still returned, because it needs no adjustment.
+ * <p>Structural gates, all of which must pass for READY:
+ *
+ * <ul>
+ *   <li>the cutoff is a trading session, every covered year from the expected start to the cutoff
+ *       is covered by the calendar, and the bars from the expected start to the cutoff are exactly
+ *       the calendar's trading sessions (no leading gap, no internal gap, no non-session bars);
+ *   <li>every known action has a source identity, and no source identity has two different
+ *       revisions;
+ *   <li>only actions whose ex-date is on or before the cutoff are applied; a known action effective
+ *       later is recorded in the hash but changes no bar;
+ *   <li>known actions that cannot be priced block the adjusted series, and the reasons are listed.
+ * </ul>
+ *
+ * <p>The execution series is always returned, because it needs no adjustment.
  */
 public final class NsePitSeries {
 
   /**
    * Version of this computation. Changing the logic means a new version, never an edit in place.
    */
-  public static final String VERSION = "nse-pit-v2";
+  public static final String VERSION = "nse-pit-v3";
 
   /** How the total-return series is built, recorded for review. Not an exact reinvested TRI. */
   public static final String TOTAL_RETURN_METHOD =
@@ -69,8 +83,7 @@ public final class NsePitSeries {
    * A corporate action as the research pipeline knows it. {@code priceFactor} applies to BONUS and
    * SPLIT (0 &lt; factor &lt; 1). {@code cashPerShare} applies to DIVIDEND (positive). {@code
    * observedOn} is the trading session on whose close the action became public (null = unknown).
-   * {@code sourceRef} identifies the source record, so two records are the same action only when
-   * they agree on it.
+   * {@code sourceRef} identifies the source record and must be non-blank.
    */
   public record Action(
       LocalDate exDate,
@@ -102,10 +115,20 @@ public final class NsePitSeries {
       int actionsAfterCutoff,
       String inputSha256) {}
 
+  /**
+   * Builds the series.
+   *
+   * @param expectedStart the first trading session the history must cover; the caller states it, so
+   *     missing leading history cannot pass as a shorter history
+   */
   public static Result build(
-      List<Candle> rawBars, List<Action> actions, LocalDate cutoff, TradingCalendar calendar) {
-    if (cutoff == null || calendar == null) {
-      throw new IllegalArgumentException("cutoff and calendar are required");
+      List<Candle> rawBars,
+      List<Action> actions,
+      LocalDate cutoff,
+      LocalDate expectedStart,
+      TradingCalendar calendar) {
+    if (cutoff == null || expectedStart == null || calendar == null) {
+      throw new IllegalArgumentException("cutoff, expectedStart and calendar are required");
     }
     requireOrdered(rawBars);
     List<Candle> bars = rawBars.stream().filter(c -> !c.tradingDate().isAfter(cutoff)).toList();
@@ -128,13 +151,12 @@ public final class NsePitSeries {
         actionsAfter++;
       }
     }
-    // Duplicates of the same record are one action; order is canonical so the hash is stable.
-    List<Action> known =
-        new ArrayList<>(
-            new LinkedHashSet<>(knownForHash)
-                .stream().sorted(Comparator.comparing(NsePitSeries::canonicalLine)).toList());
+    List<Action> known = distinctKnown(knownForHash, blocks);
 
-    blocks.addAll(coverageBlocks(bars, cutoff, calendar));
+    List<String> coverage = coverageBlocks(bars, cutoff, expectedStart, calendar);
+    blocks.addAll(coverage);
+    List<LocalDate> sessions =
+        coverage.isEmpty() ? calendar.tradingDaysBetween(expectedStart, cutoff) : List.of();
 
     List<Action> priceActions = new ArrayList<>();
     Map<LocalDate, List<Action>> dividendsByDate = new TreeMap<>();
@@ -188,7 +210,7 @@ public final class NsePitSeries {
       }
     }
 
-    String hash = inputHash(bars, known, cutoff);
+    String hash = inputHash(bars, known, cutoff, expectedStart, sessions);
     List<Candle> execution = List.copyOf(bars);
     List<AppliedFactor> applied = new ArrayList<>();
     List<PriceAdjustments.Factor> split = new ArrayList<>();
@@ -267,29 +289,65 @@ public final class NsePitSeries {
   }
 
   /**
-   * Bars on or before the cutoff must be exactly the calendar's trading sessions from the first bar
-   * to the cutoff, in every covered year. Empty bars, gaps, non-session bars and uncovered years
-   * all block.
+   * One record per distinct action, in canonical order. Records that differ only in number scale
+   * (1.0 and 1.00) are the same record. A source identity that is blank, or that appears with two
+   * different revisions, blocks the result rather than being summed or overwritten.
+   */
+  private static List<Action> distinctKnown(List<Action> knownForHash, List<String> blocks) {
+    Map<String, Action> byLine = new TreeMap<>();
+    Map<String, Set<String>> linesBySource = new TreeMap<>();
+    for (Action a : knownForHash) {
+      if (a.sourceRef() == null || a.sourceRef().isBlank()) {
+        blocks.add(
+            (a.kind() == null ? "action" : a.kind())
+                + " on "
+                + a.exDate()
+                + " has no source identity");
+        continue;
+      }
+      String line = canonicalLine(a);
+      byLine.putIfAbsent(line, a);
+      linesBySource.computeIfAbsent(a.sourceRef(), k -> new TreeSet<>()).add(line);
+    }
+    linesBySource.forEach((source, lines) -> {
+      if (lines.size() > 1) {
+        blocks.add("conflicting revisions for source " + source + "; not modelled");
+      }
+    });
+    return List.copyOf(byLine.values());
+  }
+
+  /**
+   * Structural coverage gates. The cutoff must be a trading session; every covered year from the
+   * expected start to the cutoff must be covered by the calendar; and the bars from the expected
+   * start to the cutoff must be exactly the calendar's trading sessions in that interval.
    */
   private static List<String> coverageBlocks(
-      List<Candle> bars, LocalDate cutoff, TradingCalendar calendar) {
-    if (bars.isEmpty()) {
-      return List.of("no bars on or before the cutoff");
+      List<Candle> bars, LocalDate cutoff, LocalDate expectedStart, TradingCalendar calendar) {
+    if (expectedStart.isAfter(cutoff)) {
+      return List.of("expected start " + expectedStart + " is after the cutoff " + cutoff);
     }
-    LocalDate first = bars.get(0).tradingDate();
-    for (int year = first.getYear(); year <= cutoff.getYear(); year++) {
+    for (int year = expectedStart.getYear(); year <= cutoff.getYear(); year++) {
       if (!calendar.covers(year)) {
         return List.of("calendar does not cover " + year + "; certification refused");
       }
     }
-    List<LocalDate> expected = calendar.tradingDaysBetween(first, cutoff);
-    for (int i = 0; i < Math.max(expected.size(), bars.size()); i++) {
+    if (!calendar.isTradingDay(cutoff)) {
+      return List.of("cutoff " + cutoff + " is not a trading session");
+    }
+    List<LocalDate> expected = calendar.tradingDaysBetween(expectedStart, cutoff);
+    List<LocalDate> have =
+        bars.stream().map(Candle::tradingDate).filter(d -> !d.isBefore(expectedStart)).toList();
+    for (int i = 0; i < Math.max(expected.size(), have.size()); i++) {
       LocalDate want = i < expected.size() ? expected.get(i) : null;
-      LocalDate have = i < bars.size() ? bars.get(i).tradingDate() : null;
-      if (want == null || have == null || !want.equals(have)) {
-        LocalDate at = want != null ? want : have;
+      LocalDate actual = i < have.size() ? have.get(i) : null;
+      if (want == null || actual == null || !want.equals(actual)) {
+        LocalDate at = want != null ? want : actual;
         return List.of(
-            "bars do not match the trading sessions to the cutoff: first difference at " + at);
+            "bars do not match the trading sessions from "
+                + expectedStart
+                + " to the cutoff: first difference at "
+                + at);
       }
     }
     return List.of();
@@ -326,9 +384,8 @@ public final class NsePitSeries {
                   scalePrice(c.close(), cumulative),
                   c.volume()));
     }
-    List<Candle> ordered = new ArrayList<>(out);
-    java.util.Collections.reverse(ordered);
-    return List.copyOf(ordered);
+    Collections.reverse(out);
+    return List.copyOf(out);
   }
 
   private static BigDecimal scalePrice(BigDecimal raw, BigDecimal factor) {
@@ -352,7 +409,10 @@ public final class NsePitSeries {
     }
   }
 
-  /** One action as a fixed text line; fields escaped so no value can imitate another field. */
+  /**
+   * One action as a fixed text line. Prices and cash are normalised (no trailing zeros), so equal
+   * values print the same. Free-text fields are escaped so no value can imitate another field.
+   */
   static String canonicalLine(Action a) {
     return "A|"
         + a.exDate()
@@ -380,12 +440,28 @@ public final class NsePitSeries {
   }
 
   /**
-   * SHA-256 over the inputs that were used: the version, the cutoff, the bars up to the cutoff and
-   * the known actions in canonical order (including their source and reason). Later bars and later
-   * actions do not change it, which is the point-in-time property.
+   * SHA-256 over the inputs that were used: the version, the cutoff, the expected start, the
+   * calendar sessions the gate used, the bars up to the cutoff and the known actions in canonical
+   * order. Later bars and later actions do not change it, which is the point-in-time property.
    */
-  static String inputHash(List<Candle> bars, List<Action> known, LocalDate cutoff) {
-    StringBuilder text = new StringBuilder(VERSION).append('\n').append(cutoff).append('\n');
+  static String inputHash(
+      List<Candle> bars,
+      List<Action> known,
+      LocalDate cutoff,
+      LocalDate expectedStart,
+      List<LocalDate> sessions) {
+    StringBuilder text =
+        new StringBuilder(VERSION)
+            .append('\n')
+            .append("cutoff|")
+            .append(cutoff)
+            .append('\n')
+            .append("expectedStart|")
+            .append(expectedStart)
+            .append('\n');
+    for (LocalDate s : sessions) {
+      text.append("S|").append(s).append('\n');
+    }
     for (Candle c : bars) {
       text.append("B|")
           .append(c.ts())
