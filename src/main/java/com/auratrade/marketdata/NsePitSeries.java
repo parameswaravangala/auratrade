@@ -109,11 +109,16 @@ public final class NsePitSeries {
   public record AppliedFactor(
       LocalDate exDate, Kind kind, BigDecimal priceFactor, BigDecimal quantityFactor) {}
 
+  /**
+   * A computed series. {@code expectedStart} is the interval the caller required; it is part of the
+   * input hash, so a result carries the interval its identity was computed under.
+   */
   public record Result(
       String version,
       Outcome outcome,
       List<String> blockReasons,
       LocalDate cutoff,
+      LocalDate expectedStart,
       List<Candle> execution,
       Optional<List<Candle>> research,
       Optional<List<Candle>> totalReturn,
@@ -275,6 +280,7 @@ public final class NsePitSeries {
           Outcome.BLOCKED,
           reasons,
           cutoff,
+          expectedStart,
           execution,
           Optional.empty(),
           Optional.empty(),
@@ -291,6 +297,7 @@ public final class NsePitSeries {
         Outcome.READY,
         List.of(),
         cutoff,
+        expectedStart,
         execution,
         Optional.of(research),
         Optional.of(totalReturn),

@@ -17,42 +17,31 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Evidence rows for the point-in-time series (OM-27 item 3), in an isolated test database.
- * Synthetic bars only. Each test uses its own instrument. Evidence rows are append-only; the
- * cleanup after each test is the only place that clears them, through the test-only TRUNCATE
- * allowance.
+ *
+ * <p>Synthetic bars only. Every test runs in its own transaction, which is rolled back afterwards,
+ * so no evidence row survives a test and no test needs the table to be truncated. A refused
+ * statement aborts its transaction, so each refusal runs inside a savepoint that is rolled back.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@Transactional
 class NsePitEvidenceIT extends PostgresIntegrationTest {
 
   private static final LocalDate CUTOFF = LocalDate.of(2017, 9, 7);
   private static final LocalDate START = LocalDate.of(2017, 9, 4);
+  private static final LocalDate LATER_START = LocalDate.of(2017, 9, 5);
   private static final Instant NOW = Instant.parse("2026-12-13T12:00:00Z");
 
   @Autowired JdbcClient jdbc;
   @Autowired NsePitEvidence evidence;
   @Autowired TradingCalendar calendar;
-  @Autowired PlatformTransactionManager transactions;
-
-  @AfterEach
-  void clearEvidenceForIsolation() {
-    new TransactionTemplate(transactions)
-        .executeWithoutResult(status -> {
-          jdbc.sql("select set_config('auratrade.evidence_truncate_allowed', 'on', true)")
-              .query(String.class)
-              .single();
-          jdbc.sql("truncate nse_pit_evidence").update();
-        });
-  }
 
   private long newInstrument(String isin) {
     jdbc.sql(
@@ -84,18 +73,25 @@ class NsePitEvidenceIT extends PostgresIntegrationTest {
         bar(LocalDate.of(2017, 9, 7), "500", 200));
   }
 
+  private static Action bonusAction(String sourceRef, LocalDate observedOn) {
+    return new Action(
+        LocalDate.of(2017, 9, 7),
+        observedOn,
+        Kind.BONUS,
+        Status.CLASSIFIED,
+        new BigDecimal("0.5"),
+        null,
+        "",
+        sourceRef);
+  }
+
   private Result readyResult() {
-    Action bonus =
-        new Action(
-            LocalDate.of(2017, 9, 7),
-            LocalDate.of(2017, 8, 20),
-            Kind.BONUS,
-            Status.CLASSIFIED,
-            new BigDecimal("0.5"),
-            null,
-            "",
-            "synthetic-bonus");
-    return NsePitSeries.build(bars(), List.of(bonus), CUTOFF, START, calendar);
+    return NsePitSeries.build(
+        bars(),
+        List.of(bonusAction("synthetic-bonus", LocalDate.of(2017, 8, 20))),
+        CUTOFF,
+        START,
+        calendar);
   }
 
   private Result blockedResult() {
@@ -112,20 +108,41 @@ class NsePitEvidenceIT extends PostgresIntegrationTest {
     return NsePitSeries.build(bars(), List.of(rights), CUTOFF, START, calendar);
   }
 
+  /** A copy of a result with some fields replaced; everything else is kept. */
   private static Result copy(
-      Result r, String version, List<String> reasons, List<AppliedFactor> factors) {
+      Result r,
+      String version,
+      List<String> reasons,
+      List<Candle> execution,
+      Optional<List<Candle>> research,
+      List<AppliedFactor> factors) {
     return new Result(
         version,
         r.outcome(),
         reasons,
         r.cutoff(),
-        r.execution(),
-        r.research(),
+        r.expectedStart(),
+        execution,
+        research,
         r.totalReturn(),
         factors,
         r.barsAfterCutoff(),
         r.actionsAfterCutoff(),
         r.inputSha256());
+  }
+
+  /**
+   * Runs a statement that must be refused. The refusal aborts the transaction, so it runs inside a
+   * savepoint that is rolled back, which keeps the rest of the test (and the base class cleanup)
+   * working.
+   */
+  private void refused(Runnable statement, String message) {
+    jdbc.sql("savepoint refusal").update();
+    try {
+      assertThatThrownBy(statement::run).hasMessageContaining(message);
+    } finally {
+      jdbc.sql("rollback to savepoint refusal").update();
+    }
   }
 
   private long count(long instrumentId) {
@@ -140,29 +157,66 @@ class NsePitEvidenceIT extends PostgresIntegrationTest {
     long id = newInstrument("INE000T00041");
     Result result = readyResult();
 
-    assertThat(evidence.record(id, result, Optional.of(START), Provenance.SYNTHETIC, NOW)).isTrue();
-    assertThat(evidence.record(id, result, Optional.of(START), Provenance.SYNTHETIC, NOW))
-        .isFalse();
+    assertThat(evidence.record(id, result, Provenance.SYNTHETIC, NOW)).isTrue();
+    assertThat(evidence.record(id, result, Provenance.SYNTHETIC, NOW)).isFalse();
     assertThat(count(id)).isEqualTo(1);
 
-    var row = evidence.find(id, CUTOFF, NsePitSeries.VERSION, result.inputSha256()).orElseThrow();
+    var row =
+        evidence
+            .find(id, CUTOFF, NsePitSeries.VERSION, result.inputSha256(), Provenance.SYNTHETIC)
+            .orElseThrow();
     assertThat(row.outcome()).isEqualTo("READY");
+    assertThat(row.classification()).isEqualTo("STRUCTURAL_UNCERTIFIED");
     assertThat(row.outputSha256()).isEqualTo(NsePitSeries.outputHash(result));
     assertThat(row.barsUsed()).isEqualTo(4);
     assertThat(row.factors()).contains("2017-09-07|BONUS|0.5");
-    assertThat(row.expectedStart()).contains(START);
+    assertThat(row.expectedStart()).isEqualTo(START);
   }
 
   @Test
-  void everyRowIsStructuralUncertifiedWithItsProvenanceAndAnUnstatedIntervalIsNotInvented() {
+  void theExpectedStartIsTakenFromTheResultSoAnotherIntervalIsAnotherIdentity() {
+    long id = newInstrument("INE000T00049");
+    Result fromStart = readyResult();
+    Result fromLaterStart =
+        NsePitSeries.build(
+            bars(),
+            List.of(bonusAction("synthetic-bonus", LocalDate.of(2017, 8, 20))),
+            CUTOFF,
+            LATER_START,
+            calendar);
+
+    assertThat(fromLaterStart.inputSha256()).isNotEqualTo(fromStart.inputSha256());
+    evidence.record(id, fromStart, Provenance.SYNTHETIC, NOW);
+    evidence.record(id, fromLaterStart, Provenance.SYNTHETIC, NOW);
+    assertThat(count(id)).isEqualTo(2);
+    assertThat(
+            evidence
+                .find(
+                    id,
+                    CUTOFF,
+                    NsePitSeries.VERSION,
+                    fromLaterStart.inputSha256(),
+                    Provenance.SYNTHETIC)
+                .orElseThrow()
+                .expectedStart())
+        .isEqualTo(LATER_START);
+  }
+
+  @Test
+  void theSameInputsWithAnotherProvenanceAreASeparateObservationNotAConflict() {
     long id = newInstrument("INE000T00045");
     Result result = readyResult();
 
-    evidence.record(id, result, Optional.empty(), Provenance.UNKNOWN, NOW);
-    var row = evidence.find(id, CUTOFF, NsePitSeries.VERSION, result.inputSha256()).orElseThrow();
-    assertThat(row.classification()).isEqualTo("STRUCTURAL_UNCERTIFIED");
-    assertThat(row.provenance()).isEqualTo("UNKNOWN");
-    assertThat(row.expectedStart()).isEmpty();
+    assertThat(evidence.record(id, result, Provenance.SYNTHETIC, NOW)).isTrue();
+    assertThat(evidence.record(id, result, Provenance.ACTUAL, NOW)).isTrue();
+    assertThat(evidence.record(id, result, Provenance.UNKNOWN, NOW)).isTrue();
+    assertThat(count(id)).isEqualTo(3);
+    assertThat(
+            evidence
+                .find(id, CUTOFF, NsePitSeries.VERSION, result.inputSha256(), Provenance.ACTUAL)
+                .orElseThrow()
+                .provenance())
+        .isEqualTo("ACTUAL");
   }
 
   @Test
@@ -170,54 +224,56 @@ class NsePitEvidenceIT extends PostgresIntegrationTest {
     long id = newInstrument("INE000T00042");
     Result blocked = blockedResult();
 
-    assertThat(evidence.record(id, blocked, Optional.of(START), Provenance.SYNTHETIC, NOW))
-        .isTrue();
-    var row = evidence.find(id, CUTOFF, NsePitSeries.VERSION, blocked.inputSha256()).orElseThrow();
+    assertThat(evidence.record(id, blocked, Provenance.SYNTHETIC, NOW)).isTrue();
+    var row =
+        evidence
+            .find(id, CUTOFF, NsePitSeries.VERSION, blocked.inputSha256(), Provenance.SYNTHETIC)
+            .orElseThrow();
     assertThat(row.outcome()).isEqualTo("BLOCKED");
     assertThat(row.blockReasons()).contains("RIGHTS");
   }
 
   @Test
-  void aDifferentOutputForTheSameInputsIsRefusedNotOverwritten() {
+  void aDifferentOutputForTheSameIdentityIsRefusedNotOverwritten() {
     long id = newInstrument("INE000T00043");
     Result result = readyResult();
-    // Simulate a defective earlier row for the same key with another output hash.
+    // Simulate a defective earlier row for the same identity with another output hash.
     jdbc.sql(
             """
             insert into nse_pit_evidence
               (instrument_id, cutoff, version, input_sha256, output_sha256, outcome,
-               classification, provenance, block_reasons, bars_used, bars_after_cutoff,
-               actions_after_cutoff, factors, recorded_at)
+               classification, provenance, expected_start, block_reasons, bars_used,
+               bars_after_cutoff, actions_after_cutoff, factors, recorded_at)
             values (:id, :cutoff, :version, :input, :output, 'READY', 'STRUCTURAL_UNCERTIFIED',
-                    'SYNTHETIC', '', 4, 0, 0, '', :now)
+                    'SYNTHETIC', :start, '', 4, 0, 0, '', :now)
             """)
         .param("id", id)
         .param("cutoff", CUTOFF)
         .param("version", NsePitSeries.VERSION)
         .param("input", result.inputSha256())
         .param("output", "f".repeat(64))
+        .param("start", START)
         .param("now", Timestamp.from(NOW))
         .update();
 
-    assertThatThrownBy(
-            () -> evidence.record(id, result, Optional.of(START), Provenance.SYNTHETIC, NOW))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("differs");
+    refused(
+        () -> evidence.record(id, result, Provenance.SYNTHETIC, NOW),
+        "point-in-time output differs");
   }
 
   @Test
   void sameSeriesWithDifferentFactorsIsADifferentOutputAndIsRefused() {
     long id = newInstrument("INE000T00046");
     Result result = readyResult();
-    Result withoutFactors = copy(result, result.version(), List.of(), List.of());
+    Result withoutFactors =
+        copy(result, result.version(), List.of(), result.execution(), result.research(), List.of());
 
     assertThat(NsePitSeries.outputHash(withoutFactors))
         .isNotEqualTo(NsePitSeries.outputHash(result));
-    evidence.record(id, result, Optional.of(START), Provenance.SYNTHETIC, NOW);
-    assertThatThrownBy(() ->
-            evidence.record(id, withoutFactors, Optional.of(START), Provenance.SYNTHETIC, NOW))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("differs");
+    evidence.record(id, result, Provenance.SYNTHETIC, NOW);
+    refused(
+        () -> evidence.record(id, withoutFactors, Provenance.SYNTHETIC, NOW),
+        "point-in-time output differs");
     assertThat(count(id)).isEqualTo(1);
   }
 
@@ -231,7 +287,13 @@ class NsePitEvidenceIT extends PostgresIntegrationTest {
 
     assertThat(
             NsePitSeries.outputHash(
-                copy(result, result.version(), result.blockReasons(), List.of(halfScaled))))
+                copy(
+                    result,
+                    result.version(),
+                    result.blockReasons(),
+                    result.execution(),
+                    result.research(),
+                    List.of(halfScaled))))
         .isEqualTo(NsePitSeries.outputHash(result));
   }
 
@@ -239,14 +301,28 @@ class NsePitEvidenceIT extends PostgresIntegrationTest {
   void blockReasonsCannotImitateEachOtherWhenConcatenated() {
     Result blocked = blockedResult();
 
-    assertThat(NsePitSeries.outputHash(copy(blocked, blocked.version(), List.of("ab"), List.of())))
+    assertThat(
+            NsePitSeries.outputHash(
+                copy(
+                    blocked,
+                    blocked.version(),
+                    List.of("ab"),
+                    blocked.execution(),
+                    Optional.empty(),
+                    List.of())))
         .isNotEqualTo(
             NsePitSeries.outputHash(
-                copy(blocked, blocked.version(), List.of("a", "b"), List.of())));
+                copy(
+                    blocked,
+                    blocked.version(),
+                    List.of("a", "b"),
+                    blocked.execution(),
+                    Optional.empty(),
+                    List.of())));
   }
 
   @Test
-  void laterBarsAndActionsDoNotChangeTheOutputDigest() {
+  void laterBarsAndActionsLeaveBothTheInputAndTheOutputHashStable() {
     List<Candle> withLater = new ArrayList<>(bars());
     withLater.add(bar(LocalDate.of(2017, 9, 8), "505", 300));
     Result plain = readyResult();
@@ -254,15 +330,7 @@ class NsePitEvidenceIT extends PostgresIntegrationTest {
         NsePitSeries.build(
             withLater,
             List.of(
-                new Action(
-                    LocalDate.of(2017, 9, 7),
-                    LocalDate.of(2017, 8, 20),
-                    Kind.BONUS,
-                    Status.CLASSIFIED,
-                    new BigDecimal("0.5"),
-                    null,
-                    "",
-                    "synthetic-bonus"),
+                bonusAction("synthetic-bonus", LocalDate.of(2017, 8, 20)),
                 new Action(
                     LocalDate.of(2017, 9, 12),
                     LocalDate.of(2017, 9, 11),
@@ -278,21 +346,27 @@ class NsePitEvidenceIT extends PostgresIntegrationTest {
 
     assertThat(later.actionsAfterCutoff()).isEqualTo(1);
     assertThat(later.barsAfterCutoff()).isEqualTo(1);
+    assertThat(later.inputSha256()).isEqualTo(plain.inputSha256());
     assertThat(NsePitSeries.outputHash(later)).isEqualTo(NsePitSeries.outputHash(plain));
   }
 
   @Test
-  void aProvenanceIsRequiredAndAResultWithForgedMetadataIsRefused() {
+  void aProvenanceIsRequiredAndForgedMetadataIsRefused() {
     long id = newInstrument("INE000T00047");
     Result ready = readyResult();
 
-    assertThatThrownBy(() -> evidence.record(id, ready, Optional.of(START), null, NOW))
+    assertThatThrownBy(() -> evidence.record(id, ready, null, NOW))
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() ->
             evidence.record(
                 id,
-                copy(ready, "nse-pit-v1", ready.blockReasons(), ready.factors()),
-                Optional.of(START),
+                copy(
+                    ready,
+                    "nse-pit-v1",
+                    List.of(),
+                    ready.execution(),
+                    ready.research(),
+                    ready.factors()),
                 Provenance.SYNTHETIC,
                 NOW))
         .isInstanceOf(IllegalArgumentException.class)
@@ -300,8 +374,13 @@ class NsePitEvidenceIT extends PostgresIntegrationTest {
     assertThatThrownBy(() ->
             evidence.record(
                 id,
-                copy(ready, ready.version(), List.of("forged"), ready.factors()),
-                Optional.of(START),
+                copy(
+                    ready,
+                    ready.version(),
+                    List.of("forged"),
+                    ready.execution(),
+                    ready.research(),
+                    ready.factors()),
                 Provenance.SYNTHETIC,
                 NOW))
         .isInstanceOf(IllegalArgumentException.class)
@@ -310,33 +389,113 @@ class NsePitEvidenceIT extends PostgresIntegrationTest {
   }
 
   @Test
-  void storedEvidenceCannotBeUpdatedOrDeleted() {
-    long id = newInstrument("INE000T00044");
-    evidence.record(id, readyResult(), Optional.of(START), Provenance.SYNTHETIC, NOW);
+  void aMalformedReadyResultWithEmptyOrMisalignedSeriesIsRefused() {
+    long id = newInstrument("INE000T00050");
+    Result ready = readyResult();
+    List<Candle> research = ready.research().get();
 
+    // Empty execution and empty adjusted lists, with a well-formed hash: structurally invalid.
     assertThatThrownBy(() ->
-            jdbc.sql("update nse_pit_evidence set outcome = 'READY' where instrument_id = :id")
-                .param("id", id)
-                .update())
-        .hasMessageContaining("append-only");
+            evidence.record(
+                id,
+                copy(
+                    ready,
+                    ready.version(),
+                    List.of(),
+                    List.of(),
+                    Optional.of(List.of()),
+                    List.of()),
+                Provenance.SYNTHETIC,
+                NOW))
+        .isInstanceOf(IllegalArgumentException.class);
+    // Adjusted series that stops before the cutoff.
     assertThatThrownBy(() ->
-            jdbc.sql("delete from nse_pit_evidence where instrument_id = :id")
-                .param("id", id)
-                .update())
-        .hasMessageContaining("append-only");
-    assertThat(count(id)).isEqualTo(1);
+            evidence.record(
+                id,
+                copy(
+                    ready,
+                    ready.version(),
+                    List.of(),
+                    ready.execution(),
+                    Optional.of(research.subList(0, research.size() - 1)),
+                    ready.factors()),
+                Provenance.SYNTHETIC,
+                NOW))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("length");
+    // Adjusted series whose dates lie outside the interval and do not match the execution series.
+    List<Candle> shifted = new ArrayList<>(research);
+    shifted.set(0, bar(LocalDate.of(2017, 9, 1), "1000", 100));
+    assertThatThrownBy(() ->
+            evidence.record(
+                id,
+                copy(
+                    ready,
+                    ready.version(),
+                    List.of(),
+                    ready.execution(),
+                    Optional.of(shifted),
+                    ready.factors()),
+                Provenance.SYNTHETIC,
+                NOW))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("interval");
+    assertThat(count(id)).isZero();
   }
 
   @Test
-  void truncateIsRefusedWhileEvidenceExistsEvenWhenCascadedFromInstrument() {
-    long id = newInstrument("INE000T00048");
-    evidence.record(id, readyResult(), Optional.of(START), Provenance.SYNTHETIC, NOW);
+  void aStoredRowCannotBeUpdated() {
+    long id = newInstrument("INE000T00044");
+    evidence.record(id, readyResult(), Provenance.SYNTHETIC, NOW);
 
-    assertThatThrownBy(() -> jdbc.sql("truncate nse_pit_evidence").update())
-        .hasMessageContaining("append-only");
-    assertThatThrownBy(() -> jdbc.sql("truncate instrument cascade").update())
-        .hasMessageContaining("append-only");
-    assertThat(count(id)).isEqualTo(1);
+    refused(
+        () ->
+            jdbc.sql("update nse_pit_evidence set outcome = 'READY' where instrument_id = :id")
+                .param("id", id)
+                .update(),
+        "append-only");
+  }
+
+  @Test
+  void aStoredRowCannotBeDeleted() {
+    long id = newInstrument("INE000T00051");
+    evidence.record(id, readyResult(), Provenance.SYNTHETIC, NOW);
+
+    refused(
+        () ->
+            jdbc.sql("delete from nse_pit_evidence where instrument_id = :id")
+                .param("id", id)
+                .update(),
+        "append-only");
+  }
+
+  @Test
+  void truncateIsRefusedWhileEvidenceExists() {
+    long id = newInstrument("INE000T00048");
+    evidence.record(id, readyResult(), Provenance.SYNTHETIC, NOW);
+
+    refused(() -> jdbc.sql("truncate nse_pit_evidence").update(), "append-only");
+  }
+
+  @Test
+  void truncateOfInstrumentWithCascadeIsRefusedWhileEvidenceExists() {
+    long id = newInstrument("INE000T00052");
+    evidence.record(id, readyResult(), Provenance.SYNTHETIC, NOW);
+
+    refused(() -> jdbc.sql("truncate instrument cascade").update(), "append-only");
+  }
+
+  @Test
+  void aSessionSettingCannotBypassTheTruncateGuard() {
+    long id = newInstrument("INE000T00053");
+    evidence.record(id, readyResult(), Provenance.SYNTHETIC, NOW);
+    // The former bypass setting is ignored: an ordinary session cannot erase evidence by setting
+    // it.
+    jdbc.sql("select set_config('auratrade.evidence_truncate_allowed', 'on', true)")
+        .query(String.class)
+        .single();
+
+    refused(() -> jdbc.sql("truncate nse_pit_evidence").update(), "append-only");
   }
 
   @Test
