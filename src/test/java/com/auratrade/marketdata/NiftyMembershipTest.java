@@ -14,18 +14,24 @@ import com.auratrade.marketdata.NiftyMembership.Structural;
 import com.auratrade.marketdata.NiftyMembership.Verified;
 import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** Synthetic constituent lists and manifests only (OM-27 item 4). No real NSE data. */
+/**
+ * Synthetic constituent lists, source bytes and manifests only (OM-27 item 4). No real NSE data.
+ */
 class NiftyMembershipTest {
 
   private static final String HEADER = "Company Name,Industry,Symbol,Series,ISIN Code";
-  private static final String PDF_SHA = "c".repeat(64);
-  private static final String OTHER_SHA = "d".repeat(64);
+  private static final byte[] PDF_A =
+      "synthetic source document A".getBytes(StandardCharsets.UTF_8);
+  private static final byte[] PDF_B =
+      "synthetic source document B".getBytes(StandardCharsets.UTF_8);
   private static final YearMonth FEB = YearMonth.of(2014, 2);
   private static final LocalDate FEB_AS_OF = LocalDate.of(2014, 2, 1);
   private static final LocalDate FEB_PUBLISHED = LocalDate.of(2014, 2, 10);
@@ -39,6 +45,14 @@ class NiftyMembershipTest {
       }
     }
     throw new IllegalStateException("no check digit");
+  }
+
+  private static String sha(byte[] bytes) {
+    try {
+      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+    } catch (java.security.NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
+    }
   }
 
   /** CSV bytes with {@code count} EQ rows whose symbols and ISINs start at {@code first}. */
@@ -58,7 +72,16 @@ class NiftyMembershipTest {
     return sb.toString().getBytes(StandardCharsets.UTF_8);
   }
 
-  /** A February structural snapshot of the standard size. */
+  /** CSV bytes for an explicit member list, in the order given. */
+  private static byte[] csvOf(List<Member> members) {
+    StringBuilder sb = new StringBuilder(HEADER).append('\n');
+    for (Member m : members) {
+      sb.append("Company,IND,").append(m.symbol()).append(",EQ,").append(m.isin()).append('\n');
+    }
+    return sb.toString().getBytes(StandardCharsets.UTF_8);
+  }
+
+  /** A February structural snapshot of the standard size, parsed from its own bytes. */
   private static Structural febStructural(int first) {
     return NiftyMembership.parseCsv(
         FEB,
@@ -96,11 +119,27 @@ class NiftyMembershipTest {
 
   private static IdentityEvidence evidence(
       String symbol, String isin, LocalDate from, LocalDate to) {
-    return new IdentityEvidence(symbol, "EQ", isin, LocalDate.of(2010, 1, 1), from, to, PDF_SHA);
+    return new IdentityEvidence(symbol, "EQ", isin, LocalDate.of(2010, 1, 1), from, to, sha(PDF_A));
   }
 
   private static IdentityEvidence fullYear(String symbol, String isin) {
     return evidence(symbol, isin, LocalDate.of(2010, 1, 1), LocalDate.of(2030, 1, 1));
+  }
+
+  private static List<String> symbols(int count) {
+    List<String> out = new ArrayList<>();
+    for (int i = 1; i <= count; i++) {
+      out.add("SYM" + i);
+    }
+    return out;
+  }
+
+  private static List<IdentityEvidence> yearlyEvidence(int count) {
+    List<IdentityEvidence> out = new ArrayList<>();
+    for (int i = 1; i <= count; i++) {
+      out.add(fullYear("SYM" + i, isin(i)));
+    }
+    return out;
   }
 
   @Test
@@ -110,7 +149,7 @@ class NiftyMembershipTest {
     assertThat(s.members()).hasSize(NiftyMembership.SIZE);
     assertThat(s.members().get(0).symbol()).isEqualTo("SYM1");
     assertThat(s).isInstanceOf(Snapshot.class);
-    assertThat(s.sourceSha256()).matches("[0-9a-f]{64}");
+    assertThat(s.sourceSha256()).isEqualTo(sha(csv(1, NiftyMembership.SIZE, "EQ", HEADER)));
   }
 
   @Test
@@ -242,29 +281,11 @@ class NiftyMembershipTest {
   }
 
   @Test
-  void aVerifiedSnapshotCannotBeConstructedDirectly() {
+  void verifiedAndStructuralSnapshotsCannotBeConstructedDirectly() {
     assertThat(Verified.class.getDeclaredConstructors())
         .allMatch(c -> Modifier.isPrivate(c.getModifiers()));
-  }
-
-  @Test
-  void aStructuralSnapshotWithAlteredMembersIsRefusedByItsOwnDigest() {
-    Structural good = febStructural(1);
-    List<Member> altered = new ArrayList<>(good.members());
-    altered.set(0, new Member("SYM1", isin(9001)));
-
-    assertThatThrownBy(() ->
-            new Structural(
-                FEB,
-                FEB_AS_OF,
-                FEB_PUBLISHED,
-                good.sourceSha256(),
-                good.memberDigest(),
-                null,
-                null,
-                altered))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("memberDigest");
+    assertThat(Structural.class.getDeclaredConstructors())
+        .allMatch(c -> Modifier.isPrivate(c.getModifiers()));
   }
 
   @Test
@@ -273,40 +294,49 @@ class NiftyMembershipTest {
     ManifestEntry entry = matchingEntry(good, FEB_AS_OF, LocalDate.of(2014, 2, 28));
     List<Member> altered = new ArrayList<>(good.members());
     altered.set(0, new Member("SYM1", isin(9001)));
-    Structural forged =
-        new Structural(
-            FEB,
-            FEB_AS_OF,
-            FEB_PUBLISHED,
-            good.sourceSha256(),
-            NiftyMembership.memberDigest(altered),
-            null,
-            null,
-            altered);
 
+    // Bytes that carry the altered members have a different digest, so they cannot pass as the
+    // same source; the member digest is also different.
+    Structural forged =
+        NiftyMembership.parseCsv(FEB, FEB_AS_OF, FEB_PUBLISHED, 500, null, csvOf(altered));
     assertThatThrownBy(() -> NiftyMembership.verify(forged, entry))
         .isInstanceOf(RejectedSnapshotException.class)
-        .hasMessageContaining("memberDigest");
+        .hasMessageContaining("sourceSha256");
   }
 
   @Test
-  void aChangedIdentityEvidenceWithTheSameMembersAndPdfDigestIsRefused() {
-    List<String> symbols = new ArrayList<>();
-    List<IdentityEvidence> original = new ArrayList<>();
-    for (int i = 1; i <= NiftyMembership.SIZE; i++) {
-      symbols.add("SYM" + i);
-      original.add(fullYear("SYM" + i, isin(i)));
-    }
-    // Same resolved members, same PDF digest; one extra evidence row for SYM1, valid in 2015 only.
+  void mismatchedSourceBytesWithIdenticalSymbolsAndIdentityAreRefused() {
+    List<String> symbols = symbols(NiftyMembership.SIZE);
+    List<IdentityEvidence> ev = yearlyEvidence(NiftyMembership.SIZE);
+    Structural fromA =
+        NiftyMembership.fromSymbols(FEB, FEB_AS_OF, FEB_PUBLISHED, PDF_A, 500, null, symbols, ev);
+    Structural fromB =
+        NiftyMembership.fromSymbols(FEB, FEB_AS_OF, FEB_PUBLISHED, PDF_B, 500, null, symbols, ev);
+    ManifestEntry entry = matchingEntry(fromA, FEB_AS_OF, LocalDate.of(2014, 2, 28));
+
+    assertThat(fromB.memberDigest()).isEqualTo(fromA.memberDigest());
+    assertThat(fromB.identityDigest()).isEqualTo(fromA.identityDigest());
+    assertThat(fromB.sourceSha256()).isNotEqualTo(fromA.sourceSha256());
+    assertThatThrownBy(() -> NiftyMembership.verify(fromB, entry))
+        .isInstanceOf(RejectedSnapshotException.class)
+        .hasMessageContaining("sourceSha256");
+  }
+
+  @Test
+  void aChangedIdentityEvidenceWithTheSameMembersAndSourceIsRefused() {
+    List<String> symbols = symbols(NiftyMembership.SIZE);
+    List<IdentityEvidence> original = yearlyEvidence(NiftyMembership.SIZE);
+    // Same resolved members and same source bytes; one extra evidence row for SYM1, valid in 2015
+    // only.
     List<IdentityEvidence> changed = new ArrayList<>(original);
     changed.add(evidence("SYM1", isin(1), LocalDate.of(2015, 1, 1), LocalDate.of(2015, 12, 31)));
 
     Structural first =
         NiftyMembership.fromSymbols(
-            FEB, FEB_AS_OF, FEB_PUBLISHED, PDF_SHA, 500, null, symbols, original);
+            FEB, FEB_AS_OF, FEB_PUBLISHED, PDF_A, 500, null, symbols, original);
     Structural second =
         NiftyMembership.fromSymbols(
-            FEB, FEB_AS_OF, FEB_PUBLISHED, PDF_SHA, 500, null, symbols, changed);
+            FEB, FEB_AS_OF, FEB_PUBLISHED, PDF_A, 500, null, symbols, changed);
     ManifestEntry entry = matchingEntry(first, FEB_AS_OF, LocalDate.of(2014, 2, 28));
 
     assertThat(second.memberDigest()).isEqualTo(first.memberDigest());
@@ -317,6 +347,22 @@ class NiftyMembershipTest {
   }
 
   @Test
+  void aSymbolListSourceDigestIsComputedFromTheDocumentBytes() {
+    Structural s =
+        NiftyMembership.fromSymbols(
+            FEB,
+            FEB_AS_OF,
+            FEB_PUBLISHED,
+            PDF_A,
+            500,
+            null,
+            symbols(NiftyMembership.SIZE),
+            yearlyEvidence(NiftyMembership.SIZE));
+
+    assertThat(s.sourceSha256()).isEqualTo(sha(PDF_A));
+  }
+
+  @Test
   void aSizeOtherThanFiveHundredOrFiveHundredOneIsNeverAccepted() {
     for (int size : new int[] {0, 499, 502}) {
       assertThatThrownBy(() ->
@@ -324,17 +370,6 @@ class NiftyMembershipTest {
                   FEB, FEB_AS_OF, FEB_PUBLISHED, size, "doc:reference", csv(1, size, "EQ", HEADER)))
           .isInstanceOf(IllegalArgumentException.class);
     }
-    assertThatThrownBy(() ->
-            new Structural(
-                FEB,
-                FEB_AS_OF,
-                FEB_PUBLISHED,
-                PDF_SHA,
-                NiftyMembership.memberDigest(List.of()),
-                null,
-                "doc:reference",
-                List.of()))
-        .isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test
@@ -402,6 +437,32 @@ class NiftyMembershipTest {
   }
 
   @Test
+  void anEffectiveEndBeyondTheMonthIsRefused() {
+    Structural s = febStructural(1);
+
+    assertThatThrownBy(
+            () -> NiftyMembership.verify(s, matchingEntry(s, FEB_AS_OF, LocalDate.of(2014, 3, 5))))
+        .isInstanceOf(RejectedSnapshotException.class)
+        .hasMessageContaining("runs past the month");
+  }
+
+  @Test
+  void anAsOfDateOutsideTheSnapshotMonthIsRefusedAtConstruction() {
+    assertThatThrownBy(() ->
+            NiftyMembership.fromSymbols(
+                FEB,
+                LocalDate.of(2014, 1, 15),
+                FEB_PUBLISHED,
+                PDF_A,
+                500,
+                null,
+                symbols(NiftyMembership.SIZE),
+                yearlyEvidence(NiftyMembership.SIZE)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("as-of date must fall inside");
+  }
+
+  @Test
   void aHashMismatchIsRefusedNotDowngraded() {
     Structural s = febStructural(1);
     ManifestEntry wrongHash =
@@ -409,7 +470,7 @@ class NiftyMembershipTest {
             s.month(),
             s.asOf(),
             s.publishedOn(),
-            OTHER_SHA,
+            sha(PDF_B),
             s.memberDigest(),
             null,
             500,
@@ -550,31 +611,15 @@ class NiftyMembershipTest {
     afterMembers.add(new Member("NEWCO", isin(900)));
     Member renamed = afterMembers.get(0);
     afterMembers.set(0, new Member("RENAMED", renamed.isin()));
-    Structural marStructural =
-        new Structural(
+    Structural mar =
+        NiftyMembership.parseCsv(
             YearMonth.of(2014, 3),
             LocalDate.of(2014, 3, 1),
             LocalDate.of(2014, 3, 3),
-            PDF_SHA,
-            NiftyMembership.memberDigest(afterMembers),
+            afterMembers.size(),
             null,
-            null,
-            afterMembers);
-    Verified after =
-        NiftyMembership.verify(
-            marStructural,
-            new ManifestEntry(
-                marStructural.month(),
-                marStructural.asOf(),
-                marStructural.publishedOn(),
-                marStructural.sourceSha256(),
-                marStructural.memberDigest(),
-                null,
-                500,
-                null,
-                LocalDate.of(2014, 3, 1),
-                LocalDate.of(2014, 3, 31),
-                "manifest:mar"));
+            csvOf(afterMembers));
+    Verified after = verified(mar, LocalDate.of(2014, 3, 1), LocalDate.of(2014, 3, 31));
 
     var t = NiftyMembership.transition(before, after);
 
@@ -684,13 +729,28 @@ class NiftyMembershipTest {
             LocalDate.of(2014, 2, 5),
             LocalDate.of(2010, 1, 1),
             LocalDate.of(2030, 1, 1),
-            PDF_SHA);
+            sha(PDF_A));
 
     var res = NiftyMembership.resolveSymbols(FEB, FEB_AS_OF, List.of("SYM1"), List.of(later));
 
     assertThat(res.quarantined())
         .extracting(NiftyMembership.Identity::status)
         .containsExactly(IdentityStatus.UNMAPPED);
+  }
+
+  @Test
+  void aNonCanonicalIdentitySeriesIsRefused() {
+    assertThatThrownBy(() ->
+            new IdentityEvidence(
+                "SYM1",
+                "E|Q",
+                isin(1),
+                LocalDate.of(2010, 1, 1),
+                LocalDate.of(2010, 1, 1),
+                LocalDate.of(2030, 1, 1),
+                sha(PDF_A)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("series");
   }
 
   @Test
@@ -707,36 +767,38 @@ class NiftyMembershipTest {
 
   @Test
   void aSymbolListWithAnyQuarantinedSymbolIsRefusedAsAWhole() {
-    List<String> symbols = new ArrayList<>();
-    List<IdentityEvidence> ev = new ArrayList<>();
-    for (int i = 1; i <= NiftyMembership.SIZE; i++) {
-      symbols.add("SYM" + i);
-      ev.add(fullYear("SYM" + i, isin(i)));
-    }
+    List<String> symbols = symbols(NiftyMembership.SIZE);
     symbols.set(10, "UNKNOWN9");
 
     assertThatThrownBy(() ->
             NiftyMembership.fromSymbols(
-                FEB, FEB_AS_OF, FEB_PUBLISHED, OTHER_SHA, 500, null, symbols, ev))
+                FEB,
+                FEB_AS_OF,
+                FEB_PUBLISHED,
+                PDF_B,
+                500,
+                null,
+                symbols,
+                yearlyEvidence(NiftyMembership.SIZE)))
         .isInstanceOf(RejectedSnapshotException.class)
         .hasMessageContaining("quarantined");
   }
 
   @Test
   void aFullyResolvedSymbolListBecomesAStructuralSnapshotBoundToItsEvidence() {
-    List<String> symbols = new ArrayList<>();
-    List<IdentityEvidence> ev = new ArrayList<>();
-    for (int i = 1; i <= NiftyMembership.SIZE; i++) {
-      symbols.add("SYM" + i);
-      ev.add(fullYear("SYM" + i, isin(i)));
-    }
-
     Structural s =
         NiftyMembership.fromSymbols(
-            FEB, FEB_AS_OF, FEB_PUBLISHED, OTHER_SHA, 500, null, symbols, ev);
+            FEB,
+            FEB_AS_OF,
+            FEB_PUBLISHED,
+            PDF_B,
+            500,
+            null,
+            symbols(NiftyMembership.SIZE),
+            yearlyEvidence(NiftyMembership.SIZE));
 
     assertThat(s.members()).hasSize(NiftyMembership.SIZE);
-    assertThat(s.sourceSha256()).isEqualTo(OTHER_SHA);
+    assertThat(s.sourceSha256()).isEqualTo(sha(PDF_B));
     assertThat(s.identityDigest()).isNotBlank();
   }
 }

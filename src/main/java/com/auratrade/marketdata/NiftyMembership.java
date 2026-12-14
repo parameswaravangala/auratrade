@@ -60,6 +60,7 @@ public final class NiftyMembership {
   private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
   private static final Pattern SYMBOL = Pattern.compile("[A-Z0-9][A-Z0-9&-]{0,19}");
   private static final String EQ = "EQ";
+  private static final Pattern SERIES = Pattern.compile("[A-Z]{1,3}");
 
   private NiftyMembership() {}
 
@@ -94,19 +95,30 @@ public final class NiftyMembership {
     }
   }
 
-  /** A month's list as parsed from its own bytes or symbols. It is not membership evidence. */
-  public record Structural(
-      YearMonth month,
-      LocalDate asOf,
-      LocalDate publishedOn,
-      String sourceSha256,
-      String memberDigest,
-      String identityDigest,
-      String sizeEvidenceRef,
-      List<Member> members)
-      implements Snapshot {
+  /**
+   * A month's list as parsed from its own raw bytes, or from a symbol list bound to a raw source
+   * document. It is not membership evidence. Only the factories in this class create one, so a
+   * caller cannot copy in a source or identity digest without the bytes being checked.
+   */
+  public static final class Structural implements Snapshot {
+    private final YearMonth month;
+    private final LocalDate asOf;
+    private final LocalDate publishedOn;
+    private final String sourceSha256;
+    private final String memberDigest;
+    private final String identityDigest;
+    private final String sizeEvidenceRef;
+    private final List<Member> members;
 
-    public Structural {
+    private Structural(
+        YearMonth month,
+        LocalDate asOf,
+        LocalDate publishedOn,
+        String sourceSha256,
+        String memberDigest,
+        String identityDigest,
+        String sizeEvidenceRef,
+        List<Member> members) {
       requireMonthDates(month, asOf, publishedOn);
       requireHex(sourceSha256, "sourceSha256");
       if (identityDigest != null) {
@@ -117,10 +129,55 @@ public final class NiftyMembership {
       }
       requireDistinct(members);
       requireAllowedSize(members.size(), sizeEvidenceRef);
-      members = List.copyOf(members);
       if (!Objects.equals(memberDigest, NiftyMembership.memberDigest(members))) {
         throw new IllegalArgumentException("memberDigest does not match the members");
       }
+      this.month = month;
+      this.asOf = asOf;
+      this.publishedOn = publishedOn;
+      this.sourceSha256 = sourceSha256;
+      this.memberDigest = memberDigest;
+      this.identityDigest = identityDigest;
+      this.sizeEvidenceRef = sizeEvidenceRef;
+      this.members = List.copyOf(members);
+    }
+
+    @Override
+    public YearMonth month() {
+      return month;
+    }
+
+    /** The as-of date of the list. Always inside {@link #month()}. */
+    public LocalDate asOf() {
+      return asOf;
+    }
+
+    @Override
+    public LocalDate publishedOn() {
+      return publishedOn;
+    }
+
+    @Override
+    public String sourceSha256() {
+      return sourceSha256;
+    }
+
+    public String memberDigest() {
+      return memberDigest;
+    }
+
+    /** Non-null only for the symbol path: the canonical digest of the identity evidence used. */
+    public String identityDigest() {
+      return identityDigest;
+    }
+
+    public String sizeEvidenceRef() {
+      return sizeEvidenceRef;
+    }
+
+    @Override
+    public List<Member> members() {
+      return members;
     }
   }
 
@@ -242,8 +299,8 @@ public final class NiftyMembership {
       String sourceSha256) {
     public IdentityEvidence {
       requireSymbol(symbol);
-      if (series == null || series.isBlank()) {
-        throw new IllegalArgumentException("identity evidence needs a series");
+      if (series == null || !SERIES.matcher(series).matches()) {
+        throw new IllegalArgumentException("identity evidence needs a canonical series code");
       }
       if (!Isin.isValid(isin)) {
         throw new IllegalArgumentException("identity evidence has an invalid ISIN");
@@ -442,21 +499,25 @@ public final class NiftyMembership {
   }
 
   /**
-   * Builds a structural snapshot from a symbol-only source. Any quarantined symbol rejects the
-   * whole month: a partial list would be a silent gap. {@code sourceSha256} is the digest of the
-   * raw source document; the identity evidence is bound by {@link Structural#identityDigest()}.
-   * Both are trusted only after a manifest entry matches them.
+   * Builds a structural snapshot from a symbol-only source. The digest is computed here from the
+   * raw source document bytes, never supplied by the caller. Any quarantined symbol rejects the
+   * whole month: a partial list would be a silent gap. The symbols themselves are the reviewed
+   * extraction; the manifest binds them through {@link Structural#memberDigest()}, and the identity
+   * evidence through {@link Structural#identityDigest()}.
    */
   public static Structural fromSymbols(
       YearMonth month,
       LocalDate asOf,
       LocalDate publishedOn,
-      String sourceSha256,
+      byte[] sourceDocument,
       int size,
       String sizeEvidenceRef,
       List<String> symbols,
       List<IdentityEvidence> evidence) {
     requireAllowedSize(size, sizeEvidenceRef);
+    if (sourceDocument == null || sourceDocument.length == 0) {
+      throw new RejectedSnapshotException("source document is empty");
+    }
     if (new HashSet<>(symbols).size() != symbols.size()) {
       throw new RejectedSnapshotException("duplicate symbol in the list");
     }
@@ -475,7 +536,7 @@ public final class NiftyMembership {
         month,
         asOf,
         publishedOn,
-        sourceSha256,
+        sha256Hex(sourceDocument),
         memberDigest(resolution.resolved()),
         identityDigest(evidence),
         sizeEvidenceRef,
@@ -507,6 +568,9 @@ public final class NiftyMembership {
     }
     if (e.effectiveTo() != null && e.effectiveTo().isBefore(e.effectiveFrom())) {
       throw new RejectedSnapshotException("manifest mismatch: effectiveTo before effectiveFrom");
+    }
+    if (e.effectiveTo() != null && e.effectiveTo().isAfter(s.month().atEndOfMonth())) {
+      throw new RejectedSnapshotException("manifest mismatch: effectiveTo runs past the month");
     }
     return new Verified(s, e.manifestRef(), e.effectiveFrom(), e.effectiveTo());
   }
@@ -660,6 +724,9 @@ public final class NiftyMembership {
   private static void requireMonthDates(YearMonth month, LocalDate asOf, LocalDate publishedOn) {
     if (month == null || asOf == null || publishedOn == null) {
       throw new IllegalArgumentException("month, asOf and publishedOn are required");
+    }
+    if (!YearMonth.from(asOf).equals(month)) {
+      throw new IllegalArgumentException("the as-of date must fall inside the snapshot month");
     }
     if (asOf.isAfter(publishedOn)) {
       throw new IllegalArgumentException("a list cannot be published before its as-of date");
