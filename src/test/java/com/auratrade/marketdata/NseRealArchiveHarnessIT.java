@@ -122,6 +122,7 @@ class NseRealArchiveHarnessIT extends PostgresIntegrationTest {
     String selectionDigest = digestSelections();
 
     List<FileResult> replay = importer.importFiles(sources, isins);
+    assertThat(replay).hasSize(4);
     for (FileResult r : replay) {
       assertThat(r.outcome()).isEqualTo("REPLAYED");
       assertThat(r.inserted()).isZero();
@@ -132,6 +133,8 @@ class NseRealArchiveHarnessIT extends PostgresIntegrationTest {
     assertThat(digestArchives()).isEqualTo(archiveDigest);
     assertThat(digestSelections()).isEqualTo(selectionDigest);
 
+    assertArchiveMappingIsExact();
+    assertSelectionLinkageIsExact(expected);
     assertStoredRowsMatchTheZipKeys(expected);
     assertThat(countBySymbol("RELIANCE", "TCS", "INFY")).isEqualTo(12L);
     assertThat(countBySymbol("ASIANPAINT")).isEqualTo(4L);
@@ -149,7 +152,13 @@ class NseRealArchiveHarnessIT extends PostgresIntegrationTest {
   private static Map<String, String> expectedFromZips(Path archives) throws IOException {
     Map<String, String> out = new HashMap<>();
     for (Archive a : ARCHIVES) {
+      int rows = 0;
       for (String[] row : readBhavcopy(archives.resolve(a.file()))) {
+        rows++;
+        // every row carries the trading date of its own file, read from the TIMESTAMP field
+        assertThat(LocalDate.parse(row[10].trim(), ZIP_DATE))
+            .as("TIMESTAMP in " + a.file())
+            .isEqualTo(a.date());
         String symbol = row[0];
         String isin = row[12];
         if (!"EQ".equals(row[1]) || !isTracked(symbol)) {
@@ -161,8 +170,69 @@ class NseRealArchiveHarnessIT extends PostgresIntegrationTest {
             .as("duplicate key " + key)
             .isNull();
       }
+      assertThat(rows).as("data rows in " + a.file()).isEqualTo(a.dataRows());
     }
     return out;
+  }
+
+  private static final java.time.format.DateTimeFormatter ZIP_DATE =
+      new java.time.format.DateTimeFormatterBuilder()
+          .parseCaseInsensitive()
+          .appendPattern("dd-MMM-uuuu")
+          .toFormatter(java.util.Locale.ENGLISH);
+
+  /** The archive table maps each pinned date to exactly the pinned file name and digest. */
+  private void assertArchiveMappingIsExact() {
+    List<Map<String, Object>> rows =
+        jdbc.sql(
+                "select trading_date::text as d, file_name as f, file_sha256 as h from nse_bhavcopy_archive")
+            .query()
+            .listOfRows();
+    assertThat(rows).hasSize(4);
+    Map<String, String> stored = new HashMap<>();
+    for (Map<String, Object> r : rows) {
+      stored.put(r.get("d").toString(), r.get("f") + "|" + r.get("h"));
+    }
+    for (Archive a : ARCHIVES) {
+      assertThat(stored.get(a.date().toString()))
+          .as("archive for " + a.date())
+          .isEqualTo(a.file() + "|" + a.sha256());
+    }
+  }
+
+  /** Each selection links an archive date to the instrument and bar it claims, nothing else. */
+  private void assertSelectionLinkageIsExact(Map<String, String> expected) {
+    List<Map<String, Object>> rows =
+        jdbc.sql(
+                """
+                select a.trading_date::text as d, s.isin as isin, s.instrument_id as iid, s.ts::text as ts,
+                       s.bar_interval as bi, s.source as src
+                from nse_bhavcopy_import_selection s
+                join nse_bhavcopy_archive a on a.id = s.archive_id
+                """)
+            .query()
+            .listOfRows();
+    assertThat(rows).hasSize(16);
+    Set<String> keys = new java.util.HashSet<>();
+    for (Map<String, Object> r : rows) {
+      keys.add(r.get("isin") + "|" + r.get("d") + "|" + r.get("bi"));
+      assertThat(r.get("src")).isEqualTo("NSE_BHAVCOPY_RAW");
+      long joined =
+          jdbc.sql(
+                  """
+                  select count(*) from candle c join instrument i on i.id = c.instrument_id
+                  where c.instrument_id = :iid and i.isin = :isin and c.source = 'NSE_BHAVCOPY_RAW'
+                    and c.bar_interval = :bi and c.ts = cast(:ts as timestamptz)
+                  """)
+              .param("iid", r.get("iid"))
+              .param("isin", r.get("isin"))
+              .param("bi", r.get("bi"))
+              .param("ts", r.get("ts"))
+              .query(Long.class)
+              .single();
+      assertThat(joined).isEqualTo(1L);
+    }
+    assertThat(keys).containsExactlyInAnyOrderElementsOf(expected.keySet());
   }
 
   private void assertStoredRowsMatchTheZipKeys(Map<String, String> expected) {
@@ -307,8 +377,9 @@ class NseRealArchiveHarnessIT extends PostgresIntegrationTest {
   private String digestSelections() {
     return jdbc.sql(
             """
-            select coalesce(md5(string_agg(a.trading_date::text || ':' || s.isin || ':' || s.bar_interval || ':'
-                     || s.source || ':' || s.ts::text || ':' || s.origin, '|' order by a.trading_date, s.isin)), '')
+            select coalesce(md5(string_agg(a.trading_date::text || ':' || s.instrument_id::text || ':' || s.isin
+                     || ':' || s.bar_interval || ':' || s.source || ':' || s.ts::text || ':' || s.origin,
+                     '|' order by a.trading_date, s.instrument_id)), '')
             from nse_bhavcopy_import_selection s join nse_bhavcopy_archive a on a.id = s.archive_id
             """)
         .query(String.class)
@@ -319,7 +390,7 @@ class NseRealArchiveHarnessIT extends PostgresIntegrationTest {
     return jdbc.sql(
             """
             select count(*) from candle c join instrument i on i.id = c.instrument_id
-            where c.source = 'NSE_BHAVCOPY_RAW' and i.trading_symbol = any(:s)
+            where c.source = 'NSE_BHAVCOPY_RAW' and i.trading_symbol in (:s)
             """)
         .param("s", List.of(symbols))
         .query(Long.class)

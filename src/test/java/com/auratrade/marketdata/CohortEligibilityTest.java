@@ -311,29 +311,69 @@ class CohortEligibilityTest {
   void syntheticManifestDigestIsReproducibleAndPinned() throws IOException {
     List<LocalDate> cal = runtimeSessions(LocalDate.of(2014, 1, 1), LocalDate.of(2019, 12, 31));
     List<Member> cohort = syntheticAuditCohort(cal, 20141219L);
-    StringBuilder manifest = new StringBuilder();
-    for (Member m : cohort) {
-      manifest
-          .append(m.cohortId())
+    String digest = sha256(canonicalManifest(cal, cohort));
+    assertThat(sha256(canonicalManifest(cal, cohort))).isEqualTo(digest);
+    // input order does not change the canonical manifest
+    List<Member> reversed = new ArrayList<>(cohort);
+    java.util.Collections.reverse(reversed);
+    assertThat(sha256(canonicalManifest(cal, reversed))).isEqualTo(digest);
+    // Pinned from the first run of this synthetic generator. It pins the synthetic manifest only.
+    assertThat(digest).isEqualTo(SYNTHETIC_MANIFEST_SHA256);
+  }
+
+  @Test
+  void equalCardinalityDateChangeAltersTheManifestDigest() throws IOException {
+    List<LocalDate> cal = runtimeSessions(LocalDate.of(2014, 1, 1), LocalDate.of(2019, 12, 31));
+    List<Member> cohort = syntheticAuditCohort(cal, 20141219L);
+    Member m = cohort.get(20); // newly listed member: its bars start after session 0
+    LocalDate removed = java.util.Collections.min(m.barDates());
+    LocalDate added = cal.get(0);
+    assertThat(m.barDates()).doesNotContain(added);
+    Set<LocalDate> moved = new HashSet<>(m.barDates());
+    moved.remove(removed);
+    moved.add(added);
+    assertThat(moved).hasSize(m.barDates().size()); // same count, different dates
+    List<Member> changed = new ArrayList<>(cohort);
+    changed.set(20, new Member(m.cohortId(), m.stratum(), m.listedFrom(), m.listedTo(), moved));
+    assertThat(sha256(canonicalManifest(cal, changed)))
+        .isNotEqualTo(sha256(canonicalManifest(cal, cohort)));
+  }
+
+  /**
+   * Canonical synthetic input manifest: a version line, then members sorted by cohort id, each with
+   * stratum, listing interval and the sorted actual bar dates. Not a data source.
+   */
+  static String canonicalManifest(List<LocalDate> cal, List<Member> cohort) {
+    StringBuilder out = new StringBuilder();
+    out.append("om27-synthetic-cohort-v2|seed=20141219|trailing=")
+        .append(CohortEligibility.TRAILING_SESSIONS)
+        .append("|sessions=")
+        .append(cal.size())
+        .append('\n');
+    List<Member> sorted = new ArrayList<>(cohort);
+    sorted.sort(java.util.Comparator.comparing(Member::cohortId));
+    for (Member m : sorted) {
+      out.append(m.cohortId())
           .append('|')
           .append(m.stratum())
           .append('|')
           .append(m.listedFrom())
           .append('|')
           .append(m.listedTo())
-          .append('|')
-          .append(m.barDates().size())
-          .append('\n');
+          .append('|');
+      List<LocalDate> dates = new ArrayList<>(m.barDates());
+      java.util.Collections.sort(dates);
+      for (LocalDate d : dates) {
+        out.append(d).append(',');
+      }
+      out.append('\n');
     }
-    String digest = sha256(manifest.toString());
-    assertThat(sha256(manifest.toString())).isEqualTo(digest);
-    // Pinned from the first run of this synthetic generator. It pins the synthetic manifest only.
-    assertThat(digest).isEqualTo(SYNTHETIC_MANIFEST_SHA256);
+    return out.toString();
   }
 
-  /** SHA-256 of the synthetic 25-member manifest for seed 20141219 on the runtime calendar. */
+  /** SHA-256 of the canonical synthetic manifest for seed 20141219 on the runtime calendar. */
   static final String SYNTHETIC_MANIFEST_SHA256 =
-      "95ce5abf4baa357c31c36b379cc7a90a68671adac7918e9a415c1e9d6818387b";
+      "abe85e719d6fe9d274802685ea633689bcd5bd5d9c281343e7f9bc82ddee14c6";
 
   @Test
   void distinctAliasesResolveToOneStableIdentity() {

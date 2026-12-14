@@ -202,9 +202,8 @@ class CorporateActionReconciliationTest {
     Set<List<String>> seen = new HashSet<>();
     int eqBefore = 0;
     int eqAfter = 0;
-    List<Candidate> factorCandidates = new ArrayList<>();
-    List<Candidate> nonFactor = new ArrayList<>();
 
+    List<Candidate> valid = new ArrayList<>();
     for (List<String> f : data) {
       boolean eq = f.size() > 2 && "EQ".equals(f.get(2).trim());
       if (eq) {
@@ -242,40 +241,38 @@ class CorporateActionReconciliationTest {
       for (Component c : r.components()) {
         components.merge(c.kind() + "/" + c.status(), 1, Integer::sum);
       }
-      Candidate cand = new Candidate(f.get(0).trim(), ex, f, r, categoryOf(f.get(3)));
-      if (r.components().stream().anyMatch(c -> c.status() == Status.QUARANTINED)) {
-        disp.merge("EQ_QUARANTINED", 1, Integer::sum);
-      } else if (r.components().stream().anyMatch(c -> c.kind() == Kind.DIVIDEND)) {
-        disp.merge("EQ_UNRESOLVED_CASH_TERMS", 1, Integer::sum);
-      } else if (r.components().stream()
-          .anyMatch(c -> c.kind() == Kind.BONUS || c.kind() == Kind.SPLIT)) {
-        factorCandidates.add(cand);
-      } else {
-        nonFactor.add(cand);
-      }
+      valid.add(new Candidate(f.get(0).trim(), ex, f, r, categoryOf(f.get(3))));
     }
-    disp.merge("EQ_NON_FACTOR_CLASSIFIED", nonFactor.size(), Integer::sum);
 
-    // Economic checks are per identity and date. Conflicts and same-day combinations are held,
-    // every record in the group, because their order and composition are not verified.
+    // Structural grouping by symbol and ex-date over every valid row, before any disposition.
+    // This is not historical ISIN identity certification.
     Map<String, List<Candidate>> byEvent = new HashMap<>();
-    for (Candidate c : factorCandidates) {
+    for (Candidate c : valid) {
       byEvent.computeIfAbsent(c.symbol() + "|" + c.ex(), k -> new ArrayList<>()).add(c);
     }
     for (List<Candidate> group : byEvent.values()) {
-      if (group.size() > 1) {
-        Set<BigDecimal> factors = new HashSet<>();
-        for (Candidate c : group) {
-          for (Component comp : c.result().components()) {
-            if (comp.status() == Status.CLASSIFIED && comp.factor() != null) {
-              factors.add(comp.factor().stripTrailingZeros());
-            }
-          }
+      boolean multi = group.size() > 1;
+      Set<BigDecimal> groupFactors = new HashSet<>();
+      for (Candidate c : group) {
+        groupFactors.addAll(factorsOf(c));
+      }
+      for (Candidate c : group) {
+        String bucket;
+        if (multi && isFactorBearing(c)) {
+          // a factor row with any companion on the same identity and date is held: composition
+          // and order are not verified, whatever the companion's own status
+          bucket = groupFactors.size() > 1 ? "EQ_CONFLICTING_FACTOR" : "EQ_SAME_DAY_COMBINATION";
+        } else if (c.result().components().stream()
+            .anyMatch(x -> x.status() == Status.QUARANTINED)) {
+          bucket = "EQ_QUARANTINED";
+        } else if (c.result().components().stream().anyMatch(x -> x.kind() == Kind.DIVIDEND)) {
+          bucket = "EQ_UNRESOLVED_CASH_TERMS";
+        } else if (isFactorBearing(c)) {
+          bucket = "EQ_FACTOR_CLEAN";
+        } else {
+          bucket = "EQ_NON_FACTOR_CLASSIFIED";
         }
-        String bucket = factors.size() > 1 ? "EQ_CONFLICTING_FACTOR" : "EQ_SAME_DAY_COMBINATION";
-        disp.merge(bucket, group.size(), Integer::sum);
-      } else {
-        disp.merge("EQ_FACTOR_CLEAN", 1, Integer::sum);
+        disp.merge(bucket, 1, Integer::sum);
       }
     }
 
@@ -284,6 +281,26 @@ class CorporateActionReconciliationTest {
       throw new IllegalStateException("dispositions " + total + " do not cover " + data.size());
     }
     return new Report(data.size(), disp, components, dupes, eqBefore, eqAfter);
+  }
+
+  static boolean isFactorBearing(Candidate c) {
+    return c.result().components().stream()
+        .anyMatch(x ->
+            (x.kind() == Kind.BONUS || x.kind() == Kind.SPLIT)
+                && x.status() == Status.CLASSIFIED
+                && x.factor() != null);
+  }
+
+  static Set<BigDecimal> factorsOf(Candidate c) {
+    Set<BigDecimal> out = new HashSet<>();
+    for (Component x : c.result().components()) {
+      if ((x.kind() == Kind.BONUS || x.kind() == Kind.SPLIT)
+          && x.status() == Status.CLASSIFIED
+          && x.factor() != null) {
+        out.add(x.factor().stripTrailingZeros());
+      }
+    }
+    return out;
   }
 
   static String categoryOf(String purpose) {
@@ -388,6 +405,32 @@ class CorporateActionReconciliationTest {
     Report r = reconcile(text);
     // same factor on the same identity and date, different raw rows: held, not clean
     assertThat(r.dispositions().get("EQ_SAME_DAY_COMBINATION")).isEqualTo(2);
+    assertThat(r.dispositions().get("EQ_FACTOR_CLEAN")).isZero();
+  }
+
+  @Test
+  void bonusWithSameDayCashTermIsHeldNotClean() {
+    String text =
+        csv(
+            H,
+            row("AAA", "EQ", "Bonus 1:1", "06-Feb-2014"),
+            row("AAA", "EQ", "Final Dividend Rs 2.00 Per Share", "06-Feb-2014"));
+    Report r = reconcile(text);
+    assertThat(r.dispositions().get("EQ_SAME_DAY_COMBINATION")).isEqualTo(1);
+    assertThat(r.dispositions().get("EQ_UNRESOLVED_CASH_TERMS")).isEqualTo(1);
+    assertThat(r.dispositions().get("EQ_FACTOR_CLEAN")).isZero();
+  }
+
+  @Test
+  void bonusWithSameDayRightsIsHeldNotClean() {
+    String text =
+        csv(
+            H,
+            row("AAA", "EQ", "Bonus 1:1", "06-Feb-2014"),
+            row("AAA", "EQ", "Rights 1:1 @ Premium Rs.11/- Per Equity Share", "06-Feb-2014"));
+    Report r = reconcile(text);
+    assertThat(r.dispositions().get("EQ_SAME_DAY_COMBINATION")).isEqualTo(1);
+    assertThat(r.dispositions().get("EQ_QUARANTINED")).isEqualTo(1);
     assertThat(r.dispositions().get("EQ_FACTOR_CLEAN")).isZero();
   }
 
