@@ -1,44 +1,52 @@
 package com.auratrade.marketdata;
 
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
  * Historical NIFTY 500 membership, month by month (OM-27 item 4). Pure: no I/O, no network.
  *
- * <p>Two different things are kept apart. A <b>structural</b> snapshot is a parsed constituent list
- * whose invariants hold; it says nothing about history. A <b>verified</b> snapshot is one whose
- * digest, publication date, size and effective interval match a manifest entry. Only verified
- * snapshots answer membership questions, and nothing here certifies a result.
+ * <p>A {@link Structural} snapshot is a parsed constituent list whose invariants hold. It is not
+ * membership evidence. A {@link Verified} snapshot exists only as the output of {@link #verify},
+ * which matches it against a manifest entry: source digest over the raw bytes, canonical member
+ * digest, identity digest for symbol-only sources, as-of, publication, size and effective interval.
+ * The constructor of {@link Verified} is private, so nothing else can create one.
+ *
+ * <p>The manifest is trusted input at this stage. Its authenticity is a later gate, and nothing
+ * here certifies historical truth.
  *
  * <p>Rules, all fail closed:
  *
  * <ul>
- *   <li>A snapshot holds exactly {@link #SIZE} members with valid, unique ISINs and unique symbols.
- *       A different size needs an evidence reference (a period-specific methodology), and is never
- *       accepted by default. The invariants hold for the direct constructor too.
- *   <li>The source digest is computed from the file bytes when the CSV is parsed. A manifest entry
- *       must match it; a mismatch is refused.
- *   <li>A month with no snapshot is MISSING, and a month with two is CONFLICT. Neither is filled
+ *   <li>A list holds exactly {@link #SIZE} members. {@link #ALTERNATE_SIZE} is allowed only with a
+ *       reviewed size exception in that month's manifest entry; no other size is ever accepted.
+ *   <li>Symbols are canonical ({@code [A-Z0-9][A-Z0-9&-]*}) and ISINs are valid and unique. Nothing
+ *       is trimmed or repaired; a non-canonical value rejects the file.
+ *   <li>A month with no snapshot is MISSING and a month with two is CONFLICT. Neither is filled
  *       from a neighbour or from today's constituents.
  *   <li>Membership on a date needs a verified snapshot of that month, published strictly before the
- *       date (end-of-day convention), and an evidenced effective interval that contains the date.
- *       Otherwise the answer is UNKNOWN. There is no carry-forward.
- *   <li>A transition between two verified snapshots never states a change date. Only adjacent
- *       months are flagged as adjacent; a non-adjacent pair says nothing about when a change
- *       happened.
+ *       date (end-of-day convention), with an evidenced effective interval that contains the date.
+ *       Otherwise UNKNOWN. There is no carry-forward.
+ *   <li>Symbol-only identity resolves only from evidence available by the list's as-of date that
+ *       covers the whole month. Overlapping or recycled mappings are ambiguous and quarantined.
+ *   <li>A transition states no change date. Only adjacent months are flagged as adjacent.
  * </ul>
  */
 public final class NiftyMembership {
@@ -46,12 +54,17 @@ public final class NiftyMembership {
   /** NIFTY 500 has exactly this many constituents. */
   public static final int SIZE = 500;
 
+  /** The one other size that may appear, and only with a reviewed size exception. */
+  public static final int ALTERNATE_SIZE = 501;
+
   private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
+  private static final Pattern SYMBOL = Pattern.compile("[A-Z0-9][A-Z0-9&-]{0,19}");
+  private static final String EQ = "EQ";
 
   private NiftyMembership() {}
 
   public enum Status {
-    /** Digest, publication and effective interval matched a manifest entry. */
+    /** A manifest-verified snapshot whose evidenced interval answers the question. */
     VERIFIED,
     /**
      * Parsed and invariant-checked, but not matched to a manifest entry. Not membership evidence.
@@ -62,89 +75,135 @@ public final class NiftyMembership {
     UNKNOWN
   }
 
+  /** One constituent. The symbol and ISIN are canonical and the ISIN is valid. */
   public record Member(String symbol, String isin) {
     public Member {
-      if (symbol == null || symbol.isBlank()) {
-        throw new IllegalArgumentException("member symbol is required");
-      }
+      requireSymbol(symbol);
       if (!Isin.isValid(isin)) {
         throw new IllegalArgumentException("member " + symbol + " has an invalid ISIN");
       }
     }
   }
 
-  /** Thrown when a file or a symbol list cannot be verified as a snapshot. Nothing is stored. */
+  /**
+   * Thrown when a file, a symbol list or a manifest match cannot be verified. Nothing is stored.
+   */
   public static final class RejectedSnapshotException extends RuntimeException {
     RejectedSnapshotException(String message) {
       super(message);
     }
   }
 
-  /**
-   * One month's constituent list. Only a manifest match sets {@code manifestRef}, {@code
-   * effectiveFrom} and {@code effectiveTo}; a structural snapshot has all three null.
-   *
-   * @param expectedSize the size the source was checked against; {@link #SIZE} unless {@code
-   *     sizeEvidenceRef} documents another size
-   * @param effectiveTo null when the end of the evidenced interval is not known
-   */
-  public record Snapshot(
+  /** A month's list as parsed from its own bytes or symbols. It is not membership evidence. */
+  public record Structural(
       YearMonth month,
+      LocalDate asOf,
       LocalDate publishedOn,
       String sourceSha256,
-      int expectedSize,
+      String memberDigest,
+      String identityDigest,
       String sizeEvidenceRef,
-      List<Member> members,
-      String manifestRef,
-      LocalDate effectiveFrom,
-      LocalDate effectiveTo) {
+      List<Member> members)
+      implements Snapshot {
 
-    public Snapshot {
-      if (month == null || publishedOn == null) {
-        throw new IllegalArgumentException("month and publishedOn are required");
+    public Structural {
+      requireMonthDates(month, asOf, publishedOn);
+      requireHex(sourceSha256, "sourceSha256");
+      if (identityDigest != null) {
+        requireHex(identityDigest, "identityDigest");
       }
-      if (sourceSha256 == null || !SHA256.matcher(sourceSha256).matches()) {
-        throw new IllegalArgumentException("sourceSha256 must be 64 lowercase hex characters");
-      }
-      if (expectedSize != SIZE && isBlank(sizeEvidenceRef)) {
-        throw new IllegalArgumentException(
-            "a size other than " + SIZE + " needs a documented size evidence reference");
-      }
-      if (members == null || members.size() != expectedSize) {
-        throw new IllegalArgumentException(
-            "snapshot must hold exactly " + expectedSize + " members");
+      if (members == null) {
+        throw new IllegalArgumentException("members are required");
       }
       requireDistinct(members);
+      requireAllowedSize(members.size(), sizeEvidenceRef);
       members = List.copyOf(members);
-      if (manifestRef == null) {
-        if (effectiveFrom != null || effectiveTo != null) {
-          throw new IllegalArgumentException("a structural snapshot has no effective interval");
-        }
-      } else {
-        if (isBlank(manifestRef) || effectiveFrom == null) {
-          throw new IllegalArgumentException("a verified snapshot needs a manifest and a start");
-        }
-        if (!YearMonth.from(effectiveFrom).equals(month)) {
-          throw new IllegalArgumentException("effectiveFrom must fall inside the snapshot month");
-        }
-        if (effectiveTo != null && effectiveTo.isBefore(effectiveFrom)) {
-          throw new IllegalArgumentException("effectiveTo is before effectiveFrom");
-        }
+      if (!Objects.equals(memberDigest, NiftyMembership.memberDigest(members))) {
+        throw new IllegalArgumentException("memberDigest does not match the members");
       }
-    }
-
-    /** True only after a manifest entry matched this snapshot. */
-    public boolean verified() {
-      return manifestRef != null;
     }
   }
 
-  /** One manifest entry: what a month's source must be, and where it is documented. */
+  /**
+   * A structural snapshot matched to its manifest entry. It can only be created by {@link #verify},
+   * so verified membership cannot be built from a direct constructor call.
+   */
+  public static final class Verified implements Snapshot {
+    private final Structural structural;
+    private final String manifestRef;
+    private final LocalDate effectiveFrom;
+    private final LocalDate effectiveTo;
+
+    private Verified(
+        Structural structural, String manifestRef, LocalDate effectiveFrom, LocalDate effectiveTo) {
+      this.structural = structural;
+      this.manifestRef = manifestRef;
+      this.effectiveFrom = effectiveFrom;
+      this.effectiveTo = effectiveTo;
+    }
+
+    public Structural structural() {
+      return structural;
+    }
+
+    public String manifestRef() {
+      return manifestRef;
+    }
+
+    /** First date of the evidenced interval. Always inside the month. */
+    public LocalDate effectiveFrom() {
+      return effectiveFrom;
+    }
+
+    /** Last date of the evidenced interval, or null when the end is not evidenced. */
+    public LocalDate effectiveTo() {
+      return effectiveTo;
+    }
+
+    @Override
+    public YearMonth month() {
+      return structural.month();
+    }
+
+    @Override
+    public LocalDate publishedOn() {
+      return structural.publishedOn();
+    }
+
+    @Override
+    public String sourceSha256() {
+      return structural.sourceSha256();
+    }
+
+    @Override
+    public List<Member> members() {
+      return structural.members();
+    }
+  }
+
+  /** A month's list in either state. Only {@link Verified} may answer membership questions. */
+  public sealed interface Snapshot permits Structural, Verified {
+    YearMonth month();
+
+    LocalDate publishedOn();
+
+    String sourceSha256();
+
+    List<Member> members();
+  }
+
+  /**
+   * One manifest entry: what a month's source must be, and where it is documented. {@code
+   * sizeEvidenceRef} is required for {@link #ALTERNATE_SIZE} and must be null for {@link #SIZE}.
+   */
   public record ManifestEntry(
       YearMonth month,
-      String sourceSha256,
+      LocalDate asOf,
       LocalDate publishedOn,
-      int expectedSize,
+      String sourceSha256,
+      String memberDigest,
+      String identityDigest,
+      int size,
       String sizeEvidenceRef,
       LocalDate effectiveFrom,
       LocalDate effectiveTo,
@@ -169,59 +228,89 @@ public final class NiftyMembership {
   /** Membership on a date: members only when VERIFIED; otherwise the reason it is not known. */
   public record Membership(LocalDate asOf, Status status, List<Member> members, String reason) {}
 
-  /** Symbol-only identity evidence from one contemporaneous source (exchange or bhavcopy). */
+  /**
+   * Symbol-only identity evidence from one reference source. It counts for a list only when it was
+   * {@code availableOn} by that list's as-of date.
+   */
   public record IdentityEvidence(
       String symbol,
       String series,
       String isin,
+      LocalDate availableOn,
       LocalDate validFrom,
       LocalDate validTo,
       String sourceSha256) {
     public IdentityEvidence {
-      if (isBlank(symbol) || isBlank(series)) {
-        throw new IllegalArgumentException("identity evidence needs a symbol and a series");
+      requireSymbol(symbol);
+      if (series == null || series.isBlank()) {
+        throw new IllegalArgumentException("identity evidence needs a series");
       }
       if (!Isin.isValid(isin)) {
         throw new IllegalArgumentException("identity evidence has an invalid ISIN");
       }
-      if (validFrom == null || validTo == null || validTo.isBefore(validFrom)) {
+      if (availableOn == null
+          || validFrom == null
+          || validTo == null
+          || validTo.isBefore(validFrom)) {
         throw new IllegalArgumentException("identity evidence needs a valid interval");
       }
-      if (sourceSha256 == null || !SHA256.matcher(sourceSha256).matches()) {
-        throw new IllegalArgumentException("identity evidence needs a source digest");
-      }
+      requireHex(sourceSha256, "identity source digest");
     }
   }
 
   public enum IdentityStatus {
     RESOLVED,
+    /** Evidence exists for the month but does not cover all of it. */
+    UNCOVERED,
+    /** Two or more ISINs overlap the month for this symbol. */
     AMBIGUOUS,
+    /** No evidence available by the as-of date. */
     UNMAPPED
   }
 
-  /** The identity of one symbol in one month. Only RESOLVED ones may become members. */
-  public record Identity(String symbol, IdentityStatus status, String isin, String reason) {}
+  /** The identity of one listed symbol. The source symbol and series are kept as given. */
+  public record Identity(
+      String symbol, String series, IdentityStatus status, String isin, String reason) {}
 
-  /** A symbol list resolved to members, with every other symbol quarantined. */
-  public record SymbolResolution(List<Member> resolved, List<Identity> quarantined) {}
+  /** A symbol list resolved to members, with every identity kept for the record. */
+  public record SymbolResolution(List<Member> resolved, List<Identity> identities) {
+    public List<Identity> quarantined() {
+      return identities.stream().filter(i -> i.status() != IdentityStatus.RESOLVED).toList();
+    }
+  }
 
   /**
-   * Parses a constituent CSV and computes its digest from the bytes. The header must contain the
-   * columns {@code Symbol}, {@code Series} and {@code ISIN Code}; every data row must have the same
-   * number of fields as the header. Nothing is repaired; any fault rejects the file.
+   * Parses a constituent CSV from its raw bytes. The digest is over those bytes. The bytes must be
+   * valid UTF-8; the header must contain each of {@code Symbol}, {@code Series} and {@code ISIN
+   * Code} exactly once; every row must have the header's field count; symbols must be canonical;
+   * the series must be EQ; ISINs must be valid and unique. Anything else rejects the file.
    */
-  public static Snapshot parseCsv(
+  public static Structural parseCsv(
       YearMonth month,
+      LocalDate asOf,
       LocalDate publishedOn,
-      int expectedSize,
+      int size,
       String sizeEvidenceRef,
-      String csv) {
-    if (csv == null) {
+      byte[] raw) {
+    requireAllowedSize(size, sizeEvidenceRef);
+    if (raw == null || raw.length == 0) {
       throw new RejectedSnapshotException("file is empty");
     }
-    String sha = sha256Hex(csv.getBytes(StandardCharsets.UTF_8));
+    String sha = sha256Hex(raw);
+    String text;
+    try {
+      text =
+          StandardCharsets.UTF_8
+              .newDecoder()
+              .onMalformedInput(CodingErrorAction.REPORT)
+              .onUnmappableCharacter(CodingErrorAction.REPORT)
+              .decode(ByteBuffer.wrap(raw))
+              .toString();
+    } catch (CharacterCodingException e) {
+      throw new RejectedSnapshotException("file is not valid UTF-8");
+    }
     List<String> rows = new ArrayList<>();
-    for (String line : csv.split("\\R")) {
+    for (String line : text.split("\\R")) {
       if (!line.isBlank()) {
         rows.add(line);
       }
@@ -230,18 +319,14 @@ public final class NiftyMembership {
       throw new RejectedSnapshotException("file is empty");
     }
     String[] header = rows.get(0).split(",", -1);
-    int symbolCol = indexOf(header, "Symbol");
-    int seriesCol = indexOf(header, "Series");
-    int isinCol = indexOf(header, "ISIN Code");
-    if (symbolCol < 0 || seriesCol < 0 || isinCol < 0) {
-      throw new RejectedSnapshotException("header must contain Symbol, Series and ISIN Code");
-    }
+    int symbolCol = uniqueColumn(header, "Symbol");
+    int seriesCol = uniqueColumn(header, "Series");
+    int isinCol = uniqueColumn(header, "ISIN Code");
     int dataRows = rows.size() - 1;
-    if (dataRows != expectedSize) {
-      throw new RejectedSnapshotException(
-          "expected " + expectedSize + " constituents, found " + dataRows);
+    if (dataRows != size) {
+      throw new RejectedSnapshotException("expected " + size + " constituents, found " + dataRows);
     }
-    List<Member> members = new ArrayList<>(expectedSize);
+    List<Member> members = new ArrayList<>(size);
     Set<String> isins = new HashSet<>();
     Set<String> symbols = new HashSet<>();
     for (int r = 1; r < rows.size(); r++) {
@@ -249,13 +334,13 @@ public final class NiftyMembership {
       if (f.length != header.length) {
         throw new RejectedSnapshotException("row " + r + " has " + f.length + " fields");
       }
-      String symbol = f[symbolCol].trim();
-      String series = f[seriesCol].trim();
-      String isin = f[isinCol].trim();
-      if (symbol.isEmpty()) {
-        throw new RejectedSnapshotException("row " + r + " has no symbol");
+      String symbol = f[symbolCol];
+      String series = f[seriesCol];
+      String isin = f[isinCol];
+      if (!SYMBOL.matcher(symbol).matches()) {
+        throw new RejectedSnapshotException("row " + r + " has a non-canonical symbol");
       }
-      if (!"EQ".equals(series)) {
+      if (!EQ.equals(series)) {
         throw new RejectedSnapshotException("row " + r + " series is not EQ");
       }
       if (!Isin.isValid(isin)) {
@@ -269,126 +354,161 @@ public final class NiftyMembership {
       }
       members.add(new Member(symbol, isin));
     }
-    return new Snapshot(
-        month, publishedOn, sha, expectedSize, sizeEvidenceRef, members, null, null, null);
+    return new Structural(
+        month, asOf, publishedOn, sha, memberDigest(members), null, sizeEvidenceRef, members);
   }
 
   /**
-   * Resolves a symbol-only list (for example the symbols printed in a historical PDF) to ISINs,
-   * using contemporaneous identity evidence for the month. A symbol with no evidence is UNMAPPED,
-   * one with two ISINs is AMBIGUOUS, and two symbols on one ISIN quarantine both. Quarantined
-   * symbols never become members.
+   * Resolves a symbol-only list (for example the symbols printed in a historical PDF) to ISINs.
+   * Only evidence available by {@code asOf} counts. A symbol is RESOLVED when exactly one ISIN
+   * overlaps the month and its evidence covers the whole month; AMBIGUOUS when more than one ISIN
+   * overlaps it; UNCOVERED when the only evidence does not cover the month; UNMAPPED when there is
+   * none. Two symbols on one ISIN quarantine both.
    */
   public static SymbolResolution resolveSymbols(
-      YearMonth month, List<String> symbols, List<IdentityEvidence> evidence) {
-    Map<String, Set<String>> isinsBySymbol = new HashMap<>();
+      YearMonth month, LocalDate asOf, List<String> symbols, List<IdentityEvidence> evidence) {
+    LocalDate monthStart = month.atDay(1);
+    LocalDate monthEnd = month.atEndOfMonth();
+    Map<String, List<IdentityEvidence>> available = new HashMap<>();
     for (IdentityEvidence e : evidence) {
-      boolean covers =
-          e.validFrom().isBefore(month.atEndOfMonth().plusDays(1))
-              && !e.validTo().isBefore(month.atDay(1));
-      if (covers && "EQ".equals(e.series())) {
-        isinsBySymbol.computeIfAbsent(e.symbol(), k -> new HashSet<>()).add(e.isin());
+      if (EQ.equals(e.series()) && !e.availableOn().isAfter(asOf)) {
+        available.computeIfAbsent(e.symbol(), k -> new ArrayList<>()).add(e);
       }
     }
-    Map<String, Integer> symbolsByIsin = new HashMap<>();
     List<Identity> identities = new ArrayList<>();
+    Map<String, Integer> symbolsPerIsin = new HashMap<>();
     for (String symbol : symbols) {
-      Set<String> isins = isinsBySymbol.getOrDefault(symbol, Set.of());
-      if (isins.isEmpty()) {
-        identities.add(new Identity(symbol, IdentityStatus.UNMAPPED, null, "no identity evidence"));
-      } else if (isins.size() > 1) {
-        identities.add(
-            new Identity(
-                symbol, IdentityStatus.AMBIGUOUS, null, isins.size() + " ISINs for symbol"));
-      } else {
-        String isin = isins.iterator().next();
-        symbolsByIsin.merge(isin, 1, Integer::sum);
-        identities.add(new Identity(symbol, IdentityStatus.RESOLVED, isin, ""));
+      requireSymbol(symbol);
+      List<IdentityEvidence> candidates = available.getOrDefault(symbol, List.of());
+      Set<String> overlapping = new HashSet<>();
+      boolean covers = false;
+      for (IdentityEvidence e : candidates) {
+        if (!e.validFrom().isAfter(monthEnd) && !e.validTo().isBefore(monthStart)) {
+          overlapping.add(e.isin());
+          if (!e.validFrom().isAfter(monthStart) && !e.validTo().isBefore(monthEnd)) {
+            covers = true;
+          }
+        }
       }
+      Identity id;
+      if (overlapping.size() > 1) {
+        id =
+            new Identity(
+                symbol,
+                EQ,
+                IdentityStatus.AMBIGUOUS,
+                null,
+                overlapping.size() + " ISINs overlap " + month);
+      } else if (overlapping.size() == 1 && covers) {
+        String isin = overlapping.iterator().next();
+        symbolsPerIsin.merge(isin, 1, Integer::sum);
+        id = new Identity(symbol, EQ, IdentityStatus.RESOLVED, isin, "");
+      } else if (overlapping.size() == 1) {
+        id =
+            new Identity(
+                symbol,
+                EQ,
+                IdentityStatus.UNCOVERED,
+                null,
+                "evidence does not cover all of " + month);
+      } else if (!candidates.isEmpty()) {
+        id =
+            new Identity(
+                symbol, EQ, IdentityStatus.UNCOVERED, null, "evidence is outside " + month);
+      } else {
+        id = new Identity(symbol, EQ, IdentityStatus.UNMAPPED, null, "no evidence by " + asOf);
+      }
+      identities.add(id);
     }
+    List<Identity> finalIdentities = new ArrayList<>();
     List<Member> resolved = new ArrayList<>();
-    List<Identity> quarantined = new ArrayList<>();
     for (Identity id : identities) {
-      if (id.status() != IdentityStatus.RESOLVED) {
-        quarantined.add(id);
-      } else if (symbolsByIsin.get(id.isin()) > 1) {
-        quarantined.add(
+      if (id.status() == IdentityStatus.RESOLVED && symbolsPerIsin.get(id.isin()) > 1) {
+        finalIdentities.add(
             new Identity(
-                id.symbol(), IdentityStatus.AMBIGUOUS, id.isin(), "two symbols map to one ISIN"));
+                id.symbol(),
+                id.series(),
+                IdentityStatus.AMBIGUOUS,
+                id.isin(),
+                "two symbols map to one ISIN"));
       } else {
-        resolved.add(new Member(id.symbol(), id.isin()));
+        finalIdentities.add(id);
+        if (id.status() == IdentityStatus.RESOLVED) {
+          resolved.add(new Member(id.symbol(), id.isin()));
+        }
       }
     }
-    return new SymbolResolution(List.copyOf(resolved), List.copyOf(quarantined));
+    return new SymbolResolution(List.copyOf(resolved), List.copyOf(finalIdentities));
   }
 
   /**
    * Builds a structural snapshot from a symbol-only source. Any quarantined symbol rejects the
-   * whole month: a partial list would be a silent gap. {@code sourceSha256} is the caller's digest
-   * of the source document; it is trusted only after a manifest entry matches it.
+   * whole month: a partial list would be a silent gap. {@code sourceSha256} is the digest of the
+   * raw source document; the identity evidence is bound by {@link Structural#identityDigest()}.
+   * Both are trusted only after a manifest entry matches them.
    */
-  public static Snapshot fromSymbols(
+  public static Structural fromSymbols(
       YearMonth month,
+      LocalDate asOf,
       LocalDate publishedOn,
-      int expectedSize,
-      String sizeEvidenceRef,
       String sourceSha256,
+      int size,
+      String sizeEvidenceRef,
       List<String> symbols,
       List<IdentityEvidence> evidence) {
-    SymbolResolution resolution = resolveSymbols(month, symbols, evidence);
-    if (!resolution.quarantined().isEmpty()) {
+    requireAllowedSize(size, sizeEvidenceRef);
+    if (new HashSet<>(symbols).size() != symbols.size()) {
+      throw new RejectedSnapshotException("duplicate symbol in the list");
+    }
+    SymbolResolution resolution = resolveSymbols(month, asOf, symbols, evidence);
+    List<Identity> quarantined = resolution.quarantined();
+    if (!quarantined.isEmpty()) {
       throw new RejectedSnapshotException(
-          resolution.quarantined().size()
+          quarantined.size()
               + " symbols quarantined (first: "
-              + resolution.quarantined().get(0).symbol()
+              + quarantined.get(0).symbol()
               + ", "
-              + resolution.quarantined().get(0).reason()
+              + quarantined.get(0).reason()
               + ")");
     }
-    return new Snapshot(
+    return new Structural(
         month,
+        asOf,
         publishedOn,
         sourceSha256,
-        expectedSize,
+        memberDigest(resolution.resolved()),
+        identityDigest(evidence),
         sizeEvidenceRef,
-        resolution.resolved(),
-        null,
-        null,
-        null);
+        resolution.resolved());
   }
 
   /**
-   * Matches a structural snapshot to its manifest entry. Every field must agree: month, digest,
-   * publication date, size and size evidence. The effective interval is taken from the manifest. A
-   * mismatch is refused, not downgraded.
+   * Matches a structural snapshot to its manifest entry. Every field must agree: month, as-of,
+   * publication, source digest, member digest, identity digest, size and size evidence. The
+   * effective interval is taken from the manifest. A mismatch is refused, not downgraded.
    */
-  public static Snapshot verify(Snapshot snapshot, ManifestEntry entry) {
-    if (snapshot.verified()) {
-      throw new IllegalArgumentException("snapshot is already verified");
+  public static Verified verify(Structural s, ManifestEntry e) {
+    mismatchIfNot("month", s.month(), e.month());
+    mismatchIfNot("asOf", s.asOf(), e.asOf());
+    mismatchIfNot("publishedOn", s.publishedOn(), e.publishedOn());
+    mismatchIfNot("sourceSha256", s.sourceSha256(), e.sourceSha256());
+    mismatchIfNot("memberDigest", s.memberDigest(), e.memberDigest());
+    mismatchIfNot("identityDigest", s.identityDigest(), e.identityDigest());
+    mismatchIfNot("size", s.members().size(), e.size());
+    mismatchIfNot("sizeEvidenceRef", s.sizeEvidenceRef(), e.sizeEvidenceRef());
+    if (e.size() == ALTERNATE_SIZE && isBlank(e.sizeEvidenceRef())) {
+      throw new RejectedSnapshotException("manifest mismatch: size 501 without a size exception");
     }
-    if (!snapshot.month().equals(entry.month())) {
-      throw new RejectedSnapshotException("manifest mismatch: month");
+    if (isBlank(e.manifestRef())) {
+      throw new RejectedSnapshotException("manifest mismatch: manifestRef");
     }
-    if (!snapshot.sourceSha256().equals(entry.sourceSha256())) {
-      throw new RejectedSnapshotException("manifest mismatch: sourceSha256");
+    if (e.effectiveFrom() == null || !YearMonth.from(e.effectiveFrom()).equals(s.month())) {
+      throw new RejectedSnapshotException("manifest mismatch: effectiveFrom outside the month");
     }
-    if (!snapshot.publishedOn().equals(entry.publishedOn())) {
-      throw new RejectedSnapshotException("manifest mismatch: publishedOn");
+    if (e.effectiveTo() != null && e.effectiveTo().isBefore(e.effectiveFrom())) {
+      throw new RejectedSnapshotException("manifest mismatch: effectiveTo before effectiveFrom");
     }
-    if (snapshot.expectedSize() != entry.expectedSize()
-        || !java.util.Objects.equals(snapshot.sizeEvidenceRef(), entry.sizeEvidenceRef())) {
-      throw new RejectedSnapshotException("manifest mismatch: size or size evidence");
-    }
-    return new Snapshot(
-        snapshot.month(),
-        snapshot.publishedOn(),
-        snapshot.sourceSha256(),
-        snapshot.expectedSize(),
-        snapshot.sizeEvidenceRef(),
-        snapshot.members(),
-        entry.manifestRef(),
-        entry.effectiveFrom(),
-        entry.effectiveTo());
+    return new Verified(s, e.manifestRef(), e.effectiveFrom(), e.effectiveTo());
   }
 
   /** One row per month in the range, oldest first. Gaps are MISSING, never inferred. */
@@ -410,7 +530,7 @@ public final class NiftyMembership {
       } else if (here.size() > 1) {
         status = Status.CONFLICT;
       } else {
-        status = here.get(0).verified() ? Status.VERIFIED : Status.STRUCTURAL;
+        status = here.get(0) instanceof Verified ? Status.VERIFIED : Status.STRUCTURAL;
       }
       out.add(new MonthCoverage(m, status, here.size()));
     }
@@ -432,20 +552,19 @@ public final class NiftyMembership {
       return new Membership(
           asOf, Status.CONFLICT, List.of(), here.size() + " snapshots for " + month);
     }
-    Snapshot s = here.get(0);
-    if (!s.verified()) {
+    if (!(here.get(0) instanceof Verified v)) {
       return unknown(asOf, "snapshot for " + month + " is structural only (no manifest match)");
     }
-    if (!s.publishedOn().isBefore(asOf)) {
+    if (!v.publishedOn().isBefore(asOf)) {
       return unknown(asOf, "snapshot for " + month + " not published before " + asOf);
     }
-    if (asOf.isBefore(s.effectiveFrom())) {
-      return unknown(asOf, "before the evidenced effective start " + s.effectiveFrom());
+    if (asOf.isBefore(v.effectiveFrom())) {
+      return unknown(asOf, "before the evidenced effective start " + v.effectiveFrom());
     }
-    if (s.effectiveTo() == null || asOf.isAfter(s.effectiveTo())) {
+    if (v.effectiveTo() == null || asOf.isAfter(v.effectiveTo())) {
       return unknown(asOf, "outside the evidenced effective interval for " + month);
     }
-    return new Membership(asOf, Status.VERIFIED, s.members(), "");
+    return new Membership(asOf, Status.VERIFIED, v.members(), "");
   }
 
   private static Membership unknown(LocalDate asOf, String reason) {
@@ -453,14 +572,11 @@ public final class NiftyMembership {
   }
 
   /**
-   * Additions, removals and symbol changes for the same ISIN between two verified snapshots. Both
-   * must be verified and in time order. {@code adjacent} says whether the months are consecutive;
-   * the change date is never stated.
+   * Additions, removals and symbol changes for the same ISIN between two verified snapshots, in
+   * time order. {@code adjacent} says whether the months are consecutive; the change date is never
+   * stated.
    */
-  public static Transition transition(Snapshot from, Snapshot to) {
-    if (!from.verified() || !to.verified()) {
-      throw new IllegalArgumentException("a transition needs two verified snapshots");
-    }
+  public static Transition transition(Verified from, Verified to) {
     if (!to.month().isAfter(from.month())) {
       throw new IllegalArgumentException("snapshots must be in time order");
     }
@@ -490,12 +606,72 @@ public final class NiftyMembership {
         List.copyOf(renamed));
   }
 
+  /**
+   * Canonical digest of a member list: sorted by ISIN, then symbol. Order in the file does not
+   * matter.
+   */
+  public static String memberDigest(List<Member> members) {
+    StringBuilder sb = new StringBuilder();
+    members.stream()
+        .sorted(Comparator.comparing(Member::isin).thenComparing(Member::symbol))
+        .forEach(m -> sb.append(m.isin()).append('|').append(m.symbol()).append('\n'));
+    return sha256Hex(sb.toString().getBytes(StandardCharsets.UTF_8));
+  }
+
+  /** Canonical digest of the identity evidence a symbol-only list was resolved against. */
+  public static String identityDigest(List<IdentityEvidence> evidence) {
+    List<String> lines = new ArrayList<>();
+    for (IdentityEvidence e : evidence) {
+      lines.add(
+          String.join(
+              "|",
+              e.symbol(),
+              e.series(),
+              e.isin(),
+              e.availableOn().toString(),
+              e.validFrom().toString(),
+              e.validTo().toString(),
+              e.sourceSha256()));
+    }
+    lines.sort(Comparator.naturalOrder());
+    return sha256Hex(String.join("\n", lines).getBytes(StandardCharsets.UTF_8));
+  }
+
+  /**
+   * SIZE, or ALTERNATE_SIZE with a reviewed size exception. Nothing else, and no size exception for
+   * SIZE.
+   */
+  static void requireAllowedSize(int size, String sizeEvidenceRef) {
+    if (size == SIZE) {
+      if (sizeEvidenceRef != null) {
+        throw new IllegalArgumentException("size 500 needs no size exception");
+      }
+      return;
+    }
+    if (size == ALTERNATE_SIZE) {
+      if (isBlank(sizeEvidenceRef)) {
+        throw new IllegalArgumentException("size 501 needs a reviewed size exception");
+      }
+      return;
+    }
+    throw new IllegalArgumentException("size " + size + " is not an allowed constituent count");
+  }
+
+  private static void requireMonthDates(YearMonth month, LocalDate asOf, LocalDate publishedOn) {
+    if (month == null || asOf == null || publishedOn == null) {
+      throw new IllegalArgumentException("month, asOf and publishedOn are required");
+    }
+    if (asOf.isAfter(publishedOn)) {
+      throw new IllegalArgumentException("a list cannot be published before its as-of date");
+    }
+  }
+
   private static void requireDistinct(List<Member> members) {
     Set<String> isins = new HashSet<>();
     Set<String> symbols = new HashSet<>();
     for (Member m : members) {
       if (m == null) {
-        throw new IllegalArgumentException("a snapshot member is missing");
+        throw new IllegalArgumentException("a member is missing");
       }
       if (!isins.add(m.isin())) {
         throw new IllegalArgumentException("duplicate ISIN " + m.isin());
@@ -506,13 +682,38 @@ public final class NiftyMembership {
     }
   }
 
-  private static int indexOf(String[] header, String name) {
+  private static int uniqueColumn(String[] header, String name) {
+    int found = -1;
     for (int i = 0; i < header.length; i++) {
-      if (header[i].trim().equals(name)) {
-        return i;
+      if (header[i].equals(name)) {
+        if (found >= 0) {
+          throw new RejectedSnapshotException("duplicate column " + name);
+        }
+        found = i;
       }
     }
-    return -1;
+    if (found < 0) {
+      throw new RejectedSnapshotException("header must contain " + name);
+    }
+    return found;
+  }
+
+  private static void mismatchIfNot(String field, Object expected, Object actual) {
+    if (!Objects.equals(expected, actual)) {
+      throw new RejectedSnapshotException("manifest mismatch: " + field);
+    }
+  }
+
+  private static void requireSymbol(String symbol) {
+    if (symbol == null || !SYMBOL.matcher(symbol).matches()) {
+      throw new IllegalArgumentException("symbol is missing or not canonical: " + symbol);
+    }
+  }
+
+  private static void requireHex(String value, String name) {
+    if (value == null || !SHA256.matcher(value).matches()) {
+      throw new IllegalArgumentException(name + " must be 64 lowercase hex characters");
+    }
   }
 
   private static Map<String, Member> byIsin(List<Member> members) {
