@@ -1,101 +1,122 @@
-# OM-27 historical NIFTY 500 constituent PDFs: structural extraction
+# OM-27 constituent PDFs: strict extraction and validation (aggregate only)
 
-Date: 2026-12-14. Branch feat/om27-pdf-extraction. Scope: 72 PDFs in
-data/nse-historical/constituents-2014-2019 (git-ignored source). Method: Poppler pdftotext 4.06,
-`-table` mode, one text file per PDF in data/nse-historical/constituents-table (git-ignored),
-then scripts/research/om27/parse_constituent_tables.py (row = symbol, then close, mcap, weight).
+Date: 2026-12-14. Branch feat/om27-pdf-extraction (PR #238). Supersedes the 2026-12-14
+extraction note from commit 49a4d7e1.
+
+## Scope and boundary
+
+72 PDFs in the git-ignored `data/nse-historical/constituents-2014-2019` (Jan 2014 to Dec 2019,
+one per month). Row-level text and symbol lists stay in git-ignored local folders. This note holds
+aggregates and digests only.
+
+## Method (exact local commands)
+
+```
+python -I scripts/research/om27/parse_constituent_tables.py extract --pdf-dir data/nse-historical/constituents-2014-2019 --out-dir data/nse-historical/constituent-text
+python -I scripts/research/om27/parse_constituent_tables.py parse --pdf-dir data/nse-historical/constituents-2014-2019 --text-dir data/nse-historical/constituent-text --manifest data/nse-historical/MANIFEST.txt --out-dir data/nse-historical/constituent-parse
+python -m unittest discover -s scripts/research/om27 -p "test_*.py"
+```
+
+- Poppler: `pdftotext version 4.06 [www.xpdfreader.com]`; command `pdftotext -table <pdf> <text>`.
+- Each PDF's SHA-256 and size must match `data/nse-historical/MANIFEST.txt`; each text output's
+  SHA-256 must match the extraction record. Any difference stops the run.
+- Manifest: exactly one PDF per month, Jan 2014 to Dec 2019 (72). Duplicate, missing, out-of-scope
+  or unexpected names fail.
+- Text must be strict UTF-8. Every header date must match the file month and must agree across
+  pages. Rows must be symbol, name, close, market cap, weight, with close and cap positive and weight
+  between 0 and 100 (0.00 is valid: weights are rounded to 2 dp). Unmatched data-like lines,
+  duplicate symbols, rows outside 500 or 501, and weight totals outside 100 +/- 0.5 fail.
+- 500 and 501 are recorded as observed counts. They are not certified index sizes.
 
 ## Result
 
-- 72 of 72 files extracted and parsed; no extraction failures.
-- Every file has a parsed header date, and every date matches the month in its file name (checked by script).
-- No duplicate symbols within any file.
-- Index weights total 99.89 to 100.14 per file.
-- Suspect unmatched data-like lines: 0 in every file.
-- Row counts: 45 files have 501 rows and 27 have 500. The earlier unvalidated line-count proxy
-  gave the same split. The nominal index size is not verified here, so the 500 versus 501
-  difference is recorded, not interpreted.
+- 72 of 72 files pass every check.
+- Observed row counts: {500: 27, 501: 45}.
+- Weight totals are within 99.89 to 100.14.
 
-## Not certified by this step
+## Per-month aggregates
 
-- Historical security identity (symbol to ISIN) is not certified.
-- Membership is a structural read of a PDF, not an official membership certificate.
-- Corporate-action price adjustment and calendar certification are separate items.
-- No symbol lists or raw text are committed; they stay in the git-ignored data folder.
+| Month | Header date | Rows | Weight total | PDF SHA-256 (first 16) |
+| --- | --- | ---: | ---: | --- |
+| 2014-01 | 2014-01-31 | 500 | 100.09 | 522339f28c0003a8 |
+| 2014-02 | 2014-02-28 | 500 | 100.09 | e36ddfbad1c4c093 |
+| 2014-03 | 2014-03-31 | 500 | 100.10 | ccf348066811194a |
+| 2014-04 | 2014-04-30 | 500 | 100.04 | be4d2308db0e3eec |
+| 2014-05 | 2014-05-30 | 500 | 99.98 | dc1b94c902812ac5 |
+| 2014-06 | 2014-06-30 | 500 | 99.94 | 95a8906b51c75c3b |
+| 2014-07 | 2014-07-31 | 500 | 100.07 | 9e9185af1898ed81 |
+| 2014-08 | 2014-08-28 | 500 | 100.08 | 1ba87c67574de4cc |
+| 2014-09 | 2014-09-30 | 500 | 100.11 | eb1f72f9fe9eacd6 |
+| 2014-10 | 2014-10-31 | 500 | 100.06 | 44f51ebf63c45359 |
+| 2014-11 | 2014-11-28 | 500 | 99.99 | 38de1304c3d19db1 |
+| 2014-12 | 2014-12-31 | 500 | 100.08 | fcb0500787674687 |
+| 2015-01 | 2015-01-30 | 500 | 100.04 | d393c807f443c959 |
+| 2015-02 | 2015-02-28 | 500 | 100.07 | 6b89440a7e37a525 |
+| 2015-03 | 2015-03-31 | 500 | 99.96 | c2e541ef92fa6235 |
+| 2015-04 | 2015-04-30 | 500 | 100.14 | 3ae672d5de44858c |
+| 2015-05 | 2015-05-29 | 500 | 100.06 | ceee4051ef4f1f46 |
+| 2015-06 | 2015-06-30 | 500 | 100.05 | f939a571151ff699 |
+| 2015-07 | 2015-07-31 | 500 | 100.10 | dd6e3bab682a3a04 |
+| 2015-08 | 2015-08-31 | 500 | 100.02 | eb0f478e2e4a042b |
+| 2015-09 | 2015-09-30 | 500 | 99.97 | bb577068053a9f99 |
+| 2015-10 | 2015-10-30 | 500 | 100.11 | 61d279e90b2fefb9 |
+| 2015-11 | 2015-11-30 | 500 | 100.09 | 4eb5dfeb9b30e1bc |
+| 2015-12 | 2015-12-31 | 500 | 100.14 | 7e963a34bd7e4059 |
+| 2016-01 | 2016-01-29 | 500 | 100.03 | abb9468bbb7319dd |
+| 2016-02 | 2016-02-29 | 500 | 100.08 | a5ec1dce33136587 |
+| 2016-03 | 2016-03-31 | 500 | 99.98 | 61fde9dfc5ea4f46 |
+| 2016-04 | 2016-04-29 | 501 | 100.07 | 8ab8d283c707b022 |
+| 2016-05 | 2016-05-31 | 501 | 100.12 | 3234004b464357b1 |
+| 2016-06 | 2016-06-30 | 501 | 99.96 | c551016d958f5f45 |
+| 2016-07 | 2016-07-29 | 501 | 99.99 | 3a081f24f57faed8 |
+| 2016-08 | 2016-08-31 | 501 | 100.03 | 0fb0644047d5460a |
+| 2016-09 | 2016-09-30 | 501 | 100.04 | 5fbda198d34018dc |
+| 2016-10 | 2016-10-30 | 501 | 99.99 | 87e91af112938091 |
+| 2016-11 | 2016-11-30 | 501 | 100.07 | 30134dfea6be3421 |
+| 2016-12 | 2016-12-30 | 501 | 100.01 | 570aba3118cc240b |
+| 2017-01 | 2017-01-31 | 501 | 100.05 | 05ad5d6cf3e236b3 |
+| 2017-02 | 2017-02-28 | 501 | 100.05 | 5e18f1787d0d3eba |
+| 2017-03 | 2017-03-31 | 501 | 100.03 | 4d0dd4c37481390a |
+| 2017-04 | 2017-04-28 | 501 | 100.06 | c2083d38d58cd7f9 |
+| 2017-05 | 2017-05-31 | 501 | 99.95 | 0500dce123bb1d03 |
+| 2017-06 | 2017-06-30 | 501 | 100.09 | 8af21b0fb5c1fa97 |
+| 2017-07 | 2017-07-31 | 501 | 100.03 | 9b7a1ca343ba4bb1 |
+| 2017-08 | 2017-08-31 | 501 | 100.03 | b8425587f9f7309a |
+| 2017-09 | 2017-09-29 | 501 | 99.96 | 86aa1d73ff2453f6 |
+| 2017-10 | 2017-10-31 | 501 | 99.93 | ec51ccf96cf107e7 |
+| 2017-11 | 2017-11-30 | 501 | 100.03 | 28d03cc01d2b529b |
+| 2017-12 | 2017-12-29 | 501 | 99.89 | 8cb2bcd896c18670 |
+| 2018-01 | 2018-01-31 | 501 | 100.01 | d2a2bb804865af1b |
+| 2018-02 | 2018-02-28 | 501 | 99.91 | f0fced26e67eb207 |
+| 2018-03 | 2018-03-28 | 501 | 99.95 | 2ef28a9a018bb78e |
+| 2018-04 | 2018-04-30 | 501 | 99.90 | a8c6a50db78b0b83 |
+| 2018-05 | 2018-05-31 | 501 | 100.08 | b4fcfebfd0b15340 |
+| 2018-06 | 2018-06-29 | 501 | 100.02 | 6b2c2a91fe4edffe |
+| 2018-07 | 2018-07-31 | 501 | 99.96 | cef9895987ec0f74 |
+| 2018-08 | 2018-08-31 | 501 | 100.02 | b87d5b8e1941cc5c |
+| 2018-09 | 2018-09-28 | 501 | 100.05 | 4ed0d9c47efdc8a3 |
+| 2018-10 | 2018-10-31 | 501 | 100.00 | 93bd599c7c8f8465 |
+| 2018-11 | 2018-11-30 | 501 | 100.12 | d9a0e26a76f1e314 |
+| 2018-12 | 2018-12-31 | 501 | 99.95 | 37daea36a9662842 |
+| 2019-01 | 2019-01-31 | 501 | 100.00 | 3d6737696655a356 |
+| 2019-02 | 2019-02-28 | 501 | 99.91 | 43408a5dce424dc9 |
+| 2019-03 | 2019-03-29 | 501 | 100.02 | 202efc633b6a2d79 |
+| 2019-04 | 2019-04-30 | 501 | 100.01 | 2ecc691439a62ca6 |
+| 2019-05 | 2019-05-31 | 501 | 100.00 | b6cb6fc8f8e21eee |
+| 2019-06 | 2019-06-28 | 501 | 99.91 | d97de8ea795a340e |
+| 2019-07 | 2019-07-31 | 501 | 100.02 | 6bf105d98ab47222 |
+| 2019-08 | 2019-08-30 | 501 | 99.92 | a74cb449df73ecd7 |
+| 2019-09 | 2019-09-30 | 501 | 100.00 | 6eb511d710ba76f7 |
+| 2019-10 | 2019-10-31 | 501 | 99.97 | c4adeed425800a86 |
+| 2019-11 | 2019-11-29 | 501 | 100.06 | 8ca4b07e72c8b262 |
+| 2019-12 | 2019-12-31 | 501 | 100.03 | 2636f72b2cbeec50 |
 
-## Per-file summary
+## Limits and open items
 
-| File | Header date | Rows | Unique | Weight sum % | Suspect lines |
-| --- | --- | ---: | ---: | ---: | ---: |
-| cnx500_Apr2014.pdf | April 30, 2014 | 500 | 500 | 100.04 | 0 |
-| cnx500_Aug2014.pdf | August 28, 2014 | 500 | 500 | 100.08 | 0 |
-| cnx500_Dec2014.pdf | December 31, 2014 | 500 | 500 | 100.08 | 0 |
-| cnx500_Feb2014.pdf | February 28, 2014 | 500 | 500 | 100.09 | 0 |
-| cnx500_Jan2014.pdf | January 31, 2014 | 500 | 500 | 100.09 | 0 |
-| cnx500_Jul2014.pdf | July 31, 2014 | 500 | 500 | 100.07 | 0 |
-| cnx500_Jun2014.pdf | June 30, 2014 | 500 | 500 | 99.94 | 0 |
-| cnx500_Mar2014.pdf | March 31, 2014 | 500 | 500 | 100.10 | 0 |
-| cnx500_May2014.pdf | May 30, 2014 | 500 | 500 | 99.98 | 0 |
-| cnx500_Nov2014.pdf | November 28, 2014 | 500 | 500 | 99.99 | 0 |
-| cnx500_Oct2014.pdf | October 31, 2014 | 500 | 500 | 100.06 | 0 |
-| cnx500_Sep2014.pdf | September 30, 2014 | 500 | 500 | 100.11 | 0 |
-| cnx500_Apr2015.pdf | April 30, 2015 | 500 | 500 | 100.14 | 0 |
-| cnx500_Aug2015.pdf | August 31, 2015 | 500 | 500 | 100.02 | 0 |
-| cnx500_Feb2015.pdf | February 28, 2015 | 500 | 500 | 100.07 | 0 |
-| cnx500_Jan2015.pdf | January 30, 2015 | 500 | 500 | 100.04 | 0 |
-| cnx500_Jul2015.pdf | July 31, 2015 | 500 | 500 | 100.10 | 0 |
-| cnx500_Jun2015.pdf | June 30, 2015 | 500 | 500 | 100.05 | 0 |
-| cnx500_Mar2015.pdf | March 31, 2015 | 500 | 500 | 99.96 | 0 |
-| cnx500_May2015.pdf | May 29, 2015 | 500 | 500 | 100.06 | 0 |
-| cnx500_Sep2015.pdf | September 30, 2015 | 500 | 500 | 99.97 | 0 |
-| nifty500_Dec2015.pdf | December 31, 2015 | 500 | 500 | 100.14 | 0 |
-| nifty500_Nov2015.pdf | November 30, 2015 | 500 | 500 | 100.09 | 0 |
-| nifty500_Oct2015.pdf | October 30, 2015 | 500 | 500 | 100.11 | 0 |
-| nifty500_Apr2016.pdf | April 29, 2016 | 501 | 501 | 100.07 | 0 |
-| nifty500_Aug2016.pdf | August 31, 2016 | 501 | 501 | 100.03 | 0 |
-| nifty500_Dec2016.pdf | December 30, 2016 | 501 | 501 | 100.01 | 0 |
-| nifty500_Feb2016.pdf | February 29, 2016 | 500 | 500 | 100.08 | 0 |
-| nifty500_Jan2016.pdf | January 29, 2016 | 500 | 500 | 100.03 | 0 |
-| nifty500_Jul2016.pdf | July 29, 2016 | 501 | 501 | 99.99 | 0 |
-| nifty500_Jun2016.pdf | June 30, 2016 | 501 | 501 | 99.96 | 0 |
-| nifty500_Mar2016.pdf | March 31, 2016 | 500 | 500 | 99.98 | 0 |
-| nifty500_May2016.pdf | May 31, 2016 | 501 | 501 | 100.12 | 0 |
-| nifty500_Nov2016.pdf | November 30, 2016 | 501 | 501 | 100.07 | 0 |
-| nifty500_Oct2016.pdf | October 30, 2016 | 501 | 501 | 99.99 | 0 |
-| nifty500_Sep2016.pdf | September 30, 2016 | 501 | 501 | 100.04 | 0 |
-| NIFTY_500_Aug2017.pdf | August 31, 2017 | 501 | 501 | 100.03 | 0 |
-| NIFTY_500_Dec2017.pdf | December 29, 2017 | 501 | 501 | 99.89 | 0 |
-| NIFTY_500_Jul2017.pdf | July 31, 2017 | 501 | 501 | 100.03 | 0 |
-| NIFTY_500_Nov2017.pdf | November 30, 2017 | 501 | 501 | 100.03 | 0 |
-| NIFTY_500_Oct2017.pdf | October 31, 2017 | 501 | 501 | 99.93 | 0 |
-| NIFTY_500_Sep2017.pdf | September 29, 2017 | 501 | 501 | 99.96 | 0 |
-| nifty500_Apr2017.pdf | April 28, 2017 | 501 | 501 | 100.06 | 0 |
-| nifty500_Feb2017.pdf | February 28, 2017 | 501 | 501 | 100.05 | 0 |
-| nifty500_Jan2017.pdf | January 31, 2017 | 501 | 501 | 100.05 | 0 |
-| nifty500_Jun2017.pdf | June 30, 2017 | 501 | 501 | 100.09 | 0 |
-| nifty500_Mar2017.pdf | March 31, 2017 | 501 | 501 | 100.03 | 0 |
-| nifty500_May2017.pdf | May 31, 2017 | 501 | 501 | 99.95 | 0 |
-| NIFTY_500_Apr2018.pdf | April 30, 2018 | 501 | 501 | 99.90 | 0 |
-| NIFTY_500_Aug2018.pdf | August 31, 2018 | 501 | 501 | 100.02 | 0 |
-| NIFTY_500_Dec2018.pdf | December 31, 2018 | 501 | 501 | 99.95 | 0 |
-| NIFTY_500_Feb2018.pdf | February 28, 2018 | 501 | 501 | 99.91 | 0 |
-| NIFTY_500_Jan2018.pdf | January 31, 2018 | 501 | 501 | 100.01 | 0 |
-| NIFTY_500_Jul2018.pdf | July 31, 2018 | 501 | 501 | 99.96 | 0 |
-| NIFTY_500_Jun2018.pdf | June 29, 2018 | 501 | 501 | 100.02 | 0 |
-| NIFTY_500_Mar2018.pdf | March 28, 2018 | 501 | 501 | 99.95 | 0 |
-| NIFTY_500_May2018.pdf | May 31, 2018 | 501 | 501 | 100.08 | 0 |
-| NIFTY_500_Nov2018.pdf | November 30, 2018 | 501 | 501 | 100.12 | 0 |
-| NIFTY_500_Oct2018.pdf | October 31, 2018 | 501 | 501 | 100.00 | 0 |
-| NIFTY_500_Sep2018.pdf | September 28, 2018 | 501 | 501 | 100.05 | 0 |
-| NIFTY_500_Apr2019.pdf | April 30, 2019 | 501 | 501 | 100.01 | 0 |
-| NIFTY_500_Aug2019.pdf | August 30, 2019 | 501 | 501 | 99.92 | 0 |
-| NIFTY_500_Dec2019.pdf | December 31, 2019 | 501 | 501 | 100.03 | 0 |
-| NIFTY_500_Feb2019.pdf | February 28, 2019 | 501 | 501 | 99.91 | 0 |
-| NIFTY_500_Jan2019.pdf | January 31, 2019 | 501 | 501 | 100.00 | 0 |
-| NIFTY_500_Jul2019.pdf | July 31, 2019 | 501 | 501 | 100.02 | 0 |
-| NIFTY_500_Jun2019.pdf | June 28, 2019 | 501 | 501 | 99.91 | 0 |
-| NIFTY_500_Mar2019.pdf | March 29, 2019 | 501 | 501 | 100.02 | 0 |
-| NIFTY_500_May2019.pdf | May 31, 2019 | 501 | 501 | 100.00 | 0 |
-| NIFTY_500_Nov2019.pdf | November 29, 2019 | 501 | 501 | 100.06 | 0 |
-| NIFTY_500_Oct2019.pdf | October 31, 2019 | 501 | 501 | 99.97 | 0 |
-| NIFTY_500_Sep2019.pdf | September 30, 2019 | 501 | 501 | 100.00 | 0 |
+- Not certified: historical identity, membership, corporate-action adjustment, calendar.
+- The earlier 27/45 split (500/501) came from an unvalidated line-count proxy. Its comparison with
+  OM-27 comment 10784 is **not completed**: the comment is outside the first page of the fetched
+  Jira comments (100 of 206), and it has not been read here.
+- The manual spot check (first page of one file) matched the rendered text row for row. It is a
+  spot check, not a full PDF-to-row verification.
+- The structural cross-check results are in docs/research/2026-12-14-om27-identity-crosscheck.md.
