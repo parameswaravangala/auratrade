@@ -19,21 +19,20 @@ import java.util.Map;
 import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
- * Opt-in harness for the four staged bhavcopy archives (OM-27 10787, 10789, 10792 review).
+ * Opt-in harness for the four staged bhavcopy archives (OM-27 10787, 10789, 10794 review).
  *
- * <p>Skips only when {@code -Dom27.dataDir} is absent. When it is set, a missing folder, missing
- * file or digest mismatch fails the test. Digests are pinned to the values recorded in OM-27 10728
- * from the founder-downloaded files. The expected OHLCV is read from the zip entries directly, not
- * from the importer, and compared to the stored decimals. A synthetic UPSTOX control is digested
- * before and after the import, to show the import leaves other sources unchanged. Source data is
- * never written into the repository.
+ * <p>Gate: an absent {@code -Dom27.dataDir} skips; a blank or missing folder, a missing file or a
+ * digest mismatch fails. Digests are pinned to OM-27 10728. Expected rows are read from the zip
+ * entries directly and keyed by ISIN, date and interval, so the importer's own comparison is not
+ * the check. A synthetic UPSTOX bar is seeded on a control instrument and archive date before the
+ * import; the UPSTOX rows must be unchanged, and both sources must coexist for that key. Source
+ * data is never written into the repository.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class NseRealArchiveHarnessIT extends PostgresIntegrationTest {
@@ -64,7 +63,7 @@ class NseRealArchiveHarnessIT extends PostgresIntegrationTest {
               "6d7e502b7abe4e3cb39d52eed41e14515bf7e09db28cf2774d6ffbdfca307d86",
               1694));
 
-  /** Control (12 cells from 10787) and the extra control added in 10786 (4 cells). */
+  /** Original control (RELIANCE, TCS, INFY) and the extra control (ASIANPAINT, OM-27 10786). */
   private static final String[][] INSTRUMENTS = {
     {"RELIANCE", "INE002A01018"},
     {"TCS", "INE467B01029"},
@@ -72,21 +71,19 @@ class NseRealArchiveHarnessIT extends PostgresIntegrationTest {
     {"ASIANPAINT", "INE021A01026"}
   };
 
+  /** Control cell for the coexistence check: an invented UPSTOX bar on a real archive key. */
+  private static final String CONTROL_SYMBOL = "RELIANCE";
+
+  private static final LocalDate CONTROL_DATE = LocalDate.of(2015, 2, 28);
+
   @Autowired JdbcClient jdbc;
   @Autowired NseBhavcopyImporter importer;
 
   @Test
-  void importsPinnedArchivesOnceReplaysAndMatchesTheZipValues() throws Exception {
-    String dir = System.getProperty("om27.dataDir");
-    Assumptions.assumeTrue(dir != null && !dir.isBlank(), "om27.dataDir not set; opt-in harness");
-    Path archives = Path.of(dir, "nse-historical", "bhavcopy-samples");
-    assertThat(archives).as("staged bhavcopy folder when om27.dataDir is set").isDirectory();
-
-    truncateAll();
-    insertInstruments();
-    insertSyntheticUpstoxControl();
-    String controlBefore = controlDigest();
-    long controlRowsBefore = controlRows();
+  void importsPinnedArchivesReplaysAndKeepsOtherSourcesUnchanged() throws Exception {
+    Path root = CorporateActionReconciliationTest.stagedRoot();
+    Path archives = root.resolve("nse-historical").resolve("bhavcopy-samples");
+    assertThat(archives).as("staged bhavcopy folder").isDirectory();
 
     List<Source> sources = new ArrayList<>();
     for (Archive a : ARCHIVES) {
@@ -98,9 +95,17 @@ class NseRealArchiveHarnessIT extends PostgresIntegrationTest {
           .isEqualTo(a.sha256());
       sources.add(new Source(p, a.date(), a.sha256()));
     }
+    Map<String, String> expected = expectedFromZips(archives);
+    assertThat(expected).hasSize(16);
+
+    truncateAll();
+    insertInstruments();
+    seedInventedUpstoxControl();
+    String upstoxBefore = digest("UPSTOX");
+    long upstoxRowsBefore = count("select count(*) from candle where source = 'UPSTOX'");
+
     Set<String> isins =
         Set.of(INSTRUMENTS[0][1], INSTRUMENTS[1][1], INSTRUMENTS[2][1], INSTRUMENTS[3][1]);
-
     List<FileResult> first = importer.importFiles(sources, isins);
     assertThat(first).hasSize(4);
     for (int k = 0; k < 4; k++) {
@@ -110,6 +115,11 @@ class NseRealArchiveHarnessIT extends PostgresIntegrationTest {
       assertThat(r.alreadyPresent()).isZero();
       assertThat(r.dataRows()).isEqualTo(ARCHIVES.get(k).dataRows());
     }
+    assertThat(count("select count(*) from nse_bhavcopy_archive")).isEqualTo(4);
+    assertThat(count("select count(*) from nse_bhavcopy_import_selection")).isEqualTo(16);
+
+    String archiveDigest = digestArchives();
+    String selectionDigest = digestSelections();
 
     List<FileResult> replay = importer.importFiles(sources, isins);
     for (FileResult r : replay) {
@@ -117,67 +127,76 @@ class NseRealArchiveHarnessIT extends PostgresIntegrationTest {
       assertThat(r.inserted()).isZero();
       assertThat(r.alreadyPresent()).isEqualTo(4);
     }
-
     assertThat(count("select count(*) from nse_bhavcopy_archive")).isEqualTo(4);
     assertThat(count("select count(*) from nse_bhavcopy_import_selection")).isEqualTo(16);
-    assertThat(count("select count(*) from candle where source = 'NSE_BHAVCOPY_RAW'"))
-        .isEqualTo(16);
-    assertThat(countBySymbol("RELIANCE", "TCS", "INFY")).isEqualTo(12); // original control scope
-    assertThat(countBySymbol("ASIANPAINT")).isEqualTo(4); // extra control, reported separately
+    assertThat(digestArchives()).isEqualTo(archiveDigest);
+    assertThat(digestSelections()).isEqualTo(selectionDigest);
 
-    assertStoredValuesMatchTheZipEntries(archives);
+    assertStoredRowsMatchTheZipKeys(expected);
+    assertThat(countBySymbol("RELIANCE", "TCS", "INFY")).isEqualTo(12L);
+    assertThat(countBySymbol("ASIANPAINT")).isEqualTo(4L);
 
-    assertThat(controlRows()).isEqualTo(controlRowsBefore);
-    assertThat(controlDigest()).isEqualTo(controlBefore);
+    assertThat(count("select count(*) from candle where source = 'UPSTOX'"))
+        .isEqualTo(upstoxRowsBefore);
+    assertThat(digest("UPSTOX")).isEqualTo(upstoxBefore);
+    assertThat(coexistingRows(CONTROL_SYMBOL, CONTROL_DATE))
+        .containsExactlyInAnyOrder("UPSTOX", "NSE_BHAVCOPY_RAW");
   }
 
-  // ---------- independent check of stored values against the zip entries ----------
+  // ---------- expected values, read from the zips without the importer ----------
 
-  private void assertStoredValuesMatchTheZipEntries(Path archives) throws IOException {
-    Map<String, String[]> expected = new HashMap<>();
+  /** Keyed by ISIN|date. Rejects duplicate keys and rows whose ISIN does not match the symbol. */
+  private static Map<String, String> expectedFromZips(Path archives) throws IOException {
+    Map<String, String> out = new HashMap<>();
     for (Archive a : ARCHIVES) {
       for (String[] row : readBhavcopy(archives.resolve(a.file()))) {
         String symbol = row[0];
-        if (!isTracked(symbol) || !"EQ".equals(row[1])) {
+        String isin = row[12];
+        if (!"EQ".equals(row[1]) || !isTracked(symbol)) {
           continue;
         }
-        expected.put(symbol + "|" + a.date(), row);
+        assertThat(isin).as("ISIN for " + symbol + " on " + a.date()).isEqualTo(isinOf(symbol));
+        String key = isin + "|" + a.date() + "|DAY";
+        assertThat(out.put(key, String.join(",", row[2], row[3], row[4], row[5], row[8])))
+            .as("duplicate key " + key)
+            .isNull();
       }
     }
-    assertThat(expected).hasSize(16);
+    return out;
+  }
 
+  private void assertStoredRowsMatchTheZipKeys(Map<String, String> expected) {
     List<Map<String, Object>> stored =
         jdbc.sql(
                 """
-                select i.trading_symbol as sym, (c.ts at time zone 'Asia/Kolkata')::date::text as d,
-                       c.open::text as o, c.high::text as h, c.low::text as l, c.close::text as c,
-                       c.volume as v
+                select i.isin as isin, (c.ts at time zone 'Asia/Kolkata')::date::text as d, c.bar_interval as bi,
+                       c.open::text as o, c.high::text as h, c.low::text as l, c.close::text as c, c.volume as v
                 from candle c join instrument i on i.id = c.instrument_id
                 where c.source = 'NSE_BHAVCOPY_RAW'
                 """)
             .query()
             .listOfRows();
     assertThat(stored).hasSize(16);
+    Set<String> keys = new java.util.HashSet<>();
     for (Map<String, Object> row : stored) {
-      String key = row.get("sym") + "|" + row.get("d");
-      String[] exp = expected.get(key);
+      String key = row.get("isin") + "|" + row.get("d") + "|" + row.get("bi");
+      assertThat(keys.add(key)).as("distinct stored key " + key).isTrue();
+      String exp = expected.get(key);
       assertThat(exp).as("zip entry for " + key).isNotNull();
+      String[] e = exp.split(",");
       assertThat(new BigDecimal(row.get("o").toString()))
-          .isEqualByComparingTo(new BigDecimal(exp[2]));
+          .isEqualByComparingTo(new BigDecimal(e[0]));
       assertThat(new BigDecimal(row.get("h").toString()))
-          .isEqualByComparingTo(new BigDecimal(exp[3]));
+          .isEqualByComparingTo(new BigDecimal(e[1]));
       assertThat(new BigDecimal(row.get("l").toString()))
-          .isEqualByComparingTo(new BigDecimal(exp[4]));
+          .isEqualByComparingTo(new BigDecimal(e[2]));
       assertThat(new BigDecimal(row.get("c").toString()))
-          .isEqualByComparingTo(new BigDecimal(exp[5]));
-      assertThat(((Number) row.get("v")).longValue()).isEqualTo(Long.parseLong(exp[6]));
+          .isEqualByComparingTo(new BigDecimal(e[3]));
+      assertThat(((Number) row.get("v")).longValue()).isEqualTo(Long.parseLong(e[4]));
     }
+    assertThat(keys).containsExactlyInAnyOrderElementsOf(expected.keySet());
   }
 
-  /**
-   * Reads one bhavcopy zip without the importer: returns {symbol, series, open, high, low, close,
-   * volume}.
-   */
   private static List<String[]> readBhavcopy(Path zip) throws IOException {
     List<String[]> out = new ArrayList<>();
     try (ZipInputStream zin = new ZipInputStream(Files.newInputStream(zip))) {
@@ -191,7 +210,7 @@ class NseRealArchiveHarnessIT extends PostgresIntegrationTest {
         String[] lines = buf.toString(StandardCharsets.UTF_8).split("\r?\n");
         for (int i = 1; i < lines.length; i++) {
           String[] f = lines[i].split(",", -1);
-          out.add(new String[] {f[0], f[1], f[2], f[3], f[4], f[5], f[8]});
+          out.add(f);
         }
       }
     }
@@ -199,12 +218,16 @@ class NseRealArchiveHarnessIT extends PostgresIntegrationTest {
   }
 
   private static boolean isTracked(String symbol) {
+    return isinOf(symbol) != null;
+  }
+
+  private static String isinOf(String symbol) {
     for (String[] i : INSTRUMENTS) {
       if (i[0].equals(symbol)) {
-        return true;
+        return i[1];
       }
     }
-    return false;
+    return null;
   }
 
   // ---------- database helpers ----------
@@ -232,45 +255,64 @@ class NseRealArchiveHarnessIT extends PostgresIntegrationTest {
     }
   }
 
-  /** Synthetic UPSTOX control: a separate instrument with invented values, never real data. */
-  private void insertSyntheticUpstoxControl() {
-    jdbc.sql(
-            """
-            insert into instrument (exchange, segment, trading_symbol, series, instrument_type, name, isin,
-                                    tick_size, lot_size, first_seen_on, last_seen_on)
-            values ('NSE', 'EQ', 'SYNTHCTRL', 'EQ', 'EQ', 'SYNTHETIC CONTROL', 'INE000T00099', 0.05, 1,
-                    '2014-01-01', '2026-12-13')
-            """)
-        .update();
+  /** Invented UPSTOX DAY bar on a real archive key. Values are not market data. */
+  private void seedInventedUpstoxControl() {
     jdbc.sql(
             """
             insert into candle (instrument_id, bar_interval, ts, open, high, low, close, volume, source, ingested_at)
-            select id, 'DAY', timestamptz '2014-03-23 18:30:00+00', 100, 101, 99, 100.5, 1000, 'UPSTOX', now()
-            from instrument where trading_symbol = 'SYNTHCTRL'
+            select id, 'DAY', timestamptz '2015-02-27 18:30:00+00', 1.0000, 2.0000, 0.5000, 1.5000, 1, 'UPSTOX', now()
+            from instrument where trading_symbol = :s
             """)
-        .update();
-    jdbc.sql(
-            """
-            insert into candle (instrument_id, bar_interval, ts, open, high, low, close, volume, source, ingested_at)
-            select id, 'DAY', timestamptz '2014-03-24 18:30:00+00', 102, 103, 101, 102.5, 2000, 'UPSTOX', now()
-            from instrument where trading_symbol = 'SYNTHCTRL'
-            """)
+        .param("s", CONTROL_SYMBOL)
         .update();
   }
 
-  private String controlDigest() {
+  private List<String> coexistingRows(String symbol, LocalDate date) {
     return jdbc.sql(
             """
-            select coalesce(md5(string_agg(instrument_id || ':' || ts::text || ':' || open::text || ':' || high::text
-                     || ':' || low::text || ':' || close::text || ':' || volume::text, '|' order by instrument_id, ts)), '')
-            from candle where source = 'UPSTOX'
+            select c.source from candle c join instrument i on i.id = c.instrument_id
+            where i.trading_symbol = :s and c.bar_interval = 'DAY'
+              and (c.ts at time zone 'Asia/Kolkata')::date = :d
+            """)
+        .param("s", symbol)
+        .param("d", date)
+        .query(String.class)
+        .list();
+  }
+
+  private String digest(String source) {
+    return jdbc.sql(
+            """
+            select coalesce(md5(string_agg(instrument_id || ':' || bar_interval || ':' || ts::text || ':' || open::text
+                     || ':' || high::text || ':' || low::text || ':' || close::text || ':' || volume::text || ':' || source,
+                     '|' order by instrument_id, bar_interval, ts)), '')
+            from candle where source = :src
+            """)
+        .param("src", source)
+        .query(String.class)
+        .single();
+  }
+
+  private String digestArchives() {
+    return jdbc.sql(
+            """
+            select coalesce(md5(string_agg(trading_date::text || ':' || file_name || ':' || file_sha256 || ':'
+                     || file_bytes::text || ':' || data_rows::text, '|' order by trading_date)), '')
+            from nse_bhavcopy_archive
             """)
         .query(String.class)
         .single();
   }
 
-  private long controlRows() {
-    return count("select count(*) from candle where source = 'UPSTOX'");
+  private String digestSelections() {
+    return jdbc.sql(
+            """
+            select coalesce(md5(string_agg(a.trading_date::text || ':' || s.isin || ':' || s.bar_interval || ':'
+                     || s.source || ':' || s.ts::text || ':' || s.origin, '|' order by a.trading_date, s.isin)), '')
+            from nse_bhavcopy_import_selection s join nse_bhavcopy_archive a on a.id = s.archive_id
+            """)
+        .query(String.class)
+        .single();
   }
 
   private long countBySymbol(String... symbols) {

@@ -254,4 +254,114 @@ class CohortEligibilityTest {
     }
     return out;
   }
+
+  @Test
+  void injectedGapInTheTwentyFiveMemberRunAgesOutOnTheExactSessions() throws IOException {
+    List<LocalDate> cal = runtimeSessions(LocalDate.of(2014, 1, 1), LocalDate.of(2019, 12, 31));
+    List<Member> base = syntheticAuditCohort(cal, 20141219L);
+    Member first = base.get(0); // continuing member, full history
+    int gapStart = 500;
+    Set<LocalDate> holed = new HashSet<>(first.barDates());
+    for (int k = gapStart; k < gapStart + 3; k++) {
+      holed.remove(cal.get(k));
+    }
+    List<Member> injected = new ArrayList<>(base);
+    injected.set(
+        0,
+        new Member(first.cohortId(), first.stratum(), first.listedFrom(), first.listedTo(), holed));
+
+    List<DayCount> before = CohortEligibility.counts(cal, base);
+    List<DayCount> after = CohortEligibility.counts(cal, injected);
+
+    for (int i = 0; i < cal.size(); i++) {
+      DayCount b = before.get(i);
+      DayCount a = after.get(i);
+      assertThat(a.listed()).as("listed unchanged at %d", i).isEqualTo(b.listed());
+      int observedDelta = (i >= gapStart && i < gapStart + 3) ? -1 : 0;
+      assertThat(a.observed() - b.observed()).as("observed at %d", i).isEqualTo(observedDelta);
+      // the member is not feature-ready from the first gap session until 20 sessions after the last
+      int eligibleDelta =
+          (i >= gapStart && i < gapStart + 3 + CohortEligibility.TRAILING_SESSIONS - 1) ? -1 : 0;
+      assertThat(a.eligible() - b.eligible()).as("eligible at %d", i).isEqualTo(eligibleDelta);
+    }
+    assertThat(CohortEligibility.eligibleOn(cal, injected, cal.get(gapStart + 3)))
+        .doesNotContain(first.cohortId());
+    // window of 20 ending at 521 still holds session 502; ending at 522 it is clear
+    assertThat(CohortEligibility.eligibleOn(cal, injected, cal.get(gapStart + 3 + 18)))
+        .doesNotContain(first.cohortId());
+    assertThat(CohortEligibility.eligibleOn(cal, injected, cal.get(gapStart + 3 + 19)))
+        .contains(first.cohortId());
+  }
+
+  @Test
+  void eligibleIdsAreStableUnderInputReorder() throws IOException {
+    List<LocalDate> cal = runtimeSessions(LocalDate.of(2014, 1, 1), LocalDate.of(2019, 12, 31));
+    List<Member> cohort = syntheticAuditCohort(cal, 20141219L);
+    List<Member> reversed = new ArrayList<>(cohort);
+    java.util.Collections.reverse(reversed);
+    for (LocalDate day : List.of(cal.get(100), cal.get(600), cal.get(1200))) {
+      assertThat(CohortEligibility.eligibleOn(cal, reversed, day))
+          .isEqualTo(CohortEligibility.eligibleOn(cal, cohort, day));
+    }
+    assertThat(CohortEligibility.counts(cal, reversed))
+        .isEqualTo(CohortEligibility.counts(cal, cohort));
+  }
+
+  @Test
+  void syntheticManifestDigestIsReproducibleAndPinned() throws IOException {
+    List<LocalDate> cal = runtimeSessions(LocalDate.of(2014, 1, 1), LocalDate.of(2019, 12, 31));
+    List<Member> cohort = syntheticAuditCohort(cal, 20141219L);
+    StringBuilder manifest = new StringBuilder();
+    for (Member m : cohort) {
+      manifest
+          .append(m.cohortId())
+          .append('|')
+          .append(m.stratum())
+          .append('|')
+          .append(m.listedFrom())
+          .append('|')
+          .append(m.listedTo())
+          .append('|')
+          .append(m.barDates().size())
+          .append('\n');
+    }
+    String digest = sha256(manifest.toString());
+    assertThat(sha256(manifest.toString())).isEqualTo(digest);
+    // Pinned from the first run of this synthetic generator. It pins the synthetic manifest only.
+    assertThat(digest).isEqualTo(SYNTHETIC_MANIFEST_SHA256);
+  }
+
+  /** SHA-256 of the synthetic 25-member manifest for seed 20141219 on the runtime calendar. */
+  static final String SYNTHETIC_MANIFEST_SHA256 =
+      "95ce5abf4baa357c31c36b379cc7a90a68671adac7918e9a415c1e9d6818387b";
+
+  @Test
+  void distinctAliasesResolveToOneStableIdentity() {
+    // Synthetic alias map: the symbol changes, the cohort id does not. This is not the production
+    // symbol resolver; it shows that identity is keyed by cohort id.
+    java.util.Map<String, String> aliasToId = java.util.Map.of("OLDSYM", "ID-7", "NEWSYM", "ID-7");
+    List<LocalDate> s = sessions(40);
+    Member member =
+        new Member(
+            aliasToId.get("NEWSYM"),
+            Stratum.CHANGED_OR_DELISTED,
+            s.get(0),
+            s.get(39),
+            bars(s, 0, 39));
+
+    assertThat(aliasToId.get("OLDSYM")).isEqualTo(member.cohortId());
+    assertThat(CohortEligibility.eligibleOn(s, List.of(member), s.get(39))).containsExactly("ID-7");
+    assertThat(CohortEligibility.counts(s, List.of(member)).get(39).listed()).isEqualTo(1);
+  }
+
+  private static String sha256(String text) {
+    try {
+      return java.util.HexFormat.of()
+          .formatHex(
+              java.security.MessageDigest.getInstance("SHA-256")
+                  .digest(text.getBytes(StandardCharsets.UTF_8)));
+    } catch (java.security.NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
+    }
+  }
 }
