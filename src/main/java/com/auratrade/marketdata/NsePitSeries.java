@@ -27,12 +27,17 @@ import java.util.stream.Collectors;
  * <p>Three outputs, kept apart:
  *
  * <ul>
- *   <li><b>execution</b>: the raw traded prices as of the cutoff. Fills and costs use these.
+ *   <li><b>execution</b>: the raw traded prices from the expected start to the cutoff. Fills and
+ *       costs use these.
  *   <li><b>research</b>: split and bonus adjusted as of the cutoff, volume scaled to match.
  *   <li><b>totalReturn</b>: research prices further adjusted for cash dividends by a price-only
  *       factor {@code (prevClose - cash) / prevClose}, with volume unchanged. This is a dividend
  *       adjustment, not an exact reinvested total-return index (see {@link #TOTAL_RETURN_METHOD}).
  * </ul>
+ *
+ * <p>Output range: only bars from the expected start to the cutoff are used, so history before the
+ * expected start is never adjusted, never validated and never returned. A caller that needs earlier
+ * history must state an earlier expected start.
  *
  * <p>Structural READY is not certification. {@link Outcome#READY} means the inputs passed the
  * structural gates below. Certifying a series also needs independent evidence of the source and of
@@ -56,14 +61,16 @@ import java.util.stream.Collectors;
  *   <li>known actions that cannot be priced block the adjusted series, and the reasons are listed.
  * </ul>
  *
- * <p>The execution series is always returned, because it needs no adjustment.
+ * <p>The input hash covers everything the outcome depends on, including invalid known actions and
+ * the calendar evidence for the interval, so two different inputs with different outcomes never
+ * share a hash.
  */
 public final class NsePitSeries {
 
   /**
    * Version of this computation. Changing the logic means a new version, never an edit in place.
    */
-  public static final String VERSION = "nse-pit-v3";
+  public static final String VERSION = "nse-pit-v4";
 
   /** How the total-return series is built, recorded for review. Not an exact reinvested TRI. */
   public static final String TOTAL_RETURN_METHOD =
@@ -118,8 +125,8 @@ public final class NsePitSeries {
   /**
    * Builds the series.
    *
-   * @param expectedStart the first trading session the history must cover; the caller states it, so
-   *     missing leading history cannot pass as a shorter history
+   * @param expectedStart the first trading session the history must cover; bars before it are not
+   *     part of the series
    */
   public static Result build(
       List<Candle> rawBars,
@@ -131,8 +138,12 @@ public final class NsePitSeries {
       throw new IllegalArgumentException("cutoff, expectedStart and calendar are required");
     }
     requireOrdered(rawBars);
-    List<Candle> bars = rawBars.stream().filter(c -> !c.tradingDate().isAfter(cutoff)).toList();
-    int barsAfter = rawBars.size() - bars.size();
+    List<Candle> bars =
+        rawBars.stream()
+            .filter(
+                c -> !c.tradingDate().isBefore(expectedStart) && !c.tradingDate().isAfter(cutoff))
+            .toList();
+    int barsAfter = (int) rawBars.stream().filter(c -> c.tradingDate().isAfter(cutoff)).count();
 
     List<String> blocks = new ArrayList<>();
     List<Action> knownForHash = new ArrayList<>();
@@ -151,17 +162,17 @@ public final class NsePitSeries {
         actionsAfter++;
       }
     }
+    // Every known input is kept for the hash, including ones that are rejected below.
     List<Action> known = distinctKnown(knownForHash, blocks);
 
     List<String> coverage = coverageBlocks(bars, cutoff, expectedStart, calendar);
     blocks.addAll(coverage);
-    List<LocalDate> sessions =
-        coverage.isEmpty() ? calendar.tradingDaysBetween(expectedStart, cutoff) : List.of();
+    List<String> calendarEvidence = calendarEvidence(expectedStart, cutoff, calendar);
 
     List<Action> priceActions = new ArrayList<>();
     Map<LocalDate, List<Action>> dividendsByDate = new TreeMap<>();
     for (Action a : known) {
-      if (a.observedOn() == null) {
+      if (a.observedOn() == null || blank(a.sourceRef())) {
         continue; // already blocked above
       }
       if (a.exDate() == null || a.kind() == null) {
@@ -210,7 +221,7 @@ public final class NsePitSeries {
       }
     }
 
-    String hash = inputHash(bars, known, cutoff, expectedStart, sessions);
+    String hash = inputHash(bars, known, cutoff, expectedStart, calendarEvidence);
     List<Candle> execution = List.copyOf(bars);
     List<AppliedFactor> applied = new ArrayList<>();
     List<PriceAdjustments.Factor> split = new ArrayList<>();
@@ -225,7 +236,7 @@ public final class NsePitSeries {
     }
 
     List<PriceAdjustments.Factor> dividendFactors = new ArrayList<>();
-    if (blocks.isEmpty()) {
+    if (coverage.isEmpty()) {
       for (Map.Entry<LocalDate, List<Action>> entry : dividendsByDate.entrySet()) {
         LocalDate exDate = entry.getKey();
         BigDecimal cash =
@@ -257,11 +268,12 @@ public final class NsePitSeries {
       }
     }
 
-    if (!blocks.isEmpty()) {
+    List<String> reasons = blocks.stream().distinct().sorted().toList();
+    if (!reasons.isEmpty()) {
       return new Result(
           VERSION,
           Outcome.BLOCKED,
-          List.copyOf(blocks),
+          reasons,
           cutoff,
           execution,
           Optional.empty(),
@@ -290,14 +302,19 @@ public final class NsePitSeries {
 
   /**
    * One record per distinct action, in canonical order. Records that differ only in number scale
-   * (1.0 and 1.00) are the same record. A source identity that is blank, or that appears with two
-   * different revisions, blocks the result rather than being summed or overwritten.
+   * (1.0 and 1.00) are the same record. A blank source identity, or a source identity with two
+   * different revisions, blocks the result rather than being summed or overwritten. The returned
+   * list keeps every distinct record, so the hash covers the rejected ones too.
    */
   private static List<Action> distinctKnown(List<Action> knownForHash, List<String> blocks) {
     Map<String, Action> byLine = new TreeMap<>();
-    Map<String, Set<String>> linesBySource = new TreeMap<>();
     for (Action a : knownForHash) {
-      if (a.sourceRef() == null || a.sourceRef().isBlank()) {
+      byLine.putIfAbsent(canonicalLine(a), a);
+    }
+    List<Action> distinct = List.copyOf(byLine.values());
+    Map<String, Set<String>> linesBySource = new TreeMap<>();
+    for (Action a : distinct) {
+      if (blank(a.sourceRef())) {
         blocks.add(
             (a.kind() == null ? "action" : a.kind())
                 + " on "
@@ -305,16 +322,18 @@ public final class NsePitSeries {
                 + " has no source identity");
         continue;
       }
-      String line = canonicalLine(a);
-      byLine.putIfAbsent(line, a);
-      linesBySource.computeIfAbsent(a.sourceRef(), k -> new TreeSet<>()).add(line);
+      linesBySource.computeIfAbsent(a.sourceRef(), k -> new TreeSet<>()).add(canonicalLine(a));
     }
     linesBySource.forEach((source, lines) -> {
       if (lines.size() > 1) {
         blocks.add("conflicting revisions for source " + source + "; not modelled");
       }
     });
-    return List.copyOf(byLine.values());
+    return distinct;
+  }
+
+  private static boolean blank(String value) {
+    return value == null || value.isBlank();
   }
 
   /**
@@ -336,8 +355,7 @@ public final class NsePitSeries {
       return List.of("cutoff " + cutoff + " is not a trading session");
     }
     List<LocalDate> expected = calendar.tradingDaysBetween(expectedStart, cutoff);
-    List<LocalDate> have =
-        bars.stream().map(Candle::tradingDate).filter(d -> !d.isBefore(expectedStart)).toList();
+    List<LocalDate> have = bars.stream().map(Candle::tradingDate).toList();
     for (int i = 0; i < Math.max(expected.size(), have.size()); i++) {
       LocalDate want = i < expected.size() ? expected.get(i) : null;
       LocalDate actual = i < have.size() ? have.get(i) : null;
@@ -351,6 +369,29 @@ public final class NsePitSeries {
       }
     }
     return List.of();
+  }
+
+  /**
+   * The calendar as it bears on the interval, for the hash: one line per year (covered or not) and,
+   * when every year is covered, the sessions the gate compares against. A different calendar, or a
+   * calendar that does not cover the interval, therefore changes the hash.
+   */
+  private static List<String> calendarEvidence(
+      LocalDate expectedStart, LocalDate cutoff, TradingCalendar calendar) {
+    List<String> lines = new ArrayList<>();
+    boolean allCovered = true;
+    for (int year = expectedStart.getYear(); year <= cutoff.getYear(); year++) {
+      boolean covered = calendar.covers(year);
+      allCovered &= covered;
+      lines.add("Y|" + year + "|" + (covered ? "covered" : "uncovered"));
+    }
+    if (allCovered && !expectedStart.isAfter(cutoff)) {
+      for (LocalDate s : calendar.tradingDaysBetween(expectedStart, cutoff)) {
+        lines.add("S|" + s);
+      }
+      lines.add("C|" + calendar.isTradingDay(cutoff));
+    }
+    return lines;
   }
 
   /** Price-only adjustment: prices move, volume does not. Same rounding as PriceAdjustments. */
@@ -441,15 +482,15 @@ public final class NsePitSeries {
 
   /**
    * SHA-256 over the inputs that were used: the version, the cutoff, the expected start, the
-   * calendar sessions the gate used, the bars up to the cutoff and the known actions in canonical
-   * order. Later bars and later actions do not change it, which is the point-in-time property.
+   * calendar evidence for the interval, the bars in the series and every known action (including
+   * rejected ones) in canonical order. Later bars and later actions do not change it.
    */
   static String inputHash(
       List<Candle> bars,
       List<Action> known,
       LocalDate cutoff,
       LocalDate expectedStart,
-      List<LocalDate> sessions) {
+      List<String> calendarEvidence) {
     StringBuilder text =
         new StringBuilder(VERSION)
             .append('\n')
@@ -459,8 +500,8 @@ public final class NsePitSeries {
             .append("expectedStart|")
             .append(expectedStart)
             .append('\n');
-    for (LocalDate s : sessions) {
-      text.append("S|").append(s).append('\n');
+    for (String line : calendarEvidence) {
+      text.append(line).append('\n');
     }
     for (Candle c : bars) {
       text.append("B|")

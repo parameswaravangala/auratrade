@@ -13,6 +13,7 @@ import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -425,5 +426,47 @@ class NsePitSeriesTest {
             LocalDate.of(2017, 9, 6));
 
     assertThat(withLater.inputSha256()).isEqualTo(before.inputSha256());
+  }
+
+  @Test
+  void aRejectedActionWithNoSourceChangesTheHashSoBlockedAndReadyInputsDiffer() {
+    Action unnamed =
+        new Action(
+            EX, OBSERVED, Kind.BONUS, Status.CLASSIFIED, new BigDecimal("0.5"), null, "", null);
+    Result ready = run(bonusBars(), List.of(), CUTOFF);
+    Result blocked = run(bonusBars(), List.of(unnamed), CUTOFF);
+
+    assertThat(ready.outcome()).isEqualTo(Outcome.READY);
+    assertThat(blocked.outcome()).isEqualTo(Outcome.BLOCKED);
+    assertThat(blocked.inputSha256()).isNotEqualTo(ready.inputSha256());
+  }
+
+  @Test
+  void aCalendarThatDoesNotCoverTheIntervalGivesADifferentHashFromTheRepositoryCalendar() {
+    TradingCalendar other = new TradingCalendar(Set.of(), Set.of(), Set.of(2018));
+    Result blocked = NsePitSeries.build(bonusBars(), List.of(), CUTOFF, START, other);
+    Result ready = run(bonusBars(), List.of(), CUTOFF);
+
+    assertThat(blocked.outcome()).isEqualTo(Outcome.BLOCKED);
+    assertThat(blocked.inputSha256()).isNotEqualTo(ready.inputSha256());
+  }
+
+  @Test
+  void barsBeforeTheExpectedStartAreNotValidatedAndDoNotChangeTheResult() {
+    // A Saturday bar and a bar on a non-session date before the expected start must not reach the
+    // series or the hash, so they cannot make an otherwise complete series READY or BLOCKED.
+    List<Candle> withEarlier =
+        new ArrayList<>(
+            List.of(
+                bar(LocalDate.of(2017, 8, 31), "900", 50),
+                bar(LocalDate.of(2017, 9, 2), "950", 60)));
+    withEarlier.addAll(bonusBars());
+    Result plain = run(bonusBars(), List.of(), CUTOFF);
+    Result earlier = run(withEarlier, List.of(), CUTOFF);
+
+    assertThat(earlier.outcome()).isEqualTo(Outcome.READY);
+    assertThat(earlier.execution()).hasSize(5);
+    assertThat(earlier.execution().get(0).tradingDate()).isEqualTo(START);
+    assertThat(earlier.inputSha256()).isEqualTo(plain.inputSha256());
   }
 }
