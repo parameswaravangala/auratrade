@@ -61,6 +61,14 @@ class OmegaHandoffConcurrencyIT extends PostgresIntegrationTest {
     outbox = Files.createDirectory(dir.resolve("outbox"));
     KeyPair integration = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
     keyFile = dir.resolve("integration.key");
+    // Created owner-only in one step, so the key is never readable by others, even briefly.
+    try {
+      Files.createFile(
+          keyFile,
+          PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+    } catch (UnsupportedOperationException e) {
+      Files.createFile(keyFile);
+    }
     Files.writeString(
         keyFile,
         Base64.getEncoder().encodeToString(integration.getPrivate().getEncoded()),
@@ -73,7 +81,6 @@ class OmegaHandoffConcurrencyIT extends PostgresIntegrationTest {
         StandardCharsets.US_ASCII);
     // Same permissions the runbook requires; the configuration check fails closed otherwise.
     try {
-      Files.setPosixFilePermissions(keyFile, PosixFilePermissions.fromString("rw-------"));
       Files.setPosixFilePermissions(releaseFile, PosixFilePermissions.fromString("rw-r--r--"));
     } catch (UnsupportedOperationException e) {
       // non-POSIX: the configuration check fails closed on its own

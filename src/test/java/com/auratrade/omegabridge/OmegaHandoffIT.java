@@ -71,10 +71,7 @@ class OmegaHandoffIT extends PostgresIntegrationTest {
     outbox = Files.createDirectory(dir.resolve("outbox"));
     KeyPair integration = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
     keyFile = dir.resolve("integration.key");
-    Files.writeString(
-        keyFile,
-        Base64.getEncoder().encodeToString(integration.getPrivate().getEncoded()),
-        StandardCharsets.US_ASCII);
+    writeSecret(keyFile, Base64.getEncoder().encodeToString(integration.getPrivate().getEncoded()));
     KeyPair release = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
     releasePrivate = release.getPrivate();
     releaseFile = dir.resolve("release.pub");
@@ -82,8 +79,9 @@ class OmegaHandoffIT extends PostgresIntegrationTest {
         releaseFile,
         Base64.getEncoder().encodeToString(release.getPublic().getEncoded()),
         StandardCharsets.US_ASCII);
-    // The signing key is owner-only, as the runbook requires; the release key is read-only.
-    restrictPermissions(keyFile, "rw-------");
+    // The release key is read-only for its owner and readable by the runner; the inbox is not
+    // writable
+    // by others. Both are checked by the configuration on POSIX hosts.
     restrictPermissions(releaseFile, "rw-r--r--");
     restrictPermissions(inbox, "rwxr-xr-x");
     restrictPermissions(outbox, "rwxr-xr-x");
@@ -98,6 +96,21 @@ class OmegaHandoffIT extends PostgresIntegrationTest {
     } catch (UnsupportedOperationException e) {
       // non-POSIX: nothing to restrict
     }
+  }
+
+  /**
+   * Writes a secret so that it is never readable by others, even for an instant: on POSIX the file
+   * is created with owner-only mode in one step. On other systems the configuration check fails
+   * closed.
+   */
+  static void writeSecret(Path path, String text) throws IOException {
+    try {
+      Files.createFile(
+          path, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+    } catch (UnsupportedOperationException e) {
+      Files.createFile(path);
+    }
+    Files.writeString(path, text, StandardCharsets.US_ASCII);
   }
 
   private OmegaHandoffProperties configured(Duration ttl, int maxPending) {
@@ -189,6 +202,9 @@ class OmegaHandoffIT extends PostgresIntegrationTest {
     body.put("version", "1");
     body.put("at", at);
     body.put("rejected_files", "0");
+    body.put("errors", "0");
+    body.put("status_repairs", "0");
+    body.put("durability_degraded", "0");
     return sealed(body);
   }
 
@@ -385,6 +401,46 @@ class OmegaHandoffIT extends PostgresIntegrationTest {
 
     assertThat(later.status(runId.toString()).state()).isEqualTo("TIMED_OUT");
     assertThat(stateOf(runId)).isEqualTo("TERMINAL");
+  }
+
+  @Test
+  void aRunInTheGraceWindowShowsGraceUntilAValidResultOrTheDecisionDeadline() throws Exception {
+    UUID runId = UUID.fromString(service.submit(golden(), "owner").runId());
+    // Expires at 11:30; the decision deadline is 11:31 (expiry plus the clock skew).
+    OmegaHandoffService inGrace =
+        serviceWith(
+            configured(Duration.ofMinutes(30), 20), at(Instant.parse("2026-12-15T11:30:30Z")));
+
+    var seen = inGrace.status(runId.toString());
+    assertThat(seen.state()).isEqualTo("RUNNING");
+    assertThat(seen.reason()).isEqualTo("DEADLINE_GRACE");
+    assertThat(stateOf(runId)).isEqualTo("PENDING");
+  }
+
+  @Test
+  void aValidResultInTheGraceWindowIsAcceptedAndItsDigestAndSignedTimeArePersisted()
+      throws Exception {
+    UUID runId = UUID.fromString(service.submit(golden(), "owner").runId());
+    Map<String, Object> body = resultBody(runId, sha256Of(requestFile(runId)));
+    body.put("at", "2026-12-15T11:30:30Z");
+    writeOutbox(runId, "result.json", sealed(body));
+    OmegaHandoffService inGrace =
+        serviceWith(
+            configured(Duration.ofMinutes(30), 20), at(Instant.parse("2026-12-15T11:30:45Z")));
+
+    assertThat(inGrace.status(runId.toString()).state()).isEqualTo("SUCCEEDED");
+    String storedDigest =
+        jdbc.sql("select outcome_envelope_sha256 from omega_handoff_run where run_id = :id")
+            .param("id", runId)
+            .query(String.class)
+            .single();
+    assertThat(storedDigest).isEqualTo(sha256Of(outbox.resolve(runId + ".result.json")));
+    java.sql.Timestamp signedAt =
+        jdbc.sql("select outcome_signed_at from omega_handoff_run where run_id = :id")
+            .param("id", runId)
+            .query(java.sql.Timestamp.class)
+            .single();
+    assertThat(signedAt.toInstant()).isEqualTo(Instant.parse("2026-12-15T11:30:30Z"));
   }
 
   @Test

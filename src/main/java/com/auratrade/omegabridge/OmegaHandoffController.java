@@ -51,6 +51,8 @@ class OmegaHandoffController {
     HttpStatus status =
         switch (failure.code()) {
           case "NOT_FOUND" -> HttpStatus.NOT_FOUND;
+          case "SUBMISSION_CONFLICT" -> HttpStatus.CONFLICT;
+          case "SUBMISSION_NOT_RECORDED" -> HttpStatus.SERVICE_UNAVAILABLE;
           case "TOO_MANY_PENDING" -> HttpStatus.TOO_MANY_REQUESTS;
           case "NOT_CONFIGURED", "INBOX_UNAVAILABLE", "SIGNING_KEY_UNAVAILABLE" ->
               HttpStatus.SERVICE_UNAVAILABLE;

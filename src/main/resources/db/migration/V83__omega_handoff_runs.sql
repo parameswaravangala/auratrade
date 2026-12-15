@@ -10,6 +10,8 @@
 --   CLOSED      request file removed after the retention period
 -- Only SUBMITTING and PENDING runs with expires_at in the future count against max-pending.
 -- The outcome columns are written once, with the transition to TERMINAL, and are what status reads.
+-- outcome_envelope_sha256 and outcome_signed_at record the verified envelope that decided a run, so
+-- the decision can be audited after the file is gone. Both are empty for a timeout.
 CREATE TABLE omega_handoff_run (
   run_id           UUID PRIMARY KEY,
   experiment       TEXT NOT NULL CHECK (experiment = 'power.required_n'),
@@ -24,6 +26,8 @@ CREATE TABLE omega_handoff_run (
   outcome_n        TEXT,
   outcome_engine   TEXT,
   outcome_verified BOOLEAN,
+  outcome_envelope_sha256 TEXT CHECK (outcome_envelope_sha256 IS NULL OR outcome_envelope_sha256 ~ '^[0-9a-f]{64}$'),
+  outcome_signed_at TIMESTAMPTZ,
   decided_at       TIMESTAMPTZ,
   CHECK (expires_at > created_at),
   CHECK (state <> 'TERMINAL' OR (outcome_state IS NOT NULL AND decided_at IS NOT NULL))

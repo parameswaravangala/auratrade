@@ -25,9 +25,19 @@ class OmegaRunLedger {
   static final String FAILED = "FAILED";
   static final String CLOSED = "CLOSED";
 
-  /** A decided outcome, written once. {@code verified} is true only for a signed runner result. */
+  /**
+   * A decided outcome, written once. {@code verified} is true only for a signed runner result, in
+   * which case {@code envelopeSha256} and {@code signedAt} identify the envelope that decided it.
+   */
   record Outcome(
-      String state, String reason, String n, String engine, boolean verified, Instant decidedAt) {}
+      String state,
+      String reason,
+      String n,
+      String engine,
+      boolean verified,
+      String envelopeSha256,
+      Instant signedAt,
+      Instant decidedAt) {}
 
   record Run(
       UUID runId,
@@ -110,8 +120,10 @@ class OmegaRunLedger {
   }
 
   /**
-   * Decides an open run exactly once: state to TERMINAL and the outcome written together, only
-   * while the run is still open. False if another writer decided it first; that decision stands.
+   * Decides a published run exactly once: state to TERMINAL and the outcome written together, only
+   * while the run is PENDING, meaning published and audited. A reserved run cannot be decided,
+   * because its publish and audit have not finished. False if another writer decided it first; that
+   * decision stands.
    */
   boolean decide(UUID runId, Outcome outcome) {
     return jdbc.sql(
@@ -119,21 +131,24 @@ class OmegaRunLedger {
                 update omega_handoff_run
                 set state = 'TERMINAL', outcome_state = :state, outcome_reason = :reason,
                     outcome_n = :n, outcome_engine = :engine, outcome_verified = :verified,
+                    outcome_envelope_sha256 = :envelope, outcome_signed_at = :signed,
                     decided_at = :decided
-                where run_id = :id and state in ('SUBMITTING', 'PENDING')
+                where run_id = :id and state = 'PENDING'
                 """)
             .param("state", outcome.state())
             .param("reason", outcome.reason())
             .param("n", outcome.n())
             .param("engine", outcome.engine())
             .param("verified", outcome.verified())
+            .param("envelope", outcome.envelopeSha256())
+            .param("signed", outcome.signedAt() == null ? null : Timestamp.from(outcome.signedAt()))
             .param("decided", Timestamp.from(outcome.decidedAt()))
             .param("id", runId)
             .update()
         == 1;
   }
 
-  /** Open runs (published, not yet decided) for reconciliation before capacity is counted. */
+  /** Published runs not yet decided, for reconciliation before capacity is counted. */
   List<Run> openPending(int limit) {
     return jdbc.sql(
             """
@@ -191,6 +206,10 @@ class OmegaRunLedger {
                     rs.getString("outcome_n"),
                     rs.getString("outcome_engine"),
                     rs.getBoolean("outcome_verified"),
+                    rs.getString("outcome_envelope_sha256"),
+                    rs.getTimestamp("outcome_signed_at") == null
+                        ? null
+                        : rs.getTimestamp("outcome_signed_at").toInstant(),
                     rs.getTimestamp("decided_at").toInstant()));
     return new Run(
         rs.getObject("run_id", UUID.class),

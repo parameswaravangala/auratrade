@@ -114,7 +114,7 @@ public record OmegaHandoffProperties(
         return "keys must live outside the inbox and outbox";
       }
     }
-    return permissionProblem(in, verify, sign);
+    return permissionProblem(in, out, verify, sign);
   }
 
   boolean configured() {
@@ -147,11 +147,23 @@ public record OmegaHandoffProperties(
     return null;
   }
 
-  private static String permissionProblem(Path inbox, Path releasePublic, Path signing) {
+  private static String permissionProblem(
+      Path inbox, Path outbox, Path releasePublic, Path signing) {
     String unverifiable =
         "file permissions cannot be verified on this OS; run the handoff on a POSIX host";
     if (Files.getFileAttributeView(inbox, PosixFileAttributeView.class) == null) {
       return unverifiable;
+    }
+    // Every folder above a configured path must not be writable by group or others (a sticky folder
+    // such as /tmp is accepted: only the owner of an entry can replace it). Otherwise another
+    // account
+    // could replace a folder that a configured path runs through, which no-follow opens cannot
+    // stop.
+    for (Path p : List.of(inbox, outbox, releasePublic, signing)) {
+      String ancestor = ancestorProblem(p);
+      if (ancestor != null) {
+        return ancestor;
+      }
     }
     // The inbox and the release key must not be writable by anyone but their owner, so the research
     // side cannot replace requests or the public key. The signing key must not be readable by
@@ -165,6 +177,28 @@ public record OmegaHandoffProperties(
       return releaseProblem;
     }
     return accessibleByOthers(signing);
+  }
+
+  private static String ancestorProblem(Path p) {
+    for (Path cur = p.getParent(); cur != null; cur = cur.getParent()) {
+      if (!Files.isDirectory(cur, LinkOption.NOFOLLOW_LINKS)) {
+        continue;
+      }
+      try {
+        Set<PosixFilePermission> perms =
+            Files.getPosixFilePermissions(cur, LinkOption.NOFOLLOW_LINKS);
+        int mode = (Integer) Files.getAttribute(cur, "unix:mode", LinkOption.NOFOLLOW_LINKS);
+        boolean sticky = (mode & 01000) != 0;
+        if (!sticky
+            && (perms.contains(PosixFilePermission.GROUP_WRITE)
+                || perms.contains(PosixFilePermission.OTHERS_WRITE))) {
+          return "a folder above a configured path is writable by group or others";
+        }
+      } catch (IOException | UnsupportedOperationException e) {
+        return "a folder above a configured path cannot be checked";
+      }
+    }
+    return null;
   }
 
   private static String writableByOthers(Path p, String role) {
