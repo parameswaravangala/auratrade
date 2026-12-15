@@ -79,14 +79,18 @@ class OmegaRunLedger {
         .single();
   }
 
-  /** Runs that hold capacity right now: reserved or published, and before their deadline. */
-  long activeCount(Instant now) {
+  /**
+   * Runs that hold capacity: reserved or published, and not yet decided. A run is undecided until
+   * its decision deadline (expiry plus clock skew), so the count is taken from {@code now} minus
+   * the skew.
+   */
+  long activeCount(Instant decisionHorizon) {
     return jdbc.sql(
             """
             select count(*) from omega_handoff_run
-            where state in ('SUBMITTING', 'PENDING') and expires_at > :now
+            where state in ('SUBMITTING', 'PENDING') and expires_at >= :horizon
             """)
-        .param("now", Timestamp.from(now))
+        .param("horizon", Timestamp.from(decisionHorizon))
         .query(Long.class)
         .single();
   }

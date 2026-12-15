@@ -56,12 +56,15 @@ import tools.jackson.databind.json.JsonMapper;
  * the release public key, binds to the run, the exact request digest, the requested maximum n, and
  * a signed time no later than the deadline plus the clock skew.
  *
- * <p>Decision policy, the same whether or not anyone polled earlier: a run is decided by the first
- * observation that finds a valid signed result. If none is found, it is decided by the first
- * observation after the deadline plus the clock skew, as a timeout. A decision is final and written
- * once, with the envelope digest and signed time. A later or replaced file changes nothing. A
- * signature shows who released the envelope; it is not evidence that the research is true. Results
- * carry the label and the evaluator status NOT_RUN.
+ * <p>Decision window (the bound is on the signed time, never on when we look): a result is
+ * acceptable only if its signed {@code at} lies between the request's creation and the run's
+ * decision deadline (expiry plus {@link #CLOCK_SKEW}). A valid result inside that window is
+ * accepted whenever it is first observed, so a late poll does not change the outcome. A run is
+ * timed out only by the first observation after its decision deadline that finds no valid result; a
+ * result written after that is refused. Once decided, the outcome, its envelope digest and its
+ * signed time are written once and never change. Capacity counts a run until it is decided, so the
+ * admission bound holds during the grace window. A signature shows who released the envelope; it is
+ * not evidence that the research is true. Results carry the label and the evaluator status NOT_RUN.
  */
 @Service
 public class OmegaHandoffService {
@@ -241,7 +244,7 @@ public class OmegaHandoffService {
     // transaction-scoped lock, so concurrent submits cannot both take the last slot.
     tx.executeWithoutResult(s -> {
       ledger.lockCapacity();
-      if (ledger.activeCount(now) >= props.maxPending()) {
+      if (ledger.activeCount(now.minus(CLOCK_SKEW)) >= props.maxPending()) {
         throw new HandoffException("TOO_MANY_PENDING");
       }
       ledger.insert(

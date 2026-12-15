@@ -444,6 +444,38 @@ class OmegaHandoffIT extends PostgresIntegrationTest {
   }
 
   @Test
+  void aResultSignedInsideTheWindowIsAcceptedHoursLaterWhenFirstObserved() throws Exception {
+    UUID runId = UUID.fromString(service.submit(golden(), "owner").runId());
+    Map<String, Object> body = resultBody(runId, sha256Of(requestFile(runId)));
+    body.put("at", "2026-12-15T11:20:00Z");
+    writeOutbox(runId, "result.json", sealed(body));
+    OmegaHandoffService muchLater =
+        serviceWith(
+            configured(Duration.ofMinutes(30), 20), at(Instant.parse("2026-12-15T14:00:00Z")));
+
+    assertThat(muchLater.status(runId.toString()).state()).isEqualTo("SUCCEEDED");
+    assertThat(stateOf(runId)).isEqualTo("TERMINAL");
+  }
+
+  @Test
+  void aRunInItsGraceWindowStillHoldsCapacityAndFreesItOnceDecided() throws Exception {
+    OmegaHandoffService one = serviceWith(configured(Duration.ofMinutes(30), 1), at(NOW));
+    UUID first = UUID.fromString(one.submit(golden(), "owner").runId());
+    OmegaHandoffService inGrace =
+        serviceWith(
+            configured(Duration.ofMinutes(30), 1), at(Instant.parse("2026-12-15T11:30:30Z")));
+    assertThatThrownBy(() -> inGrace.submit(golden(), "owner"))
+        .satisfies(e -> assertThat(((HandoffException) e).code()).isEqualTo("TOO_MANY_PENDING"));
+
+    // Past the decision deadline (11:31) the first run is timed out and no longer holds a slot.
+    OmegaHandoffService afterDeadline =
+        serviceWith(
+            configured(Duration.ofMinutes(30), 1), at(Instant.parse("2026-12-15T11:32:00Z")));
+    assertThat(afterDeadline.submit(golden(), "owner").state()).isEqualTo("QUEUED");
+    assertThat(stateOf(first)).isEqualTo("TERMINAL");
+  }
+
+  @Test
   void aSubmittingRunNeverExposesAValidResultBeforeItIsRecorded() throws Exception {
     UUID runId = UUID.fromString(service.submit(golden(), "owner").runId());
     jdbc.sql("update omega_handoff_run set state = 'SUBMITTING' where run_id = :id")
