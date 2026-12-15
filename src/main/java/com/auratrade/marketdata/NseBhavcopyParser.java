@@ -43,6 +43,14 @@ public final class NseBhavcopyParser {
 
   static final String HEADER =
       "SYMBOL,SERIES,OPEN,HIGH,LOW,CLOSE,LAST,PREVCLOSE,TOTTRDQTY,TOTTRDVAL,TIMESTAMP,TOTALTRADES,ISIN,";
+
+  /**
+   * Second accepted layout, seen in the 2017-07-10 archive: the same columns with no terminal empty
+   * field. Only this exact header is accepted; no other column set or order is.
+   */
+  static final String HEADER_WITHOUT_TRAILING_COMMA =
+      "SYMBOL,SERIES,OPEN,HIGH,LOW,CLOSE,LAST,PREVCLOSE,TOTTRDQTY,TOTTRDVAL,TIMESTAMP,TOTALTRADES,ISIN";
+
   private static final int FIELDS = 14;
   private static final DateTimeFormatter TRADE_DATE =
       new DateTimeFormatterBuilder()
@@ -56,8 +64,12 @@ public final class NseBhavcopyParser {
   /** One allowlisted EQ bar from the file. */
   public record Row(String isin, String symbol, Candle candle) {}
 
-  /** Parsed file: the allowlisted rows, and the number of data rows in the whole file. */
-  public record Parsed(List<Row> rows, int dataRows) {}
+  /**
+   * Parsed file: the allowlisted rows, the number of data rows in the whole file, and the
+   * allowlisted ISINs with no EQ observation that day. An absent ISIN is NO_EQ_OBSERVATION: it is
+   * not evidence that the share was not listed, and it never certifies completeness.
+   */
+  public record Parsed(List<Row> rows, int dataRows, List<String> noEqObservation) {}
 
   /** Any reason to refuse a file. The message names the rule, never a price. */
   public static final class NseBhavcopyException extends RuntimeException {
@@ -72,9 +84,16 @@ public final class NseBhavcopyParser {
     }
     String csv = readSingleCsv(zip);
     List<String> lines = csv.lines().toList();
-    if (lines.isEmpty() || !lines.get(0).equals(HEADER)) {
+    String header = lines.isEmpty() ? "" : lines.get(0);
+    boolean trailingComma;
+    if (header.equals(HEADER)) {
+      trailingComma = true;
+    } else if (header.equals(HEADER_WITHOUT_TRAILING_COMMA)) {
+      trailingComma = false;
+    } else {
       throw new NseBhavcopyException("header does not match the expected bhavcopy layout");
     }
+    int fields = trailingComma ? FIELDS : FIELDS - 1;
     Map<String, List<Row>> matches = new HashMap<>();
     int dataRows = 0;
     for (int i = 1; i < lines.size(); i++) {
@@ -84,7 +103,7 @@ public final class NseBhavcopyParser {
       }
       dataRows++;
       String[] f = line.split(",", -1);
-      if (f.length != FIELDS || !f[FIELDS - 1].isEmpty()) {
+      if (f.length != fields || (trailingComma && !f[FIELDS - 1].isEmpty())) {
         throw new NseBhavcopyException("row " + i + " has an unexpected field count");
       }
       LocalDate rowDate = parseTradeDate(f[10], i);
@@ -98,15 +117,22 @@ public final class NseBhavcopyParser {
       matches.computeIfAbsent(isin, k -> new ArrayList<>()).add(toRow(f, isin, i));
     }
     List<Row> rows = new ArrayList<>();
+    List<String> noEqObservation = new ArrayList<>();
     for (String isin : isins) {
+      // Zero rows is NO_EQ_OBSERVATION: no EQ row for this ISIN in this file. It is not evidence
+      // that the share was unlisted or that the day is complete. Two or more EQ rows is refused.
       List<Row> found = matches.getOrDefault(isin, List.of());
-      if (found.size() != 1) {
+      if (found.size() > 1) {
         throw new NseBhavcopyException(
-            "ISIN in allowlist must match exactly one EQ row, matched " + found.size());
+            "ISIN in allowlist must match at most one EQ row, matched " + found.size());
       }
-      rows.add(found.get(0));
+      if (found.size() == 1) {
+        rows.add(found.get(0));
+      } else {
+        noEqObservation.add(isin);
+      }
     }
-    return new Parsed(rows, dataRows);
+    return new Parsed(rows, dataRows, List.copyOf(noEqObservation));
   }
 
   private static String readSingleCsv(byte[] zip) {
