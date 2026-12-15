@@ -296,6 +296,40 @@ class HistoricalIdentityScopeIT extends PostgresIntegrationTest {
   }
 
   @Test
+  void anObservationCannotBindToTheSameIsinOnAnotherExchange() {
+    insertHistorical(HIST_ISIN);
+    jdbc.sql(
+            """
+            insert into instrument (exchange, segment, trading_symbol, series, instrument_type,
+                                    name, isin, tick_size, lot_size, first_seen_on, last_seen_on)
+            values ('BSE', 'EQ', 'SYNBSE', 'A', 'EQ', 'SYNTHETIC', :isin, 0.05, 1,
+                    '2014-01-01', '2026-12-13')
+            """)
+        .param("isin", HIST_ISIN)
+        .update();
+    long archive = newArchive();
+    long bseId =
+        jdbc.sql("select id from instrument where exchange = 'BSE' and isin = :isin")
+            .param("isin", HIST_ISIN)
+            .query(Long.class)
+            .single();
+
+    refusedWith(
+        () ->
+            jdbc.sql(
+                    """
+                    insert into historical_identity_observation
+                      (archive_id, instrument_id, isin, series, symbol, row_count)
+                    values (:archive, :id, :isin, 'EQ', 'SYNBSE', 1)
+                    """)
+                .param("archive", archive)
+                .param("id", bseId)
+                .param("isin", HIST_ISIN)
+                .update(),
+        "fk_historical_observation_instrument_exchange_isin");
+  }
+
+  @Test
   void aHistoricalRowCannotCarrySeriesOrSegment() {
     refusedWith(
         () ->
