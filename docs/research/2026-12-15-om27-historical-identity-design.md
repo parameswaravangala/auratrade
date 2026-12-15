@@ -1,4 +1,4 @@
-# OM-27: historical identity design for the 942 quarantined ISINs (aggregate only, revision 2)
+# OM-27: historical identity design for the 942 quarantined ISINs (aggregate only, revision 3)
 
 Date: 2026-12-15. Status: DESIGN PROPOSAL, not accepted, not executed. Scientific acceptance and the
 identity decision stay with ChatGPT (OM-27 review, comment 10913; PR review, comment 7727054733).
@@ -84,8 +84,11 @@ from the pinned query before the split is quoted as certified.
 - `candle` primary key (V25): (instrument_id, bar_interval, source, ts). Rev. 1 omitted `source`.
 - `nse_bhavcopy_import_selection` (V75): composite foreign key to `candle` on (instrument_id,
   bar_interval, source, ts); primary key (archive_id, instrument_id).
-- `nse_bhavcopy_absence` (V78): primary key (archive_id, isin). It is unique per archive and ISIN,
-  not per scope. Rev. 1 did not say this.
+- `nse_bhavcopy_absence` (V78): primary key (archive_id, isin); reason `NO_EQ_OBSERVATION` only. Its own
+  comment says an absence means the archive had no EQ row for the ISIN. It is not evidence of non-listing
+  and never evidence that the day is complete. It does NOT mean "no row at all": an ISIN can have only
+  non-EQ rows in the same archive and still be recorded as NO_EQ_OBSERVATION. Rev. 2 wrongly equated
+  absence with no row.
 - `nse_pit_evidence` (V77): keyed by instrument_id.
 
 Consequence: candles, provenance and PIT evidence all reference `instrument.id`. Historical rows
@@ -100,23 +103,28 @@ around that.
 - G2 and G3: insert 836 HISTORICAL_ONLY rows after the uniqueness check in section 3 passes.
 - New columns (forward-only migration): `identity_scope` (LIVE_MASTER | HISTORICAL_ONLY, default
   LIVE_MASTER, NOT NULL); and a dated archive observation table `historical_identity_observation`
-  (instrument_id, isin, trading_date, symbol, series, archive id), one row per archive date and ISIN.
-  Series and symbol vary over time for many ISINs, so a single observed-series column is not enough.
+  keyed by (archive_id, isin, series, symbol). Every observed series and symbol is retained: the 797
+  pairs with rows in two series on one date are kept as two observations, not collapsed. A duplicate or
+  conflicting row within the same (archive, isin, series) is a separate rejection rule for EQ candle
+  selection (exactly one EQ observation per archive and ISIN may become a candle); it never deletes or
+  merges observations. `symbol` is display-only and is not part of resolver identity.
 - Master dates stay master dates. `first_seen_on` and `last_seen_on` keep their meaning: the first and
   last date the live master listed the security. For a HISTORICAL_ONLY row they are NULL, and a CHECK
   requires NULL for that scope. Archive bounds live only in `historical_identity_observation`. Nothing
   is fabricated as a listing or master date.
-- Other NOT NULL columns of a historical-only row: `segment` and `instrument_type` take an explicit
-  archive-derived value (for example `CM` and `EQUITY`) or become nullable under the same CHECK;
-  `tick_size` and `lot_size` become nullable under the same CHECK (unknown historically). `trading_symbol`
-  is the most recent archive symbol with a dated observation. This list needs ChatGPT's decision.
-- Live view: `instrument_live` = rows with scope LIVE_MASTER and last_seen_on = the maximum over
-  LIVE_MASTER rows only. The maximum is taken after the scope filter, not before, so a historical row
-  can never move the latest master date.
-- Loader collision and promotion: the live loader upserts on (exchange, isin). When a HISTORICAL_ONLY
-  row's ISIN later appears in the master, the loader must not overwrite it or change its scope. It
-  either fails loudly, or promotes the row to LIVE_MASTER only under an explicit promotion rule that
-  keeps the ID and provenance. Tests cover the negative live read and the promotion path.
+- Other NOT NULL columns of a historical-only row: `segment`, `instrument_type`, `tick_size`, `lot_size`,
+  `trading_symbol` and `series` become nullable under a conditional CHECK: a HISTORICAL_ONLY row may hold NULL
+  for unknown master fields; a LIVE_MASTER row must keep every current requirement. No invented `CM` or
+  `EQUITY` default: use an existing canonical NSE equity segment or type value only where the repo supports
+  it, otherwise NULL. `trading_symbol` is display-only (not resolver identity); show the latest archive
+  symbol from the observation table.
+- Live view: `instrument_live` = rows with scope LIVE_MASTER, and last_seen_on = the latest date among
+  LIVE_MASTER rows of the same exchange and master universe. The scope filter comes first, so a historical
+  row can never move the latest master date.
+- Promotion: explicit only. A HISTORICAL_ONLY row becomes LIVE_MASTER only through validated master
+  ingestion that matches its (exchange, isin). It keeps the same ID and provenance, and the metadata and
+  provider-key updates happen in one transaction. On a conflicting identity the ingestion fails closed.
+  Historical ingestion never activates a row by itself.
 
 **B. Separate `historical_identity` ledger plus a separate candle store.** Full isolation. Cost: a
 second candle table, a second provenance foreign key, and reproducing the validator and CHECK
@@ -166,8 +174,11 @@ Reconciliation is one-to-one, per archive and ISIN:
 - Duplicate EQ rows for one pair: 0 observed; any future duplicate is a mismatch, not a merge.
 - Non-EQ rows (103,138 in total; 797 pairs also have a row in another series on the same date) are
   observations only. They are not imported under the EQ policy, and they are not absence.
-- Absence: an absence row means no row for that ISIN in that archive. Non-EQ observations are
-  reported separately and are never recorded as "no row".
+- Absence (V78 `NO_EQ_OBSERVATION`) is kept as recorded. For each archive and allowlisted ISIN that has
+  such an absence, classify from the observation table, without inferring non-listing:
+  `NON_EQ_OBSERVED` if the archive has any non-EQ observation for the ISIN; `NO_ROW` if it has none.
+  The two classes sum to the V78 row count for the same archives. The classification is derived, not
+  stored in V78, which is append-only.
 - Mismatches are reported, not patched silently.
 
 Replay steps:
@@ -196,6 +207,14 @@ Replay steps:
 - Pinned hashes and distinct-versus-row counts added.
 - CLAUDE.md edit: see section 10.
 
+Revision 3 (review 7727186641):
+- Observation key is (archive, isin, series, symbol); all cross-series rows retained; EQ duplicate
+  conflicts are a separate selection rule.
+- V78 `NO_EQ_OBSERVATION` semantics preserved; `NON_EQ_OBSERVED` vs `NO_ROW` derived from dated evidence.
+- Nullable unknown master fields with conditional constraints; no invented CM or EQUITY defaults.
+- Symbol is display-only; promotion is explicit, atomic and fail-closed; live view partitioned by exchange
+  and master universe.
+
 ## 10. Licensing and permitted use
 
 Official NSE archives contain historical observations. This document makes no claim about automated
@@ -215,8 +234,10 @@ complete first.
 ## 12. Decisions asked of ChatGPT
 
 1. Accept option A (with the reused G1 IDs and the 836 new rows), or choose C.
-2. Accept the nullable master columns and the archive observation table as the rule for historical-only
-   fields, including the defaults for segment, instrument type and symbol.
-3. Confirm G2 links stay CANDIDATE until an authoritative source exists.
-4. Confirm the reader audit and the loader collision tests as preconditions for any insert.
-5. Confirm the permitted-use gate in section 10 before any production use.
+2. Accept the nullable master fields with conditional constraints, and NULL rather than invented segment,
+   type or symbol defaults.
+3. Confirm the observation key (archive, isin, series, symbol) and the derived NON_EQ_OBSERVED / NO_ROW
+   classes.
+4. Confirm G2 links stay CANDIDATE until an authoritative source exists.
+5. Confirm the reader audit and the loader collision and negative-access tests as preconditions for any insert.
+6. Confirm the permitted-use gate in section 10 before any production use.
