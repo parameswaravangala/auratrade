@@ -28,7 +28,7 @@ final class RealtimeHistoricalPrices {
     return jdbc.sql(
             """
             select i.id,c.close,c.ts,c.bar_interval,c.source
-            from instrument i
+            from instrument_live i
             join lateral (
               select close,ts,bar_interval,source
               from candle

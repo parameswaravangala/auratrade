@@ -55,7 +55,7 @@ public class IntradayOpportunityRepository {
 
   Optional<String> newsSubject(long instrumentId) {
     return jdbc.sql(
-            "select exchange || ':' || isin from instrument where id = :id and isin is not null")
+            "select exchange || ':' || isin from instrument_live where id = :id and isin is not null")
         .param("id", instrumentId)
         .query(String.class)
         .optional();
@@ -93,7 +93,7 @@ public class IntradayOpportunityRepository {
             "select "
                 + COLUMNS
                 + " from intraday_opportunity o "
-                + "join instrument i on i.id = o.instrument_id "
+                + "join instrument_live i on i.id = o.instrument_id "
                 + "where (cast(:state as text) is null or o.state = cast(:state as text)) "
                 + "and (cast(:session as date) is null or o.session_date = cast(:session as date)) "
                 + "order by o.candle_time desc, o.id desc limit :limit")
@@ -109,7 +109,7 @@ public class IntradayOpportunityRepository {
             "select "
                 + COLUMNS
                 + " from intraday_opportunity o "
-                + "join instrument i on i.id = o.instrument_id where o.id = :id")
+                + "join instrument_live i on i.id = o.instrument_id where o.id = :id")
         .param("id", id)
         .query(IntradayOpportunityRepository::map)
         .optional();

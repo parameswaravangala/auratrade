@@ -68,7 +68,7 @@ final class SwingNewsWarningRuntime {
                   select * from recommendation_revision
                   where recommendation_id=h.id order by revision desc limit 1
                 ) p
-                join instrument i on i.id=h.instrument_id
+                join instrument_live i on i.id=h.instrument_id
                 join strategy_run s on s.id=p.run_id
                 where h.style='SWING' and p.state='PUBLISHED'
                   and p.published_at<=:now and p.valid_until>:now
@@ -154,7 +154,7 @@ final class SwingNewsWarningRuntime {
               select * from recommendation_revision
               where recommendation_id=h.id order by revision desc limit 1
             ) p
-            join instrument i on i.id=h.instrument_id
+            join instrument_live i on i.id=h.instrument_id
             cross join app_user u
             where h.id=:id and h.style='SWING' and p.state='PUBLISHED'
               and p.revision=:revision and p.valid_until>:now

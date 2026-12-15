@@ -12,6 +12,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -243,6 +244,7 @@ public class NseBhavcopyImporter {
       archiveId = insertArchive(plan, now);
     }
 
+    reconcileEvidence(archiveId, plan, write, now);
     int inserted = 0;
     int present = 0;
     int replayed = 0;
@@ -291,7 +293,6 @@ public class NseBhavcopyImporter {
     // none.
     int noEqObservations = plan.parsed().noEqObservation().size();
     if (write) {
-      writeEvidence(archiveId, plan, now);
       for (String isin : plan.parsed().noEqObservation()) {
         jdbc.sql(
                 """
@@ -316,51 +317,119 @@ public class NseBhavcopyImporter {
         noEqObservations);
   }
 
+  /** One observation as stored or as parsed, for exact comparison. */
+  private record ObservationKey(
+      String isin, String series, String symbol, int rowCount, long instrumentId) {}
+
   /**
-   * Dated evidence for historical identities: every row the file holds for an allowlisted ISIN, in
-   * any series, plus an extraction marker for each allowlisted ISIN. Replays write nothing new, but
-   * a differing row count for an existing observation refuses the file.
+   * Dated evidence for historical identities. Runs on a dry run too, and writes only when {@code
+   * write}. Decided per allowlisted ISIN, before any marker is written:
+   *
+   * <ul>
+   *   <li>An ISIN already extracted for this archive (it has a marker, or stored observations) must
+   *       have exactly the parsed observations for it: same series, symbol, row count and
+   *       instrument id. Any extra, missing or changed item refuses the file.
+   *   <li>An ISIN not yet extracted for this archive has nothing stored. Its parsed observations
+   *       are written now, so a later import can add ISINs to an archive without changing the first
+   *       ones.
+   *   <li>An absence this archive recorded must not have an EQ observation, whether or not a marker
+   *       exists. The contradiction is refused here.
+   * </ul>
    */
-  private void writeEvidence(long archiveId, Plan plan, Instant now) {
-    for (NseBhavcopyParser.Observation observation : plan.parsed().observations()) {
-      Long instrumentId = plan.instruments().get(observation.isin());
+  private void reconcileEvidence(long archiveId, Plan plan, boolean write, Instant now) {
+    Map<String, Set<ObservationKey>> parsed = new HashMap<>();
+    for (NseBhavcopyParser.Observation o : plan.parsed().observations()) {
+      Long instrumentId = plan.instruments().get(o.isin());
       if (instrumentId == null) {
         throw new NseBhavcopyException("observation for an ISIN outside the allowlist; refused");
       }
-      List<Integer> existing =
-          jdbc.sql(
-                  """
-                  select row_count from historical_identity_observation
-                  where archive_id = :archive and isin = :isin and series = :series
-                    and symbol = :symbol
-                  """)
+      parsed
+          .computeIfAbsent(o.isin(), k -> new java.util.HashSet<>())
+          .add(new ObservationKey(o.isin(), o.series(), o.symbol(), o.rowCount(), instrumentId));
+    }
+    Set<String> extracted = new java.util.HashSet<>();
+    Set<String> absent = new java.util.HashSet<>();
+    Map<String, Set<ObservationKey>> stored = new HashMap<>();
+    if (archiveId != 0L) {
+      extracted.addAll(
+          jdbc.sql("select isin from historical_identity_extraction where archive_id = :archive")
               .param("archive", archiveId)
-              .param("isin", observation.isin())
-              .param("series", observation.series())
-              .param("symbol", observation.symbol())
-              .query(Integer.class)
-              .list();
-      if (!existing.isEmpty()) {
-        if (!existing.get(0).equals(observation.rowCount())) {
-          throw new NseBhavcopyException("an existing observation differs; file refused");
-        }
-        continue;
-      }
+              .query(String.class)
+              .list());
+      absent.addAll(
+          jdbc.sql("select isin from nse_bhavcopy_absence where archive_id = :archive")
+              .param("archive", archiveId)
+              .query(String.class)
+              .list());
       jdbc.sql(
               """
-              insert into historical_identity_observation
-                (archive_id, instrument_id, isin, series, symbol, row_count)
-              values (:archive, :instrument, :isin, :series, :symbol, :rows)
+              select isin, series, symbol, row_count, instrument_id
+              from historical_identity_observation where archive_id = :archive
               """)
           .param("archive", archiveId)
-          .param("instrument", instrumentId)
-          .param("isin", observation.isin())
-          .param("series", observation.series())
-          .param("symbol", observation.symbol())
-          .param("rows", observation.rowCount())
-          .update();
+          .query((rs, n) ->
+              new ObservationKey(
+                  rs.getString("isin"),
+                  rs.getString("series"),
+                  rs.getString("symbol"),
+                  rs.getInt("row_count"),
+                  rs.getLong("instrument_id")))
+          .list()
+          .forEach(k -> stored.computeIfAbsent(k.isin(), x -> new java.util.HashSet<>()).add(k));
     }
+    Set<String> toWrite = new java.util.HashSet<>();
     for (String isin : plan.isins()) {
+      Set<ObservationKey> mine = parsed.getOrDefault(isin, Set.of());
+      Set<ObservationKey> have = stored.getOrDefault(isin, Set.of());
+      if (extracted.contains(isin) || !have.isEmpty()) {
+        if (!have.equals(mine)) {
+          throw new NseBhavcopyException(
+              "stored historical evidence for an ISIN of this archive differs from the file; refused");
+        }
+      } else {
+        toWrite.add(isin);
+      }
+    }
+    for (String isin : absent) {
+      if (parsed.getOrDefault(isin, Set.of()).stream().anyMatch(k -> k.series().equals("EQ"))
+          || stored.getOrDefault(isin, Set.of()).stream().anyMatch(k -> k.series().equals("EQ"))) {
+        throw new NseBhavcopyException(
+            "an absence this archive recorded has an EQ observation; refused");
+      }
+    }
+    if (write) {
+      writeEvidence(archiveId, parsed, toWrite, plan.isins(), now);
+    }
+  }
+
+  /**
+   * Writes observations for ISINs not yet extracted, then the markers for every allowlisted ISIN
+   * not yet marked. Called only after reconciliation.
+   */
+  private void writeEvidence(
+      long archiveId,
+      Map<String, Set<ObservationKey>> parsed,
+      Set<String> toWrite,
+      Set<String> isins,
+      Instant now) {
+    for (String isin : toWrite) {
+      for (ObservationKey o : parsed.getOrDefault(isin, Set.of())) {
+        jdbc.sql(
+                """
+                insert into historical_identity_observation
+                  (archive_id, instrument_id, isin, series, symbol, row_count)
+                values (:archive, :instrument, :isin, :series, :symbol, :rows)
+                """)
+            .param("archive", archiveId)
+            .param("instrument", o.instrumentId())
+            .param("isin", o.isin())
+            .param("series", o.series())
+            .param("symbol", o.symbol())
+            .param("rows", o.rowCount())
+            .update();
+      }
+    }
+    for (String isin : isins) {
       jdbc.sql(
               """
               insert into historical_identity_extraction (archive_id, isin, extracted_at)

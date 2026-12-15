@@ -108,8 +108,8 @@ public class DatabaseDiagnosticsService {
                        count(distinct i.id),
                        count(distinct case when di.instrument_id is not null then ic.isin end)
                   from index_constituent ic
-                  left join instrument i
-                    on i.exchange = 'NSE' and i.identity_scope = 'LIVE_MASTER' and i.trading_symbol = ic.trading_symbol
+                  left join instrument_live i
+                    on i.exchange = 'NSE' and i.isin = ic.isin
                   left join daily_instruments di on di.instrument_id = i.id
                  group by ic.index_code, ic.snapshot_date
                  order by ic.snapshot_date desc, ic.index_code

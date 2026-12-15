@@ -216,7 +216,7 @@ public class DiscoveryRankingRepository {
 
   private List<Entry> entries(String where, LocalDate asOf, String source, Object key) {
     return jdbc.sql(
-            "select r.*, i.isin from discovery_ranking r join instrument i on i.id ="
+            "select r.*, i.isin from discovery_ranking r join instrument_live i on i.id ="
                 + " r.instrument_id where r.as_of = :asOf and r.candle_source = :source and "
                 + where
                 + " order by r.score_rank")

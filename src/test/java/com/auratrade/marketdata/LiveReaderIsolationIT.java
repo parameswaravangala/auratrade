@@ -119,15 +119,27 @@ class LiveReaderIsolationIT extends PostgresIntegrationTest {
   }
 
   @Test
-  void anIndexConstituentDoesNotMapToAHistoricalSameSymbolRow() {
+  void anIndexConstituentMatchesItsLiveIdentityByIsinNeverByASameSymbolHistoricalRow() {
+    // Live share SYNLIVEX (ISIN 9992) is in the index under an older symbol OLDNAME: an ISIN match
+    // must still find it. The historical row SYNHIST9 shares a symbol with a constituent but has no
+    // live identity, so it must not match.
     insertHistorical();
+    jdbc.sql(
+            """
+            insert into instrument (exchange, segment, trading_symbol, series, instrument_type,
+                                    name, isin, tick_size, lot_size, first_seen_on, last_seen_on)
+            values ('NSE', 'EQ', 'SYNLIVEX', 'EQ', 'EQ', 'SYNTHETIC', 'INE00CONS992', 0.05, 1,
+                    '2014-01-01', '2026-12-13')
+            """)
+        .update();
     jdbc.sql(
             """
             insert into index_constituent (index_code, isin, trading_symbol, company_name,
                                            snapshot_date, loaded_at)
-            values ('NIFTY500', :isin, 'SYNHIST9', 'SYNTHETIC', '2026-12-13', now())
+            values ('NIFTY500', 'INE00CONS992', 'OLDNAME', 'SYNTHETIC', '2026-12-13', now()),
+                   ('NIFTY500', :historical, 'SYNHIST9', 'SYNTHETIC', '2026-12-13', now())
             """)
-        .param("isin", "INE00CONS991")
+        .param("historical", HIST_ISIN)
         .update();
 
     DatabaseDiagnosticsService.Report report =
@@ -135,7 +147,11 @@ class LiveReaderIsolationIT extends PostgresIntegrationTest {
 
     assertThat(report.indexCoverage())
         .filteredOn(c -> "NIFTY500".equals(c.indexCode()))
-        .allSatisfy(c -> assertThat(c.matchedInstruments()).isZero());
+        .singleElement()
+        .satisfies(c -> {
+          assertThat(c.constituents()).isEqualTo(2L);
+          assertThat(c.matchedInstruments()).isEqualTo(1L);
+        });
   }
 
   @Test

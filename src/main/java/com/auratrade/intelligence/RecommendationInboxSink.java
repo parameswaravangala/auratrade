@@ -22,7 +22,7 @@ final class RecommendationInboxSink implements RecommendationEventDispatcher.Sin
                   join recommendation_revision r on r.recommendation_id=o.recommendation_id
                     and r.revision=o.revision
                   join recommendation h on h.id=r.recommendation_id
-                  join instrument i on i.id=h.instrument_id
+                  join instrument_live i on i.id=h.instrument_id
                   where o.recommendation_id=:id and o.revision=:revision
                 ), recipients as (
                   select id from app_user where role='OWNER' and status='ACTIVE'

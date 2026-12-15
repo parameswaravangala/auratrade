@@ -114,7 +114,7 @@ class StrategyHealthRepository {
   Optional<BigDecimal> indexCloseBefore(String symbol, String source, LocalDate day) {
     return jdbc.sql(
             """
-            select c.close from candle c join instrument i on i.id = c.instrument_id
+            select c.close from candle c join instrument_live i on i.id = c.instrument_id
             where i.exchange = 'NSE' and i.segment = 'INDEX' and i.trading_symbol = :symbol
               and c.bar_interval = 'DAY' and c.source = :source and c.ts < :until
             order by c.ts desc limit 1

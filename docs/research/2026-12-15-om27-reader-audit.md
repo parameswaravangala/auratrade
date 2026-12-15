@@ -26,7 +26,7 @@ Six leaks were found and fixed in this change:
 | `InstrumentRepository.seriesCounts` (diagnostic) | NULL-series group for historical rows | scope filter in the query and the latest-date subquery |
 | `RealtimeSubscriptionController.replace` (live feed interest) | accepted a historical ID as a known instrument | `identity_scope = 'LIVE_MASTER'` in the validation count |
 | `RealtimeHistoricalPrices` (live subscribed prices) | keyed by IDs from subscriptions | scope filter |
-| `DatabaseDiagnosticsService` (constituent check) | joined on symbol, which is not unique | scope filter |
+| `DatabaseDiagnosticsService` (constituent check) | joined index constituents to instruments on trading symbol, which is not unique | joined on ISIN, reads `instrument_live` |
 
 Only the identity map and series counts have a direct test; the others are covered by review and the guard trigger (see Tests).
 
@@ -67,6 +67,32 @@ row cannot appear unless the selection leaks. They were not individually re-deri
   (replay tooling should use the same identity rules).
 - `NseBhavcopyImporter`: writes candles and provenance only; no `instrument` write.
 
+## Revision (PR #243 review, 2026-12-15): direct SQL audit
+
+The review asked for a complete audit of direct-ID, watchlist, paper, subscription and external SQL
+readers. This revision covers the Java SQL that names the `instrument` table and the research scripts.
+
+- **Converted to `instrument_live`** (the view filters `identity_scope = 'LIVE_MASTER'` only, V82; each reader keeps its own date rule):
+  33 Java files, 81 statements, including the candle, screener, paper, watchlist,
+  overview, strategy, regime, intraday, operations and diagnostic readers, and the realtime price and
+  subscription readers. Watchlist add and manual buy resolve through `CandleSeriesReader.shareId`, which
+  now also filters scope explicitly.
+- **Kept on the raw table, on purpose**:
+  - `NseBhavcopyImporter.resolveInstruments`: resolves an ISIN to an NSE equity or a HISTORICAL_ONLY row.
+  - `InstrumentRepository.historicalIsins`: the loader's promotion lookup.
+  - `InstrumentRepository.upsertAll` and `promoteHistorical`: the only writers.
+- **Scripts**: `scripts/research/next-day-gainers-build.sql` and `regime-d5-completeness.sh` now read
+  `instrument_live`. No script writes.
+- **Correction**: the earlier table called the diagnostic join a symbol join that was "fixed" by a scope
+  filter. It is now joined on ISIN. The symbol join would have matched a live share to a constituent under
+  an older symbol and missed it.
+- **Endpoint**: `PUT /api/v1/events/subscriptions/{id}` is exercised through MockMvc with mixed IDs. A
+  request with any historical ID is refused (400) and nothing is registered.
+
+Not covered: dynamic SQL built from strings outside `instrument` literals (for example, joins through
+`instrument_provider_key` or `index_constituent` only), the front end, and any query the review did not
+name. Those are classified from their shape, not traced per ID.
+
 ## Not covered by this audit
 
 - Scripts and SQL outside `src/main/java`: `scripts/research/next-day-gainers-build.sql`,
@@ -84,5 +110,7 @@ row cannot appear unless the selection leaks. They were not individually re-deri
 - `LiveReaderIsolationIT`: the identity map for the live loader, the series counts, and the live view
   exclude historical rows.
 
-Not yet tested: the realtime subscription refusal, the diagnostic join, and the provider-key insert
-(covered by the guard trigger's refusal of the upsert, not by a direct test).
+Also tested (PR #243 review): the subscription endpoint with mixed IDs (`RealtimeSubscriptionScopeIT`),
+the diagnostic join by ISIN with a renamed live share and a same-symbol historical row
+(`LiveReaderIsolationIT`), the provider-key refusal, and promotion keeping its id, candles and evidence,
+and rolling back on failure (`InstrumentLoaderIT`).

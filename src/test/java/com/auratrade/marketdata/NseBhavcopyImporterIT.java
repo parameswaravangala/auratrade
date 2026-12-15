@@ -518,4 +518,157 @@ class NseBhavcopyImporterIT extends PostgresIntegrationTest {
     assertThat(replay.get(0).outcome()).isEqualTo("REPLAYED");
     assertThat(observations()).isEqualTo(before);
   }
+
+  private static String beRow(String isin) {
+    return String.join(
+        ",", "SYNTHB", "BE", "50", "52", "49", "51", "51", "51", "7000", "1000", DATE_TEXT, "10",
+        isin, "");
+  }
+
+  private long count(String sql) {
+    return jdbc.sql(sql).query(Long.class).single();
+  }
+
+  /**
+   * An archive row for {@code bytes} with stored evidence written directly, as a prior import
+   * would.
+   */
+  private long archiveRow(byte[] bytes) {
+    jdbc.sql(
+            """
+            insert into nse_bhavcopy_archive (trading_date, file_name, file_sha256, file_bytes,
+                                              data_rows, first_ingested_at)
+            values (:day, 'stored.csv.zip', :sha, :bytes, 1, now())
+            """)
+        .param("day", SPECIAL_DAY)
+        .param("sha", NseBhavcopyImporter.sha256Hex(bytes))
+        .param("bytes", bytes.length)
+        .update();
+    return jdbc.sql("select id from nse_bhavcopy_archive where file_name = 'stored.csv.zip'")
+        .query(Long.class)
+        .single();
+  }
+
+  @Test
+  void aDryRunWritesNoEvidenceAndNoMarker() throws IOException {
+    Source source =
+        source(
+            "dry.zip", zip(line("SYNTHA", "100", "105", "99", "104", "5000", ISIN_A)), SPECIAL_DAY);
+
+    importer().planFiles(List.of(source), Set.of(ISIN_A, ISIN_B));
+
+    assertThat(count("select count(*) from historical_identity_observation")).isZero();
+    assertThat(count("select count(*) from historical_identity_extraction")).isZero();
+    assertThat(count("select count(*) from nse_bhavcopy_archive")).isZero();
+  }
+
+  @Test
+  void anEqAndABeRowOnTheSameDateAreBothObservedAndOnlyTheEqIsImported() throws IOException {
+    Source source =
+        source(
+            "eq-and-be.zip",
+            zip(line("SYNTHA", "100", "105", "99", "104", "5000", ISIN_A), beRow(ISIN_A)),
+            SPECIAL_DAY);
+
+    importer().importFiles(List.of(source), Set.of(ISIN_A));
+
+    assertThat(
+            jdbc.sql(
+                    "select series from historical_identity_observation where isin = :isin order by series")
+                .param("isin", ISIN_A)
+                .query(String.class)
+                .list())
+        .containsExactly("BE", "EQ");
+    assertThat(count("select count(*) from candle where bar_interval = 'DAY'")).isEqualTo(1L);
+  }
+
+  @Test
+  void aReplayWithAnExtraStoredObservationIsRefused() throws IOException {
+    byte[] bytes = zip(line("SYNTHA", "100", "105", "99", "104", "5000", ISIN_A));
+    Source source = source("extra.zip", bytes, SPECIAL_DAY);
+    importer().importFiles(List.of(source), Set.of(ISIN_A));
+    jdbc.sql(
+            """
+            insert into historical_identity_observation (archive_id, instrument_id, isin, series,
+                                                         symbol, row_count)
+            select o.archive_id, o.instrument_id, o.isin, 'EQ', 'SYNEXTRA', 1
+              from historical_identity_observation o
+            """)
+        .update();
+
+    assertThatThrownBy(() -> importer().importFiles(List.of(source), Set.of(ISIN_A)))
+        .isInstanceOf(NseBhavcopyException.class)
+        .hasMessageContaining("differs from the file");
+  }
+
+  @Test
+  void aStoredObservationWithAWrongRowCountIsRefused() throws IOException {
+    byte[] bytes = zip(line("SYNTHA", "100", "105", "99", "104", "5000", ISIN_A));
+    Source source = source("count.zip", bytes, SPECIAL_DAY);
+    long archive = archiveRow(bytes);
+    long instrument =
+        jdbc.sql("select id from instrument where isin = :isin")
+            .param("isin", ISIN_A)
+            .query(Long.class)
+            .single();
+    jdbc.sql(
+            """
+            insert into historical_identity_observation (archive_id, instrument_id, isin, series,
+                                                         symbol, row_count)
+            values (:archive, :id, :isin, 'EQ', 'SYNTHA', 2)
+            """)
+        .param("archive", archive)
+        .param("id", instrument)
+        .param("isin", ISIN_A)
+        .update();
+
+    assertThatThrownBy(() -> importer().importFiles(List.of(source), Set.of(ISIN_A)))
+        .isInstanceOf(NseBhavcopyException.class)
+        .hasMessageContaining("differs from the file");
+  }
+
+  @Test
+  void classificationNamesAnUnextractedAbsenceUnknownAndAContradictionMismatch()
+      throws IOException {
+    byte[] bytes = zip(line("SYNTHA", "100", "105", "99", "104", "5000", ISIN_A));
+    long archive = archiveRow(bytes);
+    jdbc.sql(
+            """
+            insert into nse_bhavcopy_absence (archive_id, isin, reason, recorded_at)
+            values (:archive, :isin, 'NO_EQ_OBSERVATION', now())
+            """)
+        .param("archive", archive)
+        .param("isin", ISIN_B)
+        .update();
+    jdbc.sql(
+            """
+            insert into nse_bhavcopy_absence (archive_id, isin, reason, recorded_at)
+            values (:archive, :isin, 'NO_EQ_OBSERVATION', now())
+            """)
+        .param("archive", archive)
+        .param("isin", ISIN_A)
+        .update();
+    long instrument =
+        jdbc.sql("select id from instrument where isin = :isin")
+            .param("isin", ISIN_A)
+            .query(Long.class)
+            .single();
+    jdbc.sql(
+            """
+            insert into historical_identity_observation (archive_id, instrument_id, isin, series,
+                                                         symbol, row_count)
+            values (:archive, :id, :isin, 'EQ', 'SYNTHA', 1)
+            """)
+        .param("archive", archive)
+        .param("id", instrument)
+        .param("isin", ISIN_A)
+        .update();
+
+    assertThat(
+            jdbc.sql(
+                    "select isin || ':' || classification from nse_absence_classification order by 1")
+                .query(String.class)
+                .list())
+        .containsExactly(ISIN_A + ":MISMATCH_EQ_EVIDENCE", ISIN_B + ":UNKNOWN");
+  }
 }

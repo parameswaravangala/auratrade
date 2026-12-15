@@ -19,9 +19,9 @@ public final class RecordedMarketReactionReader {
             """
             select s.ts + interval '1 minute',s.close,b.close
             from candle s
-            join instrument i on i.id=s.instrument_id
+            join instrument_live i on i.id=s.instrument_id
             join candle b on b.ts=s.ts and b.source=s.source and b.bar_interval=s.bar_interval
-            join instrument n on n.id=b.instrument_id
+            join instrument_live n on n.id=b.instrument_id
             where i.exchange='NSE' and i.segment='EQ' and i.series='EQ' and i.isin=:isin
               and n.exchange='NSE' and n.segment='INDEX' and n.trading_symbol='NIFTY'
               and s.source=:source and s.bar_interval='MINUTE_1'

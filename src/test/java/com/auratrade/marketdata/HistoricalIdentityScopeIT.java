@@ -292,7 +292,7 @@ class HistoricalIdentityScopeIT extends PostgresIntegrationTest {
                 .param("id", idOfFirst)
                 .param("otherIsin", HIST_ISIN_2)
                 .update(),
-        "fk_historical_observation_instrument_isin");
+        "fk_historical_observation_instrument_exchange_isin");
   }
 
   @Test

@@ -84,7 +84,7 @@ final class RecommendationNewsWarningRuntime {
                 where recommendation_id=h.id order by revision desc limit 1
               ) p
               join intraday_run_window origin on origin.run_id=p.run_id
-              join instrument i on i.id=h.instrument_id
+              join instrument_live i on i.id=h.instrument_id
               join intraday_run_window w on w.membership_date=h.signal_session
                 and w.candle_source='UPSTOX_LIVE'
                 and w.window_end>p.published_at and w.window_end<p.valid_until

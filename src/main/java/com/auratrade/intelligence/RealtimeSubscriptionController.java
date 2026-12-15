@@ -75,7 +75,7 @@ class RealtimeSubscriptionController {
    */
   long knownLiveInstruments(Set<Long> ids) {
     return jdbc.sql(
-            "select count(*) from instrument where id in (:ids) and identity_scope = 'LIVE_MASTER'")
+            "select count(*) from instrument_live where id in (:ids) and identity_scope = 'LIVE_MASTER'")
         .param("ids", ids)
         .query(Long.class)
         .single();

@@ -38,7 +38,7 @@ public class InstrumentRepository {
             select case when isin is not null then 'ISIN|' || isin
                         else 'INDEX|' || trading_symbol end,
                    trading_symbol
-            from instrument
+            from instrument_live
             where exchange = :exchange and identity_scope = 'LIVE_MASTER'
               and (isin is not null or segment = 'INDEX')
             """)
@@ -52,7 +52,7 @@ public class InstrumentRepository {
   /** The most recent load date before {@code date}, if any. */
   Optional<LocalDate> lastLoadBefore(String exchange, LocalDate date) {
     return jdbc.sql(
-            "select max(last_seen_on) from instrument where exchange = :exchange"
+            "select max(last_seen_on) from instrument_live where exchange = :exchange"
                 + " and last_seen_on < :date")
         .param("exchange", exchange)
         .param("date", date)
@@ -62,7 +62,7 @@ public class InstrumentRepository {
 
   int countSeenOn(String exchange, LocalDate date) {
     return jdbc.sql(
-            "select count(*) from instrument where exchange = :exchange and last_seen_on = :date")
+            "select count(*) from instrument_live where exchange = :exchange and last_seen_on = :date")
         .param("exchange", exchange)
         .param("date", date)
         .query(Integer.class)
@@ -167,7 +167,7 @@ public class InstrumentRepository {
         insert into instrument_provider_key (provider, provider_key, instrument_id,
                                              first_seen_on, last_seen_on)
         select :provider, :providerKey, i.id, :seen, :seen
-        from instrument i
+        from instrument_live i
         where i.exchange = :exchange and i.identity_scope = 'LIVE_MASTER'
           and (i.isin = cast(:isin as text)
                or (cast(:isin as text) is null and i.isin is null
@@ -293,14 +293,14 @@ public class InstrumentRepository {
             """
             select p.provider_key, i.id
             from index_constituent c
-            join instrument i on i.isin = c.isin and i.exchange = 'NSE'
+            join instrument_live i on i.isin = c.isin and i.exchange = 'NSE'
             join instrument_provider_key p
               on p.instrument_id = i.id and p.provider = 'UPSTOX'
             where c.index_code = 'NIFTY500'
               and i.segment = 'EQ'
               and i.series = 'EQ'
               and i.last_seen_on = (
-                select max(last_seen_on) from instrument where exchange = 'NSE'
+                select max(last_seen_on) from instrument_live where exchange = 'NSE'
               )
             order by c.trading_symbol
             """)
@@ -314,7 +314,7 @@ public class InstrumentRepository {
     return jdbc.sql(
             """
             select c.index_code from index_constituent c
-            join instrument i on i.isin = c.isin
+            join instrument_live i on i.isin = c.isin
             where i.id = :id
             order by c.index_code
             """)
@@ -337,7 +337,7 @@ public class InstrumentRepository {
             select count(*) as constituents,
                    count(p.instrument_id) as mapped
             from index_constituent c
-            left join instrument i
+            left join instrument_live i
               on i.isin = c.isin and i.exchange = 'NSE' and i.segment = 'EQ'
                  and i.series = 'EQ'
             left join instrument_provider_key p
@@ -356,8 +356,8 @@ public class InstrumentRepository {
             select series,
                    count(*) filter (where last_seen_on = latest.d) as active,
                    count(*) filter (where last_seen_on < latest.d) as inactive
-            from instrument,
-                 (select max(last_seen_on) as d from instrument
+            from instrument_live,
+                 (select max(last_seen_on) as d from instrument_live
                    where exchange = :exchange and identity_scope = 'LIVE_MASTER') latest
             where exchange = :exchange and identity_scope = 'LIVE_MASTER'
             group by series
