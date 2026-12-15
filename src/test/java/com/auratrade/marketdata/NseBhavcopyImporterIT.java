@@ -58,7 +58,7 @@ class NseBhavcopyImporterIT extends PostgresIntegrationTest {
   void setUp() {
     jdbc.sql(
             """
-            truncate nse_bhavcopy_import_selection, nse_bhavcopy_archive, candle_quality, candle,
+            truncate nse_bhavcopy_absence, nse_bhavcopy_import_selection, nse_bhavcopy_archive, candle_quality, candle,
                      instrument_provider_key, instrument restart identity cascade
             """)
         .update();
@@ -332,5 +332,69 @@ class NseBhavcopyImporterIT extends PostgresIntegrationTest {
     assertThat(
             repository.find(id, Interval.DAY, NseBhavcopyParser.SOURCE, SPECIAL_DAY, SPECIAL_DAY))
         .hasSize(1);
+  }
+
+  private long absences() {
+    return jdbc.sql("select count(*) from nse_bhavcopy_absence").query(Long.class).single();
+  }
+
+  @Test
+  void mixedFileRecordsAbsentIsinsAndImportsThePresentOnes() throws IOException {
+    // ISIN_B has no EQ row in this file: an observation of absence, not an error.
+    Source source =
+        source(
+            "mixed.zip",
+            zip(line("SYNTHA", "100", "105", "99", "104", "5000", ISIN_A)),
+            SPECIAL_DAY);
+    FileResult result = importer().importFiles(List.of(source), Set.of(ISIN_A, ISIN_B)).get(0);
+
+    assertThat(result.outcome()).isEqualTo("IMPORTED");
+    assertThat(result.inserted()).isEqualTo(1);
+    assertThat(result.noEqObservations()).isEqualTo(1);
+    assertThat(jdbc.sql("select isin from nse_bhavcopy_absence").query(String.class).list())
+        .containsExactly(ISIN_B);
+  }
+
+  @Test
+  void allAbsentFileSucceedsOnlyWithRecordedAbsences() throws IOException {
+    // The file has data rows, but none for the allowlisted ISINs: every one is recorded absent.
+    Source source =
+        source(
+            "other.zip",
+            zip(line("SYNTHX", "100", "105", "99", "104", "5000", "INE000T00099")),
+            SPECIAL_DAY);
+    FileResult result = importer().importFiles(List.of(source), Set.of(ISIN_A, ISIN_B)).get(0);
+
+    assertThat(result.dataRows()).isEqualTo(1);
+    assertThat(result.inserted()).isZero();
+    assertThat(result.noEqObservations()).isEqualTo(2);
+    assertThat(absences()).isEqualTo(2);
+  }
+
+  @Test
+  void replayDoesNotDuplicateAbsences() throws IOException {
+    Source source =
+        source(
+            "replay.zip",
+            zip(line("SYNTHA", "100", "105", "99", "104", "5000", ISIN_A)),
+            SPECIAL_DAY);
+    importer().importFiles(List.of(source), Set.of(ISIN_A, ISIN_B));
+    FileResult replay = importer().importFiles(List.of(source), Set.of(ISIN_A, ISIN_B)).get(0);
+
+    assertThat(replay.outcome()).isEqualTo("REPLAYED");
+    assertThat(replay.noEqObservations()).isEqualTo(1);
+    assertThat(absences()).isEqualTo(1);
+  }
+
+  @Test
+  void dryRunRecordsNoAbsences() throws IOException {
+    Source source =
+        source(
+            "dry.zip", zip(line("SYNTHA", "100", "105", "99", "104", "5000", ISIN_A)), SPECIAL_DAY);
+    FileResult plan = importer().planFiles(List.of(source), Set.of(ISIN_A, ISIN_B)).get(0);
+
+    assertThat(plan.outcome()).startsWith("PLAN_");
+    assertThat(plan.noEqObservations()).isEqualTo(1);
+    assertThat(absences()).isZero();
   }
 }

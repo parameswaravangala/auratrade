@@ -56,7 +56,12 @@ public class NseBhavcopyCampaign {
    * {@link #MAX_ATTEMPTS} and are no longer retried until {@link #retryFailed} resets them.
    */
   public record StatusSummary(
-      long pending, long imported, long missing, long failed, long exhausted) {}
+      long pending,
+      long imported,
+      long missing,
+      long failed,
+      long exhausted,
+      long noEqObservations) {}
 
   /** Whether a session's file is verified against an independent hash. */
   public enum Verification {
@@ -219,7 +224,8 @@ public class NseBhavcopyCampaign {
               count(*) filter (where status = 'IMPORTED') as imported,
               count(*) filter (where status = 'MISSING') as missing,
               count(*) filter (where status = 'FAILED') as failed,
-              count(*) filter (where status = 'FAILED' and failed_attempts >= :max) as exhausted
+              count(*) filter (where status = 'FAILED' and failed_attempts >= :max) as exhausted,
+              (select count(*) from nse_bhavcopy_absence) as no_eq_observations
             from nse_bhavcopy_campaign_day
             """)
         .param("max", MAX_ATTEMPTS)
@@ -229,7 +235,8 @@ public class NseBhavcopyCampaign {
                 rs.getLong("imported"),
                 rs.getLong("missing"),
                 rs.getLong("failed"),
-                rs.getLong("exhausted")))
+                rs.getLong("exhausted"),
+                rs.getLong("no_eq_observations")))
         .single();
   }
 
