@@ -4,11 +4,12 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 /**
- * Resolves the instrument ID for an NSE equity used by the full-market replay.
+ * Read-only resolution of the instrument ID for an NSE equity used by the full-market replay.
  *
- * <p>The replay never writes to the live master. An ISIN that already has an NSE row (live or
- * historical) keeps that row unchanged. An unknown ISIN is recorded as {@code HISTORICAL_ONLY} with
- * no master fields (V79 and V80 rules), so it cannot enter any live reader.
+ * <p>The replay never creates or changes an instrument. It accepts an ISIN only when it is valid
+ * and maps to an existing NSE equity identity: a LIVE_MASTER row in series and segment EQ, or a
+ * HISTORICAL_ONLY row with at least one EQ observation in the archives. Anything else is refused.
+ * Creating historical identities stays with the reviewed OM-27 insertion gate.
  */
 @Component
 public class ReplayEquityIdentity {
@@ -19,21 +20,26 @@ public class ReplayEquityIdentity {
     this.jdbc = jdbc;
   }
 
-  /**
-   * Returns the existing NSE instrument for {@code isin}, creating a historical-only one if none.
-   */
-  public long idFor(String isin) {
-    jdbc.sql(
+  /** The existing validated NSE equity identity for {@code isin}; refuses otherwise. */
+  public long existingIdFor(String isin) {
+    if (isin == null || !Isin.isValid(isin)) {
+      throw new IllegalArgumentException("replay refused: invalid ISIN " + isin);
+    }
+    return jdbc.sql(
             """
-            insert into instrument (exchange, isin, identity_scope)
-            values ('NSE', :isin, 'HISTORICAL_ONLY')
-            on conflict (exchange, isin) where isin is not null do nothing
+            select i.id from instrument i
+            where i.exchange = 'NSE' and i.isin = :isin
+              and (
+                (i.identity_scope = 'LIVE_MASTER' and i.segment = 'EQ' and i.series = 'EQ')
+                or (i.identity_scope = 'HISTORICAL_ONLY' and exists (
+                      select 1 from historical_identity_observation o
+                      where o.instrument_id = i.id and o.series = 'EQ')))
             """)
         .param("isin", isin)
-        .update();
-    return jdbc.sql("select id from instrument where exchange = 'NSE' and isin = :isin")
-        .param("isin", isin)
         .query(Long.class)
-        .single();
+        .optional()
+        .orElseThrow(() ->
+            new IllegalArgumentException(
+                "replay refused: no validated NSE equity identity for ISIN " + isin));
   }
 }

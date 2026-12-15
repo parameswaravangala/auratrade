@@ -155,28 +155,26 @@ public class FullMarketReplay implements FullMarketReplayPort {
   }
 
   private long localEquity(SimulationMasterData.HistoricalMember member) {
-    // Never writes master fields: an existing NSE row is reused unchanged, an unknown ISIN becomes
-    // a HISTORICAL_ONLY identity (OM-27 full-market identity fix).
-    return equityIdentity.idFor(member.isin());
+    // Read-only: the replay resolves an existing validated identity and refuses anything else
+    // (OM-27 full-market identity fix, review of PR #244).
+    return equityIdentity.existingIdFor(member.isin());
   }
 
-  private long localIndex(LocalDate date) {
+  /** The live NIFTY index identity. Read-only; the replay refuses when it is missing. */
+  private long liveIndex() {
     return jdbc.sql(
             """
-            insert into instrument(exchange,trading_symbol,series,segment,instrument_type,
-              tick_size,lot_size,first_seen_on,last_seen_on)
-            values ('NSE','NIFTY','INDEX','INDEX','INDEX',0,0,:date,:date)
-            on conflict (exchange,segment,trading_symbol) where isin is null do update
-              set last_seen_on=greatest(instrument.last_seen_on,excluded.last_seen_on)
-            returning id
+            select id from instrument_live
+            where exchange = 'NSE' and segment = 'INDEX' and trading_symbol = 'NIFTY'
             """)
-        .param("date", date)
         .query(Long.class)
-        .single();
+        .optional()
+        .orElseThrow(
+            () -> new IllegalStateException("replay refused: NIFTY index identity missing"));
   }
 
   private void pinRegime(SimulationMasterData.RegimeEvidence source, LocalDate date) {
-    long index = localIndex(date);
+    long index = liveIndex();
     Map<String, Object> features =
         new HashMap<>(
             JsonMapper.builder()
@@ -222,7 +220,7 @@ public class FullMarketReplay implements FullMarketReplayPort {
         new RegimeSnapshotRepository.Insert(
             "nifty-trend",
             "1.0.0",
-            localIndex(date),
+            liveIndex(),
             "NIFTY",
             "UPSTOX",
             "ADJUSTED",
