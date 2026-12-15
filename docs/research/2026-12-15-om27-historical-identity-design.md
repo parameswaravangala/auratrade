@@ -1,152 +1,222 @@
-# OM-27: historical identity design for the 942 quarantined ISINs (aggregate only)
+# OM-27: historical identity design for the 942 quarantined ISINs (aggregate only, revision 2)
 
-Date: 2026-12-15. Status: DESIGN PROPOSAL, not accepted. Scientific acceptance and the identity
-decision stay with ChatGPT (OM-27 review, comment 10913). No schema change, replay or import has
-been run for this design. This document holds no symbols and no ISINs; the per-ISIN list stays in
-the git-ignored `data/nse-historical/quarantine-unresolved-isin-2026-12-15.txt`.
+Date: 2026-12-15. Status: DESIGN PROPOSAL, not accepted, not executed. Scientific acceptance and the
+identity decision stay with ChatGPT (OM-27 review, comment 10913; PR review, comment 7727054733).
+No schema change, replay, import or Jira post has been made for this design. This document holds no
+symbols and no ISINs. The per-ISIN lists stay in the git-ignored `data/nse-historical/` folder.
+
+Revision 2 applies the PR review (7727054733): reuse existing instrument rows, dated archive
+evidence, a live/historical scope contract, a corrected candle key and absence key, a one-to-one
+reconciliation rule, and the licensing gate. Changes from revision 1 are marked in section 9.
 
 ## 1. Question
 
-The 2014-2019 bhavcopy import quarantined 942 ISINs because no current NSE EQ row matched them in
-the instrument master. The review asks for one consolidated source and schema assessment, per-group
-historical observation counts, and a safe replay plan. It also says the current master must not
-decide historical eligibility.
+The 2014-2019 bhavcopy import quarantined 942 ISINs because `resolveInstruments` found no NSE
+instrument row with series EQ for them. The review asks for one source and schema assessment,
+per-group observation counts, and a safe replay plan. The current master must not decide
+historical eligibility.
 
-## 2. Facts (local, read-only)
+## 2. Evidence (pinned, read-only)
 
-Source: the 1,478 staged archives in `data/nse-historical/import-root/` (all single-member, same
-header), profiled by a read-only script over the quarantined ISIN list. Output:
-`data/nse-historical/quarantine-profile-2026-12-15.json` (aggregate per ISIN, git-ignored).
+Archives: 1,478 staged files in `data/nse-historical/import-root/`, each a single CSV member.
+Header layouts: 1,477 archives end with a trailing comma after the ISIN column; 1 archive (the
+2017-07-10 file) has no trailing comma. Both are accepted by the importer (PR #239). Rev. 1 said
+"same header"; that was wrong.
+
+Pinned hashes (SHA-256):
+
+| Artefact | Hash |
+| --- | --- |
+| Quarantine list, 942 lines (`quarantine-unresolved-isin-2026-12-15.txt`) | `30640a0ec318e586520c778bbd6078074c29acb4657576b7cbdf2f838b73e863` |
+| Profile JSON (`quarantine-profile-2026-12-15.json`) | `a3d974fa8436f22f4ddf4f5ba761962a3db87d7d54f471c94b23acd23c719950` |
+| Group query (scratch SQL, `BEGIN READ ONLY` ... `ROLLBACK`) | `a035a054e9f8e3959a57d36e77c0afb056a3d9a94e2f73d237e0c6532b73601c` |
+
+Counts over the 942 ISINs, all 1,478 archives:
 
 | Measure | Value |
 | --- | --- |
-| Quarantined ISINs | 942 |
-| ISINs with at least one archive row | 942 |
-| ISINs with at least one EQ archive row | 942 |
-| EQ observations across all 1,478 archives | 778,936 |
-| Other series observations (BE 84,682; BZ 14,605; SM 3,053; IL 551; BL 247) | 103,138 |
+| Rows, all series | 882,074 |
+| Distinct (trading date, ISIN) pairs, all series | 881,277 |
+| Pairs with more than one row (different series on the same date) | 797 |
+| EQ rows | 778,936 |
+| Distinct EQ (trading date, ISIN) pairs | 778,936 |
+| EQ pairs with more than one EQ row | 0 |
+| Non-EQ rows (BE 84,682; BZ 14,605; SM 3,053; IL 551; BL 247) | 103,138 |
+| Archives containing at least one quarantined row | 1,478 |
+| ISINs with at least one EQ row | 942 |
 | EQ sessions per ISIN: min / median / max | 1 / 840.5 / 1,478 |
 | ISINs with fewer than 100 EQ sessions | 77 |
-| ISINs with rows in a series other than EQ | 640 |
 | ISINs seen under more than one symbol | 62 |
 
-Finding: the reason "no NSE EQ instrument row" describes the current master, not the archives.
-Every quarantined ISIN traded as EQ in the archives. The 2026-12-15 notes say the earlier check
-found a minimum of 2 sessions in any series; the EQ-only minimum is 1, so one ISIN has a single EQ
-session.
+Finding: the quarantine reason describes the current master, not the archives. Every quarantined
+ISIN has EQ observations in the archives.
 
-Groups from the current master, measured 2026-12-15 by a read-only query (`BEGIN READ ONLY` ...
-`ROLLBACK`, user `aura`) over `instrument` joined to the archive profile. Precedence: G1 first, then G2, then G3.
+## 3. Groups against the current master
 
-| Group | ISINs | EQ sessions (archives, total) | EQ sessions per ISIN (min to max) | Meaning | Caveat |
-| --- | --- | --- | --- | --- | --- |
-| G1 | 106 | 111,924 | 5 to 1,478 | Current row exists under the ISIN, series BE or BZ | Excluded by the EQ-only rule; they traded as EQ in the archives |
-| G2 | 258 | 218,291 | 7 to 1,478 | No row under the ISIN; a current EQ row has the same symbol under another ISIN | Likely ISIN change; symbols are not unique; not confirmed |
-| G3 | 578 | 448,721 | 1 to 1,478 | No row under the ISIN and no current EQ row with a same symbol | Not evidence of delisting; no delisting source in the repo |
+Measured 2026-12-15 by a read-only query over `instrument` joined to the archive profile
+(precedence G1, then G2, then G3):
 
-Total: 942 ISINs, 778,936 EQ sessions (matches section 2).
+| Group | ISINs | EQ sessions (total) | Current instrument row | Meaning |
+| --- | --- | --- | --- | --- |
+| G1 | 106 | 111,924 | Exists under the ISIN, series BE (74) or BZ (32) | Already has an instrument ID |
+| G2 | 258 | 218,291 | None under the ISIN; a current EQ row has the same symbol under another ISIN | Possible ISIN change; not confirmed |
+| G3 | 578 | 448,721 | None under the ISIN, and no current EQ row with the same symbol | Not evidence of delisting |
 
-Reconciliation with the 2026-12-15 notes (106 / 266 / 570): G1 matches. The notes' G2 and G3
-are 8 ISINs off my measurement (266 and 570 against 258 and 578). A second read-only check found
-270 ISINs with a same-symbol row in any series (other than their own ISIN) and 258 with a same-symbol
-EQ row. I could not reproduce the notes' exact 266 from the same data, so the measured figures above
-are the ones to use. The notes' split should be treated as approximate until the notes are
-regenerated.
+G2 + G3 = 836 ISINs that need new rows. The G1 rows already exist (unique on exchange and ISIN), so
+they are reused, not inserted again. The query confirms there is no row under the ISIN for any of
+the 836 (the `exact` set contains only G1), which the unique index then enforces.
 
-## 3. Schema constraints that decide the options
+Reconciliation with the 2026-12-15 notes (106 / 266 / 570): G1 matches. The notes' G2 and G3 are
+8 ISINs off (266 and 570 against 258 and 578). A second check found 270 ISINs with a same-symbol row
+in any series and 258 with a same-symbol EQ row. The notes' exact 266 cannot be reproduced from the
+same data. This is unresolved; the measured figures are used here, and the notes must be regenerated
+from the pinned query before the split is quoted as certified.
 
-- `instrument` (V3, V5): one row per (exchange, isin); indices are keyed by segment and symbol. It is
-  the current master, upserted daily, rows never deleted. Absence from the latest file means inactive.
-- `candle` (V3, V25): parent is `instrument_id`. Its primary key is (instrument_id, bar_interval, ts).
-  Any historical bar needs an `instrument` row to exist.
-- `nse_bhavcopy_import_selection` (V75): composite FK to `candle` on (instrument_id, bar_interval,
-  source, ts). The provenance table therefore also needs an `instrument` row.
-- `nse_bhavcopy_absence` (V78): references archive and ISIN per scope. Not yet checked against
-  the quarantined set in this design.
-- `nse_pit_evidence` (V77): keyed by `instrument_id`. A point-in-time record for a historical-only
-  identity also needs an `instrument` row.
-- Live consumers read `instrument`. Checked by grep over `src/main/java` on 2026-12-15: most readers
-  restrict to the current master with `last_seen_on = (select max(last_seen_on) from instrument
-  where exchange = ...)`, among them `CandleRepository`, `CandleSeriesReader` (the lists),
-  `ResolverRepository`, `StrategyUniverseRepository`, `MarketOverviewRepository`,
-  `PaperTradingService`, `StockMatrixController` and `IntradayWindowReader`. Readers keyed by an id
-  already selected elsewhere (`RealtimeHistoricalPrices`, `RealtimeSubscriptionController`,
-  `IntradayOpportunityRepository`) inherit that selection. `InstrumentRepository` (provider keys) matches
-  on ISIN and loader-owned fields only.
-- Implication: the existing current-master filter already excludes any historical-only row whose
-  `last_seen_on` is earlier than the latest master date. That is a real isolation mechanism, but it is
-  implicit. It depends on `last_seen_on` meaning "seen in the master", so reusing that column for
-  archive dates would break it. A scope column is still the clearer contract.
-- Not checked: `StrategyRunService` index lookup (filters segment INDEX, so EQ history is unaffected)
-  and any reader outside `src/main/java` (scripts, UI API handlers that bypass these classes).
+## 4. Schema facts (verified in the repo)
 
-Consequence: candles and provenance are keyed on `instrument.id`. Keeping historical-only identities
-out of `instrument` would need a second candle or provenance store. That is a larger change than the
-review's "no broad schema mutation" allows.
+- `instrument` (V3, V5): unique on (exchange, isin) where isin is not null; NOT NULL on
+  trading_symbol, series, segment, instrument_type, tick_size, lot_size, first_seen_on, last_seen_on.
+  The current master; upserted daily; rows never deleted.
+- `NseBhavcopyImporter.resolveInstruments` (lines 18 to 37): for each allowlisted ISIN it selects
+  `where exchange = 'NSE' and series = 'EQ' and isin = :isin` and requires exactly one row. So
+  historical ingestion cannot run as is: the resolver must change to unique NSE identity plus a dated,
+  validated EQ observation. It must not use the current series or an arbitrary segment.
+- `candle` primary key (V25): (instrument_id, bar_interval, source, ts). Rev. 1 omitted `source`.
+- `nse_bhavcopy_import_selection` (V75): composite foreign key to `candle` on (instrument_id,
+  bar_interval, source, ts); primary key (archive_id, instrument_id).
+- `nse_bhavcopy_absence` (V78): primary key (archive_id, isin). It is unique per archive and ISIN,
+  not per scope. Rev. 1 did not say this.
+- `nse_pit_evidence` (V77): keyed by instrument_id.
 
-## 4. Options
+Consequence: candles, provenance and PIT evidence all reference `instrument.id`. Historical rows
+therefore need an `instrument` row. A second candle or provenance store (option B) is the only way
+around that.
 
-**A. Historical-only rows in `instrument`, isolated by a scope column (recommended for review).**
-Add `identity_scope` (LIVE_MASTER | HISTORICAL_ONLY, default LIVE_MASTER) and `observed_series`
-(or a per-ISIN series table, since 640 ISINs show more than one series). Insert one row per
-quarantined ISIN with `first_seen_on` and `last_seen_on` taken from its archive dates. Candles,
-selection and PIT evidence then reuse the existing tables unchanged.
-- Cost: every live reader must filter `identity_scope = LIVE_MASTER` (resolver, index membership,
-  live feed, EOD and backfill selection). Missing one reader lets a historical identity into live use.
-- Mitigation: a database view `instrument_live`, and an ArchUnit or IT test that live readers use it.
+## 5. Options
 
-**B. Separate `historical_identity` ledger plus a separate candle store.**
-Full isolation from live trading. Cost: a second candle table, a second provenance FK, and
-reproducing the validator and CHECK constraints. Largest change; rejected for now.
+**A. Scoped rows in `instrument`, reusing G1 IDs (revised; approved as direction in review, not as execution).**
 
-**C. Hold the 942 quarantined, import nothing, record the decision.**
-No schema change. OM-27 stays PARTIAL without historical coverage for these ISINs. This is the
-fallback if the review rejects option A.
+- G1: reuse the existing 106 IDs. Do not change their series, segment or any live classification.
+- G2 and G3: insert 836 HISTORICAL_ONLY rows after the uniqueness check in section 3 passes.
+- New columns (forward-only migration): `identity_scope` (LIVE_MASTER | HISTORICAL_ONLY, default
+  LIVE_MASTER, NOT NULL); and a dated archive observation table `historical_identity_observation`
+  (instrument_id, isin, trading_date, symbol, series, archive id), one row per archive date and ISIN.
+  Series and symbol vary over time for many ISINs, so a single observed-series column is not enough.
+- Master dates stay master dates. `first_seen_on` and `last_seen_on` keep their meaning: the first and
+  last date the live master listed the security. For a HISTORICAL_ONLY row they are NULL, and a CHECK
+  requires NULL for that scope. Archive bounds live only in `historical_identity_observation`. Nothing
+  is fabricated as a listing or master date.
+- Other NOT NULL columns of a historical-only row: `segment` and `instrument_type` take an explicit
+  archive-derived value (for example `CM` and `EQUITY`) or become nullable under the same CHECK;
+  `tick_size` and `lot_size` become nullable under the same CHECK (unknown historically). `trading_symbol`
+  is the most recent archive symbol with a dated observation. This list needs ChatGPT's decision.
+- Live view: `instrument_live` = rows with scope LIVE_MASTER and last_seen_on = the maximum over
+  LIVE_MASTER rows only. The maximum is taken after the scope filter, not before, so a historical row
+  can never move the latest master date.
+- Loader collision and promotion: the live loader upserts on (exchange, isin). When a HISTORICAL_ONLY
+  row's ISIN later appears in the master, the loader must not overwrite it or change its scope. It
+  either fails loudly, or promotes the row to LIVE_MASTER only under an explicit promotion rule that
+  keeps the ID and provenance. Tests cover the negative live read and the promotion path.
 
-Recommendation: A, with the view and the reader test as preconditions. It is the smallest change
-that keeps one candle table and one provenance table, and isolation is enforced at the read side.
+**B. Separate `historical_identity` ledger plus a separate candle store.** Full isolation. Cost: a
+second candle table, a second provenance foreign key, and reproducing the validator and CHECK
+constraints. Largest change; not recommended now.
 
-## 5. Mapping and identity rules
+**C. Import nothing for the 942 ISINs; record the decision.** No schema change. OM-27 stays PARTIAL
+without historical coverage for these ISINs. The fallback if option A is rejected.
+
+Recommendation: A, with the reader audit (section 6) and the loader tests as preconditions before any
+HISTORICAL_ONLY row exists.
+
+## 6. Reader audit (required before any insert; not yet performed)
+
+Grep over `src/main/java` on 2026-12-15 found readers that restrict to the current master with
+`last_seen_on = (select max(last_seen_on) from instrument where exchange = ...)`, among them
+`CandleRepository`, `CandleSeriesReader`, `ResolverRepository`, `StrategyUniverseRepository`,
+`MarketOverviewRepository`, `PaperTradingService`, `StockMatrixController` and
+`IntradayWindowReader`. Grep is not enough. The audit must cover, one by one:
+
+- provider-key resolution (`InstrumentRepository`, `IntradayOpportunityRepository`)
+- direct ID endpoints and any read by instrument ID
+- subscriptions (`RealtimeSubscriptionController`, `RealtimeHistoricalPrices`)
+- schedulers and jobs (EOD, backfill, discovery ranking, paper, price adjustments, watchlist)
+- watchlists and paper orders (`PaperTradingService`, `paperbroker` readers)
+- index and strategy readers (`StrategyRunService`, `StrategyUniverseRepository`)
+- scripts and SQL outside `src/main/java`, and UI API handlers that bypass these classes
+
+The audit output is a table: reader, live or historical use, filter applied, status. A test must fail
+when a HISTORICAL_ONLY row reaches a live reader.
+
+## 7. Mapping and identity rules
 
 - Do not merge identifiers by symbol. Do not infer delisting or continuity from a missing current row.
-- G2 (same symbol, different ISIN): record each pair as a CANDIDATE link with the archive dates of
-  both ISINs, the symbol, and the evidence. Promote to a link only after an authoritative source
-  confirms it. No such source is in the repo.
-- G1 (BE and BZ today, EQ in the archives): keep the observed series per date. Do not rewrite the
-  current series of the master row.
-- G3: no identity link. Keep the archive ISIN, symbol, series and raw source. Mark
-  `identity_scope = HISTORICAL_ONLY` and no current link.
-- Distinguish raw ingestion eligibility (the bar exists in the archive for that date) from
-  certified economic continuity and point-in-time universe membership. Only the first is in scope.
+- G2 links are CANDIDATE only. Promote a link only with an authoritative source. None is in the repo.
+- G1: keep the observed series per date. Do not change the master row.
+- G3: no identity link. Keep archive ISIN, symbol, series and the raw source per date.
+- Raw ingestion eligibility (an archive bar exists for that date) is kept separate from certified
+  economic continuity and point-in-time universe membership. Only the first is in scope.
 
-## 6. Proposed replay plan (not executed)
+## 8. Reconciliation and replay plan (not executed)
 
-1. ChatGPT accepts or rejects option A (or C) for the 942 ISINs.
-2. Forward-only migration V79 (new columns and the `instrument_live` view). Dry run on a copy of the
-   database. No change to existing rows.
-3. Reader audit: list each reader of `instrument`, mark live or historical use, and add a test that
-   fails when a historical row reaches a live reader.
-4. Insert the approved groups as HISTORICAL_ONLY rows, idempotent on (exchange, isin).
-5. Replay per scope through the existing importer (same archive hashes, same pinned manifest) with
-   the campaign status and absence accounting. No blanket reset of FAILED or IMPORTED scopes.
-6. Reconcile: per ISIN, expected archive EQ sessions equal stored candles plus selections, and every
-   absence row is tied to a real archive and ISIN. Report mismatches; do not patch them silently.
-7. No scientific release, no restricted dates, no spend, no production writes.
+Reconciliation is one-to-one, per archive and ISIN:
 
-## 7. Open items and what was not verified
+- Expected: each distinct EQ (trading date, ISIN) pair from the pinned archives (778,936 in total
+  across the 942 ISINs, before scope and campaign filtering; the per-scope figure is to be reported).
+- Actual: exactly one candle with source NSE_BHAVCOPY_RAW and one selection row for that pair.
+- Duplicate EQ rows for one pair: 0 observed; any future duplicate is a mismatch, not a merge.
+- Non-EQ rows (103,138 in total; 797 pairs also have a row in another series on the same date) are
+  observations only. They are not imported under the EQ policy, and they are not absence.
+- Absence: an absence row means no row for that ISIN in that archive. Non-EQ observations are
+  reported separately and are never recorded as "no row".
+- Mismatches are reported, not patched silently.
 
-- Per-group counts: measured (section 2). The first attempt was refused by the access policy; after the
-  user approved the read-only query it ran, under `READ ONLY` with rollback. Scratch SQL is in the
-  session scratchpad, not the repo.
-- Live readers (section 3): checked by grep for the Java code path; SQL outside `src/main/java`
-  not checked.
+Replay steps:
+
+1. ChatGPT accepts A (or C) and the revised rules above.
+2. Forward-only migration: scope column, observation table, nullable master columns under CHECK,
+   `instrument_live` view. No existing row changes.
+3. Reader audit (section 6) and integration tests: negative live access, loader collision and promotion.
+4. Insert the 836 HISTORICAL_ONLY rows (idempotent on exchange and ISIN). Reuse the 106 G1 IDs.
+5. Replay per scope through the existing importer with the pinned manifest and campaign status. No
+   blanket reset of FAILED or IMPORTED scopes. Do not repeat accepted ingestion.
+6. Reconcile as above.
+7. Licensing gate: no production use, no scientific release, no restricted dates, no spend, no
+   production writes, until the permitted-use review in section 10 is complete.
+
+## 9. Changes from revision 1
+
+- Section 4 added: resolver requires series EQ; candle key includes source; absence key is archive and
+  ISIN.
+- G1 reuses its 106 instrument IDs; only 836 rows are new.
+- Dated archive evidence in its own table; master dates kept separate and NULL for historical-only rows.
+- Live view filters scope before taking the latest master date; loader collision and promotion specified.
+- Reader audit is a required list, not a grep result.
+- Reconciliation is one-to-one per archive and ISIN.
+- Header claim corrected to two layouts.
+- Pinned hashes and distinct-versus-row counts added.
+- CLAUDE.md edit: see section 10.
+
+## 10. Licensing and permitted use
+
+Official NSE archives contain historical observations. This document makes no claim about automated
+collection rights, and it does not assert that free delisted-share data exists. None has been verified
+outside the repo. Any production use of the archives needs the permitted-use and licensing gate to be
+complete first.
+
+## 11. Open items and what was not verified
+
+- The 8-ISIN difference from the notes (section 3): unresolved.
+- Live readers outside `src/main/java`, and the full audit in section 6: not done.
 - Whether the 77 ISINs with fewer than 100 EQ sessions cluster in one group: not checked.
-- The 8-ISIN difference from the 2026-12-15 notes (section 2): unexplained.
+- Per-scope expected counts for reconciliation: not yet computed.
 - Whether the minute and intraday tables need any change: out of scope; DAY bars only.
 - OM-28 acceptance and the scientific audit remain open; this design does not change them.
 
-## 8. Decision asked of ChatGPT
+## 12. Decisions asked of ChatGPT
 
-1. Choose option A, B or C for the 942 ISINs.
-2. Confirm that G2 links stay CANDIDATE until an authoritative source exists.
-3. Confirm the reader-audit gate before any HISTORICAL_ONLY row is inserted.
+1. Accept option A (with the reused G1 IDs and the 836 new rows), or choose C.
+2. Accept the nullable master columns and the archive observation table as the rule for historical-only
+   fields, including the defaults for segment, instrument type and symbol.
+3. Confirm G2 links stay CANDIDATE until an authoritative source exists.
+4. Confirm the reader audit and the loader collision tests as preconditions for any insert.
+5. Confirm the permitted-use gate in section 10 before any production use.
