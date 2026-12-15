@@ -38,7 +38,8 @@ public class InstrumentRepository {
                         else 'INDEX|' || trading_symbol end,
                    trading_symbol
             from instrument
-            where exchange = :exchange and (isin is not null or segment = 'INDEX')
+            where exchange = :exchange and identity_scope = 'LIVE_MASTER'
+              and (isin is not null or segment = 'INDEX')
             """)
         .param("exchange", exchange)
         .query(rs -> {
@@ -119,7 +120,7 @@ public class InstrumentRepository {
                                              first_seen_on, last_seen_on)
         select :provider, :providerKey, i.id, :seen, :seen
         from instrument i
-        where i.exchange = :exchange
+        where i.exchange = :exchange and i.identity_scope = 'LIVE_MASTER'
           and (i.isin = cast(:isin as text)
                or (cast(:isin as text) is null and i.isin is null
                    and i.segment = :segment and i.trading_symbol = :symbol))
@@ -308,8 +309,9 @@ public class InstrumentRepository {
                    count(*) filter (where last_seen_on = latest.d) as active,
                    count(*) filter (where last_seen_on < latest.d) as inactive
             from instrument,
-                 (select max(last_seen_on) as d from instrument where exchange = :exchange) latest
-            where exchange = :exchange
+                 (select max(last_seen_on) as d from instrument
+                   where exchange = :exchange and identity_scope = 'LIVE_MASTER') latest
+            where exchange = :exchange and identity_scope = 'LIVE_MASTER'
             group by series
             order by active desc, series
             """)

@@ -59,7 +59,9 @@ class RealtimeSubscriptionController {
     }
     if (!ids.isEmpty()) {
       long known =
-          jdbc.sql("select count(*) from instrument where id in (:ids)")
+          jdbc.sql(
+                  "select count(*) from instrument where id in (:ids)"
+                      + " and identity_scope = 'LIVE_MASTER'")
               .param("ids", ids)
               .query(Long.class)
               .single();
