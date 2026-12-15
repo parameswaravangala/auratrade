@@ -2,6 +2,7 @@ package com.auratrade.omegabridge;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import com.auratrade.PostgresIntegrationTest;
 import com.auratrade.omegabridge.OmegaHandoffService.ExperimentRequest;
@@ -14,12 +15,17 @@ import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.MessageDigest;
+import java.security.PrivateKey;
+import java.security.Signature;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,27 +33,33 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * OM-36 contract tests against a real database and real files. The runner's output is simulated
- * with the exact envelope the Python runner writes; the Python side is checked separately by its
- * own tests.
+ * with envelopes signed by a release key the host never holds in production; the Python side is
+ * checked separately by its own tests. Keys are written as raw base64 DER, so no PEM marker appears
+ * in the source or the test resources.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @Transactional
 class OmegaHandoffIT extends PostgresIntegrationTest {
 
   private static final Instant NOW = Instant.parse("2026-12-15T11:00:00Z");
+  private static final String ENVELOPE_AT = "2026-12-15T11:00:01Z";
 
   @Autowired JdbcClient jdbc;
   @Autowired OmegaRunLedger ledger;
   @Autowired AuditLog audit;
+  @Autowired PlatformTransactionManager transactions;
 
   @TempDir Path dir;
   private Path inbox;
   private Path outbox;
   private Path keyFile;
+  private Path releaseFile;
+  private PrivateKey releasePrivate;
   private Clock clock;
   private OmegaHandoffService service;
 
@@ -55,25 +67,43 @@ class OmegaHandoffIT extends PostgresIntegrationTest {
   void setUp() throws Exception {
     inbox = Files.createDirectory(dir.resolve("inbox"));
     outbox = Files.createDirectory(dir.resolve("outbox"));
-    KeyPair pair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
-    keyFile = dir.resolve("integration.key.pem");
+    KeyPair integration = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+    keyFile = dir.resolve("integration.key");
     Files.writeString(
         keyFile,
-        "-----BEGIN PRIVATE KEY-----\n"
-            + Base64.getMimeEncoder().encodeToString(pair.getPrivate().getEncoded())
-            + "\n-----END PRIVATE KEY-----\n",
+        Base64.getEncoder().encodeToString(integration.getPrivate().getEncoded()),
+        StandardCharsets.US_ASCII);
+    KeyPair release = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+    releasePrivate = release.getPrivate();
+    releaseFile = dir.resolve("release.pub");
+    Files.writeString(
+        releaseFile,
+        Base64.getEncoder().encodeToString(release.getPublic().getEncoded()),
         StandardCharsets.US_ASCII);
     clock = Clock.fixed(NOW, ZoneOffset.UTC);
-    service = serviceWith(configured(Duration.ofMinutes(30), 20));
+    service = serviceWith(configured(Duration.ofMinutes(30), 20), clock);
   }
 
   private OmegaHandoffProperties configured(Duration ttl, int maxPending) {
     return new OmegaHandoffProperties(
-        inbox, outbox, keyFile, "test-key-1", ttl, maxPending, Duration.ofSeconds(60));
+        true,
+        inbox,
+        outbox,
+        keyFile,
+        releaseFile,
+        "test-key-1",
+        ttl,
+        maxPending,
+        Duration.ofSeconds(60),
+        Duration.ofHours(24));
   }
 
-  private OmegaHandoffService serviceWith(OmegaHandoffProperties props) {
-    return new OmegaHandoffService(props, ledger, audit, clock);
+  private OmegaHandoffService serviceWith(OmegaHandoffProperties props, Clock at) {
+    return new OmegaHandoffService(props, ledger, audit, at, transactions);
+  }
+
+  private static Clock at(Instant instant) {
+    return Clock.fixed(instant, ZoneOffset.UTC);
   }
 
   private static ExperimentRequest golden() {
@@ -93,17 +123,64 @@ class OmegaHandoffIT extends PostgresIntegrationTest {
         .formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file)));
   }
 
-  private String successEnvelope(UUID runId, String digest) {
-    return "{\"at\":\"2026-12-15T11:00:01Z\",\"evaluator\":{\"reason\":\"no authorized evaluator release path\","
-        + "\"status\":\"NOT_RUN\"},\"label\":\""
-        + OmegaHandoffService.LABEL
-        + "\",\"output\":"
-        + "{\"engine\":\"omega.feasibility.power.required_n\",\"n\":\"25\",\"target\":\"0.8\"},"
-        + "\"provenance\":\"SYNTHETIC\",\"request_sha256\":\""
-        + digest
-        + "\",\"run_id\":\""
-        + runId
-        + "\",\"schema\":\"omega.handoff.result\",\"state\":\"SUCCEEDED\",\"version\":\"1\"}";
+  /** Canonical JSON with a release signature added, as the runner would publish it. */
+  private String sealed(Map<String, Object> body) throws Exception {
+    Map<String, Object> copy = new LinkedHashMap<>(body);
+    copy.put("signature", sign(releasePrivate, OmegaCanonical.bytes(body)));
+    return OmegaCanonical.of(copy);
+  }
+
+  private static String sign(PrivateKey key, byte[] message) throws Exception {
+    Signature signer = Signature.getInstance("Ed25519");
+    signer.initSign(key);
+    signer.update(message);
+    return Base64.getEncoder().encodeToString(signer.sign());
+  }
+
+  private Map<String, Object> resultBody(UUID runId, String digest) {
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("schema", OmegaHandoffService.SCHEMA_RESULT);
+    body.put("version", "1");
+    body.put("run_id", runId.toString());
+    body.put("request_sha256", digest);
+    body.put("state", "SUCCEEDED");
+    body.put("provenance", "SYNTHETIC");
+    body.put("label", OmegaHandoffService.LABEL);
+    body.put("at", ENVELOPE_AT);
+    body.put("evaluator", Map.of("status", "NOT_RUN", "reason", "NO_EVALUATOR_RELEASE_PATH"));
+    body.put("output", Map.of("engine", OmegaHandoffService.ENGINE, "n", "25"));
+    return body;
+  }
+
+  private String successEnvelope(UUID runId, String digest) throws Exception {
+    return sealed(resultBody(runId, digest));
+  }
+
+  private Map<String, Object> statusBody(UUID runId, String digest, String state) {
+    Map<String, Object> status = new LinkedHashMap<>();
+    status.put("schema", OmegaHandoffService.SCHEMA_STATUS);
+    status.put("version", "1");
+    status.put("run_id", runId.toString());
+    status.put("request_sha256", digest);
+    status.put("state", state);
+    status.put("at", ENVELOPE_AT);
+    return status;
+  }
+
+  private String sealedHeartbeat(String at) throws Exception {
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("schema", OmegaHandoffService.SCHEMA_HEARTBEAT);
+    body.put("version", "1");
+    body.put("at", at);
+    body.put("rejected_files", "0");
+    return sealed(body);
+  }
+
+  private String stateOf(UUID runId) {
+    return jdbc.sql("select state from omega_handoff_run where run_id = :id")
+        .param("id", runId)
+        .query(String.class)
+        .single();
   }
 
   @Test
@@ -122,6 +199,7 @@ class OmegaHandoffIT extends PostgresIntegrationTest {
                 .query(String.class)
                 .single())
         .isEqualTo(sha256Of(requestFile(runId)));
+    assertThat(stateOf(runId)).isEqualTo("PENDING");
     assertThat(
             jdbc.sql(
                     "select count(*) from audit_event where action = 'OMEGA_RUN_SUBMITTED' and actor = 'owner'")
@@ -131,7 +209,7 @@ class OmegaHandoffIT extends PostgresIntegrationTest {
   }
 
   @Test
-  void aRunIsReadyOnlyWhenTheResultBindsToTheExactRequestFile() throws Exception {
+  void aRunIsSucceededOnlyWhenTheReleaseSignedResultBindsToTheExactRequest() throws Exception {
     UUID runId = UUID.fromString(service.submit(golden(), "owner").runId());
     assertThat(service.status(runId.toString()).state()).isEqualTo("QUEUED");
 
@@ -140,7 +218,37 @@ class OmegaHandoffIT extends PostgresIntegrationTest {
 
     assertThat(status.state()).isEqualTo("SUCCEEDED");
     assertThat(status.output()).containsEntry("n", "25");
+    assertThat(status.evaluatorStatus()).isEqualTo("NOT_RUN");
     assertThat(status.label()).isEqualTo(OmegaHandoffService.LABEL);
+    assertThat(stateOf(runId)).isEqualTo("TERMINAL");
+  }
+
+  @Test
+  void anUnsignedResultIsNeverAccepted() throws Exception {
+    UUID runId = UUID.fromString(service.submit(golden(), "owner").runId());
+    String digest = sha256Of(requestFile(runId));
+    // The copied request digest is correlation, not authentication.
+    writeOutbox(runId, "result.json", OmegaCanonical.of(resultBody(runId, digest)));
+
+    assertThat(service.status(runId.toString()))
+        .satisfies(s -> {
+          assertThat(s.state()).isEqualTo("INVALID");
+          assertThat(s.reason()).isEqualTo("UNSIGNED");
+          assertThat(s.output()).isEmpty();
+        });
+  }
+
+  @Test
+  void aResultSignedByAnotherKeyIsNeverAccepted() throws Exception {
+    UUID runId = UUID.fromString(service.submit(golden(), "owner").runId());
+    String digest = sha256Of(requestFile(runId));
+    KeyPair other = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+    Map<String, Object> body = resultBody(runId, digest);
+    Map<String, Object> forged = new LinkedHashMap<>(body);
+    forged.put("signature", sign(other.getPrivate(), OmegaCanonical.bytes(body)));
+    writeOutbox(runId, "result.json", OmegaCanonical.of(forged));
+
+    assertThat(service.status(runId.toString()).reason()).isEqualTo("BAD_SIGNATURE");
   }
 
   @Test
@@ -151,7 +259,7 @@ class OmegaHandoffIT extends PostgresIntegrationTest {
     assertThat(service.status(runId.toString()))
         .satisfies(s -> {
           assertThat(s.state()).isEqualTo("INVALID");
-          assertThat(s.reason()).isEqualTo("RESULT_DOES_NOT_BIND");
+          assertThat(s.reason()).isEqualTo("REQUEST_DIGEST");
           assertThat(s.output()).isEmpty();
         });
   }
@@ -159,34 +267,108 @@ class OmegaHandoffIT extends PostgresIntegrationTest {
   @Test
   void aResultForAnotherRunIsInvalid() throws Exception {
     UUID runId = UUID.fromString(service.submit(golden(), "owner").runId());
-    UUID other = UUID.randomUUID();
-    writeOutbox(runId, "result.json", successEnvelope(other, sha256Of(requestFile(runId))));
+    writeOutbox(
+        runId, "result.json", successEnvelope(UUID.randomUUID(), sha256Of(requestFile(runId))));
 
-    assertThat(service.status(runId.toString()).reason()).isEqualTo("RESULT_DOES_NOT_BIND");
+    assertThat(service.status(runId.toString()).reason()).isEqualTo("RUN_ID");
   }
 
   @Test
-  void aResultMissingTheSyntheticLabelOrWithoutEvaluatorStatusIsInvalid() throws Exception {
+  void aSignedResultWithTheWrongLabelOrEvaluatorStatusIsInvalid() throws Exception {
     UUID runId = UUID.fromString(service.submit(golden(), "owner").runId());
     String digest = sha256Of(requestFile(runId));
-    writeOutbox(
-        runId,
-        "result.json",
-        successEnvelope(runId, digest).replace(OmegaHandoffService.LABEL, "REAL"));
-    assertThat(service.status(runId.toString()).reason()).isEqualTo("RESULT_DOES_NOT_BIND");
 
-    writeOutbox(runId, "result.json", successEnvelope(runId, digest).replace("NOT_RUN", "PASSED"));
-    assertThat(service.status(runId.toString()).reason()).isEqualTo("RESULT_DOES_NOT_BIND");
+    Map<String, Object> relabelled = resultBody(runId, digest);
+    relabelled.put("label", "REAL");
+    writeOutbox(runId, "result.json", sealed(relabelled));
+    assertThat(service.status(runId.toString()).reason()).isEqualTo("LABEL");
+
+    Map<String, Object> passed = resultBody(runId, digest);
+    passed.put("evaluator", Map.of("status", "PASSED", "reason", "NO_EVALUATOR_RELEASE_PATH"));
+    writeOutbox(runId, "result.json", sealed(passed));
+    assertThat(service.status(runId.toString()).reason()).isEqualTo("EVALUATOR");
   }
 
   @Test
-  void malformedOrDuplicateKeyResultsAreInvalid() throws Exception {
+  void unknownFieldsAndOutOfRangeNAreRefusedEvenWhenSigned() throws Exception {
+    UUID runId = UUID.fromString(service.submit(golden(), "owner").runId());
+    String digest = sha256Of(requestFile(runId));
+
+    Map<String, Object> extra = resultBody(runId, digest);
+    extra.put("notes", "hello");
+    writeOutbox(runId, "result.json", sealed(extra));
+    assertThat(service.status(runId.toString()).reason()).isEqualTo("UNKNOWN_FIELD");
+
+    Map<String, Object> zero = resultBody(runId, digest);
+    zero.put("output", Map.of("engine", OmegaHandoffService.ENGINE, "n", "0"));
+    writeOutbox(runId, "result.json", sealed(zero));
+    assertThat(service.status(runId.toString()).reason()).isEqualTo("OUTPUT");
+
+    Map<String, Object> huge = resultBody(runId, digest);
+    huge.put("output", Map.of("engine", OmegaHandoffService.ENGINE, "n", "1000001"));
+    writeOutbox(runId, "result.json", sealed(huge));
+    assertThat(service.status(runId.toString()).reason()).isEqualTo("OUTPUT");
+  }
+
+  @Test
+  void malformedDuplicateKeyAndTrailingTokenResultsAreInvalid() throws Exception {
     UUID runId = UUID.fromString(service.submit(golden(), "owner").runId());
     writeOutbox(runId, "result.json", "{\"schema\":\"omega.handoff.result\",\"schema\":\"x\"");
-    assertThat(service.status(runId.toString()).state()).isEqualTo("INVALID");
+    assertThat(service.status(runId.toString()).reason()).isEqualTo("MALFORMED");
 
     writeOutbox(runId, "result.json", "{\"schema\":\"omega.handoff.result\",\"schema\":\"x\"}");
+    assertThat(service.status(runId.toString()).reason()).isEqualTo("MALFORMED");
+
+    String valid = successEnvelope(runId, sha256Of(requestFile(runId)));
+    writeOutbox(runId, "result.json", valid + " trailing");
+    assertThat(service.status(runId.toString()).reason()).isEqualTo("MALFORMED");
+  }
+
+  @Test
+  void anOversizedResultFileIsRefusedUnread() throws Exception {
+    UUID runId = UUID.fromString(service.submit(golden(), "owner").runId());
+    writeOutbox(runId, "result.json", "x".repeat(20 * 1024));
+
     assertThat(service.status(runId.toString()).state()).isEqualTo("INVALID");
+  }
+
+  @Test
+  void aResultFileThatIsALinkIsNeverFollowed() throws Exception {
+    UUID runId = UUID.fromString(service.submit(golden(), "owner").runId());
+    Path elsewhere = dir.resolve("elsewhere.json");
+    Files.writeString(
+        elsewhere, successEnvelope(runId, sha256Of(requestFile(runId))), StandardCharsets.US_ASCII);
+    try {
+      Files.createSymbolicLink(outbox.resolve(runId + ".result.json"), elsewhere);
+    } catch (IOException | UnsupportedOperationException e) {
+      assumeTrue(false, "symbolic links unavailable on this host");
+    }
+
+    assertThat(service.status(runId.toString()).state()).isNotEqualTo("SUCCEEDED");
+  }
+
+  @Test
+  void aTerminalStatusWithoutAVerifiedResultIsNotAResult() throws Exception {
+    UUID runId = UUID.fromString(service.submit(golden(), "owner").runId());
+    writeOutbox(
+        runId, "status.json", sealed(statusBody(runId, sha256Of(requestFile(runId)), "SUCCEEDED")));
+
+    var seen = service.status(runId.toString());
+    assertThat(seen.state()).isEqualTo("RUNNING");
+    assertThat(seen.reason()).isEqualTo("RESULT_NOT_VERIFIED_YET");
+    assertThat(seen.evaluatorStatus()).isNull();
+  }
+
+  @Test
+  void aRunThatMissedItsDeadlineTimesOutEvenWithAStatusFile() throws Exception {
+    UUID runId = UUID.fromString(service.submit(golden(), "owner").runId());
+    writeOutbox(
+        runId, "status.json", sealed(statusBody(runId, sha256Of(requestFile(runId)), "RUNNING")));
+    OmegaHandoffService later =
+        serviceWith(configured(Duration.ofMinutes(30), 20), at(NOW.plus(Duration.ofHours(1))));
+
+    assertThat(later.status(runId.toString()).state()).isEqualTo("TIMED_OUT");
+    assertThat(stateOf(runId)).isEqualTo("TERMINAL");
   }
 
   @Test
@@ -232,18 +414,71 @@ class OmegaHandoffIT extends PostgresIntegrationTest {
   }
 
   @Test
-  void theServiceFailsClosedWhenNotConfiguredAndNeverInventsAHealthyState() {
-    var unconfigured =
-        serviceWith(new OmegaHandoffProperties(null, null, null, null, null, null, null));
-
-    assertThatThrownBy(() -> unconfigured.submit(golden(), "owner"))
+  void theServiceFailsClosedWhenDisabledOrUnconfiguredAndNeverInventsAHealthyState() {
+    var disabled =
+        serviceWith(
+            new OmegaHandoffProperties(
+                false, inbox, outbox, keyFile, releaseFile, "test-key-1", null, null, null, null),
+            clock);
+    assertThatThrownBy(() -> disabled.submit(golden(), "owner"))
         .satisfies(e -> assertThat(((HandoffException) e).code()).isEqualTo("NOT_CONFIGURED"));
+    assertThat(disabled.health().status()).isEqualTo("NOT_CONFIGURED");
+
+    var unconfigured =
+        serviceWith(
+            new OmegaHandoffProperties(true, null, null, null, null, null, null, null, null, null),
+            clock);
     assertThat(unconfigured.health().status()).isEqualTo("NOT_CONFIGURED");
   }
 
   @Test
+  void keysInsideTheExchangeFoldersOrSharedBetweenRolesAreRefused() {
+    var keyInOutbox =
+        new OmegaHandoffProperties(
+            true,
+            inbox,
+            outbox,
+            outbox.resolve("k"),
+            releaseFile,
+            "test-key-1",
+            null,
+            null,
+            null,
+            null);
+    assertThat(keyInOutbox.configurationProblem()).contains("outside the inbox and outbox");
+
+    var sharedKey =
+        new OmegaHandoffProperties(
+            true, inbox, outbox, keyFile, keyFile, "test-key-1", null, null, null, null);
+    assertThat(sharedKey.configurationProblem()).contains("must be different");
+
+    var nested =
+        new OmegaHandoffProperties(
+            true,
+            inbox,
+            inbox.resolve("deeper"),
+            keyFile,
+            releaseFile,
+            "test-key-1",
+            null,
+            null,
+            null,
+            null);
+    assertThat(nested.configurationProblem()).contains("non-nested");
+  }
+
+  @Test
+  void aBadKeyIdFailsAtConfigurationNotAtSigning() {
+    assertThatThrownBy(() ->
+            new OmegaHandoffProperties(
+                true, inbox, outbox, keyFile, releaseFile, "Bad Key/../1", null, null, null, null))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("key-id");
+  }
+
+  @Test
   void theQueueRefusesWhenTheInboxIsFull() {
-    OmegaHandoffService tight = serviceWith(configured(Duration.ofMinutes(30), 1));
+    OmegaHandoffService tight = serviceWith(configured(Duration.ofMinutes(30), 1), clock);
     tight.submit(golden(), "owner");
 
     assertThatThrownBy(() -> tight.submit(golden(), "owner"))
@@ -251,32 +486,69 @@ class OmegaHandoffIT extends PostgresIntegrationTest {
   }
 
   @Test
-  void aRunNobodyPicksUpTimesOutRatherThanStayingQueued() throws Exception {
-    UUID runId = UUID.fromString(service.submit(golden(), "owner").runId());
-    OmegaHandoffService later =
-        new OmegaHandoffService(
-            configured(Duration.ofMinutes(30), 20),
-            ledger,
-            audit,
-            Clock.fixed(NOW.plus(Duration.ofHours(1)), ZoneOffset.UTC));
+  void aCompletedRunFreesItsSlotForTheNextSubmit() throws Exception {
+    OmegaHandoffService tight = serviceWith(configured(Duration.ofMinutes(30), 1), clock);
+    UUID first = UUID.fromString(tight.submit(golden(), "owner").runId());
+    writeOutbox(first, "result.json", successEnvelope(first, sha256Of(requestFile(first))));
+    assertThat(tight.status(first.toString()).state()).isEqualTo("SUCCEEDED");
 
-    assertThat(later.status(runId.toString()).state()).isEqualTo("TIMED_OUT");
+    assertThat(tight.submit(golden(), "owner").state()).isEqualTo("QUEUED");
   }
 
   @Test
-  void healthReflectsTheRunnersHeartbeatAndNeverAssumesOne() throws Exception {
+  void anExpiredRunNoLongerCountsAgainstTheQueue() {
+    OmegaHandoffService tight = serviceWith(configured(Duration.ofMinutes(30), 1), clock);
+    tight.submit(golden(), "owner");
+    OmegaHandoffService later =
+        serviceWith(configured(Duration.ofMinutes(30), 1), at(NOW.plus(Duration.ofHours(1))));
+
+    assertThat(later.submit(golden(), "owner").state()).isEqualTo("QUEUED");
+  }
+
+  @Test
+  void aFailedPublishIsRecordedAsFailedAndNeverCountsAsPending() throws Exception {
+    Files.delete(inbox);
+    assertThatThrownBy(() -> service.submit(golden(), "owner"))
+        .satisfies(e -> assertThat(((HandoffException) e).code()).isEqualTo("INBOX_UNAVAILABLE"));
+
+    List<String> states =
+        jdbc.sql("select state from omega_handoff_run where submitted_by = 'owner'")
+            .query(String.class)
+            .list();
+    assertThat(states).contains("FAILED");
+  }
+
+  @Test
+  void requestFilesPastRetentionAreRemovedAndTheRunIsClosed() throws Exception {
+    UUID old = UUID.fromString(service.submit(golden(), "owner").runId());
+    OmegaHandoffService muchLater =
+        serviceWith(configured(Duration.ofMinutes(30), 20), at(NOW.plus(Duration.ofDays(2))));
+
+    muchLater.submit(golden(), "owner");
+
+    assertThat(Files.exists(requestFile(old))).isFalse();
+    assertThat(stateOf(old)).isEqualTo("CLOSED");
+    assertThat(muchLater.status(old.toString()).reason()).isEqualTo("RETENTION_ELAPSED");
+  }
+
+  @Test
+  void healthReflectsTheRunnersSignedHeartbeatAndNeverAssumesOne() throws Exception {
     assertThat(service.health().status()).isEqualTo("NO_RUNNER");
 
-    Files.writeString(
-        outbox.resolve("heartbeat.json"),
-        "{\"at\":\"2026-12-15T10:00:00Z\",\"rejected_files\":0,\"schema\":\"omega.handoff.heartbeat\",\"version\":\"1\"}",
-        StandardCharsets.US_ASCII);
+    Path beat = outbox.resolve("heartbeat.json");
+    Files.writeString(beat, sealedHeartbeat("2026-12-15T10:00:00Z"), StandardCharsets.US_ASCII);
     assertThat(service.health().status()).isEqualTo("STALE");
 
-    Files.writeString(
-        outbox.resolve("heartbeat.json"),
-        "{\"at\":\"2026-12-15T10:59:59Z\",\"rejected_files\":0,\"schema\":\"omega.handoff.heartbeat\",\"version\":\"1\"}",
-        StandardCharsets.US_ASCII);
+    Files.writeString(beat, sealedHeartbeat("2026-12-15T10:59:59Z"), StandardCharsets.US_ASCII);
     assertThat(service.health().status()).isEqualTo("READY");
+
+    Files.writeString(beat, sealedHeartbeat("2026-12-15T11:30:00Z"), StandardCharsets.US_ASCII);
+    assertThat(service.health().reason()).isEqualTo("HEARTBEAT_FROM_THE_FUTURE");
+
+    Files.writeString(
+        beat,
+        "{\"at\":\"2026-12-15T10:59:59Z\",\"rejected_files\":\"0\",\"schema\":\"omega.handoff.heartbeat\",\"version\":\"1\"}",
+        StandardCharsets.US_ASCII);
+    assertThat(service.health().reason()).isEqualTo("UNSIGNED");
   }
 }
