@@ -1,16 +1,20 @@
 package com.auratrade.omegabridge;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 /**
  * The submitted runs. A run ID is readable through the API only if it is recorded here. The state
- * column is owned by the host; capacity is counted from it, never from the inbox files.
+ * and outcome columns are owned by the host. Every state change is a conditional update (compare
+ * and set on the current state), so a late writer cannot overwrite a decision.
  */
 @Repository
 class OmegaRunLedger {
@@ -21,13 +25,20 @@ class OmegaRunLedger {
   static final String FAILED = "FAILED";
   static final String CLOSED = "CLOSED";
 
+  /** A decided outcome, written once. {@code verified} is true only for a signed runner result. */
+  record Outcome(
+      String state, String reason, String n, String engine, boolean verified, Instant decidedAt) {}
+
   record Run(
       UUID runId,
       String experiment,
       String requestSha256,
+      String submittedBy,
+      int maxN,
       String state,
       Instant createdAt,
-      Instant expiresAt) {}
+      Instant expiresAt,
+      Optional<Outcome> outcome) {}
 
   private final JdbcClient jdbc;
 
@@ -63,53 +74,86 @@ class OmegaRunLedger {
       String experiment,
       String requestSha256,
       String submittedBy,
+      int maxN,
       String state,
       Instant createdAt,
       Instant expiresAt) {
     jdbc.sql(
             """
             insert into omega_handoff_run (run_id, experiment, request_sha256, submitted_by,
-                                           state, created_at, expires_at)
-            values (:id, :experiment, :digest, :by, :state, :created, :expires)
+                                           max_n, state, created_at, expires_at)
+            values (:id, :experiment, :digest, :by, :maxN, :state, :created, :expires)
             """)
         .param("id", runId)
         .param("experiment", experiment)
         .param("digest", requestSha256)
         .param("by", submittedBy)
+        .param("maxN", maxN)
         .param("state", state)
         .param("created", Timestamp.from(createdAt))
         .param("expires", Timestamp.from(expiresAt))
         .update();
   }
 
-  void setState(UUID runId, String state) {
-    jdbc.sql("update omega_handoff_run set state = :state where run_id = :id")
-        .param("state", state)
-        .param("id", runId)
-        .update();
+  /** Moves a run from one of the expected states to another. False if the state had moved on. */
+  boolean transition(UUID runId, Set<String> from, String to) {
+    return jdbc.sql(
+                """
+                update omega_handoff_run set state = :to
+                where run_id = :id and state in (:from)
+                """)
+            .param("to", to)
+            .param("id", runId)
+            .param("from", from)
+            .update()
+        == 1;
   }
 
-  /** Closes a run that is still open. A run already FAILED or CLOSED is left as it is. */
-  void closeOpen(UUID runId) {
-    jdbc.sql(
-            """
-            update omega_handoff_run set state = 'TERMINAL'
-            where run_id = :id and state in ('SUBMITTING', 'PENDING')
-            """)
-        .param("id", runId)
-        .update();
+  /**
+   * Decides an open run exactly once: state to TERMINAL and the outcome written together, only
+   * while the run is still open. False if another writer decided it first; that decision stands.
+   */
+  boolean decide(UUID runId, Outcome outcome) {
+    return jdbc.sql(
+                """
+                update omega_handoff_run
+                set state = 'TERMINAL', outcome_state = :state, outcome_reason = :reason,
+                    outcome_n = :n, outcome_engine = :engine, outcome_verified = :verified,
+                    decided_at = :decided
+                where run_id = :id and state in ('SUBMITTING', 'PENDING')
+                """)
+            .param("state", outcome.state())
+            .param("reason", outcome.reason())
+            .param("n", outcome.n())
+            .param("engine", outcome.engine())
+            .param("verified", outcome.verified())
+            .param("decided", Timestamp.from(outcome.decidedAt()))
+            .param("id", runId)
+            .update()
+        == 1;
   }
 
-  /** Reserved runs older than the grace period whose publish never finished. */
-  List<Run> submittingBefore(Instant cutoff, int limit) {
+  /** Open runs (published, not yet decided) for reconciliation before capacity is counted. */
+  List<Run> openPending(int limit) {
     return jdbc.sql(
             """
-            select run_id, experiment, request_sha256, state, created_at, expires_at
-            from omega_handoff_run
+            select * from omega_handoff_run
+            where state = 'PENDING' order by created_at limit :limit
+            """)
+        .param("limit", limit)
+        .query(this::mapRun)
+        .list();
+  }
+
+  /** Reserved runs older than the grace period whose publish did not finish. */
+  List<Run> submittingBefore(Timestamp cutoff, int limit) {
+    return jdbc.sql(
+            """
+            select * from omega_handoff_run
             where state = 'SUBMITTING' and created_at < :cutoff
             order by created_at limit :limit
             """)
-        .param("cutoff", Timestamp.from(cutoff))
+        .param("cutoff", cutoff)
         .param("limit", limit)
         .query(this::mapRun)
         .list();
@@ -119,8 +163,7 @@ class OmegaRunLedger {
   List<Run> closableBefore(Instant cutoff, int limit) {
     return jdbc.sql(
             """
-            select run_id, experiment, request_sha256, state, created_at, expires_at
-            from omega_handoff_run
+            select * from omega_handoff_run
             where state in ('PENDING', 'TERMINAL', 'FAILED') and expires_at < :cutoff
             order by expires_at limit :limit
             """)
@@ -131,23 +174,33 @@ class OmegaRunLedger {
   }
 
   Optional<Run> find(UUID runId) {
-    return jdbc.sql(
-            """
-            select run_id, experiment, request_sha256, state, created_at, expires_at
-            from omega_handoff_run where run_id = :id
-            """)
+    return jdbc.sql("select * from omega_handoff_run where run_id = :id")
         .param("id", runId)
         .query(this::mapRun)
         .optional();
   }
 
-  private Run mapRun(java.sql.ResultSet rs, int n) throws java.sql.SQLException {
+  private Run mapRun(ResultSet rs, int n) throws SQLException {
+    Optional<Outcome> outcome =
+        rs.getString("outcome_state") == null
+            ? Optional.empty()
+            : Optional.of(
+                new Outcome(
+                    rs.getString("outcome_state"),
+                    rs.getString("outcome_reason"),
+                    rs.getString("outcome_n"),
+                    rs.getString("outcome_engine"),
+                    rs.getBoolean("outcome_verified"),
+                    rs.getTimestamp("decided_at").toInstant()));
     return new Run(
         rs.getObject("run_id", UUID.class),
         rs.getString("experiment"),
         rs.getString("request_sha256"),
+        rs.getString("submitted_by"),
+        rs.getInt("max_n"),
         rs.getString("state"),
         rs.getTimestamp("created_at").toInstant(),
-        rs.getTimestamp("expires_at").toInstant());
+        rs.getTimestamp("expires_at").toInstant(),
+        outcome);
   }
 }

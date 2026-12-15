@@ -1,5 +1,6 @@
 package com.auratrade.omegabridge;
 
+import com.auratrade.omegabridge.OmegaRunLedger.Outcome;
 import com.auratrade.platform.audit.AuditLog;
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -30,6 +31,7 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -47,12 +49,12 @@ import tools.jackson.databind.json.JsonMapper;
  * heartbeat and results from the outbox. No network, no HTTP into Omega, no evaluator, vault or key
  * access.
  *
- * <p>Files written by the research side are not trusted because they exist or because they copy a
- * request digest. A status, heartbeat or result is used only if it is strictly parsed, carries only
- * allowlisted fields with string values, verifies against the separate release public key, binds to
- * the run and the exact request digest, and falls inside its time window. Anything else is INVALID
- * (or ignored, for a missing file). A signature shows who released the envelope, not that the
- * research is true; the label and the evaluator status are returned with every result.
+ * <p>Files written by the research side are not trusted because they exist or copy a digest. An
+ * envelope is used only if it is strictly parsed, has allowlisted string fields, verifies against
+ * the release public key, binds to the run, the exact request digest, the requested maximum n and
+ * the run's deadline. A decided outcome is written once to the ledger and never changes afterwards,
+ * so a later or replaced file cannot alter it. A signature shows who released the envelope; it is
+ * not evidence the research is true. Results carry the label and the evaluator status NOT_RUN.
  */
 @Service
 public class OmegaHandoffService {
@@ -74,7 +76,9 @@ public class OmegaHandoffService {
   static final Duration CLOCK_SKEW = Duration.ofSeconds(60);
   static final Duration SUBMIT_GRACE = Duration.ofSeconds(60);
   static final int REAP_BATCH = 50;
+  static final int RECONCILE_BATCH = 1000;
   static final String NO_EVALUATOR_CODE = "NO_EVALUATOR_RELEASE_PATH";
+  static final String DEADLINE_PASSED = "DEADLINE_PASSED";
 
   private static final Set<String> TERMINAL_STATES =
       Set.of("SUCCEEDED", "FAILED", "REJECTED", "EXPIRED");
@@ -126,8 +130,8 @@ public class OmegaHandoffService {
       String runId, String state, String label, String provenance, Instant expiresAt) {}
 
   /**
-   * Current state of a run. {@code evaluatorStatus} is "NOT_RUN" only on a verified result: the
-   * evaluator has not run, so the run is not evidence. Null otherwise.
+   * Current state of a run. {@code evaluatorStatus} is "NOT_RUN" only for a decided, verified
+   * result: the evaluator has not run, so the run is not evidence. Null otherwise.
    */
   public record RunStatus(
       String runId,
@@ -169,6 +173,9 @@ public class OmegaHandoffService {
     }
   }
 
+  /** What one observation of a run found: a status to show, and a decision to persist if any. */
+  private record Observation(RunStatus status, Outcome decided) {}
+
   private final OmegaHandoffProperties props;
   private final OmegaRunLedger ledger;
   private final AuditLog audit;
@@ -196,6 +203,7 @@ public class OmegaHandoffService {
     Instant now = clock.instant().truncatedTo(ChronoUnit.SECONDS);
     Instant expires = now.plus(props.ttl());
     UUID runId = UUID.randomUUID();
+    int maxN = request.maxN();
 
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("schema", SCHEMA_REQUEST);
@@ -211,8 +219,11 @@ public class OmegaHandoffService {
     byte[] file = OmegaCanonical.bytes(body);
     String digest = sha256(file);
 
+    // Decide what is already decided and recover what was reserved, so completed runs free their
+    // slots without anyone polling them.
+    reconcileOpen(now);
     reap(now);
-    // Reserve capacity and record the run before anything is published. Counting is done under a
+    // Reserve capacity and record the run before anything is published. The count runs under a
     // transaction-scoped lock, so concurrent submits cannot both take the last slot.
     tx.executeWithoutResult(s -> {
       ledger.lockCapacity();
@@ -220,25 +231,27 @@ public class OmegaHandoffService {
         throw new HandoffException("TOO_MANY_PENDING");
       }
       ledger.insert(
-          runId, EXPERIMENT, digest, submittedBy, OmegaRunLedger.SUBMITTING, now, expires);
+          runId, EXPERIMENT, digest, submittedBy, maxN, OmegaRunLedger.SUBMITTING, now, expires);
     });
     try {
       publish(runId, file);
     } catch (HandoffException e) {
-      tx.executeWithoutResult(s -> ledger.setState(runId, OmegaRunLedger.FAILED));
+      tx.executeWithoutResult(
+          s -> ledger.transition(runId, Set.of(OmegaRunLedger.SUBMITTING), OmegaRunLedger.FAILED));
       throw e;
     }
-    // Mark the run pending and audit it in one transaction. If this fails the run stays SUBMITTING
-    // with its file in place; reap() adopts it as PENDING later, so no run is left unrecorded.
+    // Pending and audited in one transaction. If this fails the run stays SUBMITTING with its file
+    // in place, and reap() adopts it later with its own audit record, so no run goes unrecorded.
     tx.executeWithoutResult(s -> {
-      ledger.setState(runId, OmegaRunLedger.PENDING);
-      audit.record(
-          submittedBy,
-          "OMEGA_RUN_SUBMITTED",
-          "omega_run",
-          runId,
-          null,
-          Map.of("experiment", EXPERIMENT, "request_sha256", digest));
+      if (ledger.transition(runId, Set.of(OmegaRunLedger.SUBMITTING), OmegaRunLedger.PENDING)) {
+        audit.record(
+            submittedBy,
+            "OMEGA_RUN_SUBMITTED",
+            "omega_run",
+            runId,
+            null,
+            Map.of("experiment", EXPERIMENT, "request_sha256", digest));
+      }
     });
     return new Receipt(runId.toString(), "QUEUED", LABEL, "SYNTHETIC", expires);
   }
@@ -256,30 +269,19 @@ public class OmegaHandoffService {
     if (OmegaRunLedger.FAILED.equals(run.state())) {
       return plain(runIdText, "NOT_ACCEPTED", "INBOX_UNAVAILABLE", run);
     }
+    if (OmegaRunLedger.TERMINAL.equals(run.state())) {
+      // Monotonic: the persisted outcome is what the run is, whatever the files say now.
+      return terminalView(runIdText, run);
+    }
     if (props.configurationProblem() != null) {
       return plain(runIdText, "UNAVAILABLE", "NOT_CONFIGURED", run);
     }
-    Instant now = clock.instant();
-
-    Path result = props.outbox().resolve(runIdText + ".result.json");
-    if (exists(result)) {
-      RunStatus verified = verifyResult(runIdText, run, result, now);
-      if (!"INVALID".equals(verified.state())) {
-        ledger.closeOpen(runId);
-      }
-      return verified;
+    Observation seen = observe(runIdText, run, clock.instant());
+    if (seen.decided() != null) {
+      ledger.decide(runId, seen.decided());
+      return terminalView(runIdText, ledger.find(runId).orElse(run));
     }
-    // Deadline first: a run with no verified result after its deadline is over, whatever a status
-    // file says. A late verified result, above, is still shown because it is bound to the request.
-    if (now.isAfter(run.expiresAt())) {
-      ledger.closeOpen(runId);
-      return plain(runIdText, "TIMED_OUT", "DEADLINE_PASSED", run);
-    }
-    Path status = props.outbox().resolve(runIdText + ".status.json");
-    if (exists(status)) {
-      return readStatus(runIdText, run, status, now);
-    }
-    return plain(runIdText, "QUEUED", null, run);
+    return seen.status();
   }
 
   /** Readiness from the runner's signed heartbeat and the paths, never a fixed green state. */
@@ -333,11 +335,24 @@ public class OmegaHandoffService {
     if (!EXPERIMENT.equals(r.experiment())) {
       throw new HandoffException("EXPERIMENT_NOT_ALLOWED");
     }
+    String delta = number(r.delta());
+    String sigma = number(r.sigma());
+    String alpha = number(r.alpha());
+    String target = number(r.target());
+    // Domain of the power calculation: effect size and spread positive, rates strictly inside
+    // (0,1).
+    // These are the host's own bounds; the runner validates the same contract on its side.
+    if (new BigDecimal(delta).signum() <= 0 || new BigDecimal(sigma).signum() <= 0) {
+      throw new HandoffException("BAD_DOMAIN");
+    }
+    if (!inUnitInterval(alpha) || !inUnitInterval(target)) {
+      throw new HandoffException("BAD_DOMAIN");
+    }
     Map<String, String> params = new LinkedHashMap<>();
-    params.put("delta", number(r.delta()));
-    params.put("sigma", number(r.sigma()));
-    params.put("alpha", number(r.alpha()));
-    params.put("target", number(r.target()));
+    params.put("delta", delta);
+    params.put("sigma", sigma);
+    params.put("alpha", alpha);
+    params.put("target", target);
     if (r.direction() == null
         || !java.util.Set.of("upper", "lower", "two_sided").contains(r.direction())) {
       throw new HandoffException("BAD_DIRECTION");
@@ -350,6 +365,11 @@ public class OmegaHandoffService {
     return params;
   }
 
+  private static boolean inUnitInterval(String value) {
+    BigDecimal x = new BigDecimal(value);
+    return x.signum() > 0 && x.compareTo(BigDecimal.ONE) < 0;
+  }
+
   private static String number(String value) {
     if (value == null || value.length() > MAX_NUMBER_CHARS || !NUMBER.matcher(value).matches()) {
       throw new HandoffException("BAD_NUMBER");
@@ -360,63 +380,85 @@ public class OmegaHandoffService {
     return value;
   }
 
-  private RunStatus plain(String runIdText, String state, String reason, OmegaRunLedger.Run run) {
-    return new RunStatus(
-        runIdText, state, reason, LABEL, "SYNTHETIC", run.expiresAt(), Map.of(), null);
-  }
-
-  private RunStatus invalid(String runIdText, OmegaRunLedger.Run run, String reason) {
-    return plain(runIdText, "INVALID", reason, run);
-  }
-
-  private RunStatus verifyResult(String runIdText, OmegaRunLedger.Run run, Path path, Instant now) {
-    try {
-      Map<String, Object> env = verified(readBounded(path), RESULT_KEYS, releaseKey());
-      bind(env, SCHEMA_RESULT, runIdText, run, now);
-      if (!"SYNTHETIC".equals(env.get("provenance")) || !LABEL.equals(env.get("label"))) {
-        throw new Refused("LABEL");
+  /**
+   * Looks at the outbox for one open run. Returns the status to show and, when the run is decided
+   * (a verified result, or its deadline has passed), the outcome to persist. Pure except for reads.
+   */
+  private Observation observe(String runIdText, OmegaRunLedger.Run run, Instant now) {
+    Path result = props.outbox().resolve(runIdText + ".result.json");
+    if (exists(result)) {
+      try {
+        Outcome verifiedOutcome = verifyResult(runIdText, run, readBounded(result), now);
+        return new Observation(outcomeView(runIdText, run, verifiedOutcome), verifiedOutcome);
+      } catch (Refused r) {
+        return refusedResult(runIdText, run, r.reason(), now);
+      } catch (IOException | RuntimeException e) {
+        return refusedResult(runIdText, run, "RESULT_UNREADABLE", now);
       }
-      String state = str(env, "state");
-      if (!TERMINAL_STATES.contains(state)) {
-        throw new Refused("NOT_TERMINAL");
-      }
-      Map<String, Object> evaluator = map(env, "evaluator");
-      if (!Set.of("status", "reason").equals(evaluator.keySet())
-          || !"NOT_RUN".equals(evaluator.get("status"))
-          || !NO_EVALUATOR_CODE.equals(evaluator.get("reason"))) {
-        throw new Refused("EVALUATOR");
-      }
-      Map<String, String> output = new LinkedHashMap<>();
-      String reason = null;
-      if ("SUCCEEDED".equals(state)) {
-        if (env.containsKey("error")) {
-          throw new Refused("ERROR_CODE");
-        }
-        Map<String, Object> out = map(env, "output");
-        if (!Set.of("n", "engine").equals(out.keySet())
-            || !N_VALUE.matcher(str(out, "n")).matches()
-            || Integer.parseInt(str(out, "n")) > MAX_N
-            || !ENGINE.equals(out.get("engine"))) {
-          throw new Refused("OUTPUT");
-        }
-        output.put("n", str(out, "n"));
-        output.put("engine", ENGINE);
-      } else {
-        if (env.containsKey("output")) {
-          throw new Refused("OUTPUT");
-        }
-        reason = str(env, "error");
-        if (!RUNNER_ERRORS.contains(reason)) {
-          throw new Refused("ERROR_CODE");
-        }
-      }
-      return new RunStatus(
-          runIdText, state, reason, LABEL, "SYNTHETIC", run.expiresAt(), output, "NOT_RUN");
-    } catch (Refused r) {
-      return invalid(runIdText, run, r.reason());
-    } catch (IOException | RuntimeException e) {
-      return invalid(runIdText, run, "RESULT_UNREADABLE");
     }
+    if (now.isAfter(run.expiresAt())) {
+      return timedOut(runIdText, run, now);
+    }
+    Path status = props.outbox().resolve(runIdText + ".status.json");
+    if (exists(status)) {
+      return new Observation(readStatus(runIdText, run, status, now), null);
+    }
+    return new Observation(plain(runIdText, "QUEUED", null, run), null);
+  }
+
+  private Observation refusedResult(
+      String runIdText, OmegaRunLedger.Run run, String reason, Instant now) {
+    // A refused result after the deadline does not reopen the run: it is decided as timed out.
+    if (now.isAfter(run.expiresAt())) {
+      return timedOut(runIdText, run, now);
+    }
+    return new Observation(plain(runIdText, "INVALID", reason, run), null);
+  }
+
+  private Observation timedOut(String runIdText, OmegaRunLedger.Run run, Instant now) {
+    Outcome out = new Outcome("TIMED_OUT", DEADLINE_PASSED, null, null, false, now);
+    return new Observation(outcomeView(runIdText, run, out), out);
+  }
+
+  private Outcome verifyResult(String runIdText, OmegaRunLedger.Run run, byte[] bytes, Instant now)
+      throws Refused {
+    Map<String, Object> env = verified(bytes, RESULT_KEYS, releaseKey());
+    bind(env, SCHEMA_RESULT, runIdText, run, now);
+    if (!"SYNTHETIC".equals(env.get("provenance")) || !LABEL.equals(env.get("label"))) {
+      throw new Refused("LABEL");
+    }
+    String state = str(env, "state");
+    if (!TERMINAL_STATES.contains(state)) {
+      throw new Refused("NOT_TERMINAL");
+    }
+    Map<String, Object> evaluator = map(env, "evaluator");
+    if (!Set.of("status", "reason").equals(evaluator.keySet())
+        || !"NOT_RUN".equals(evaluator.get("status"))
+        || !NO_EVALUATOR_CODE.equals(evaluator.get("reason"))) {
+      throw new Refused("EVALUATOR");
+    }
+    if ("SUCCEEDED".equals(state)) {
+      if (env.containsKey("error")) {
+        throw new Refused("ERROR_CODE");
+      }
+      Map<String, Object> out = map(env, "output");
+      String n = str(out, "n");
+      if (!Set.of("n", "engine").equals(out.keySet())
+          || !N_VALUE.matcher(n).matches()
+          || Integer.parseInt(n) > run.maxN()
+          || !ENGINE.equals(out.get("engine"))) {
+        throw new Refused("OUTPUT");
+      }
+      return new Outcome(state, null, n, ENGINE, true, now);
+    }
+    if (env.containsKey("output")) {
+      throw new Refused("OUTPUT");
+    }
+    String error = str(env, "error");
+    if (!RUNNER_ERRORS.contains(error)) {
+      throw new Refused("ERROR_CODE");
+    }
+    return new Outcome(state, error, null, null, true, now);
   }
 
   private RunStatus readStatus(String runIdText, OmegaRunLedger.Run run, Path path, Instant now) {
@@ -428,19 +470,22 @@ public class OmegaHandoffService {
         return plain(runIdText, state, null, run);
       }
       if (TERMINAL_STATES.contains(state)) {
-        // A terminal status before its result is not a result. Keep waiting for a verified result,
-        // bounded by the deadline checked in status().
+        // A terminal status is not a result: the run stays open until a verified result arrives or
+        // its deadline passes.
         return plain(runIdText, "RUNNING", "RESULT_NOT_VERIFIED_YET", run);
       }
       throw new Refused("STATE");
     } catch (Refused r) {
-      return invalid(runIdText, run, r.reason());
+      return plain(runIdText, "INVALID", r.reason(), run);
     } catch (IOException | RuntimeException e) {
-      return invalid(runIdText, run, "STATUS_UNREADABLE");
+      return plain(runIdText, "INVALID", "STATUS_UNREADABLE", run);
     }
   }
 
-  /** Common binding: schema, version, run, exact request digest and a time inside the window. */
+  /**
+   * Common binding: schema, version, run, exact request digest, a time inside the window (after the
+   * request, not beyond the clock skew, not after the run's deadline plus skew).
+   */
   private static void bind(
       Map<String, Object> env, String schema, String runIdText, OmegaRunLedger.Run run, Instant now)
       throws Refused {
@@ -459,6 +504,9 @@ public class OmegaHandoffService {
     Instant at = instant(env.get("at"));
     if (at.isBefore(run.createdAt()) || at.isAfter(now.plus(CLOCK_SKEW))) {
       throw new Refused("TIME_OUT_OF_WINDOW");
+    }
+    if (at.isAfter(run.expiresAt().plus(CLOCK_SKEW))) {
+      throw new Refused("AFTER_DEADLINE");
     }
   }
 
@@ -556,32 +604,85 @@ public class OmegaHandoffService {
     return props.inbox().resolve(runId + ".request.json");
   }
 
-  /**
-   * Host-side housekeeping, run on each submit: adopt reserved runs whose publish finished but
-   * whose record did not (or fail them), and remove request files after retention. Bounded per
-   * call.
-   */
-  private void reap(Instant now) {
-    for (OmegaRunLedger.Run run : ledger.submittingBefore(now.minus(SUBMIT_GRACE), REAP_BATCH)) {
-      String next =
-          exists(requestFile(run.runId())) ? OmegaRunLedger.PENDING : OmegaRunLedger.FAILED;
-      tx.executeWithoutResult(s -> ledger.setState(run.runId(), next));
+  /** Decides open runs that already have a verified result or have passed their deadline. */
+  private void reconcileOpen(Instant now) {
+    if (props.configurationProblem() != null) {
+      return;
     }
-    for (OmegaRunLedger.Run run : ledger.closableBefore(now.minus(props.retention()), REAP_BATCH)) {
-      deleteRequest(run.runId());
-      tx.executeWithoutResult(s -> ledger.setState(run.runId(), OmegaRunLedger.CLOSED));
+    for (OmegaRunLedger.Run run : ledger.openPending(RECONCILE_BATCH)) {
+      Observation seen = observe(run.runId().toString(), run, now);
+      if (seen.decided() != null) {
+        ledger.decide(run.runId(), seen.decided());
+      }
     }
   }
 
-  private void deleteRequest(UUID runId) {
-    Path file = requestFile(runId);
-    try {
-      if (exists(file)) {
-        Files.delete(file);
-      }
-    } catch (IOException e) {
-      // Left for the next pass; the run is already past its deadline and cannot be picked up.
+  /**
+   * Host-side housekeeping on each submit. Reserved runs whose publish did not finish are adopted
+   * only if the file on disk matches the recorded digest (and then audited, as recovered),
+   * otherwise failed. Runs past retention lose their request file, and are closed only once it is
+   * gone.
+   */
+  private void reap(Instant now) {
+    for (OmegaRunLedger.Run run :
+        ledger.submittingBefore(java.sql.Timestamp.from(now.minus(SUBMIT_GRACE)), REAP_BATCH)) {
+      adopt(run);
     }
+    for (OmegaRunLedger.Run run : ledger.closableBefore(now.minus(props.retention()), REAP_BATCH)) {
+      closeRun(run);
+    }
+  }
+
+  private void adopt(OmegaRunLedger.Run run) {
+    UUID id = run.runId();
+    boolean matches = false;
+    Path file = requestFile(id);
+    if (exists(file)) {
+      try {
+        matches = run.requestSha256().equals(sha256(readBounded(file)));
+      } catch (IOException e) {
+        matches = false;
+      }
+    }
+    if (!matches) {
+      tx.executeWithoutResult(
+          s -> ledger.transition(id, Set.of(OmegaRunLedger.SUBMITTING), OmegaRunLedger.FAILED));
+      return;
+    }
+    tx.executeWithoutResult(s -> {
+      if (ledger.transition(id, Set.of(OmegaRunLedger.SUBMITTING), OmegaRunLedger.PENDING)) {
+        audit.record(
+            run.submittedBy(),
+            "OMEGA_RUN_SUBMITTED",
+            "omega_run",
+            id,
+            null,
+            Map.of(
+                "experiment",
+                EXPERIMENT,
+                "request_sha256",
+                run.requestSha256(),
+                "recovered",
+                "true"));
+      }
+    });
+  }
+
+  private void closeRun(OmegaRunLedger.Run run) {
+    Path file = requestFile(run.runId());
+    if (exists(file)) {
+      try {
+        Files.delete(file);
+      } catch (IOException e) {
+        // The file is still there, so the run stays closable and is retried on a later pass.
+        return;
+      }
+    }
+    tx.executeWithoutResult(s ->
+        ledger.transition(
+            run.runId(),
+            Set.of(OmegaRunLedger.PENDING, OmegaRunLedger.TERMINAL, OmegaRunLedger.FAILED),
+            OmegaRunLedger.CLOSED));
   }
 
   private void publish(UUID runId, byte[] file) {
@@ -673,5 +774,36 @@ public class OmegaHandoffService {
       buffer.get(out);
       return out;
     }
+  }
+
+  private static RunStatus outcomeView(String runIdText, OmegaRunLedger.Run run, Outcome out) {
+    Map<String, String> output = new LinkedHashMap<>();
+    if (out.n() != null) {
+      output.put("n", out.n());
+      output.put("engine", out.engine());
+    }
+    return new RunStatus(
+        runIdText,
+        out.state(),
+        out.reason(),
+        LABEL,
+        "SYNTHETIC",
+        run.expiresAt(),
+        output,
+        out.verified() ? "NOT_RUN" : null);
+  }
+
+  private static RunStatus terminalView(String runIdText, OmegaRunLedger.Run run) {
+    Optional<Outcome> out = run.outcome();
+    if (out.isEmpty()) {
+      throw new IllegalStateException("terminal run without an outcome: " + runIdText);
+    }
+    return outcomeView(runIdText, run, out.get());
+  }
+
+  private static RunStatus plain(
+      String runIdText, String state, String reason, OmegaRunLedger.Run run) {
+    return new RunStatus(
+        runIdText, state, reason, LABEL, "SYNTHETIC", run.expiresAt(), Map.of(), null);
   }
 }

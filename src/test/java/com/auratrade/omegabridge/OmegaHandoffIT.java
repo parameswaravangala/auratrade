@@ -12,6 +12,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.MessageDigest;
@@ -80,8 +82,22 @@ class OmegaHandoffIT extends PostgresIntegrationTest {
         releaseFile,
         Base64.getEncoder().encodeToString(release.getPublic().getEncoded()),
         StandardCharsets.US_ASCII);
+    // The signing key is owner-only, as the runbook requires; the release key is read-only.
+    restrictPermissions(keyFile, "rw-------");
+    restrictPermissions(releaseFile, "rw-r--r--");
+    restrictPermissions(inbox, "rwxr-xr-x");
+    restrictPermissions(outbox, "rwxr-xr-x");
     clock = Clock.fixed(NOW, ZoneOffset.UTC);
     service = serviceWith(configured(Duration.ofMinutes(30), 20), clock);
+  }
+
+  /** POSIX only; on other systems the configuration check itself fails closed. */
+  private static void restrictPermissions(Path path, String perms) throws IOException {
+    try {
+      Files.setPosixFilePermissions(path, PosixFilePermissions.fromString(perms));
+    } catch (UnsupportedOperationException e) {
+      // non-POSIX: nothing to restrict
+    }
   }
 
   private OmegaHandoffProperties configured(Duration ttl, int maxPending) {
@@ -529,6 +545,163 @@ class OmegaHandoffIT extends PostgresIntegrationTest {
     assertThat(Files.exists(requestFile(old))).isFalse();
     assertThat(stateOf(old)).isEqualTo("CLOSED");
     assertThat(muchLater.status(old.toString()).reason()).isEqualTo("RETENTION_ELAPSED");
+  }
+
+  @Test
+  void aCompletedRunFreesItsSlotWithoutAnyonePollingIt() throws Exception {
+    OmegaHandoffService tight = serviceWith(configured(Duration.ofMinutes(30), 1), clock);
+    UUID first = UUID.fromString(tight.submit(golden(), "owner").runId());
+    writeOutbox(first, "result.json", successEnvelope(first, sha256Of(requestFile(first))));
+
+    assertThat(tight.submit(golden(), "owner").state()).isEqualTo("QUEUED");
+    assertThat(stateOf(first)).isEqualTo("TERMINAL");
+  }
+
+  @Test
+  void aDecidedOutcomeNeverChangesWhenTheFilesChange() throws Exception {
+    UUID runId = UUID.fromString(service.submit(golden(), "owner").runId());
+    writeOutbox(runId, "result.json", successEnvelope(runId, sha256Of(requestFile(runId))));
+    assertThat(service.status(runId.toString()).state()).isEqualTo("SUCCEEDED");
+
+    // Replacing or removing the envelope afterwards changes nothing.
+    Map<String, Object> other = resultBody(runId, sha256Of(requestFile(runId)));
+    other.put("output", Map.of("engine", OmegaHandoffService.ENGINE, "n", "2"));
+    writeOutbox(runId, "result.json", sealed(other));
+    assertThat(service.status(runId.toString()).output()).containsEntry("n", "25");
+    Files.delete(outbox.resolve(runId + ".result.json"));
+    assertThat(service.status(runId.toString()).state()).isEqualTo("SUCCEEDED");
+  }
+
+  @Test
+  void aLateSignedSuccessCannotOverrideATimeout() throws Exception {
+    UUID runId = UUID.fromString(service.submit(golden(), "owner").runId());
+    OmegaHandoffService later =
+        serviceWith(configured(Duration.ofMinutes(30), 20), at(NOW.plus(Duration.ofHours(1))));
+    assertThat(later.status(runId.toString()).state()).isEqualTo("TIMED_OUT");
+
+    writeOutbox(runId, "result.json", successEnvelope(runId, sha256Of(requestFile(runId))));
+    var after = later.status(runId.toString());
+    assertThat(after.state()).isEqualTo("TIMED_OUT");
+    assertThat(after.output()).isEmpty();
+  }
+
+  @Test
+  void aResultStampedAfterTheDeadlineIsNotAccepted() throws Exception {
+    UUID runId = UUID.fromString(service.submit(golden(), "owner").runId());
+    Map<String, Object> late = resultBody(runId, sha256Of(requestFile(runId)));
+    late.put("at", "2026-12-15T13:00:00Z");
+    writeOutbox(runId, "result.json", sealed(late));
+    OmegaHandoffService afterDeadline =
+        serviceWith(configured(Duration.ofMinutes(30), 20), at(NOW.plus(Duration.ofHours(2))));
+
+    assertThat(afterDeadline.status(runId.toString()).state()).isEqualTo("TIMED_OUT");
+  }
+
+  @Test
+  void aResultAboveTheRequestedMaximumNIsRefused() throws Exception {
+    UUID runId = UUID.fromString(service.submit(golden(), "owner").runId()); // max_n 1000
+    Map<String, Object> body = resultBody(runId, sha256Of(requestFile(runId)));
+    body.put("output", Map.of("engine", OmegaHandoffService.ENGINE, "n", "1001"));
+    writeOutbox(runId, "result.json", sealed(body));
+
+    assertThat(service.status(runId.toString()).reason()).isEqualTo("OUTPUT");
+  }
+
+  @Test
+  void parametersOutsideThePowerDomainAreRefused() {
+    assertCode(
+        new ExperimentRequest("power.required_n", "0", "2.0", "0.05", "0.8", "upper", 1000),
+        "BAD_DOMAIN");
+    assertCode(
+        new ExperimentRequest("power.required_n", "1.0", "-2", "0.05", "0.8", "upper", 1000),
+        "BAD_DOMAIN");
+    assertCode(
+        new ExperimentRequest("power.required_n", "1.0", "2.0", "1", "0.8", "upper", 1000),
+        "BAD_DOMAIN");
+    assertCode(
+        new ExperimentRequest("power.required_n", "1.0", "2.0", "0.05", "0", "upper", 1000),
+        "BAD_DOMAIN");
+  }
+
+  @Test
+  void aReservedRunWhosePublishLeftAMatchingFileIsAdoptedWithItsAudit() throws Exception {
+    UUID runId = UUID.fromString(service.submit(golden(), "owner").runId());
+    jdbc.sql("update omega_handoff_run set state = 'SUBMITTING' where run_id = :id")
+        .param("id", runId)
+        .update();
+    OmegaHandoffService later =
+        serviceWith(configured(Duration.ofMinutes(30), 20), at(NOW.plus(Duration.ofMinutes(5))));
+
+    later.submit(golden(), "owner");
+
+    assertThat(stateOf(runId)).isEqualTo("PENDING");
+    assertThat(
+            jdbc.sql(
+                    "select count(*) from audit_event where action = 'OMEGA_RUN_SUBMITTED' and target_id = :id and details->>'recovered' = 'true'")
+                .param("id", runId.toString())
+                .query(Long.class)
+                .single())
+        .isEqualTo(1L);
+  }
+
+  @Test
+  void aReservedRunWithAMismatchedFileIsFailedNotAdopted() throws Exception {
+    UUID runId = UUID.fromString(service.submit(golden(), "owner").runId());
+    jdbc.sql("update omega_handoff_run set state = 'SUBMITTING' where run_id = :id")
+        .param("id", runId)
+        .update();
+    Files.writeString(requestFile(runId), "{}", StandardCharsets.US_ASCII);
+    OmegaHandoffService later =
+        serviceWith(configured(Duration.ofMinutes(30), 20), at(NOW.plus(Duration.ofMinutes(5))));
+
+    later.submit(golden(), "owner");
+
+    assertThat(stateOf(runId)).isEqualTo("FAILED");
+  }
+
+  @Test
+  void configurationRefusesAnyLinkInAConfiguredPath() throws Exception {
+    Path real = Files.createDirectory(dir.resolve("real-inbox"));
+    Path link = dir.resolve("linked-inbox");
+    try {
+      Files.createSymbolicLink(link, real);
+    } catch (IOException | UnsupportedOperationException e) {
+      assumeTrue(false, "symbolic links unavailable on this host");
+    }
+    var linked =
+        new OmegaHandoffProperties(
+            true, link, outbox, keyFile, releaseFile, "test-key-1", null, null, null, null);
+
+    assertThat(linked.configurationProblem()).contains("link");
+  }
+
+  @Test
+  void aWritableInboxIsRefusedOnPosixHosts() throws Exception {
+    assumeTrue(
+        Files.getFileAttributeView(inbox, PosixFileAttributeView.class) != null,
+        "POSIX permissions only");
+    Files.setPosixFilePermissions(inbox, PosixFilePermissions.fromString("rwxrwxrwx"));
+
+    assertThat(configured(Duration.ofMinutes(30), 20).configurationProblem())
+        .contains("writable by group or others");
+  }
+
+  @Test
+  void heartbeatAgeBoundsAreEnforcedAtConfiguration() {
+    assertThatThrownBy(() ->
+            new OmegaHandoffProperties(
+                true,
+                inbox,
+                outbox,
+                keyFile,
+                releaseFile,
+                "test-key-1",
+                null,
+                null,
+                Duration.ZERO,
+                null))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("heartbeat-max-age");
   }
 
   @Test
