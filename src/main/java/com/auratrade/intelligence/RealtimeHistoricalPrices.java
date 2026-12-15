@@ -38,7 +38,7 @@ final class RealtimeHistoricalPrices {
                 and ingested_at <= :asOf and close > 0
               order by ts desc limit 1
             ) c on true
-            where i.id in (:ids)
+            where i.id in (:ids) and i.identity_scope = 'LIVE_MASTER'
             order by i.id
             """)
         .param("source", source)
