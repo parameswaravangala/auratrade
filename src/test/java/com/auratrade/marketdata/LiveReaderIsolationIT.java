@@ -1,8 +1,14 @@
 package com.auratrade.marketdata;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.auratrade.PostgresIntegrationTest;
+import com.auratrade.platform.diagnostics.DatabaseDiagnosticsService;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -79,5 +85,55 @@ class LiveReaderIsolationIT extends PostgresIntegrationTest {
                 .query(Long.class)
                 .single())
         .isEqualTo(1L);
+  }
+
+  @Test
+  void aHistoricalIdentityIsNeverMappedToAProviderKey() {
+    insertHistorical();
+    List<Instrument> rows =
+        List.of(
+            new Instrument(
+                "NSE",
+                "EQ",
+                "SYNHIST9",
+                "EQ",
+                "SYNTHETIC",
+                HIST_ISIN,
+                null,
+                new BigDecimal("0.05"),
+                1,
+                "NSE_EQ|" + HIST_ISIN));
+    jdbc.sql("savepoint refusal").update();
+    try {
+      assertThatThrownBy(() -> instruments.upsertAll(rows, "UPSTOX", LocalDate.of(2026, 12, 13)))
+          .hasMessageContaining("HISTORICAL_ONLY");
+    } finally {
+      jdbc.sql("rollback to savepoint refusal").update();
+    }
+    assertThat(
+            jdbc.sql("select count(*) from instrument_provider_key where provider = 'UPSTOX'")
+                .query(Long.class)
+                .single())
+        .isZero();
+  }
+
+  @Test
+  void anIndexConstituentDoesNotMapToAHistoricalSameSymbolRow() {
+    insertHistorical();
+    jdbc.sql(
+            """
+            insert into index_constituent (index_code, isin, trading_symbol, company_name,
+                                           snapshot_date, loaded_at)
+            values ('NIFTY500', :isin, 'SYNHIST9', 'SYNTHETIC', '2026-12-13', now())
+            """)
+        .param("isin", "INE00CONS991")
+        .update();
+
+    DatabaseDiagnosticsService.Report report =
+        new DatabaseDiagnosticsService(jdbc, Clock.systemUTC()).inspect();
+
+    assertThat(report.indexCoverage())
+        .filteredOn(c -> "NIFTY500".equals(c.indexCode()))
+        .allSatisfy(c -> assertThat(c.matchedInstruments()).isZero());
   }
 }

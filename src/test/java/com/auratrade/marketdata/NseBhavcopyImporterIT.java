@@ -397,4 +397,74 @@ class NseBhavcopyImporterIT extends PostgresIntegrationTest {
     assertThat(plan.noEqObservations()).isEqualTo(1);
     assertThat(absences()).isZero();
   }
+
+  private static final String ISIN_BE = "INE000T00015";
+  private static final String ISIN_HIST = "INE000T00016";
+  private static final String ISIN_GS = "INE000T00017";
+
+  private void insertWithSeries(String isin, String symbol, String series) {
+    jdbc.sql(
+            """
+            insert into instrument (exchange, segment, trading_symbol, series, instrument_type,
+                                    name, isin, tick_size, lot_size, first_seen_on, last_seen_on)
+            values ('NSE', :series, :symbol, :series, :series, 'SYNTHETIC', :isin, 0.05, 1,
+                    '2014-01-01', '2026-12-13')
+            """)
+        .param("series", series)
+        .param("symbol", symbol)
+        .param("isin", isin)
+        .update();
+  }
+
+  @Test
+  void aCurrentBeIdentityIsImportedFromItsArchiveEqRows() throws IOException {
+    // OM-27 G1: the master lists this ISIN as BE today; it traded as EQ in the archive.
+    insertWithSeries(ISIN_BE, "SYNTHBE", "BE");
+    Source source =
+        source(
+            "be.zip",
+            zip(line("SYNTHBE", "100", "105", "99", "104", "5000", ISIN_BE)),
+            SPECIAL_DAY);
+
+    FileResult result = importer().importFiles(List.of(source), Set.of(ISIN_BE)).get(0);
+
+    assertThat(result.outcome()).isEqualTo("IMPORTED");
+    assertThat(result.inserted()).isEqualTo(1);
+  }
+
+  @Test
+  void aHistoricalOnlyIdentityIsImportedFromItsArchiveEqRows() throws IOException {
+    jdbc.sql(
+            """
+            insert into instrument (exchange, isin, identity_scope)
+            values ('NSE', :isin, 'HISTORICAL_ONLY')
+            """)
+        .param("isin", ISIN_HIST)
+        .update();
+    Source source =
+        source(
+            "hist.zip",
+            zip(line("SYNTHH", "100", "105", "99", "104", "5000", ISIN_HIST)),
+            SPECIAL_DAY);
+
+    FileResult result = importer().importFiles(List.of(source), Set.of(ISIN_HIST)).get(0);
+
+    assertThat(result.outcome()).isEqualTo("IMPORTED");
+    assertThat(result.inserted()).isEqualTo(1);
+  }
+
+  @Test
+  void aNonEquityIdentityIsRefusedBeforeReadingTheFile() throws IOException {
+    // A government-security series is not an equity identity and must not be allowlisted.
+    insertWithSeries(ISIN_GS, "SYNTHGS", "GS");
+    Source source =
+        source(
+            "gs.zip",
+            zip(line("SYNTHGS", "100", "105", "99", "104", "5000", ISIN_GS)),
+            SPECIAL_DAY);
+
+    assertThatThrownBy(() -> importer().importFiles(List.of(source), Set.of(ISIN_GS)))
+        .isInstanceOf(NseBhavcopyException.class)
+        .hasMessageContaining("equity or historical");
+  }
 }
