@@ -25,8 +25,10 @@ import java.util.zip.ZipInputStream;
 /**
  * Parses one NSE capital-market daily bhavcopy ZIP (EQ bars) into daily candles. Pure: no I/O
  * beyond the bytes given, no database. Strict: any structural surprise, a wrong trade date, a
- * missing or duplicate allowlisted ISIN, an OHLC violation, or a price that the candle column
- * cannot store exactly rejects the whole file. ZIP CRCs are checked as the entry is read.
+ * duplicate EQ row for an allowlisted ISIN, an OHLC violation, a file with no data rows, or a price
+ * that the candle column cannot store exactly rejects the whole file. An allowlisted ISIN with no
+ * EQ row in the file is reported as NO_EQ_OBSERVATION, not rejected. ZIP CRCs are checked as the
+ * entry is read.
  */
 public final class NseBhavcopyParser {
 
@@ -115,6 +117,10 @@ public final class NseBhavcopyParser {
         continue;
       }
       matches.computeIfAbsent(isin, k -> new ArrayList<>()).add(toRow(f, isin, i));
+    }
+    if (dataRows == 0) {
+      // A header-only archive would otherwise mark every allowlisted ISIN absent and succeed.
+      throw new NseBhavcopyException("archive has no data rows");
     }
     List<Row> rows = new ArrayList<>();
     List<String> noEqObservation = new ArrayList<>();

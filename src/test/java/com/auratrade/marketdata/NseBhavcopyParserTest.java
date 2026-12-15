@@ -120,6 +120,16 @@ class NseBhavcopyParserTest {
   }
 
   @Test
+  void refusesHeaderOnlyArchiveUnderEitherLayout() throws IOException {
+    for (String header : List.of(HEADER, NseBhavcopyParser.HEADER_WITHOUT_TRAILING_COMMA)) {
+      byte[] file = zipEntries(new String[] {"synthetic.csv"}, new String[] {header + "\n"});
+      assertThatThrownBy(() -> NseBhavcopyParser.parse(file, DAY, Set.of(ISIN_A)))
+          .isInstanceOf(NseBhavcopyException.class)
+          .hasMessageContaining("no data rows");
+    }
+  }
+
+  @Test
   void refusesReorderedColumns() throws IOException {
     String reordered = HEADER.replace("OPEN,HIGH", "HIGH,OPEN");
     String row = line("SYNTHA", "EQ", "100", "105", "99", "104", "5000", DATE_TEXT, ISIN_A);
