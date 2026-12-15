@@ -121,14 +121,16 @@ public class NseBhavcopyImporter {
           jdbc.sql(
                   """
                   select id from instrument
-                  where exchange = 'NSE' and series = 'EQ' and isin = :isin
+                  where exchange = 'NSE' and isin = :isin
+                    and (series = 'EQ' or identity_scope = 'HISTORICAL_ONLY')
                   """)
               .param("isin", isin)
               .query(Long.class)
               .list();
       if (found.size() != 1) {
         throw new NseBhavcopyException(
-            "allowlisted ISIN must map to exactly one NSE EQ instrument, found " + found.size());
+            "allowlisted ISIN must map to exactly one NSE EQ or historical instrument, found "
+                + found.size());
       }
       ids.put(isin, found.get(0));
     }
