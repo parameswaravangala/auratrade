@@ -67,6 +67,18 @@ class OmegaRunLedger {
         .single();
   }
 
+  /**
+   * Serialises publishing and reaping of one run. Must run inside a transaction; the lock is held
+   * until it commits or rolls back. Publish and reap both take it before they read the state, so a
+   * delayed publisher and the reaper cannot interleave.
+   */
+  void lockRun(UUID runId) {
+    jdbc.sql("select count(*) from (select pg_advisory_xact_lock(hashtext(:key))) t")
+        .param("key", "omega_run:" + runId)
+        .query(Long.class)
+        .single();
+  }
+
   /** Runs that hold capacity right now: reserved or published, and before their deadline. */
   long activeCount(Instant now) {
     return jdbc.sql(

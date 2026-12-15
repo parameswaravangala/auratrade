@@ -444,6 +444,21 @@ class OmegaHandoffIT extends PostgresIntegrationTest {
   }
 
   @Test
+  void aSubmittingRunNeverExposesAValidResultBeforeItIsRecorded() throws Exception {
+    UUID runId = UUID.fromString(service.submit(golden(), "owner").runId());
+    jdbc.sql("update omega_handoff_run set state = 'SUBMITTING' where run_id = :id")
+        .param("id", runId)
+        .update();
+    writeOutbox(runId, "result.json", sealed(resultBody(runId, sha256Of(requestFile(runId)))));
+
+    var seen = service.status(runId.toString());
+    assertThat(seen.state()).isEqualTo("SUBMITTING");
+    assertThat(seen.output()).isEmpty();
+    assertThat(seen.evaluatorStatus()).isNull();
+    assertThat(stateOf(runId)).isEqualTo("SUBMITTING");
+  }
+
+  @Test
   void aRunNotInTheLedgerIsNeverReadEvenIfItsFilesExist() throws Exception {
     UUID stranger = UUID.randomUUID();
     writeOutbox(stranger, "result.json", successEnvelope(stranger, "0".repeat(64)));

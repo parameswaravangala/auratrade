@@ -248,35 +248,68 @@ public class OmegaHandoffService {
           runId, EXPERIMENT, digest, submittedBy, maxN, OmegaRunLedger.SUBMITTING, now, expires);
     });
     try {
-      publish(runId, file);
+      publishAndRecord(runId, file, digest, submittedBy);
     } catch (HandoffException e) {
-      // Only a reserved run is marked failed; if that transition does not happen, reap settles it.
-      tx.executeWithoutResult(
-          s -> ledger.transition(runId, Set.of(OmegaRunLedger.SUBMITTING), OmegaRunLedger.FAILED));
+      if ("INBOX_UNAVAILABLE".equals(e.code())) {
+        // Nothing was published. Only a reserved run is marked failed; reap settles it otherwise.
+        tx.executeWithoutResult(s ->
+            ledger.transition(runId, Set.of(OmegaRunLedger.SUBMITTING), OmegaRunLedger.FAILED));
+      }
       throw e;
     }
-    // Pending and audited in one transaction: both or neither. A failed audit rolls the transition
-    // back, and the run stays SUBMITTING with its file in place, so reap() adopts it with its own
-    // audit. If reap() adopted it first, this submit reports a conflict instead of queued.
+    return new Receipt(runId.toString(), "QUEUED", LABEL, "SYNTHETIC", expires);
+  }
+
+  /**
+   * Publishes the request file and records the run as PENDING with its audit row, all under the
+   * run's lock and in one transaction. A reaper or a second publisher waits for the lock, then sees
+   * the committed state. If the audit fails the transition rolls back, and the file is removed
+   * while the lock is still held, so the run stays SUBMITTING with no file and reap fails it.
+   */
+  private void publishAndRecord(UUID runId, byte[] file, String digest, String submittedBy) {
     try {
       tx.executeWithoutResult(s -> {
-        if (!ledger.transition(runId, Set.of(OmegaRunLedger.SUBMITTING), OmegaRunLedger.PENDING)) {
+        ledger.lockRun(runId);
+        if (!isSubmitting(runId)) {
           throw new HandoffException("SUBMISSION_CONFLICT");
         }
-        audit.record(
-            submittedBy,
-            "OMEGA_RUN_SUBMITTED",
-            "omega_run",
-            runId,
-            null,
-            Map.of("experiment", EXPERIMENT, "request_sha256", digest));
+        publish(runId, file);
+        try {
+          if (!ledger.transition(
+              runId, Set.of(OmegaRunLedger.SUBMITTING), OmegaRunLedger.PENDING)) {
+            throw new HandoffException("SUBMISSION_CONFLICT");
+          }
+          audit.record(
+              submittedBy,
+              "OMEGA_RUN_SUBMITTED",
+              "omega_run",
+              runId,
+              null,
+              Map.of("experiment", EXPERIMENT, "request_sha256", digest));
+        } catch (RuntimeException e) {
+          deleteQuietly(requestFile(runId));
+          throw e;
+        }
       });
     } catch (HandoffException e) {
       throw e;
     } catch (RuntimeException e) {
       throw new HandoffException("SUBMISSION_NOT_RECORDED");
     }
-    return new Receipt(runId.toString(), "QUEUED", LABEL, "SYNTHETIC", expires);
+  }
+
+  private boolean isSubmitting(UUID runId) {
+    return ledger.find(runId).map(r -> OmegaRunLedger.SUBMITTING.equals(r.state())).orElse(false);
+  }
+
+  private static void deleteQuietly(Path file) {
+    try {
+      Files.deleteIfExists(file);
+    } catch (IOException e) {
+      // Left in place: the run is still SUBMITTING, and reap() adopts it only if it matches the
+      // digest
+      // (audited as recovered), otherwise fails it.
+    }
   }
 
   public RunStatus status(String runIdText) {
@@ -284,8 +317,18 @@ public class OmegaHandoffService {
       throw new HandoffException("BAD_RUN_ID");
     }
     UUID runId = UUID.fromString(runIdText);
-    OmegaRunLedger.Run run =
-        ledger.find(runId).orElseThrow(() -> new HandoffException("NOT_FOUND"));
+    OmegaRunLedger.Run run = reload(runId);
+    if (OmegaRunLedger.PENDING.equals(run.state())) {
+      return pending(runIdText, run);
+    }
+    return settled(runIdText, run);
+  }
+
+  /**
+   * A run that is not PENDING. Never reads the outbox: a SUBMITTING run is not yet audited, and a
+   * decided run reports only what the ledger has committed.
+   */
+  private RunStatus settled(String runIdText, OmegaRunLedger.Run run) {
     if (OmegaRunLedger.CLOSED.equals(run.state())) {
       return plain(runIdText, "CLOSED", "RETENTION_ELAPSED", run);
     }
@@ -296,18 +339,32 @@ public class OmegaHandoffService {
       // Monotonic: the persisted outcome is what the run is, whatever the files say now.
       return terminalView(runIdText, run);
     }
+    if (OmegaRunLedger.SUBMITTING.equals(run.state())) {
+      return plain(runIdText, "SUBMITTING", "SUBMISSION_NOT_RECORDED_YET", run);
+    }
+    return plain(runIdText, "UNAVAILABLE", "STATE_CHANGED", run);
+  }
+
+  /**
+   * Looks at the outbox for a PENDING run. Any decision is written with a compare-and-set on
+   * PENDING, and the answer is always the ledger as committed afterwards: if another request
+   * decided or closed the run first, that state is returned, never the outcome this request
+   * observed.
+   */
+  private RunStatus pending(String runIdText, OmegaRunLedger.Run run) {
     if (props.configurationProblem() != null) {
       return plain(runIdText, "UNAVAILABLE", "NOT_CONFIGURED", run);
     }
     Observation seen = observe(runIdText, run, clock.instant());
-    if (seen.decided() != null) {
-      ledger.decide(runId, seen.decided());
-      Optional<OmegaRunLedger.Run> after = ledger.find(runId);
-      if (after.isPresent() && OmegaRunLedger.TERMINAL.equals(after.get().state())) {
-        return terminalView(runIdText, after.get());
-      }
+    if (seen.decided() == null) {
+      return seen.status();
     }
-    return seen.status();
+    ledger.decide(run.runId(), seen.decided());
+    return settled(runIdText, reload(run.runId()));
+  }
+
+  private OmegaRunLedger.Run reload(UUID runId) {
+    return ledger.find(runId).orElseThrow(() -> new HandoffException("NOT_FOUND"));
   }
 
   /** Readiness from the runner's signed heartbeat and the paths, never a fixed green state. */
@@ -680,26 +737,25 @@ public class OmegaHandoffService {
     }
   }
 
+  /**
+   * Under the run's lock, so a publisher that is still moving its file cannot be overtaken: the
+   * state and the file are read after any in-flight publish has committed or rolled back.
+   */
   private void adopt(OmegaRunLedger.Run run) {
     UUID id = run.runId();
-    boolean matches = false;
-    Path file = requestFile(id);
-    if (exists(file)) {
-      try {
-        matches = run.requestSha256().equals(sha256(readBounded(file)));
-      } catch (IOException e) {
-        matches = false;
-      }
-    }
-    if (!matches) {
-      tx.executeWithoutResult(
-          s -> ledger.transition(id, Set.of(OmegaRunLedger.SUBMITTING), OmegaRunLedger.FAILED));
-      return;
-    }
     tx.executeWithoutResult(s -> {
+      ledger.lockRun(id);
+      OmegaRunLedger.Run current = reload(id);
+      if (!OmegaRunLedger.SUBMITTING.equals(current.state())) {
+        return;
+      }
+      if (!requestMatches(current)) {
+        ledger.transition(id, Set.of(OmegaRunLedger.SUBMITTING), OmegaRunLedger.FAILED);
+        return;
+      }
       if (ledger.transition(id, Set.of(OmegaRunLedger.SUBMITTING), OmegaRunLedger.PENDING)) {
         audit.record(
-            run.submittedBy(),
+            current.submittedBy(),
             "OMEGA_RUN_SUBMITTED",
             "omega_run",
             id,
@@ -708,11 +764,23 @@ public class OmegaHandoffService {
                 "experiment",
                 EXPERIMENT,
                 "request_sha256",
-                run.requestSha256(),
+                current.requestSha256(),
                 "recovered",
                 "true"));
       }
     });
+  }
+
+  private boolean requestMatches(OmegaRunLedger.Run run) {
+    Path file = requestFile(run.runId());
+    if (!exists(file)) {
+      return false;
+    }
+    try {
+      return run.requestSha256().equals(sha256(readBounded(file)));
+    } catch (IOException e) {
+      return false;
+    }
   }
 
   private void closeRun(OmegaRunLedger.Run run) {
