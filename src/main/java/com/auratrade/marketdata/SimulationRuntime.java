@@ -374,7 +374,7 @@ public final class SimulationRuntime {
                    target, invalidation, rule_score, recorded_at)
                 select o.id, :observed, :expiry, :entry, :max, :stop,
                        :target, :invalidation, :score, :recorded
-                from intraday_opportunity o join instrument i on i.id = o.instrument_id
+                from intraday_opportunity o join instrument_live i on i.id = o.instrument_id
                 where o.id = :id and i.exchange = 'SIMULATION'
                 on conflict (opportunity_id) do nothing
                 """)

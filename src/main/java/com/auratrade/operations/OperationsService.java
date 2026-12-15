@@ -139,7 +139,7 @@ public class OperationsService {
           jdbc.sql(
                   """
                   select (c.ts at time zone 'Asia/Kolkata')::date as day
-                  from candle c join instrument i on i.id = c.instrument_id
+                  from candle c join instrument_live i on i.id = c.instrument_id
                   where c.bar_interval = 'DAY' and c.source = 'UPSTOX'
                     and i.exchange = 'NSE' and i.series = 'EQ'
                     and c.ts >= :from and c.ts < :to
@@ -157,7 +157,7 @@ public class OperationsService {
           jdbc.sql(
                   """
                   select count(*), count(c.history_confirmed_at), count(distinct c.instrument_id)
-                  from candle c join instrument i on i.id = c.instrument_id
+                  from candle c join instrument_live i on i.id = c.instrument_id
                   where c.bar_interval = 'DAY' and c.source = 'UPSTOX'
                     and i.exchange = 'NSE' and i.series = 'EQ'
                     and c.ts >= :from and c.ts < :to

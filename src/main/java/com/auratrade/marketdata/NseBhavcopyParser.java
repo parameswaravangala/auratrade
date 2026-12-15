@@ -71,7 +71,15 @@ public final class NseBhavcopyParser {
    * allowlisted ISINs with no EQ observation that day. An absent ISIN is NO_EQ_OBSERVATION: it is
    * not evidence that the share was not listed, and it never certifies completeness.
    */
-  public record Parsed(List<Row> rows, int dataRows, List<String> noEqObservation) {}
+  public record Parsed(
+      List<Row> rows, int dataRows, List<String> noEqObservation, List<Observation> observations) {}
+
+  /**
+   * Every row an allowlisted ISIN has in the file, in any series: one observation per (ISIN,
+   * series, symbol) with its row count. Kept as evidence for historical identities; never imported
+   * as candles unless it is an EQ row.
+   */
+  public record Observation(String isin, String series, String symbol, int rowCount) {}
 
   /** Any reason to refuse a file. The message names the rule, never a price. */
   public static final class NseBhavcopyException extends RuntimeException {
@@ -97,6 +105,7 @@ public final class NseBhavcopyParser {
     }
     int fields = trailingComma ? FIELDS : FIELDS - 1;
     Map<String, List<Row>> matches = new HashMap<>();
+    Map<Observation, Integer> observed = new HashMap<>();
     int dataRows = 0;
     for (int i = 1; i < lines.size(); i++) {
       String line = lines.get(i);
@@ -113,6 +122,9 @@ public final class NseBhavcopyParser {
         throw new NseBhavcopyException("row " + i + " trade date differs from the expected date");
       }
       String isin = f[12];
+      if (isins.contains(isin)) {
+        observed.merge(new Observation(isin, f[1], f[0], 1), 1, Integer::sum);
+      }
       if (!isins.contains(isin) || !"EQ".equals(f[1])) {
         continue;
       }
@@ -138,7 +150,17 @@ public final class NseBhavcopyParser {
         noEqObservation.add(isin);
       }
     }
-    return new Parsed(rows, dataRows, List.copyOf(noEqObservation));
+    List<Observation> observations =
+        observed.entrySet().stream()
+            .map(e ->
+                new Observation(
+                    e.getKey().isin(), e.getKey().series(), e.getKey().symbol(), e.getValue()))
+            .sorted(
+                java.util.Comparator.comparing(Observation::isin)
+                    .thenComparing(Observation::series)
+                    .thenComparing(Observation::symbol))
+            .toList();
+    return new Parsed(rows, dataRows, List.copyOf(noEqObservation), observations);
   }
 
   private static String readSingleCsv(byte[] zip) {

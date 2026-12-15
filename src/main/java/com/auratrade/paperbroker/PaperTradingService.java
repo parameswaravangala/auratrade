@@ -2067,10 +2067,10 @@ public class PaperTradingService {
     return jdbc
         .sql(
             """
-            select i.id from instrument i
+            select i.id from instrument_live i
             where i.exchange = :exchange and i.trading_symbol = :symbol and i.isin is not null
               and i.series in (:series)
-              and i.last_seen_on = (select max(last_seen_on) from instrument where exchange = :exchange)
+              and i.last_seen_on = (select max(last_seen_on) from instrument_live where exchange = :exchange)
             """)
         .param("exchange", EXCHANGE)
         .param("symbol", symbol)

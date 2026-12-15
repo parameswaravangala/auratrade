@@ -17,11 +17,12 @@ class ResolverRepository {
    */
   private static final String ACTIVE_SHARES =
       """
-      from instrument i
+      from instrument_live i
       where i.exchange = :exchange
         and i.series in ('EQ', 'BE', 'SM', 'ST', 'BZ')
+        and i.identity_scope = 'LIVE_MASTER'
         and i.isin is not null
-        and i.last_seen_on = (select max(last_seen_on) from instrument where exchange = :exchange)
+        and i.last_seen_on = (select max(last_seen_on) from instrument_live where exchange = :exchange)
       """;
 
   private final JdbcClient jdbc;

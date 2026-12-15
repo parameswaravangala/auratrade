@@ -80,7 +80,7 @@ public final class SimulationMasterData {
                    (select count(*)::int from candle d where d.instrument_id=i.id
                      and d.bar_interval='DAY' and d.source=c.source
                      and d.ts=:day)
-            from instrument i join candle c on c.instrument_id=i.id
+            from instrument_live i join candle c on c.instrument_id=i.id
             where i.exchange='NSE' and i.series='EQ' and i.trading_symbol=:symbol
               and c.bar_interval='MINUTE_1' and c.ts>=:open and c.ts<:end
             group by i.id,i.trading_symbol,c.source
@@ -130,7 +130,7 @@ public final class SimulationMasterData {
                 from nifty500_observation_member m
                 left join lateral (
                   select case when count(*)=1 then min(id) else null end as id
-                  from instrument
+                  from instrument_live
                   where exchange='NSE' and segment='EQ' and series='EQ'
                     and isin=m.isin and first_seen_on<=:date and last_seen_on>=:date
                 ) i on true
@@ -199,7 +199,7 @@ public final class SimulationMasterData {
         .sql(
             """
             select s.id,s.session_date,s.computed_at,s.state,s.complete
-            from regime_snapshot s join instrument i on i.id=s.index_instrument_id
+            from regime_snapshot s join instrument_live i on i.id=s.index_instrument_id
             where s.methodology_id='nifty-trend' and s.methodology_version='1.0.0'
               and s.session_date=:session and s.computed_at<=:asOf
               and i.exchange='NSE' and i.trading_symbol='NIFTY'
@@ -225,7 +225,7 @@ public final class SimulationMasterData {
         master
             .sql(
                 """
-                select id from instrument
+                select id from instrument_live
                 where exchange='NSE' and segment='INDEX' and trading_symbol='NIFTY'
                 """)
             .query(Long.class)
@@ -301,7 +301,7 @@ public final class SimulationMasterData {
                    s.candle_source,s.adjustment,s.session_date,s.state,s.unknown_reason,
                    s.complete,s.bars_used,s.data_as_of,s.missing_sessions,s.read_seq,
                    s.max_bar_ingested_at,s.input_hash,s.computed_at,s.features::text
-            from regime_snapshot s join instrument i on i.id=s.index_instrument_id
+            from regime_snapshot s join instrument_live i on i.id=s.index_instrument_id
             where s.id=:id
             """)
         .param("id", id)
@@ -349,7 +349,7 @@ public final class SimulationMasterData {
         .sql(
             """
             select c.ts,c.open,c.high,c.low,c.close,c.volume
-            from candle c join instrument i on i.id=c.instrument_id
+            from candle c join instrument_live i on i.id=c.instrument_id
             where i.exchange='NSE' and i.segment='EQ' and i.series='EQ'
               and c.instrument_id=:id and c.source='UPSTOX' and c.bar_interval='DAY'
               and c.ts>=:from and c.ts<:until and c.ingested_at<=:asOf
@@ -444,7 +444,7 @@ public final class SimulationMasterData {
     return master
         .sql(
             """
-            select id,trading_symbol,isin from instrument
+            select id,trading_symbol,isin from instrument_live
             where id=:id and exchange='NSE' and series='EQ' and isin is not null
             """)
         .param("id", instrumentId)
@@ -458,7 +458,7 @@ public final class SimulationMasterData {
         .sql(
             """
             select c.ts,c.open,c.high,c.low,c.close,c.volume
-            from candle c join instrument i on i.id=c.instrument_id
+            from candle c join instrument_live i on i.id=c.instrument_id
             where i.exchange='NSE' and c.instrument_id=:id
               and c.bar_interval='MINUTE_1' and c.source=:source
               and c.ts>=:open and c.ts<:end

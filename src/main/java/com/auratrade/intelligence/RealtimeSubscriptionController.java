@@ -58,13 +58,7 @@ class RealtimeSubscriptionController {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "invalid instrument interest");
     }
     if (!ids.isEmpty()) {
-      long known =
-          jdbc.sql(
-                  "select count(*) from instrument where id in (:ids)"
-                      + " and identity_scope = 'LIVE_MASTER'")
-              .param("ids", ids)
-              .query(Long.class)
-              .single();
+      long known = knownLiveInstruments(ids);
       if (known != ids.size()) {
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "unknown instrument");
       }
@@ -74,5 +68,16 @@ class RealtimeSubscriptionController {
     } catch (IllegalArgumentException failure) {
       throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown connection");
     }
+  }
+
+  /**
+   * Live-master instruments among {@code ids}. Historical-only identities are never subscribable.
+   */
+  long knownLiveInstruments(Set<Long> ids) {
+    return jdbc.sql(
+            "select count(*) from instrument_live where id in (:ids) and identity_scope = 'LIVE_MASTER'")
+        .param("ids", ids)
+        .query(Long.class)
+        .single();
   }
 }

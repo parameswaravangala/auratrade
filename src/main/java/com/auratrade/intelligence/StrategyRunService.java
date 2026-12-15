@@ -642,7 +642,7 @@ public final class StrategyRunService {
     Long niftyId =
         jdbc.sql(
                 """
-                select id from instrument where exchange='NSE' and segment='INDEX' and trading_symbol=:symbol
+                select id from instrument_live where exchange='NSE' and segment='INDEX' and trading_symbol=:symbol
                 """)
             .param("symbol", benchmarkSymbol)
             .query(Long.class)

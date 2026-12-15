@@ -272,4 +272,97 @@ class HistoricalIdentityScopeIT extends PostgresIntegrationTest {
                 .single())
         .isEqualTo(1L);
   }
+
+  @Test
+  void anObservationCannotBeBoundToAnotherIsinsInstrument() {
+    insertHistorical(HIST_ISIN);
+    insertHistorical(HIST_ISIN_2);
+    long archive = newArchive();
+    long idOfFirst = idOf(HIST_ISIN);
+
+    refusedWith(
+        () ->
+            jdbc.sql(
+                    """
+                    insert into historical_identity_observation
+                      (archive_id, instrument_id, isin, series, symbol, row_count)
+                    values (:archive, :id, :otherIsin, 'EQ', 'SYNWRONG', 1)
+                    """)
+                .param("archive", archive)
+                .param("id", idOfFirst)
+                .param("otherIsin", HIST_ISIN_2)
+                .update(),
+        "fk_historical_observation_instrument_exchange_isin");
+  }
+
+  @Test
+  void anObservationCannotBindToTheSameIsinOnAnotherExchange() {
+    insertHistorical(HIST_ISIN);
+    jdbc.sql(
+            """
+            insert into instrument (exchange, segment, trading_symbol, series, instrument_type,
+                                    name, isin, tick_size, lot_size, first_seen_on, last_seen_on)
+            values ('BSE', 'EQ', 'SYNBSE', 'A', 'EQ', 'SYNTHETIC', :isin, 0.05, 1,
+                    '2014-01-01', '2026-12-13')
+            """)
+        .param("isin", HIST_ISIN)
+        .update();
+    long archive = newArchive();
+    long bseId =
+        jdbc.sql("select id from instrument where exchange = 'BSE' and isin = :isin")
+            .param("isin", HIST_ISIN)
+            .query(Long.class)
+            .single();
+
+    refusedWith(
+        () ->
+            jdbc.sql(
+                    """
+                    insert into historical_identity_observation
+                      (archive_id, instrument_id, isin, series, symbol, row_count)
+                    values (:archive, :id, :isin, 'EQ', 'SYNBSE', 1)
+                    """)
+                .param("archive", archive)
+                .param("id", bseId)
+                .param("isin", HIST_ISIN)
+                .update(),
+        "fk_historical_observation_instrument_exchange_isin");
+  }
+
+  @Test
+  void aHistoricalRowCannotCarrySeriesOrSegment() {
+    refusedWith(
+        () ->
+            jdbc.sql(
+                    """
+                    insert into instrument (exchange, isin, series, identity_scope)
+                    values ('NSE', :isin, 'EQ', 'HISTORICAL_ONLY')
+                    """)
+                .param("isin", HIST_ISIN)
+                .update(),
+        "ck_instrument_scope_fields");
+  }
+
+  @Test
+  void promotionCannotRebindTheIsin() {
+    insertHistorical(HIST_ISIN);
+    long id = idOf(HIST_ISIN);
+    jdbc.sql("select set_config('auratrade.promote_instrument', 'on', true)").query().singleRow();
+
+    refusedWith(
+        () ->
+            jdbc.sql(
+                    """
+                    update instrument
+                    set isin = :other, identity_scope = 'LIVE_MASTER', segment = 'EQ',
+                        trading_symbol = 'SYNREBIND', series = 'EQ', instrument_type = 'EQ',
+                        tick_size = 0.05, lot_size = 1,
+                        first_seen_on = '2026-12-13', last_seen_on = '2026-12-13'
+                    where id = :id
+                    """)
+                .param("other", HIST_ISIN_2)
+                .param("id", id)
+                .update(),
+        "identity key (exchange, isin) cannot change");
+  }
 }

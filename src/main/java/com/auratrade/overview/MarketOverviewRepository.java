@@ -33,7 +33,7 @@ class MarketOverviewRepository {
             """
             select i.trading_symbol, c.ts, c.open, c.high, c.low, c.close, c.volume
             from candle c
-            join instrument i on i.id = c.instrument_id
+            join instrument_live i on i.id = c.instrument_id
             where i.exchange = 'NSE' and i.segment = 'INDEX' and i.trading_symbol in (:symbols)
               and c.bar_interval = 'DAY' and c.source = :source and c.ts >= :from
             order by i.trading_symbol, c.ts
@@ -64,10 +64,10 @@ class MarketOverviewRepository {
         jdbc.sql(
                 """
                 with listed as (
-                  select id from instrument
+                  select id from instrument_live
                   where exchange = 'NSE' and isin is not null and isin not like 'INF%'
                     and series in (:series)
-                    and last_seen_on = (select max(last_seen_on) from instrument
+                    and last_seen_on = (select max(last_seen_on) from instrument_live
                                         where exchange = 'NSE')
                 ), bars as (
                   select c.instrument_id, c.ts, c.close,
@@ -112,10 +112,10 @@ class MarketOverviewRepository {
     if (symbols.isEmpty()) return out;
     jdbc.sql(
             """
-            select i.trading_symbol, i.id from instrument i
+            select i.trading_symbol, i.id from instrument_live i
             where i.exchange = 'NSE' and i.isin is not null and i.isin not like 'INF%'
               and i.series in (:series) and i.trading_symbol in (:symbols)
-              and i.last_seen_on = (select max(last_seen_on) from instrument where exchange = 'NSE')
+              and i.last_seen_on = (select max(last_seen_on) from instrument_live where exchange = 'NSE')
             order by i.id
             """)
         .param("series", series)

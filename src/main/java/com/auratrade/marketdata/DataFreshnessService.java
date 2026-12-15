@@ -195,7 +195,7 @@ public class DataFreshnessService {
                      (select max(c.ts) from candle c
                       where c.instrument_id = i.id and c.bar_interval = 'DAY'
                         and c.source = :source) as newest
-              from instrument i where i.id in (:ids)
+              from instrument_live i where i.id in (:ids)
               """)
           .param("source", source)
           .param("ids", ids.subList(i, Math.min(i + 1000, ids.size())))

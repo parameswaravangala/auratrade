@@ -58,7 +58,7 @@ class NseBhavcopyImporterIT extends PostgresIntegrationTest {
   void setUp() {
     jdbc.sql(
             """
-            truncate historical_identity_observation, nse_bhavcopy_absence, nse_bhavcopy_import_selection, nse_bhavcopy_archive, candle_quality, candle,
+            truncate historical_identity_extraction, historical_identity_observation, nse_bhavcopy_absence, nse_bhavcopy_import_selection, nse_bhavcopy_archive, candle_quality, candle,
                      instrument_provider_key, instrument restart identity cascade
             """)
         .update();
@@ -396,5 +396,279 @@ class NseBhavcopyImporterIT extends PostgresIntegrationTest {
     assertThat(plan.outcome()).startsWith("PLAN_");
     assertThat(plan.noEqObservations()).isEqualTo(1);
     assertThat(absences()).isZero();
+  }
+
+  private static final String ISIN_BE = "INE000T00015";
+  private static final String ISIN_HIST = "INE000T00016";
+  private static final String ISIN_GS = "INE000T00017";
+
+  private void insertWithSeries(String isin, String symbol, String series) {
+    jdbc.sql(
+            """
+            insert into instrument (exchange, segment, trading_symbol, series, instrument_type,
+                                    name, isin, tick_size, lot_size, first_seen_on, last_seen_on)
+            values ('NSE', :series, :symbol, :series, :series, 'SYNTHETIC', :isin, 0.05, 1,
+                    '2014-01-01', '2026-12-13')
+            """)
+        .param("series", series)
+        .param("symbol", symbol)
+        .param("isin", isin)
+        .update();
+  }
+
+  @Test
+  void aCurrentBeIdentityIsImportedFromItsArchiveEqRows() throws IOException {
+    // OM-27 G1: the master lists this ISIN as BE today; it traded as EQ in the archive.
+    insertWithSeries(ISIN_BE, "SYNTHBE", "BE");
+    Source source =
+        source(
+            "be.zip",
+            zip(line("SYNTHBE", "100", "105", "99", "104", "5000", ISIN_BE)),
+            SPECIAL_DAY);
+
+    FileResult result = importer().importFiles(List.of(source), Set.of(ISIN_BE)).get(0);
+
+    assertThat(result.outcome()).isEqualTo("IMPORTED");
+    assertThat(result.inserted()).isEqualTo(1);
+  }
+
+  @Test
+  void aHistoricalOnlyIdentityIsImportedFromItsArchiveEqRows() throws IOException {
+    jdbc.sql(
+            """
+            insert into instrument (exchange, isin, identity_scope)
+            values ('NSE', :isin, 'HISTORICAL_ONLY')
+            """)
+        .param("isin", ISIN_HIST)
+        .update();
+    Source source =
+        source(
+            "hist.zip",
+            zip(line("SYNTHH", "100", "105", "99", "104", "5000", ISIN_HIST)),
+            SPECIAL_DAY);
+
+    FileResult result = importer().importFiles(List.of(source), Set.of(ISIN_HIST)).get(0);
+
+    assertThat(result.outcome()).isEqualTo("IMPORTED");
+    assertThat(result.inserted()).isEqualTo(1);
+  }
+
+  @Test
+  void aNonEquityIdentityIsRefusedBeforeReadingTheFile() throws IOException {
+    // A government-security series is not an equity identity and must not be allowlisted.
+    insertWithSeries(ISIN_GS, "SYNTHGS", "GS");
+    Source source =
+        source(
+            "gs.zip",
+            zip(line("SYNTHGS", "100", "105", "99", "104", "5000", ISIN_GS)),
+            SPECIAL_DAY);
+
+    assertThatThrownBy(() -> importer().importFiles(List.of(source), Set.of(ISIN_GS)))
+        .isInstanceOf(NseBhavcopyException.class)
+        .hasMessageContaining("equity or historical");
+  }
+
+  private long observations() {
+    return jdbc.sql("select count(*) from historical_identity_observation")
+        .query(Long.class)
+        .single();
+  }
+
+  @Test
+  void evidenceKeepsEverySeriesAndClassifiesAbsences() throws IOException {
+    // ISIN_A: EQ row. ISIN_B: only a BE row, so NO_EQ_OBSERVATION with a non-EQ observation.
+    // ISIN_C: no row at all, so NO_EQ_OBSERVATION and NO_ROW.
+    byte[] bytes =
+        zip(
+            line("SYNTHA", "100", "105", "99", "104", "5000", ISIN_A),
+            String.join(
+                ",", "SYNTHB", "BE", "50", "52", "49", "51", "51", "51", "7000", "1000", DATE_TEXT,
+                "10", ISIN_B, ""));
+    Source source = source("evidence.zip", bytes, SPECIAL_DAY);
+
+    importer().importFiles(List.of(source), Set.of(ISIN_A, ISIN_B, ISIN_C));
+
+    assertThat(
+            jdbc.sql("select isin || ':' || series from historical_identity_observation order by 1")
+                .query(String.class)
+                .list())
+        .containsExactly(ISIN_A + ":EQ", ISIN_B + ":BE");
+    assertThat(
+            jdbc.sql(
+                    "select isin || ':' || classification from nse_absence_classification order by 1")
+                .query(String.class)
+                .list())
+        .containsExactly(ISIN_B + ":NON_EQ_OBSERVED", ISIN_C + ":NO_ROW");
+  }
+
+  @Test
+  void replayAddsNoObservations() throws IOException {
+    byte[] bytes =
+        zip(
+            line("SYNTHA", "100", "105", "99", "104", "5000", ISIN_A),
+            String.join(
+                ",", "SYNTHB", "BE", "50", "52", "49", "51", "51", "51", "7000", "1000", DATE_TEXT,
+                "10", ISIN_B, ""));
+    Source source = source("replay-evidence.zip", bytes, SPECIAL_DAY);
+    importer().importFiles(List.of(source), Set.of(ISIN_A, ISIN_B));
+    long before = observations();
+
+    List<FileResult> replay = importer().importFiles(List.of(source), Set.of(ISIN_A, ISIN_B));
+
+    assertThat(replay.get(0).outcome()).isEqualTo("REPLAYED");
+    assertThat(observations()).isEqualTo(before);
+  }
+
+  private static String beRow(String isin) {
+    return String.join(
+        ",", "SYNTHB", "BE", "50", "52", "49", "51", "51", "51", "7000", "1000", DATE_TEXT, "10",
+        isin, "");
+  }
+
+  private long count(String sql) {
+    return jdbc.sql(sql).query(Long.class).single();
+  }
+
+  /**
+   * An archive row for {@code bytes} with stored evidence written directly, as a prior import
+   * would.
+   */
+  private long archiveRow(byte[] bytes) {
+    jdbc.sql(
+            """
+            insert into nse_bhavcopy_archive (trading_date, file_name, file_sha256, file_bytes,
+                                              data_rows, first_ingested_at)
+            values (:day, 'stored.csv.zip', :sha, :bytes, 1, now())
+            """)
+        .param("day", SPECIAL_DAY)
+        .param("sha", NseBhavcopyImporter.sha256Hex(bytes))
+        .param("bytes", bytes.length)
+        .update();
+    return jdbc.sql("select id from nse_bhavcopy_archive where file_name = 'stored.csv.zip'")
+        .query(Long.class)
+        .single();
+  }
+
+  @Test
+  void aDryRunWritesNoEvidenceAndNoMarker() throws IOException {
+    Source source =
+        source(
+            "dry.zip", zip(line("SYNTHA", "100", "105", "99", "104", "5000", ISIN_A)), SPECIAL_DAY);
+
+    importer().planFiles(List.of(source), Set.of(ISIN_A, ISIN_B));
+
+    assertThat(count("select count(*) from historical_identity_observation")).isZero();
+    assertThat(count("select count(*) from historical_identity_extraction")).isZero();
+    assertThat(count("select count(*) from nse_bhavcopy_archive")).isZero();
+  }
+
+  @Test
+  void anEqAndABeRowOnTheSameDateAreBothObservedAndOnlyTheEqIsImported() throws IOException {
+    Source source =
+        source(
+            "eq-and-be.zip",
+            zip(line("SYNTHA", "100", "105", "99", "104", "5000", ISIN_A), beRow(ISIN_A)),
+            SPECIAL_DAY);
+
+    importer().importFiles(List.of(source), Set.of(ISIN_A));
+
+    assertThat(
+            jdbc.sql(
+                    "select series from historical_identity_observation where isin = :isin order by series")
+                .param("isin", ISIN_A)
+                .query(String.class)
+                .list())
+        .containsExactly("BE", "EQ");
+    assertThat(count("select count(*) from candle where bar_interval = 'DAY'")).isEqualTo(1L);
+  }
+
+  @Test
+  void aReplayWithAnExtraStoredObservationIsRefused() throws IOException {
+    byte[] bytes = zip(line("SYNTHA", "100", "105", "99", "104", "5000", ISIN_A));
+    Source source = source("extra.zip", bytes, SPECIAL_DAY);
+    importer().importFiles(List.of(source), Set.of(ISIN_A));
+    jdbc.sql(
+            """
+            insert into historical_identity_observation (archive_id, instrument_id, isin, series,
+                                                         symbol, row_count)
+            select o.archive_id, o.instrument_id, o.isin, 'EQ', 'SYNEXTRA', 1
+              from historical_identity_observation o
+            """)
+        .update();
+
+    assertThatThrownBy(() -> importer().importFiles(List.of(source), Set.of(ISIN_A)))
+        .isInstanceOf(NseBhavcopyException.class)
+        .hasMessageContaining("differs from the file");
+  }
+
+  @Test
+  void aStoredObservationWithAWrongRowCountIsRefused() throws IOException {
+    byte[] bytes = zip(line("SYNTHA", "100", "105", "99", "104", "5000", ISIN_A));
+    Source source = source("count.zip", bytes, SPECIAL_DAY);
+    long archive = archiveRow(bytes);
+    long instrument =
+        jdbc.sql("select id from instrument where isin = :isin")
+            .param("isin", ISIN_A)
+            .query(Long.class)
+            .single();
+    jdbc.sql(
+            """
+            insert into historical_identity_observation (archive_id, instrument_id, isin, series,
+                                                         symbol, row_count)
+            values (:archive, :id, :isin, 'EQ', 'SYNTHA', 2)
+            """)
+        .param("archive", archive)
+        .param("id", instrument)
+        .param("isin", ISIN_A)
+        .update();
+
+    assertThatThrownBy(() -> importer().importFiles(List.of(source), Set.of(ISIN_A)))
+        .isInstanceOf(NseBhavcopyException.class)
+        .hasMessageContaining("differs from the file");
+  }
+
+  @Test
+  void classificationNamesAnUnextractedAbsenceUnknownAndAContradictionMismatch()
+      throws IOException {
+    byte[] bytes = zip(line("SYNTHA", "100", "105", "99", "104", "5000", ISIN_A));
+    long archive = archiveRow(bytes);
+    jdbc.sql(
+            """
+            insert into nse_bhavcopy_absence (archive_id, isin, reason, recorded_at)
+            values (:archive, :isin, 'NO_EQ_OBSERVATION', now())
+            """)
+        .param("archive", archive)
+        .param("isin", ISIN_B)
+        .update();
+    jdbc.sql(
+            """
+            insert into nse_bhavcopy_absence (archive_id, isin, reason, recorded_at)
+            values (:archive, :isin, 'NO_EQ_OBSERVATION', now())
+            """)
+        .param("archive", archive)
+        .param("isin", ISIN_A)
+        .update();
+    long instrument =
+        jdbc.sql("select id from instrument where isin = :isin")
+            .param("isin", ISIN_A)
+            .query(Long.class)
+            .single();
+    jdbc.sql(
+            """
+            insert into historical_identity_observation (archive_id, instrument_id, isin, series,
+                                                         symbol, row_count)
+            values (:archive, :id, :isin, 'EQ', 'SYNTHA', 1)
+            """)
+        .param("archive", archive)
+        .param("id", instrument)
+        .param("isin", ISIN_A)
+        .update();
+
+    assertThat(
+            jdbc.sql(
+                    "select isin || ':' || classification from nse_absence_classification order by 1")
+                .query(String.class)
+                .list())
+        .containsExactly(ISIN_A + ":MISMATCH_EQ_EVIDENCE", ISIN_B + ":UNKNOWN");
   }
 }

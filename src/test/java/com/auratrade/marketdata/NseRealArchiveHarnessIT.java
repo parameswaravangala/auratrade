@@ -305,7 +305,7 @@ class NseRealArchiveHarnessIT extends PostgresIntegrationTest {
   private void truncateAll() {
     jdbc.sql(
             """
-            truncate historical_identity_observation, nse_bhavcopy_absence, nse_bhavcopy_import_selection, nse_bhavcopy_archive, candle_quality, candle,
+            truncate historical_identity_extraction, historical_identity_observation, nse_bhavcopy_absence, nse_bhavcopy_import_selection, nse_bhavcopy_archive, candle_quality, candle,
                      instrument_provider_key, instrument restart identity cascade
             """)
         .update();

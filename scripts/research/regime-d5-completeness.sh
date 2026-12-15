@@ -72,13 +72,13 @@ SELECT i.id, i.exchange, i.segment, i.trading_symbol, i.name,
        (SELECT count(*) FROM candle c WHERE c.instrument_id = i.id AND c.bar_interval = 'DAY') AS day_bars,
        (SELECT string_agg(DISTINCT c.source, ',') FROM candle c
          WHERE c.instrument_id = i.id AND c.bar_interval = 'DAY') AS day_sources
-FROM instrument i
+FROM instrument_live i
 WHERE i.trading_symbol IN (:'symbol', 'NIFTY 50')
 ORDER BY i.id;
 
 CREATE TEMP VIEW d5_base AS  -- temporary, dropped by the ROLLBACK at the end
 WITH idx AS (
-  SELECT id FROM instrument WHERE exchange = 'NSE' AND segment = 'INDEX' AND trading_symbol = :'symbol'
+  SELECT id FROM instrument_live WHERE exchange = 'NSE' AND segment = 'INDEX' AND trading_symbol = :'symbol'
 ), bars AS (
   SELECT DISTINCT (c.ts AT TIME ZONE 'Asia/Kolkata')::date AS d
   FROM candle c JOIN idx ON c.instrument_id = idx.id
@@ -117,7 +117,7 @@ WHERE extract(year FROM g)::int NOT IN (VALUES $COV);
 
 \echo '== 2. Stored history span, calendar coverage of the assessed range, bars on unexpected days'
 WITH idx AS (
-  SELECT id FROM instrument WHERE exchange = 'NSE' AND segment = 'INDEX' AND trading_symbol = :'symbol'
+  SELECT id FROM instrument_live WHERE exchange = 'NSE' AND segment = 'INDEX' AND trading_symbol = :'symbol'
 ), bars AS (
   SELECT DISTINCT (c.ts AT TIME ZONE 'Asia/Kolkata')::date AS d
   FROM candle c JOIN idx ON c.instrument_id = idx.id
@@ -149,7 +149,7 @@ FROM d5_base WHERE NOT present ORDER BY d;
 
 \echo '== 5. Bars stored on days the calendar does not expect (first 50)'
 WITH idx AS (
-  SELECT id FROM instrument WHERE exchange = 'NSE' AND segment = 'INDEX' AND trading_symbol = :'symbol'
+  SELECT id FROM instrument_live WHERE exchange = 'NSE' AND segment = 'INDEX' AND trading_symbol = :'symbol'
 )
 SELECT DISTINCT (c.ts AT TIME ZONE 'Asia/Kolkata')::date AS bar_date
 FROM candle c JOIN idx ON c.instrument_id = idx.id
@@ -212,14 +212,14 @@ FROM d5_impact ORDER BY d DESC LIMIT 10;
 
 \echo '== 9. Price adjustments recorded for the index (adjustment identity input)'
 SELECT pa.ex_date, pa.status, pa.factor, pa.source, pa.candle_source
-FROM price_adjustment pa JOIN instrument i ON i.id = pa.instrument_id
+FROM price_adjustment pa JOIN instrument_live i ON i.id = pa.instrument_id
 WHERE i.exchange = 'NSE' AND i.segment = 'INDEX' AND i.trading_symbol = :'symbol'
 ORDER BY pa.ex_date;
 
 \echo '== 10. Backfill items for the index that failed or are pending (repair history)'
 SELECT r.id AS request_id, bi.status, bi.attempts, bi.candles_stored, bi.last_error, bi.updated_at
 FROM backfill_item bi JOIN backfill_request r ON r.id = bi.request_id
-JOIN instrument i ON i.id = bi.instrument_id
+JOIN instrument_live i ON i.id = bi.instrument_id
 WHERE i.exchange = 'NSE' AND i.segment = 'INDEX' AND i.trading_symbol = :'symbol'
   AND bi.status <> 'DONE'
 ORDER BY bi.updated_at DESC LIMIT 20;
