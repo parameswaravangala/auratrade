@@ -10,6 +10,7 @@ import com.auratrade.platform.audit.AuditLog;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.time.Clock;
@@ -70,6 +71,13 @@ class OmegaHandoffConcurrencyIT extends PostgresIntegrationTest {
         releaseFile,
         Base64.getEncoder().encodeToString(release.getPublic().getEncoded()),
         StandardCharsets.US_ASCII);
+    // Same permissions the runbook requires; the configuration check fails closed otherwise.
+    try {
+      Files.setPosixFilePermissions(keyFile, PosixFilePermissions.fromString("rw-------"));
+      Files.setPosixFilePermissions(releaseFile, PosixFilePermissions.fromString("rw-r--r--"));
+    } catch (UnsupportedOperationException e) {
+      // non-POSIX: the configuration check fails closed on its own
+    }
   }
 
   @AfterEach
