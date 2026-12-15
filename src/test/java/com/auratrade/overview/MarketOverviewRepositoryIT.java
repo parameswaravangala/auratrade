@@ -32,7 +32,7 @@ class MarketOverviewRepositoryIT extends PostgresIntegrationTest {
     jdbc.sql(
             "truncate paper_review, paper_equity, paper_signal_snapshot, paper_trade,"
                 + " paper_position, paper_order, paper_account_settings, paper_account_event, paper_account, price_adjustment, candle_quality,"
-                + " historical_identity_observation, nse_bhavcopy_absence, nse_bhavcopy_import_selection, nse_bhavcopy_archive, candle, backfill_item, backfill_request, autonomy_switch_event, paper_account_autonomy, watchlist_item, watchlist, instrument_alias,"
+                + " historical_identity_extraction, historical_identity_observation, nse_bhavcopy_absence, nse_bhavcopy_import_selection, nse_bhavcopy_archive, candle, backfill_item, backfill_request, autonomy_switch_event, paper_account_autonomy, watchlist_item, watchlist, instrument_alias,"
                 + " instrument_provider_key, instrument restart identity cascade")
         .update();
     repository = new MarketOverviewRepository(jdbc);

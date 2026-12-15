@@ -147,7 +147,8 @@ public class NseBhavcopyImporter {
     }
     NseBhavcopyParser.Parsed parsed = NseBhavcopyParser.parse(bytes, source.tradingDate(), isins);
     String name = source.path().getFileName().toString();
-    Plan plan = new Plan(name, source.tradingDate(), actual, bytes.length, parsed, instruments);
+    Plan plan =
+        new Plan(name, source.tradingDate(), actual, bytes.length, parsed, instruments, isins);
     if (!write) {
       requireRegisteredHash(source.tradingDate(), actual);
       return apply(plan, false, clock.instant());
@@ -224,7 +225,8 @@ public class NseBhavcopyImporter {
       String sha256,
       long bytes,
       NseBhavcopyParser.Parsed parsed,
-      Map<String, Long> instruments) {}
+      Map<String, Long> instruments,
+      Set<String> isins) {}
 
   /** Shared by the write and dry-run paths; the dry run performs no insert. */
   private FileResult apply(Plan plan, boolean write, Instant now) {
@@ -289,6 +291,7 @@ public class NseBhavcopyImporter {
     // none.
     int noEqObservations = plan.parsed().noEqObservation().size();
     if (write) {
+      writeEvidence(archiveId, plan, now);
       for (String isin : plan.parsed().noEqObservation()) {
         jdbc.sql(
                 """
@@ -311,6 +314,64 @@ public class NseBhavcopyImporter {
         present + replayed,
         outcome,
         noEqObservations);
+  }
+
+  /**
+   * Dated evidence for historical identities: every row the file holds for an allowlisted ISIN, in
+   * any series, plus an extraction marker for each allowlisted ISIN. Replays write nothing new, but
+   * a differing row count for an existing observation refuses the file.
+   */
+  private void writeEvidence(long archiveId, Plan plan, Instant now) {
+    for (NseBhavcopyParser.Observation observation : plan.parsed().observations()) {
+      Long instrumentId = plan.instruments().get(observation.isin());
+      if (instrumentId == null) {
+        throw new NseBhavcopyException("observation for an ISIN outside the allowlist; refused");
+      }
+      List<Integer> existing =
+          jdbc.sql(
+                  """
+                  select row_count from historical_identity_observation
+                  where archive_id = :archive and isin = :isin and series = :series
+                    and symbol = :symbol
+                  """)
+              .param("archive", archiveId)
+              .param("isin", observation.isin())
+              .param("series", observation.series())
+              .param("symbol", observation.symbol())
+              .query(Integer.class)
+              .list();
+      if (!existing.isEmpty()) {
+        if (!existing.get(0).equals(observation.rowCount())) {
+          throw new NseBhavcopyException("an existing observation differs; file refused");
+        }
+        continue;
+      }
+      jdbc.sql(
+              """
+              insert into historical_identity_observation
+                (archive_id, instrument_id, isin, series, symbol, row_count)
+              values (:archive, :instrument, :isin, :series, :symbol, :rows)
+              """)
+          .param("archive", archiveId)
+          .param("instrument", instrumentId)
+          .param("isin", observation.isin())
+          .param("series", observation.series())
+          .param("symbol", observation.symbol())
+          .param("rows", observation.rowCount())
+          .update();
+    }
+    for (String isin : plan.isins()) {
+      jdbc.sql(
+              """
+              insert into historical_identity_extraction (archive_id, isin, extracted_at)
+              values (:archive, :isin, :now)
+              on conflict (archive_id, isin) do nothing
+              """)
+          .param("archive", archiveId)
+          .param("isin", isin)
+          .param("now", Timestamp.from(now))
+          .update();
+    }
   }
 
   /**

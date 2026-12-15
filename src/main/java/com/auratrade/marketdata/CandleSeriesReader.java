@@ -141,6 +141,7 @@ public class CandleSeriesReader {
                 """
                 select i.id from instrument i
                 where i.exchange = :exchange and i.isin is not null and i.series in (:series)
+                  and i.identity_scope = 'LIVE_MASTER'
                   and i.isin not like :fundUnits and i.trading_symbol = :symbol
                   and i.last_seen_on =
                       (select max(last_seen_on) from instrument where exchange = :exchange)

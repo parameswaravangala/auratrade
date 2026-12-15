@@ -39,7 +39,7 @@ class InstrumentLoaderIT extends PostgresIntegrationTest {
     jdbc.sql("delete from index_constituent").update();
     jdbc.sql(
             "truncate paper_review, paper_equity, paper_signal_snapshot, paper_trade, paper_position, paper_order, paper_account_settings, paper_account_event, paper_account,"
-                + " candle_quality, historical_identity_observation, nse_bhavcopy_absence, nse_bhavcopy_import_selection, nse_bhavcopy_archive, candle, backfill_item, backfill_request, autonomy_switch_event, paper_account_autonomy, watchlist_item, watchlist, instrument_alias,"
+                + " candle_quality, historical_identity_extraction, historical_identity_observation, nse_bhavcopy_absence, nse_bhavcopy_import_selection, nse_bhavcopy_archive, candle, backfill_item, backfill_request, autonomy_switch_event, paper_account_autonomy, watchlist_item, watchlist, instrument_alias,"
                 + " instrument_provider_key, instrument"
                 + " restart identity cascade")
         .update();
@@ -292,5 +292,47 @@ class InstrumentLoaderIT extends PostgresIntegrationTest {
     assertThat(again.added()).isZero();
     assertThat(again.updated()).isEqualTo(2);
     assertThat(count("instrument_provider_key")).isEqualTo(2);
+  }
+
+  @Test
+  void aHistoricalIdentityIsPromotedInPlaceWhenTheLiveMasterListsIt() {
+    // OM-27: the archive knew this ISIN as historical only; the live master now lists it.
+    jdbc.sql(
+            """
+            insert into instrument (exchange, isin, identity_scope)
+            values ('NSE', :isin, 'HISTORICAL_ONLY')
+            """)
+        .param("isin", isin(77))
+        .update();
+    long idBefore =
+        jdbc.sql("select id from instrument where isin = :isin")
+            .param("isin", isin(77))
+            .query(Long.class)
+            .single();
+
+    loader(
+            "2026-12-13",
+            List.of(share(77, "PROMO", "Promoted Limited"), share(78, "OTHER", "Other")))
+        .load();
+
+    assertThat(
+            jdbc.sql("select identity_scope from instrument where isin = :isin")
+                .param("isin", isin(77))
+                .query(String.class)
+                .single())
+        .isEqualTo("LIVE_MASTER");
+    assertThat(
+            jdbc.sql("select id from instrument where isin = :isin")
+                .param("isin", isin(77))
+                .query(Long.class)
+                .single())
+        .isEqualTo(idBefore);
+    assertThat(
+            jdbc.sql(
+                    "select count(*) from instrument_provider_key where provider = 'TEST' and instrument_id = :id")
+                .param("id", idBefore)
+                .query(Long.class)
+                .single())
+        .isEqualTo(1L);
   }
 }

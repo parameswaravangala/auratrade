@@ -58,7 +58,7 @@ class NseBhavcopyImporterIT extends PostgresIntegrationTest {
   void setUp() {
     jdbc.sql(
             """
-            truncate historical_identity_observation, nse_bhavcopy_absence, nse_bhavcopy_import_selection, nse_bhavcopy_archive, candle_quality, candle,
+            truncate historical_identity_extraction, historical_identity_observation, nse_bhavcopy_absence, nse_bhavcopy_import_selection, nse_bhavcopy_archive, candle_quality, candle,
                      instrument_provider_key, instrument restart identity cascade
             """)
         .update();
@@ -466,5 +466,56 @@ class NseBhavcopyImporterIT extends PostgresIntegrationTest {
     assertThatThrownBy(() -> importer().importFiles(List.of(source), Set.of(ISIN_GS)))
         .isInstanceOf(NseBhavcopyException.class)
         .hasMessageContaining("equity or historical");
+  }
+
+  private long observations() {
+    return jdbc.sql("select count(*) from historical_identity_observation")
+        .query(Long.class)
+        .single();
+  }
+
+  @Test
+  void evidenceKeepsEverySeriesAndClassifiesAbsences() throws IOException {
+    // ISIN_A: EQ row. ISIN_B: only a BE row, so NO_EQ_OBSERVATION with a non-EQ observation.
+    // ISIN_C: no row at all, so NO_EQ_OBSERVATION and NO_ROW.
+    byte[] bytes =
+        zip(
+            line("SYNTHA", "100", "105", "99", "104", "5000", ISIN_A),
+            String.join(
+                ",", "SYNTHB", "BE", "50", "52", "49", "51", "51", "51", "7000", "1000", DATE_TEXT,
+                "10", ISIN_B, ""));
+    Source source = source("evidence.zip", bytes, SPECIAL_DAY);
+
+    importer().importFiles(List.of(source), Set.of(ISIN_A, ISIN_B, ISIN_C));
+
+    assertThat(
+            jdbc.sql("select isin || ':' || series from historical_identity_observation order by 1")
+                .query(String.class)
+                .list())
+        .containsExactly(ISIN_A + ":EQ", ISIN_B + ":BE");
+    assertThat(
+            jdbc.sql(
+                    "select isin || ':' || classification from nse_absence_classification order by 1")
+                .query(String.class)
+                .list())
+        .containsExactly(ISIN_B + ":NON_EQ_OBSERVED", ISIN_C + ":NO_ROW");
+  }
+
+  @Test
+  void replayAddsNoObservations() throws IOException {
+    byte[] bytes =
+        zip(
+            line("SYNTHA", "100", "105", "99", "104", "5000", ISIN_A),
+            String.join(
+                ",", "SYNTHB", "BE", "50", "52", "49", "51", "51", "51", "7000", "1000", DATE_TEXT,
+                "10", ISIN_B, ""));
+    Source source = source("replay-evidence.zip", bytes, SPECIAL_DAY);
+    importer().importFiles(List.of(source), Set.of(ISIN_A, ISIN_B));
+    long before = observations();
+
+    List<FileResult> replay = importer().importFiles(List.of(source), Set.of(ISIN_A, ISIN_B));
+
+    assertThat(replay.get(0).outcome()).isEqualTo("REPLAYED");
+    assertThat(observations()).isEqualTo(before);
   }
 }

@@ -29,6 +29,7 @@ class LiveReaderIsolationIT extends PostgresIntegrationTest {
 
   @Autowired JdbcClient jdbc;
   @Autowired InstrumentRepository instruments;
+  @Autowired CandleSeriesReader candles;
 
   private void insertLive() {
     jdbc.sql(
@@ -135,5 +136,18 @@ class LiveReaderIsolationIT extends PostgresIntegrationTest {
     assertThat(report.indexCoverage())
         .filteredOn(c -> "NIFTY500".equals(c.indexCode()))
         .allSatisfy(c -> assertThat(c.matchedInstruments()).isZero());
+  }
+
+  @Test
+  void aHistoricalSymbolIsNotResolvedToAShareForWatchlistOrPaperBuys() {
+    jdbc.sql(
+            """
+            insert into instrument (exchange, isin, trading_symbol, identity_scope)
+            values ('NSE', :isin, 'SYNHISTSYM', 'HISTORICAL_ONLY')
+            """)
+        .param("isin", HIST_ISIN)
+        .update();
+
+    assertThat(candles.shareId("SYNHISTSYM", List.of("EQ", "BE", "SM", "ST", "BZ"))).isEmpty();
   }
 }

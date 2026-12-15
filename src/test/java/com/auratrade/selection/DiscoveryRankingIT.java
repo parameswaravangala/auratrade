@@ -39,7 +39,7 @@ class DiscoveryRankingIT extends PostgresIntegrationTest {
   @BeforeEach
   void setUp() {
     jdbc.sql(
-            "truncate discovery_ranking, discovery_run, price_adjustment, candle_quality, historical_identity_observation, nse_bhavcopy_absence, nse_bhavcopy_import_selection, nse_bhavcopy_archive, candle,"
+            "truncate discovery_ranking, discovery_run, price_adjustment, candle_quality, historical_identity_extraction, historical_identity_observation, nse_bhavcopy_absence, nse_bhavcopy_import_selection, nse_bhavcopy_archive, candle,"
                 + " autonomy_switch_event, paper_account_autonomy, watchlist_item, watchlist, instrument_alias, instrument_provider_key, instrument restart identity cascade")
         .update();
     List<LocalDate> days =

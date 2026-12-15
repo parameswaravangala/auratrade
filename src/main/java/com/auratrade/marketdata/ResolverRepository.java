@@ -20,6 +20,7 @@ class ResolverRepository {
       from instrument i
       where i.exchange = :exchange
         and i.series in ('EQ', 'BE', 'SM', 'ST', 'BZ')
+        and i.identity_scope = 'LIVE_MASTER'
         and i.isin is not null
         and i.last_seen_on = (select max(last_seen_on) from instrument where exchange = :exchange)
       """;

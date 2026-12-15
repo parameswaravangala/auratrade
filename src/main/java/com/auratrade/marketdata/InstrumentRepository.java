@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.namedparam.SqlParameterSource;
@@ -66,6 +67,53 @@ public class InstrumentRepository {
         .param("date", date)
         .query(Integer.class)
         .single();
+  }
+
+  /**
+   * The ISINs among {@code isins} that exist only as HISTORICAL_ONLY identities on {@code
+   * exchange}.
+   */
+  Set<String> historicalIsins(String exchange, Set<String> isins) {
+    if (isins.isEmpty()) {
+      return Set.of();
+    }
+    return Set.copyOf(
+        jdbc.sql(
+                """
+                select isin from instrument
+                where exchange = :exchange and identity_scope = 'HISTORICAL_ONLY' and isin in (:isins)
+                """)
+            .param("exchange", exchange)
+            .param("isins", isins)
+            .query(String.class)
+            .list());
+  }
+
+  /**
+   * Explicit promotion of one HISTORICAL_ONLY identity to the live master, in the caller's
+   * transaction. The same row and id are kept; only master metadata and scope change, and the
+   * identity key (exchange, isin) is never touched. Fails closed unless exactly one historical row
+   * matches. The promotion flag is transaction-local and cleared straight after the update.
+   */
+  void promoteHistorical(Instrument i, String provider, LocalDate seenOn) {
+    SqlParameterSource row = params(List.of(i), false, provider, seenOn)[0];
+    jdbc.sql("select set_config('auratrade.promote_instrument', 'on', true)").query().singleRow();
+    int updated =
+        batch.update(
+            """
+            update instrument
+            set identity_scope = 'LIVE_MASTER', segment = :segment, trading_symbol = :symbol,
+                series = :series, instrument_type = :series, name = :name,
+                exchange_token = :exchangeToken, tick_size = :tick, lot_size = :lot,
+                first_seen_on = :seen, last_seen_on = :seen
+            where exchange = :exchange and isin = :isin and identity_scope = 'HISTORICAL_ONLY'
+            """,
+            row);
+    jdbc.sql("select set_config('auratrade.promote_instrument', 'off', true)").query().singleRow();
+    if (updated != 1) {
+      throw new IllegalStateException(
+          "promotion matched " + updated + " historical rows; refused (fail closed)");
+    }
   }
 
   /**
