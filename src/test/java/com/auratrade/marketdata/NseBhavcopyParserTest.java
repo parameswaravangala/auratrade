@@ -74,6 +74,9 @@ class NseBhavcopyParserTest {
     assertThat(a.symbol()).isEqualTo("SYNTHA");
     assertThat(a.candle().tradingDate()).isEqualTo(DAY);
     assertThat(a.candle().volume()).isEqualTo(5000L);
+    assertThat(a.candle().open().toPlainString()).isEqualTo("100.0000");
+    assertThat(a.candle().high().toPlainString()).isEqualTo("105.0000");
+    assertThat(a.candle().low().toPlainString()).isEqualTo("99.0000");
     assertThat(a.candle().close().toPlainString()).isEqualTo("104.0000");
   }
 
@@ -105,7 +108,14 @@ class NseBhavcopyParserTest {
 
     NseBhavcopyParser.Parsed parsed = NseBhavcopyParser.parse(file, DAY, Set.of(ISIN_A));
 
+    assertThat(parsed.dataRows()).isEqualTo(1);
     assertThat(parsed.rows()).extracting(NseBhavcopyParser.Row::isin).containsExactly(ISIN_A);
+    NseBhavcopyParser.Row a = parsed.rows().get(0);
+    assertThat(a.candle().open().toPlainString()).isEqualTo("100.0000");
+    assertThat(a.candle().high().toPlainString()).isEqualTo("105.0000");
+    assertThat(a.candle().low().toPlainString()).isEqualTo("99.0000");
+    assertThat(a.candle().close().toPlainString()).isEqualTo("104.0000");
+    assertThat(a.candle().volume()).isEqualTo(5000L);
     assertThat(parsed.noEqObservation()).isEmpty();
   }
 

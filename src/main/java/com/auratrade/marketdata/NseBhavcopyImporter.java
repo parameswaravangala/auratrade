@@ -66,7 +66,8 @@ public class NseBhavcopyImporter {
       int dataRows,
       int inserted,
       int alreadyPresent,
-      String outcome) {}
+      String outcome,
+      int noEqObservations) {}
 
   private final JdbcClient jdbc;
   private final TransactionTemplate transactions;
@@ -282,6 +283,23 @@ public class NseBhavcopyImporter {
     } else {
       outcome = write ? "REPLAYED" : "PLAN_REPLAY";
     }
+    // Absences are recorded in the same transaction as the bars, so a rolled-back import leaves
+    // none.
+    int noEqObservations = plan.parsed().noEqObservation().size();
+    if (write) {
+      for (String isin : plan.parsed().noEqObservation()) {
+        jdbc.sql(
+                """
+                insert into nse_bhavcopy_absence (archive_id, isin, reason, recorded_at)
+                values (:archive, :isin, 'NO_EQ_OBSERVATION', :now)
+                on conflict (archive_id, isin) do nothing
+                """)
+            .param("archive", archiveId)
+            .param("isin", isin)
+            .param("now", Timestamp.from(now))
+            .update();
+      }
+    }
     return new FileResult(
         plan.name(),
         plan.date(),
@@ -289,7 +307,8 @@ public class NseBhavcopyImporter {
         plan.parsed().dataRows(),
         inserted,
         present + replayed,
-        outcome);
+        outcome,
+        noEqObservations);
   }
 
   /**
