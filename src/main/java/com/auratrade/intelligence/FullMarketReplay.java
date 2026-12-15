@@ -3,6 +3,7 @@ package com.auratrade.intelligence;
 import com.auratrade.marketdata.FullMarketReplayPort;
 import com.auratrade.marketdata.Interval;
 import com.auratrade.marketdata.LiveCandleUpdate;
+import com.auratrade.marketdata.ReplayEquityIdentity;
 import com.auratrade.marketdata.SimulationMasterData;
 import com.auratrade.marketdata.TradingCalendar;
 import com.auratrade.platform.time.MarketZones;
@@ -37,6 +38,7 @@ public class FullMarketReplay implements FullMarketReplayPort {
   private final RegimeSnapshotRepository regimes;
   private final ReplayPlanOutcomes outcomes;
   private final HistoricalRegimeReconstruction reconstruction;
+  private final ReplayEquityIdentity equityIdentity;
 
   FullMarketReplay(
       SimulationMasterData master,
@@ -48,7 +50,9 @@ public class FullMarketReplay implements FullMarketReplayPort {
       IntradayInvalidationService invalidation,
       RegimeSnapshotRepository regimes,
       ReplayPlanOutcomes outcomes,
-      HistoricalRegimeReconstruction reconstruction) {
+      HistoricalRegimeReconstruction reconstruction,
+      ReplayEquityIdentity equityIdentity) {
+    this.equityIdentity = equityIdentity;
     this.master = master;
     this.jdbc = jdbc;
     this.calendar = calendar;
@@ -138,7 +142,7 @@ public class FullMarketReplay implements FullMarketReplayPort {
           throw new IllegalArgumentException("Historical candle gap: " + member.symbol());
         }
       }
-      long id = localEquity(member, date);
+      long id = localEquity(member);
       var updates =
           history.stream()
               .map(bar ->
@@ -150,24 +154,10 @@ public class FullMarketReplay implements FullMarketReplayPort {
     return new Session(date, open, members);
   }
 
-  private long localEquity(SimulationMasterData.HistoricalMember member, LocalDate date) {
-    // Identity-only research rows. No broker/provider mapping or executable lot/tick metadata.
-    return jdbc.sql(
-            """
-            insert into instrument(exchange,trading_symbol,series,segment,instrument_type,
-              isin,tick_size,lot_size,first_seen_on,last_seen_on)
-            values ('NSE',:symbol,'EQ','EQ','EQ',:isin,0,0,:date,:date)
-            on conflict (exchange,isin) where isin is not null do update
-              set trading_symbol=excluded.trading_symbol,
-                  last_seen_on=greatest(instrument.last_seen_on,excluded.last_seen_on),
-                  first_seen_on=least(instrument.first_seen_on,excluded.first_seen_on)
-            returning id
-            """)
-        .param("symbol", member.symbol())
-        .param("isin", member.isin())
-        .param("date", date)
-        .query(Long.class)
-        .single();
+  private long localEquity(SimulationMasterData.HistoricalMember member) {
+    // Never writes master fields: an existing NSE row is reused unchanged, an unknown ISIN becomes
+    // a HISTORICAL_ONLY identity (OM-27 full-market identity fix).
+    return equityIdentity.idFor(member.isin());
   }
 
   private long localIndex(LocalDate date) {
