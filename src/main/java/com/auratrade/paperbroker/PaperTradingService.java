@@ -1554,6 +1554,7 @@ public class PaperTradingService {
     // 1. Undecided orders for today expire.
     int expired = 0;
     for (Order o : repo.ordersToFill(accountId, d, "PROPOSED")) {
+      if (!repo.isLive(o.instrumentId())) continue; // historical scope: no automatic processing
       if (repo.decide(o.id(), "PROPOSED", "EXPIRED", null, null, "not decided before the open")) {
         expired++;
       }
@@ -1570,6 +1571,7 @@ public class PaperTradingService {
     int unfilled = 0;
     int reviews = 0;
     for (Order o : approved) {
+      if (!repo.isLive(o.instrumentId())) continue; // historical scope: never filled here
       var authorization = plans.authorization(o.id()).orElse(null);
       if (authorization != null) {
         if (!d.isBefore(authorization.lastSession())) {
@@ -1652,6 +1654,7 @@ public class PaperTradingService {
     int exits = 0;
     List<Long> exitOrderIds = new ArrayList<>();
     for (Position p : new ArrayList<>(held.values())) {
+      if (!repo.isLive(p.instrumentId())) continue; // historical scope: no automatic exit (alerted)
       boolean heldBefore = p.entryDate().isBefore(d);
       var strategyPosition = plans.position(accountId, p.instrumentId()).orElse(null);
       if (!heldBefore && !closing && strategyPosition == null) {

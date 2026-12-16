@@ -79,6 +79,7 @@ final class PaperPlanSelection {
               and r.provider = :provider and r.completed_at <= :now
               and r.status = 'COMPLETED' and e.evaluation_status = 'PASSED'
               and v.descriptor ->> 'style' = 'SWING'
+              and exists (select 1 from instrument_live il where il.id = :instrument)
             order by r.completed_at desc, r.id desc limit 20
             """)
         .param("instrument", instrument)

@@ -3,15 +3,27 @@ package com.auratrade.paperbroker;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.auratrade.PostgresIntegrationTest;
+import com.auratrade.backtest.CostModel;
+import com.auratrade.marketdata.CandleSeriesReader;
+import com.auratrade.marketdata.MarketDataProvider;
+import com.auratrade.marketdata.TradingCalendar;
+import com.auratrade.platform.time.MarketZones;
+import com.auratrade.screener.ScreenerService;
+import java.math.BigDecimal;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneOffset;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Paper session and position queries must not return a HISTORICAL_ONLY instrument, even when a
@@ -35,8 +47,111 @@ class HistoricalPaperGuardIT extends PostgresIntegrationTest {
        "stop":95,"targets":[{"rMultiple":2,"fraction":1}]}
       """;
 
+  private static final LocalDate PRIOR = LocalDate.parse("2026-12-14");
+
   @Autowired JdbcClient jdbc;
   @Autowired PaperRepository paper;
+  @Autowired CandleSeriesReader reader;
+  @Autowired MarketDataProvider provider;
+  @Autowired ScreenerService screener;
+  @Autowired TradingCalendar calendar;
+  @Autowired PlatformTransactionManager transactions;
+
+  /** The end-of-day session, run on DAY at 20:15 IST as the paper job does. */
+  private PaperTradingService session() {
+    Clock clock = Clock.fixed(ist(DAY, 20, 15), ZoneOffset.UTC);
+    return new PaperTradingService(
+        paper,
+        reader,
+        provider,
+        screener,
+        calendar,
+        new TransactionTemplate(transactions),
+        jdbc,
+        clock,
+        CostModel.zerodhaDelivery(),
+        new com.auratrade.platform.audit.AuditLog(jdbc, clock));
+  }
+
+  private static Instant ist(LocalDate date, int hour, int minute) {
+    return date.atTime(LocalTime.of(hour, minute)).atZone(MarketZones.IST).toInstant();
+  }
+
+  private void bar(long instrument, LocalDate date, String o, String h, String l, String c) {
+    jdbc.sql(
+            """
+            insert into candle (instrument_id, bar_interval, source, ts, open, high, low, close,
+                                volume, ingested_at)
+            values (:id, 'DAY', :source, :ts, :o, :h, :l, :c, 400000, :now)
+            """)
+        .param("id", instrument)
+        .param("source", provider.name())
+        .param("ts", Timestamp.from(date.atStartOfDay(MarketZones.IST).toInstant()))
+        .param("o", new BigDecimal(o))
+        .param("h", new BigDecimal(h))
+        .param("l", new BigDecimal(l))
+        .param("c", new BigDecimal(c))
+        .param("now", Timestamp.from(NOW))
+        .update();
+  }
+
+  private long positions(long account, long instrument) {
+    return jdbc.sql(
+            "select count(*) from paper_position where account_id = :account"
+                + " and instrument_id = :instrument")
+        .param("account", account)
+        .param("instrument", instrument)
+        .query(Long.class)
+        .single();
+  }
+
+  private long proposedSells(long account, long instrument) {
+    return jdbc.sql(
+            "select count(*) from paper_order where account_id = :account"
+                + " and instrument_id = :instrument and side = 'SELL' and status = 'PROPOSED'")
+        .param("account", account)
+        .param("instrument", instrument)
+        .query(Long.class)
+        .single();
+  }
+
+  private String status(long order) {
+    return jdbc.sql("select status from paper_order where id = :id")
+        .param("id", order)
+        .query(String.class)
+        .single();
+  }
+
+  /** A position with no strategy entry: the kind an owner or manual buy leaves behind. */
+  private void manualPosition(long account, long instrument) {
+    jdbc.sql(
+            """
+            insert into paper_position
+              (account_id, instrument_id, symbol, quantity, entry_price, entry_date,
+               entry_costs, stop_price, sessions_held)
+            values (:account, :instrument, 'SYNMAN', 10, 100, '2026-12-01', 5, 90, 1)
+            """)
+        .param("account", account)
+        .param("instrument", instrument)
+        .update();
+  }
+
+  private long manualSell(long account, long instrument) {
+    return jdbc.sql(
+            """
+            insert into paper_order (account_id, instrument_id, symbol, side, quantity, reason,
+              signal_date, fill_date, status, decided_at, created_at)
+            values (:account, :instrument, 'SYNSELL', 'SELL', 10, 'MANUAL', '2026-12-14',
+              :day, 'APPROVED', :now, :now)
+            returning id
+            """)
+        .param("account", account)
+        .param("instrument", instrument)
+        .param("day", DAY)
+        .param("now", Timestamp.from(NOW))
+        .query(Long.class)
+        .single();
+  }
 
   /** Not a bean: PaperTradingService constructs it, so the test does the same. */
   private PaperPlanSelection selection() {
@@ -191,6 +306,105 @@ class HistoricalPaperGuardIT extends PostgresIntegrationTest {
     assertThat(paper.historicalExposure(account)).isEmpty();
   }
 
+  @Test
+  void entrySelectionOmitsAHistoricalInstrument() {
+    long historical = historicalInstrument();
+    long run = strategyRun("UPSTOX");
+    evaluation(run, historical, PLAN_WITH_TARGET);
+
+    assertThat(selection().recentRuns(historical, DAY, "UPSTOX", NOW.plusSeconds(3600)))
+        .doesNotContain(run);
+  }
+
+  @Test
+  void entrySelectionKeepsALiveInstrumentControl() {
+    long live = liveInstrument();
+    long run = strategyRun("UPSTOX");
+    evaluation(run, live, PLAN_WITH_TARGET);
+
+    assertThat(selection().recentRuns(live, DAY, "UPSTOX", NOW.plusSeconds(3600))).contains(run);
+  }
+
+  @Test
+  void sessionNeverFillsAnApprovedBuyOnAHistoricalInstrument() {
+    long account = account("session-hist-buy");
+    long historical = historicalInstrument();
+    bar(historical, PRIOR, "99", "101", "98", "100");
+    bar(historical, DAY, "100", "102", "99", "101");
+    long order = approvedOrder(account, historical, "BUY");
+
+    session().process(account, DAY);
+
+    assertThat(status(order)).isEqualTo("APPROVED");
+    assertThat(positions(account, historical)).isZero();
+  }
+
+  @Test
+  void sessionFillsAnApprovedBuyOnALiveInstrumentControl() {
+    long account = account("session-live-buy");
+    long live = liveInstrument();
+    providerKey(live, "LIVEKEY" + unique());
+    bar(live, PRIOR, "99", "101", "98", "100");
+    bar(live, DAY, "100", "102", "99", "101");
+    long order = approvedOrder(account, live, "BUY");
+
+    session().process(account, DAY);
+
+    assertThat(status(order)).isEqualTo("FILLED");
+    assertThat(positions(account, live)).isEqualTo(1);
+  }
+
+  @Test
+  void sessionProposesNoStopExitForAHistoricalPosition() {
+    long account = account("session-hist-stop");
+    long historical = historicalInstrument();
+    bar(historical, PRIOR, "99", "101", "98", "100");
+    bar(historical, DAY, "95", "96", "80", "85");
+    manualPosition(account, historical);
+
+    session().process(account, DAY);
+
+    assertThat(proposedSells(account, historical)).isZero();
+  }
+
+  @Test
+  void sessionProposesAStopExitForALiveManualPositionControl() {
+    long account = account("session-live-stop");
+    long live = liveInstrument();
+    providerKey(live, "LIVEKEY" + unique());
+    bar(live, PRIOR, "99", "101", "98", "100");
+    bar(live, DAY, "95", "96", "80", "85");
+    manualPosition(account, live);
+
+    session().process(account, DAY);
+
+    assertThat(proposedSells(account, live)).isEqualTo(1);
+  }
+
+  @Test
+  void sessionOrdersKeepALiveManualSell() {
+    long account = account("manual-sell-live");
+    long live = liveInstrument();
+    providerKey(live, "LIVEKEY" + unique());
+    long order = manualSell(account, live);
+
+    assertThat(paper.sessionOrders(DAY, "UPSTOX"))
+        .extracting(PaperRepository.SessionOrder::id)
+        .contains(order);
+  }
+
+  @Test
+  void sessionOrdersOmitAHistoricalManualSell() {
+    long account = account("manual-sell-hist");
+    long historical = historicalInstrument();
+    providerKey(historical, "HISTKEY" + unique());
+    long order = manualSell(account, historical);
+
+    assertThat(paper.sessionOrders(DAY, "UPSTOX"))
+        .extracting(PaperRepository.SessionOrder::id)
+        .doesNotContain(order);
+  }
+
   private static String unique() {
     return UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase();
   }
@@ -260,9 +474,9 @@ class HistoricalPaperGuardIT extends PostgresIntegrationTest {
     return jdbc.sql(
             """
             insert into paper_order (account_id, instrument_id, symbol, side, quantity, reason,
-              signal_date, fill_date, status, decided_at, created_at)
+              signal_date, fill_date, status, decided_at, created_at, stop_price)
             values (:account, :instrument, 'SYNORD', :side, 10, 'ENTRY', '2026-12-14',
-              :day, 'APPROVED', :now, :now)
+              :day, 'APPROVED', :now, :now, 95)
             returning id
             """)
         .param("account", account)

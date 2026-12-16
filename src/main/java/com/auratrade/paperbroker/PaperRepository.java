@@ -384,6 +384,14 @@ public class PaperRepository {
         .list();
   }
 
+  /** Automatic processing (expiry, fills, exits) only acts on live-master instruments. */
+  boolean isLive(long instrumentId) {
+    return jdbc.sql("select exists (select 1 from instrument_live where id = :id)")
+        .param("id", instrumentId)
+        .query(Boolean.class)
+        .single();
+  }
+
   List<Order> ordersToFill(long accountId, LocalDate fillDate, String status) {
     return jdbc.sql(
             "select "
