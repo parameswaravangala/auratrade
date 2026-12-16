@@ -1622,7 +1622,8 @@ export function useOmegaSubmit() {
   });
 }
 
-const OMEGA_IN_FLIGHT = new Set(["ACCEPTED", "RUNNING"]);
+/** States the backend reports before a run is decided: QUEUED at submit, SUBMITTING during recovery. */
+export const OMEGA_IN_FLIGHT = new Set(["QUEUED", "SUBMITTING", "ACCEPTED", "RUNNING"]);
 
 /** One run's state. Polls every 3 seconds while the run is in flight, then stops. */
 export function useOmegaRun(runId: string | null) {

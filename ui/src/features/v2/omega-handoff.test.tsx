@@ -76,6 +76,55 @@ describe("Omega research panel (OM-36)", () => {
     expect(within(status).getByText("NOT_RUN")).toBeInTheDocument();
   });
 
+  it("keeps polling through QUEUED and RUNNING until the run succeeds", async () => {
+    const states = ["QUEUED", "RUNNING", "SUCCEEDED"];
+    let reads = 0;
+    server.use(
+      http.get("*/api/v1/owner/omega/health", () =>
+        HttpResponse.json({ status: "READY", reason: "runner heartbeat current" }),
+      ),
+      http.post("*/api/v1/owner/omega/runs", () =>
+        HttpResponse.json(
+          {
+            runId: RUN,
+            state: "QUEUED",
+            label: "SYNTHETIC / NOT SCIENTIFICALLY VALIDATED",
+            provenance: "SYNTHETIC",
+            expiresAt: "2026-12-16T12:00:00Z",
+          },
+          { status: 202 },
+        ),
+      ),
+      http.get("*/api/v1/owner/omega/runs/:id", () => {
+        const state = states[Math.min(reads, states.length - 1)] ?? "SUCCEEDED";
+        reads += 1;
+        return HttpResponse.json({
+          runId: RUN,
+          state,
+          reason: null,
+          label: "SYNTHETIC / NOT SCIENTIFICALLY VALIDATED",
+          provenance: "SYNTHETIC",
+          expiresAt: "2026-12-16T12:00:00Z",
+          output: state === "SUCCEEDED" ? { n: "25", engine: "omega.feasibility.power.required_n" } : null,
+          evaluatorStatus: state === "SUCCEEDED" ? "NOT_RUN" : null,
+        });
+      }),
+    );
+    renderPanel();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Submit synthetic run" }));
+
+    // The first poll reads QUEUED; the panel must keep polling until SUCCEEDED (about 3 s per step).
+    await waitFor(
+      () => {
+        expect(screen.getByRole("status", { name: "Run status" })).toHaveTextContent("SUCCEEDED");
+      },
+      { timeout: 10_000 },
+    );
+    expect(reads).toBeGreaterThanOrEqual(3);
+  }, 20_000);
+
   it("shows a refused submission as an error and no run status", async () => {
     server.use(
       http.get("*/api/v1/owner/omega/health", () =>
