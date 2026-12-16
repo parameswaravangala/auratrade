@@ -107,6 +107,19 @@ public class AutonomySwitches {
           AuditLog.details("note", clean(note)));
       List<Long> turnedOff = List.of();
       if (!enabled) {
+        // Lock order for this switch-off and for setAccount(enable): master, then paper accounts in
+        // id order (here), then autonomy rows and events. Locking the account rows first means a
+        // transaction that already holds an account (a lifecycle transition or holder change)
+        // finishes before this switch-off touches that account's switch, instead of inverting the
+        // order and deadlocking. Other writers of these rows are not yet audited (Q-007 open item).
+        jdbc.sql(
+                """
+                select id from paper_account
+                 where id in (select account_id from paper_account_autonomy where enabled)
+                 order by id for update
+                """)
+            .query(Long.class)
+            .list();
         turnedOff =
             jdbc.sql(
                     """
