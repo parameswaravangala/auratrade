@@ -24,7 +24,7 @@
     <jacoco.version>0.8.14</jacoco.version>
     <!-- Raise to 0.80 as real code lands (see docs/adr and the development plan quality gates). -->
     <jacoco.minimum.coverage>0.00</jacoco.minimum.coverage>
-    <excludedGroups>eval,contract</excludedGroups>
+    <excludedGroups>eval,contract,simulation-smoke</excludedGroups>
   </properties>
   <dependencyManagement>
     <dependencies>
@@ -201,6 +201,14 @@
       <id>contract</id>
       <properties>
         <groups>contract</groups>
+        <excludedGroups>none</excludedGroups>
+      </properties>
+    </profile>
+    <profile>
+      <!-- OM-27 simulation refusal checks against the running isolated stack (see docs/runbooks). Not run in CI. -->
+      <id>simulation-smoke</id>
+      <properties>
+        <groups>simulation-smoke</groups>
         <excludedGroups>none</excludedGroups>
       </properties>
     </profile>
