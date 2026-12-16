@@ -109,7 +109,12 @@ public class WatchlistRepository {
   }
 
   public boolean remove(long watchlistId, long instrumentId) {
-    return jdbc.sql("delete from watchlist_item where watchlist_id = :list and instrument_id = :id")
+    return jdbc.sql(
+                """
+                delete from watchlist_item
+                where watchlist_id = :list and instrument_id = :id
+                  and exists (select 1 from instrument_live il where il.id = :id)
+                """)
             .param("list", watchlistId)
             .param("id", instrumentId)
             .update()

@@ -430,6 +430,7 @@ public class PaperRepository {
             join lateral (
               select provider_key from instrument_provider_key
               where instrument_id = o.instrument_id and provider = :provider
+                and exists (select 1 from instrument_live il where il.id = o.instrument_id)
               order by last_seen_on desc, provider_key limit 1
             ) k on true
             left join lateral (

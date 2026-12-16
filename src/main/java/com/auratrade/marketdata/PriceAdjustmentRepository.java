@@ -175,6 +175,7 @@ public class PriceAdjustmentRepository {
                 update price_adjustment set status = :status, reviewed_note = :note
                 where instrument_id = :id and candle_source = :source and ex_date = :exDate
                   and (:status = 'REJECTED' or factor is not null)
+                  and exists (select 1 from instrument_live il where il.id = :id)
                 """)
             .param("status", status)
             .param("note", note)
