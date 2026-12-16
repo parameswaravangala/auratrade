@@ -112,7 +112,13 @@ class LiveReaderIsolationIT extends PostgresIntegrationTest {
       jdbc.sql("rollback to savepoint refusal").update();
     }
     assertThat(
-            jdbc.sql("select count(*) from instrument_provider_key where provider = 'UPSTOX'")
+            jdbc.sql(
+                    """
+                    select count(*) from instrument_provider_key k
+                    join instrument i on i.id = k.instrument_id
+                    where k.provider = 'UPSTOX' and i.isin = :isin
+                    """)
+                .param("isin", HIST_ISIN)
                 .query(Long.class)
                 .single())
         .isZero();

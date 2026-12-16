@@ -4,9 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.auratrade.PostgresIntegrationTest;
 import com.auratrade.watchlist.WatchlistRepository;
+import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -14,9 +16,10 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Direct-ID writes refuse HISTORICAL_ONLY instruments (OM-27 reader audit, 10953). Each test has a
- * live control so a refusal cannot be an accident of the fixture. Synthetic rows only; each test
- * rolls back.
+ * HISTORICAL_ONLY instruments are kept out of direct-ID writes and live watchlist reads (OM-27
+ * reader audit, 10953; review of PR #248). Remediation stays possible: a legacy historical
+ * watchlist row can still be removed. Each refusal has a live control. Synthetic rows only; each
+ * test rolls back.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @Transactional
@@ -52,29 +55,67 @@ class HistoricalScopeGuardIT extends PostgresIntegrationTest {
   }
 
   @Test
-  void watchlistRemoveRefusesAHistoricalInstrument() {
-    long account = account("guard-historical");
-    long list = watchlistFor(account);
+  void watchlistAddRefusesAHistoricalInstrument() {
+    long list = watchlistFor(account("guard-add-historical"));
     long historical = historicalInstrument("INE00GUARDH2");
+
+    boolean added = watchlists.add(list, item(historical, "SYNHIST"));
+
+    assertThat(added).isFalse();
+    assertThat(watchlistItemCount(list, historical)).isZero();
+  }
+
+  @Test
+  void watchlistReadsHideALegacyHistoricalRowAndKeepTheLiveControl() {
+    long account = account("guard-visibility");
+    long list = watchlistFor(account);
+    long historical = historicalInstrument("INE00GUARDH3");
+    long live = liveInstrument("INE00GUARDL3");
+    insertWatchlistItem(list, historical);
+    insertWatchlistItem(list, live);
+
+    List<WatchlistRepository.Item> items = watchlists.items(list);
+
+    assertThat(items).extracting(WatchlistRepository.Item::instrumentId).containsExactly(live);
+    assertThat(watchlists.count(list)).isEqualTo(1);
+    assertThat(watchlists.countForAccount(account)).isEqualTo(1);
+  }
+
+  @Test
+  void watchlistRemoveAllowsCleanupOfALegacyHistoricalRow() {
+    long list = watchlistFor(account("guard-cleanup"));
+    long historical = historicalInstrument("INE00GUARDH4");
     insertWatchlistItem(list, historical);
 
     boolean removed = watchlists.remove(list, historical);
 
-    assertThat(removed).isFalse();
-    assertThat(watchlistItemCount(list, historical)).isEqualTo(1);
+    assertThat(removed).isTrue();
+    assertThat(watchlistItemCount(list, historical)).isZero();
   }
 
   @Test
-  void watchlistRemoveStillWorksForALiveInstrument() {
-    long account = account("guard-live");
-    long list = watchlistFor(account);
-    long live = liveInstrument("INE00GUARDL2");
-    insertWatchlistItem(list, live);
+  void watchlistAddStillWorksForALiveInstrument() {
+    long list = watchlistFor(account("guard-add-live"));
+    long live = liveInstrument("INE00GUARDL4");
 
-    boolean removed = watchlists.remove(list, live);
+    boolean added = watchlists.add(list, item(live, "SYNLIVE"));
 
-    assertThat(removed).isTrue();
-    assertThat(watchlistItemCount(list, live)).isZero();
+    assertThat(added).isTrue();
+    assertThat(watchlistItemCount(list, live)).isEqualTo(1);
+  }
+
+  private WatchlistRepository.Item item(long instrumentId, String symbol) {
+    return new WatchlistRepository.Item(
+        instrumentId,
+        symbol,
+        NOW,
+        "OWNER",
+        "RADAR",
+        null,
+        null,
+        new BigDecimal("50"),
+        List.of(),
+        null);
   }
 
   private long historicalInstrument(String isin) {

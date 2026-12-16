@@ -76,6 +76,7 @@ final class RecommendationProximityRuntime {
         jdbc.sql(
                 """
                 select h.id,h.instrument_id from recommendation h
+                join instrument_live il on il.id = h.instrument_id
                 cross join lateral (
                   select * from recommendation_revision
                   where recommendation_id=h.id order by revision desc limit 1
