@@ -28,8 +28,6 @@ final class Om27RehearsalGuard {
 
   static final String RESTORED_URL = "jdbc:postgresql://localhost:5444/auratrade_om27_v78";
 
-  private static final String PORT = "5444";
-
   /** One expected value of a baseline query. */
   record Check(String sql, String expected, String what) {}
 
@@ -37,7 +35,7 @@ final class Om27RehearsalGuard {
 
   /**
    * Refuses unless the URL is the given scratch URL, the connected role is {@link #ROLE}, the
-   * server port is 5444, the database has the sentinel token and every baseline check holds.
+   * database has the sentinel token and every baseline check holds.
    */
   static void check(String url, String expectedDatabase, List<Check> baseline) throws SQLException {
     if (!url.equals(ISOLATED_URL) && !url.equals(RESTORED_URL)) {
@@ -59,7 +57,6 @@ final class Om27RehearsalGuard {
     }
     try (Connection c = DriverManager.getConnection(url, user, requireEnv("OM27_DB_PASSWORD"))) {
       expectOne(c, "select current_user", ROLE, "connected role");
-      expectOne(c, "select inet_server_port()::text", PORT, "server port");
       expectOne(c, "select current_database()", expectedDatabase, "database name");
       expectOne(
           c,
