@@ -467,6 +467,10 @@ public class PaperTradingService {
     if (a.startedOn().isAfter(fill)) {
       blockers.add("account starts on " + a.startedOn() + ", after the fill date " + fill);
     }
+    if (!repo.historicalExposure(accountId).isEmpty()) {
+      blockers.add(
+          "account holds open exposure outside the live master; no manual buys until resolved");
+    }
     Optional<Long> id = activeShareId(sym);
     if (id.isEmpty()) {
       blockers.add(sym + " is not an active share in " + screener.series());

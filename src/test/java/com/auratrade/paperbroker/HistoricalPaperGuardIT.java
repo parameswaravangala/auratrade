@@ -441,6 +441,51 @@ class HistoricalPaperGuardIT extends PostgresIntegrationTest {
     assertThat(positions(account, live)).isZero();
   }
 
+  @Test
+  void manualBuyIsRefusedWhileTheAccountHoldsHistoricalExposure() {
+    long account = account("manual-buy-exposure");
+    long historical = historicalInstrument();
+    long live = liveInstrument();
+    providerKey(live, "LIVEKEY" + unique());
+    manualPosition(account, historical);
+    bar(live, PRIOR, "99", "101", "98", "100");
+    bar(live, DAY, "100", "102", "99", "101");
+    String symbol =
+        jdbc.sql("select trading_symbol from instrument where id = :id")
+            .param("id", live)
+            .query(String.class)
+            .single();
+
+    var preview = session().previewManualBuy(account, symbol);
+
+    assertThat(preview.blockers())
+        .anyMatch(b -> b.contains("open exposure outside the live master"));
+    assertThat(preview.allowed()).isFalse();
+    org.assertj.core.api.Assertions.assertThatThrownBy(
+            () -> session().placeManualBuy(account, symbol, 1, null, "owner", null))
+        .hasMessageContaining("open exposure outside the live master");
+    assertThat(positions(account, live)).isZero();
+  }
+
+  @Test
+  void manualBuyPreviewHasNoExposureBlockerForAnAccountWithoutHistoricalExposure() {
+    long account = account("manual-buy-clean");
+    long live = liveInstrument();
+    providerKey(live, "LIVEKEY" + unique());
+    bar(live, PRIOR, "99", "101", "98", "100");
+    bar(live, DAY, "100", "102", "99", "101");
+    String symbol =
+        jdbc.sql("select trading_symbol from instrument where id = :id")
+            .param("id", live)
+            .query(String.class)
+            .single();
+
+    var preview = session().previewManualBuy(account, symbol);
+
+    assertThat(preview.blockers())
+        .noneMatch(b -> b.contains("open exposure outside the live master"));
+  }
+
   private long auditCount(long account, String action) {
     return jdbc.sql(
             "select count(*) from audit_event where account_id = :account and action = :action")
