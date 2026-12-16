@@ -405,6 +405,51 @@ class HistoricalPaperGuardIT extends PostgresIntegrationTest {
         .doesNotContain(order);
   }
 
+  @Test
+  void mixedExposureBlocksNewEntriesButKeepsLiveExits() {
+    long account = account("mixed-exposure-exit");
+    long historical = historicalInstrument();
+    long live = liveInstrument();
+    providerKey(live, "LIVEKEY" + unique());
+    manualPosition(account, historical);
+    manualPosition(account, live);
+    bar(live, PRIOR, "99", "101", "98", "100");
+    bar(live, DAY, "95", "96", "80", "85");
+
+    var r = session().process(account, DAY);
+
+    assertThat(proposedSells(account, live)).isEqualTo(1);
+    assertThat(proposedSells(account, historical)).isZero();
+    assertThat(r.note()).contains("open exposure outside the live master");
+    assertThat(auditCount(account, "PAPER_HISTORICAL_EXPOSURE")).isEqualTo(1);
+  }
+
+  @Test
+  void mixedExposureUnfillsALiveApprovedBuy() {
+    long account = account("mixed-exposure-buy");
+    long historical = historicalInstrument();
+    long live = liveInstrument();
+    providerKey(live, "LIVEKEY" + unique());
+    manualPosition(account, historical);
+    bar(live, PRIOR, "99", "101", "98", "100");
+    bar(live, DAY, "100", "102", "99", "101");
+    long order = approvedOrder(account, live, "BUY");
+
+    session().process(account, DAY);
+
+    assertThat(status(order)).isEqualTo("UNFILLED");
+    assertThat(positions(account, live)).isZero();
+  }
+
+  private long auditCount(long account, String action) {
+    return jdbc.sql(
+            "select count(*) from audit_event where account_id = :account and action = :action")
+        .param("account", account)
+        .param("action", action)
+        .query(Long.class)
+        .single();
+  }
+
   private static String unique() {
     return UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase();
   }

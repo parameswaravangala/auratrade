@@ -1545,6 +1545,22 @@ public class PaperTradingService {
           accountId,
           historical.size(),
           historical);
+      // Durable and visible to the owner: new entries stop until the exposure is resolved.
+      audit.record(
+          "paper-job",
+          "PAPER_HISTORICAL_EXPOSURE",
+          "PAPER_ACCOUNT",
+          accountId,
+          accountId,
+          AuditLog.details(
+              "session",
+              d.toString(),
+              "exposures",
+              historical.size(),
+              "entriesBlocked",
+              true,
+              "reason",
+              "open position or order outside the live master"));
     }
     Map<Long, Integer> holdLimits = repo.positionHoldLimits(accountId);
     String source = provider.name();
@@ -1572,6 +1588,11 @@ public class PaperTradingService {
     int reviews = 0;
     for (Order o : approved) {
       if (!repo.isLive(o.instrumentId())) continue; // historical scope: never filled here
+      if ("BUY".equals(o.side()) && !historical.isEmpty()) {
+        repo.markUnfilled(o.id(), "open exposure outside the live master: no new buys");
+        unfilled++;
+        continue;
+      }
       var authorization = plans.authorization(o.id()).orElse(null);
       if (authorization != null) {
         if (!d.isBefore(authorization.lastSession())) {
@@ -1745,6 +1766,8 @@ public class PaperTradingService {
     List<Map<String, Object>> candidateDecisions = new ArrayList<>();
     if (!a.acceptsEntries()) {
       note = "account " + a.status().toLowerCase(java.util.Locale.ROOT) + ": no new entries";
+    } else if (!historical.isEmpty()) {
+      note = "open exposure outside the live master: no new entries until resolved";
     } else if (!AccountExecutionPolicy.legacyEntries(jdbc, accountId)) {
       note = "recommendation preview policy: legacy entry generation disabled";
     } else if (a.regimeFilter() && !regimeAllows(source, d)) {
