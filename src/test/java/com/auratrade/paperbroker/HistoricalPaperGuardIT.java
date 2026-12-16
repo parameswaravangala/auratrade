@@ -15,9 +15,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Paper session and position queries must not return a HISTORICAL_ONLY instrument, even when a
- * corrupt provider-key row points at it (review of PR #248, item 2). The database has no rule that
- * stops a provider key on a historical identity, so the corrupt reference is created directly. Each
- * refusal has a live control. Synthetic rows only; each test rolls back.
+ * corrupt provider-key row points at it (review of PR #248, items 2 and 3). The database has no
+ * rule that stops a provider key on a historical identity, so the corrupt reference is created
+ * directly. Each refusal has a live control. The live controls also check that live SELL orders
+ * (including on CLOSING accounts) and live protective stop and target levels still reach the paper
+ * service. Synthetic rows only; each test rolls back.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @Transactional
@@ -25,6 +27,13 @@ class HistoricalPaperGuardIT extends PostgresIntegrationTest {
 
   private static final LocalDate DAY = LocalDate.parse("2026-12-15");
   private static final Instant NOW = Instant.parse("2026-12-16T00:00:00Z");
+
+  /** Entry 100 with stop 95 gives one-R of 5, so a 2R target is 110. */
+  private static final String PLAN_WITH_TARGET =
+      """
+      {"entry":{"type":"BUY_STOP","trigger":100,"maxPrice":101},
+       "stop":95,"targets":[{"rMultiple":2,"fraction":1}]}
+      """;
 
   @Autowired JdbcClient jdbc;
   @Autowired PaperRepository paper;
@@ -39,7 +48,7 @@ class HistoricalPaperGuardIT extends PostgresIntegrationTest {
     long account = account("hist-orders");
     long historical = historicalInstrument();
     providerKey(historical, "HISTKEY" + unique());
-    long order = approvedOrder(account, historical);
+    long order = approvedOrder(account, historical, "BUY");
 
     assertThat(paper.sessionOrders(DAY, "UPSTOX"))
         .extracting(PaperRepository.SessionOrder::id)
@@ -52,7 +61,7 @@ class HistoricalPaperGuardIT extends PostgresIntegrationTest {
     long live = liveInstrument();
     String key = "LIVEKEY" + unique();
     providerKey(live, key);
-    long order = approvedOrder(account, live);
+    long order = approvedOrder(account, live, "BUY");
 
     assertThat(paper.sessionOrders(DAY, "UPSTOX"))
         .filteredOn(o -> o.id() == order)
@@ -61,12 +70,62 @@ class HistoricalPaperGuardIT extends PostgresIntegrationTest {
   }
 
   @Test
+  void sessionOrdersKeepALiveSellOnAnActiveAccount() {
+    long account = accountWithStatus("live-sell-active", "ACTIVE");
+    long live = liveInstrument();
+    providerKey(live, "LIVEKEY" + unique());
+    long order = approvedOrder(account, live, "SELL");
+
+    assertThat(paper.sessionOrders(DAY, "UPSTOX"))
+        .filteredOn(o -> o.id() == order)
+        .singleElement()
+        .satisfies(o -> assertThat(o.buy()).isFalse());
+  }
+
+  @Test
+  void sessionOrdersKeepALiveSellOnAClosingAccount() {
+    long account = accountWithStatus("live-sell-closing", "CLOSING");
+    long live = liveInstrument();
+    providerKey(live, "LIVEKEY" + unique());
+    long order = approvedOrder(account, live, "SELL");
+
+    assertThat(paper.sessionOrders(DAY, "UPSTOX"))
+        .filteredOn(o -> o.id() == order)
+        .singleElement()
+        .satisfies(o -> assertThat(o.buy()).isFalse());
+  }
+
+  @Test
+  void sessionOrdersOmitALiveBuyOnAClosingAccount() {
+    long account = accountWithStatus("live-buy-closing", "CLOSING");
+    long live = liveInstrument();
+    providerKey(live, "LIVEKEY" + unique());
+    long order = approvedOrder(account, live, "BUY");
+
+    assertThat(paper.sessionOrders(DAY, "UPSTOX"))
+        .extracting(PaperRepository.SessionOrder::id)
+        .doesNotContain(order);
+  }
+
+  @Test
+  void sessionOrdersOmitAHistoricalSellOnAClosingAccount() {
+    long account = accountWithStatus("hist-sell-closing", "CLOSING");
+    long historical = historicalInstrument();
+    providerKey(historical, "HISTKEY" + unique());
+    long order = approvedOrder(account, historical, "SELL");
+
+    assertThat(paper.sessionOrders(DAY, "UPSTOX"))
+        .extracting(PaperRepository.SessionOrder::id)
+        .doesNotContain(order);
+  }
+
+  @Test
   void watchOmitsAHistoricalPositionWithACorruptProviderKey() {
     long account = account("hist-watch");
     long historical = historicalInstrument();
     providerKey(historical, "HISTKEY" + unique());
     long run = strategyRun("UPSTOX");
-    evaluation(run, historical);
+    evaluation(run, historical, PLAN_WITH_TARGET);
     long order = filledEntry(account, historical);
     authorization(order, run, historical);
     position(account, historical, order);
@@ -77,12 +136,13 @@ class HistoricalPaperGuardIT extends PostgresIntegrationTest {
   }
 
   @Test
-  void watchKeepsALivePositionControl() {
+  void watchKeepsALivePositionStopAndTargetControl() {
     long account = account("live-watch");
     long live = liveInstrument();
-    providerKey(live, "LIVEKEY" + unique());
+    String key = "LIVEKEY" + unique();
+    providerKey(live, key);
     long run = strategyRun("UPSTOX");
-    evaluation(run, live);
+    evaluation(run, live, PLAN_WITH_TARGET);
     long order = filledEntry(account, live);
     authorization(order, run, live);
     position(account, live, order);
@@ -91,9 +151,44 @@ class HistoricalPaperGuardIT extends PostgresIntegrationTest {
         .filteredOn(w -> w.entryOrderId() == order)
         .singleElement()
         .satisfies(w -> {
-          assertThat(w.providerKey()).startsWith("LIVEKEY");
+          assertThat(w.providerKey()).isEqualTo(key);
           assertThat(w.stop()).isEqualByComparingTo("90");
+          assertThat(w.target()).isEqualByComparingTo("110");
         });
+  }
+
+  @Test
+  void historicalExposureReportsAHistoricalPositionAndAnOpenOrder() {
+    long account = account("exposure-hist");
+    long historical = historicalInstrument();
+    long entry = filledEntry(account, historical);
+    long run = strategyRun("UPSTOX");
+    evaluation(run, historical, PLAN_WITH_TARGET);
+    authorization(entry, run, historical);
+    position(account, historical, entry);
+    long sell = approvedOrder(account, historical, "SELL");
+
+    assertThat(paper.historicalExposure(account))
+        .extracting(
+            PaperRepository.HistoricalExposure::kind, PaperRepository.HistoricalExposure::orderId)
+        .contains(
+            org.assertj.core.groups.Tuple.tuple("POSITION", entry),
+            org.assertj.core.groups.Tuple.tuple("ORDER", sell));
+  }
+
+  @Test
+  void historicalExposureIsEmptyForLiveExposureControl() {
+    long account = account("exposure-live");
+    long live = liveInstrument();
+    providerKey(live, "LIVEKEY" + unique());
+    long entry = filledEntry(account, live);
+    long run = strategyRun("UPSTOX");
+    evaluation(run, live, PLAN_WITH_TARGET);
+    authorization(entry, run, live);
+    position(account, live, entry);
+    approvedOrder(account, live, "SELL");
+
+    assertThat(paper.historicalExposure(account)).isEmpty();
   }
 
   private static String unique() {
@@ -141,32 +236,38 @@ class HistoricalPaperGuardIT extends PostgresIntegrationTest {
   }
 
   private long account(String name) {
+    return accountWithStatus(name, "ACTIVE");
+  }
+
+  private long accountWithStatus(String name, String status) {
     return jdbc.sql(
             """
             insert into paper_account (name, screen, initial_capital, cash, max_positions,
               risk_per_trade, max_position, atr_multiple, max_hold_sessions, regime_filter,
-              slippage_bps, go_live_criteria, started_on, created_at)
+              slippage_bps, go_live_criteria, started_on, created_at, status)
             values (:name, 'screen-x', 1000000, 1000000, 10, 0.01, 0.2, 3, 120, true, 5,
-                    'synthetic criteria', '2026-12-01', :now)
+                    'synthetic criteria', '2026-12-01', :now, :status)
             returning id
             """)
         .param("name", name + unique())
         .param("now", Timestamp.from(NOW))
+        .param("status", status)
         .query(Long.class)
         .single();
   }
 
-  private long approvedOrder(long account, long instrument) {
+  private long approvedOrder(long account, long instrument, String side) {
     return jdbc.sql(
             """
             insert into paper_order (account_id, instrument_id, symbol, side, quantity, reason,
               signal_date, fill_date, status, decided_at, created_at)
-            values (:account, :instrument, 'SYNORD', 'BUY', 10, 'ENTRY', '2026-12-14',
+            values (:account, :instrument, 'SYNORD', :side, 10, 'ENTRY', '2026-12-14',
               :day, 'APPROVED', :now, :now)
             returning id
             """)
         .param("account", account)
         .param("instrument", instrument)
+        .param("side", side)
         .param("day", DAY)
         .param("now", Timestamp.from(NOW))
         .query(Long.class)
@@ -226,15 +327,16 @@ class HistoricalPaperGuardIT extends PostgresIntegrationTest {
         .single();
   }
 
-  private void evaluation(long run, long instrument) {
+  private void evaluation(long run, long instrument, String plan) {
     jdbc.sql(
             """
             insert into strategy_evaluation
               (run_id, instrument_id, symbol, evaluation_status, score, explanation, trade_plan)
-            values (:run, :instrument, 'SYNEVAL', 'PASSED', 85, 'fixture', '{}'::jsonb)
+            values (:run, :instrument, 'SYNEVAL', 'PASSED', 85, 'fixture', cast(:plan as jsonb))
             """)
         .param("run", run)
         .param("instrument", instrument)
+        .param("plan", plan)
         .update();
   }
 

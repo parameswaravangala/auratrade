@@ -556,6 +556,40 @@ public class PaperRepository {
 
   // ---- positions, trades, equity
 
+  /**
+   * An open position or live order on an instrument outside the live master (PR 248 review). The
+   * paper job does not manage such exposure: it gets no protective exit and no approved sell. This
+   * is read-only, for the alert in {@link PaperTradingService}.
+   */
+  public record HistoricalExposure(
+      String kind, long accountId, long instrumentId, String symbol, Long orderId) {}
+
+  public List<HistoricalExposure> historicalExposure(long accountId) {
+    return jdbc.sql(
+            """
+            select 'POSITION' as kind, p.account_id, p.instrument_id, p.symbol,
+                   p.strategy_entry_order_id as order_id
+            from paper_position p
+            where p.account_id = :account
+              and not exists (select 1 from instrument_live il where il.id = p.instrument_id)
+            union all
+            select 'ORDER', o.account_id, o.instrument_id, o.symbol, o.id
+            from paper_order o
+            where o.account_id = :account and o.status in ('PROPOSED', 'APPROVED')
+              and not exists (select 1 from instrument_live il where il.id = o.instrument_id)
+            order by kind, instrument_id, order_id
+            """)
+        .param("account", accountId)
+        .query((rs, row) ->
+            new HistoricalExposure(
+                rs.getString(1),
+                rs.getLong(2),
+                rs.getLong(3),
+                rs.getString(4),
+                rs.getObject(5) == null ? null : rs.getLong(5)))
+        .list();
+  }
+
   public List<Position> positions(long accountId) {
     return jdbc.sql(
             """

@@ -1535,6 +1535,17 @@ public class PaperTradingService {
     // ADR 0079 slice 5: the settings version effective on this session, not the latest edit.
     Account a =
         repo.settingsFor(accountId, d).map(v -> v.settings().applyTo(stored)).orElse(stored);
+    // Alert only (PR 248 review): exposure on an instrument outside the live master gets no
+    // protective exit and no approved sell. Nothing is closed here; the owner resolves each case.
+    var historical = repo.historicalExposure(accountId);
+    if (!historical.isEmpty()) {
+      log.error(
+          "Paper account {} holds {} open position or order(s) on instruments outside the live"
+              + " master, unmanaged until resolved: {}. See docs/runbooks/historical-paper-exposure.md",
+          accountId,
+          historical.size(),
+          historical);
+    }
     Map<Long, Integer> holdLimits = repo.positionHoldLimits(accountId);
     String source = provider.name();
     LocalDate next = calendar.nextTradingDay(d);
