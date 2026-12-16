@@ -384,6 +384,14 @@ public class PaperRepository {
         .list();
   }
 
+  /** Automatic processing (expiry, fills, exits) only acts on live-master instruments. */
+  boolean isLive(long instrumentId) {
+    return jdbc.sql("select exists (select 1 from instrument_live where id = :id)")
+        .param("id", instrumentId)
+        .query(Boolean.class)
+        .single();
+  }
+
   List<Order> ordersToFill(long accountId, LocalDate fillDate, String status) {
     return jdbc.sql(
             "select "
@@ -430,6 +438,7 @@ public class PaperRepository {
             join lateral (
               select provider_key from instrument_provider_key
               where instrument_id = o.instrument_id and provider = :provider
+                and exists (select 1 from instrument_live il where il.id = o.instrument_id)
               order by last_seen_on desc, provider_key limit 1
             ) k on true
             left join lateral (
@@ -554,6 +563,40 @@ public class PaperRepository {
   }
 
   // ---- positions, trades, equity
+
+  /**
+   * An open position or live order on an instrument outside the live master (PR 248 review). The
+   * paper job does not manage such exposure: it gets no protective exit and no approved sell. This
+   * is read-only, for the alert in {@link PaperTradingService}.
+   */
+  public record HistoricalExposure(
+      String kind, long accountId, long instrumentId, String symbol, Long orderId) {}
+
+  public List<HistoricalExposure> historicalExposure(long accountId) {
+    return jdbc.sql(
+            """
+            select 'POSITION' as kind, p.account_id, p.instrument_id, p.symbol,
+                   p.strategy_entry_order_id as order_id
+            from paper_position p
+            where p.account_id = :account
+              and not exists (select 1 from instrument_live il where il.id = p.instrument_id)
+            union all
+            select 'ORDER', o.account_id, o.instrument_id, o.symbol, o.id
+            from paper_order o
+            where o.account_id = :account and o.status in ('PROPOSED', 'APPROVED')
+              and not exists (select 1 from instrument_live il where il.id = o.instrument_id)
+            order by kind, instrument_id, order_id
+            """)
+        .param("account", accountId)
+        .query((rs, row) ->
+            new HistoricalExposure(
+                rs.getString(1),
+                rs.getLong(2),
+                rs.getLong(3),
+                rs.getString(4),
+                rs.getObject(5) == null ? null : rs.getLong(5)))
+        .list();
+  }
 
   public List<Position> positions(long accountId) {
     return jdbc.sql(

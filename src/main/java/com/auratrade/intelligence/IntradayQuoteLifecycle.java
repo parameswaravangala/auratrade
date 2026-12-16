@@ -108,6 +108,7 @@ class IntradayQuoteLifecycle {
                   join strategy_evaluation e on e.run_id=p.run_id
                     and e.instrument_id=p.instrument_id
                   where p.state='PUBLISHED' and p.valid_until>:now
+                    and exists (select 1 from instrument_live il where il.id=p.instrument_id)
                     and p.published_at<=:observed and w.candle_source='UPSTOX_LIVE'
                     and (:stale or (
                       exists (select 1 from instrument_provider_key k

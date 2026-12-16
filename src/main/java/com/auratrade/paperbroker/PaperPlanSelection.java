@@ -79,6 +79,7 @@ final class PaperPlanSelection {
               and r.provider = :provider and r.completed_at <= :now
               and r.status = 'COMPLETED' and e.evaluation_status = 'PASSED'
               and v.descriptor ->> 'style' = 'SWING'
+              and exists (select 1 from instrument_live il where il.id = :instrument)
             order by r.completed_at desc, r.id desc limit 20
             """)
         .param("instrument", instrument)
@@ -158,6 +159,7 @@ final class PaperPlanSelection {
             join lateral (
               select provider_key from instrument_provider_key
               where instrument_id = p.instrument_id and provider = :provider
+                and exists (select 1 from instrument_live il where il.id = p.instrument_id)
               order by last_seen_on desc, provider_key limit 1
             ) k on true
             left join paper_strategy_next_target target on target.entry_order_id = a.entry_order_id
