@@ -63,16 +63,9 @@ class HistoricalIntradayGuardIT extends PostgresIntegrationTest {
   }
 
   @Test
-  void aFreshInBandTickNeverRevisesAHistoricalInstrumentWithACorruptProviderKey() {
+  void historicalIdentityCannotGainAProviderKeyForTicks() {
     long instrument = historicalInstrument();
-    String key = providerKey(instrument);
-    long rec = intradayRecommendation(instrument);
-    LiveQuoteCache quotes = new LiveQuoteCache(CLOCK);
-    quotes.onTick(tick(instrument, key, 100.0));
-
-    lifecycle(quotes).reconcile();
-
-    assertThat(revisions(rec)).isEqualTo(1);
+    refusedWrite(() -> providerKey(instrument));
   }
 
   @Test
@@ -89,17 +82,9 @@ class HistoricalIntradayGuardIT extends PostgresIntegrationTest {
   }
 
   @Test
-  void entryProximityNeverAdvisesAHistoricalInstrument() {
-    long owner = owner();
+  void historicalIdentityCannotGainAProviderKeyForAdvice() {
     long instrument = historicalInstrument();
-    String key = providerKey(instrument);
-    long rec = intradayRecommendation(instrument);
-    LiveQuoteCache quotes = new LiveQuoteCache(CLOCK);
-    quotes.onTick(tick(instrument, key, 99.75));
-
-    proximity(quotes).reconcile();
-
-    assertThat(advisories(owner, rec)).isZero();
+    refusedWrite(() -> providerKey(instrument));
   }
 
   @Test
@@ -315,5 +300,18 @@ class HistoricalIntradayGuardIT extends PostgresIntegrationTest {
         .param("key", "entry-near:" + rec + ":1")
         .query(Long.class)
         .single();
+  }
+
+  /**
+   * Runs a write the database must refuse, in a savepoint, so the test transaction stays usable.
+   */
+  private void refusedWrite(Runnable write) {
+    jdbc.sql("savepoint refused_write").update();
+    try {
+      org.assertj.core.api.Assertions.assertThatThrownBy(write::run)
+          .hasMessageContaining("HISTORICAL_ONLY");
+    } finally {
+      jdbc.sql("rollback to savepoint refused_write").update();
+    }
   }
 }

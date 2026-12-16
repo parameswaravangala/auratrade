@@ -1,6 +1,7 @@
 package com.auratrade.marketdata;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.auratrade.PostgresIntegrationTest;
 import com.auratrade.watchlist.WatchlistRepository;
@@ -66,12 +67,14 @@ class HistoricalScopeGuardIT extends PostgresIntegrationTest {
   }
 
   @Test
-  void watchlistReadsHideALegacyHistoricalRowAndKeepTheLiveControl() {
+  void watchlistReadsKeepTheLiveControlAndTheDatabaseRefusesAHistoricalRow() {
     long account = account("guard-visibility");
     long list = watchlistFor(account);
     long historical = historicalInstrument("INE00GUARDH3");
     long live = liveInstrument("INE00GUARDL3");
-    insertWatchlistItem(list, historical);
+    // V84: the database refuses a historical row, so a legacy row cannot be seeded for this read
+    // path.
+    refusedInsert(list, historical);
     insertWatchlistItem(list, live);
 
     List<WatchlistRepository.Item> items = watchlists.items(list);
@@ -82,15 +85,26 @@ class HistoricalScopeGuardIT extends PostgresIntegrationTest {
   }
 
   @Test
-  void watchlistRemoveAllowsCleanupOfALegacyHistoricalRow() {
+  void watchlistRemoveStillWorksForALiveInstrument() {
     long list = watchlistFor(account("guard-cleanup"));
-    long historical = historicalInstrument("INE00GUARDH4");
-    insertWatchlistItem(list, historical);
+    long live = liveInstrument("INE00GUARDL5");
+    insertWatchlistItem(list, live);
 
-    boolean removed = watchlists.remove(list, historical);
+    boolean removed = watchlists.remove(list, live);
 
     assertThat(removed).isTrue();
-    assertThat(watchlistItemCount(list, historical)).isZero();
+    assertThat(watchlistItemCount(list, live)).isZero();
+  }
+
+  /** Runs an insert that must be refused, in a savepoint so the test transaction stays usable. */
+  private void refusedInsert(long watchlistId, long instrumentId) {
+    jdbc.sql("savepoint refused_watchlist_item").update();
+    try {
+      assertThatThrownBy(() -> insertWatchlistItem(watchlistId, instrumentId))
+          .hasMessageContaining("HISTORICAL_ONLY");
+    } finally {
+      jdbc.sql("rollback to savepoint refused_watchlist_item").update();
+    }
   }
 
   @Test
