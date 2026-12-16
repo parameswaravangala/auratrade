@@ -1,238 +1,273 @@
 # OM-27: master migration and historical identity import
 
-**Status: DRAFT. Not run on master.** Nothing here may run against master until the rehearsal evidence on the exact head is accepted independently (Jira OM-27, execution order 10955). Review corrections on PR #249 are reflected here. Every step says what stops the run.
+**Status: DRAFT. Not run on master.** Nothing here may run against master until the review of PR #249 accepts the exact head and the owner gives an explicit go-ahead for the window (Jira OM-27, execution order 10955). Every step says what stops the run.
 
 Design: `docs/research/2026-12-15-om27-historical-identity-design.md` (Option A).
 
-Shell: the commands are for Git Bash where they use redirects (`pg_dump`, `pg_restore`), and for PowerShell where they set environment variables. Each block says which.
+Shell: Git Bash for `docker compose exec` and `pg_*` commands with redirects; PowerShell where a command sets environment variables. Each block says which.
 
-## What the migration writes, and what it does not
+## What the run writes, and what it does not
 
-- **Candles:** EQ rows only. `NSE_BHAVCOPY_RAW` DAY bars, one per (ISIN, IST trading day): 778,936 rows.
-- **Observations:** every row the archives hold for the 942 ISINs, in every series, kept as evidence in `historical_identity_observation`: 882,074 rows (`sum(row_count)`). Of these, 778,936 are EQ and 103,138 are non-EQ (BE 84,682, BZ 14,605, SM 3,053, IL 551, BL 247). **Non-EQ rows are not candles.** They are not imported as bars.
-- **Absences:** an allowlisted ISIN with no EQ row in an archive is `NO_EQ_OBSERVATION`: 613,340 rows in `nse_bhavcopy_absence`. An absence does not mean the share was unlisted.
 - **Instruments:** 836 new `HISTORICAL_ONLY` rows. The 106 reused live rows (series BE or BZ) are unchanged.
-- **Not written:** provider keys, watchlist rows, paper positions, paper orders, promotions. The V84 triggers refuse the first four for historical identities.
+- **Candles:** EQ rows only, `NSE_BHAVCOPY_RAW` DAY bars at IST midnight: 778,936 new rows. Rows in other series are **not candles**.
+- **Selections and extractions:** each EQ selection for the 942 ISINs in `nse_bhavcopy_import_selection`, and an extraction marker per archive and ISIN in `historical_identity_extraction` (942 × 1,478 = 1,392,276).
+- **Absences:** an allowlisted ISIN with no EQ row on a date is `NO_EQ_OBSERVATION`: 613,340 new rows in `nse_bhavcopy_absence`. An absence does not mean the share was unlisted.
+- **Not written:** provider keys, watchlist rows, paper positions, paper orders, promotions. The V84 triggers refuse the first four for a historical identity. Promotion is deferred (below).
+
+**Master is not empty at V78.** The archive table already holds the 1,478 files of the earlier import, with 411,358 absences, 1,378,500 selections and 1,378,500 raw candles for other ISINs. On master every archive is an `EXTENDED` import, not `IMPORTED`. If a run reports `IMPORTED`, it is on the wrong database: stop.
 
 ## Pinned inputs
 
 | Input | Pin |
 |---|---|
-| Archive manifest, `src/main/resources/om27/nse-archive-manifest.tsv` (1,478 lines: file name, SHA-256) | SHA-256 `9af667e11de09d4b6142cde10108d61250a4c7d84cc600b1976a5bae10e0a2dd` (checked in code) |
+| Archive manifest, `src/main/resources/om27/nse-archive-manifest.tsv` (1,478 lines) | SHA-256 `9af667e11de09d4b6142cde10108d61250a4c7d84cc600b1976a5bae10e0a2dd` (checked in code) |
 | Quarantine ISIN list, `quarantine-unresolved-isin-2026-12-15.txt` | SHA-256 `30640a0ec318e586520c778bbd6078074c29acb4657576b7cbdf2f838b73e863` (checked in code) |
-| Reused live rows, sorted `isin|id|series` lines (106) | SHA-256 `591d6b596b6bdb665963497f4436290c9799a8fd6869e02ba7905b2cfb3645d5` (checked in code) |
-| Quarantine profile, `quarantine-profile-2026-12-15.json` | SHA-256 `a3d974fa8436f22f4ddf4f5ba761962a3db87d7d54f471c94b23acd23c719950`. **Operator record only: no code reads or checks it.** |
-| Counts | 942 ISINs; 1,478 archives (2014-01-01 to 2019-12-31); 106 reused; 836 new |
+| Reused live rows, sorted `isin\|id\|series` lines (106) | SHA-256 `591d6b596b6bdb665963497f4436290c9799a8fd6869e02ba7905b2cfb3645d5` (checked in code) |
+| Quarantine profile, `quarantine-profile-2026-12-15.json` | SHA-256 `a3d974fa8436f22f4ddf4f5ba761962a3db87d7d54f471c94b23acd23c719950`. **Operator record only: no code reads it.** |
 
-The manifest pin is the authority for archive bytes. The database registration (`nse_bhavcopy_expected_hash`, immutable) is a second witness; a file must match both. A changed master (different reused mapping, different counts) refuses the run. Do not update a pin to make a run pass: stop and review.
+The manifest is the authority for archive bytes; the database registration (`nse_bhavcopy_expected_hash`, immutable) is a second witness. A changed master (different reused mapping, different counts) refuses the run. Do not change a pin to make a run pass: stop and review.
 
-## Preconditions
+Both `provision` and `importArchives` run the same preflight first: live and historical counts, and the reused-row mapping digest. `importArchives` also refuses unless all 836 historical identities are provisioned.
 
-**P1. Backup, verified before any write.** Git Bash:
+## Digests
 
-```bash
-mkdir -p backups
-docker compose exec -T db pg_dump -U aura -d auratrade --format=custom > backups/om27-pre-$(date -u +%Y%m%dT%H%M%SZ).dump
-ls -l backups/om27-pre-*.dump
-sha256sum backups/om27-pre-*.dump
-docker compose exec -T db pg_restore --list < backups/om27-pre-<UTC>.dump | tail -3
-```
+All digests cover the **V78 columns only**. `identity_scope` and `instrument_live` do not exist at V78, so they are not used before the migration. Candles are read from `candle_day` and `candle_intraday`: `candle_m1_*` and `candle_quality` are left out of the backup, as the nightly backup does (ADR 0078).
 
-Restore it into a check database and compare the pre-run digests (P3) there. Git Bash:
+- `instrument`, columns `(id, exchange, trading_symbol, series, segment, instrument_type, name, exchange_token, tick_size, lot_size, first_seen_on, last_seen_on, isin)`, restricted to `id <= MAX_ID` (the largest id at V78).
+- `instrument_provider_key` and `nse_bhavcopy_archive`, all rows.
+- `nse_bhavcopy_absence` and `nse_bhavcopy_import_selection` rows stamped before `RUN_START`, and `candle_day` rows with `source = 'NSE_BHAVCOPY_RAW'` stamped before `RUN_START`.
+- `candle_day` and `candle_intraday` rows that are not NSE raw: a count and an order-independent checksum, `sum(hashtext(row::text))`. The full digest is too large for these.
 
-```bash
-docker compose exec -T db createdb -U aura om27_restore_check
-docker compose exec -T db pg_restore -U aura -d om27_restore_check --no-owner < backups/om27-pre-<UTC>.dump
-docker compose exec -T db psql -U aura -d om27_restore_check -At -c "select count(*) from instrument"
-docker compose exec -T db dropdb -U aura om27_restore_check
-```
+Each digest is `sha256` over the sorted text rows (one line per row), or the checksum above, so a changed or missing row changes it. `RUN_START` is `clock_timestamp()` read on master just before Step 3. Rows written by this run carry later timestamps, so the pre-existing rows can be checked without counting the new ones.
 
-Do not continue unless the restored counts equal the live counts recorded in P3.
+## Preconditions, in order
 
-**P2. Writers quiesced.** Git Bash / PowerShell (the same command):
+**P1. Quiesce the writers first.** Git Bash:
 
 ```bash
 docker compose stop app backup
 docker compose ps
+docker compose exec -T db psql -U aura -d auratrade -At -c "select * from job_lock"
 ```
 
-Stop if `app` or `backup` is still running. Confirm in the Operations Center that no job is running and no lease is held. The `ollama` and `db` services can stay up.
+Stop unless `app` and `backup` are stopped and `job_lock` holds no unexpired lease.
 
-**P3. Pre-run digests and counts.** Git Bash, saved to `evidence/pre.txt`:
+**P2. Backup, with every failure fatal.** Git Bash. The flags match the nightly backup (`scripts/backup/backup-loop.sh`):
 
 ```bash
-docker compose exec -T db psql -U aura -d auratrade -At <<'SQL' > evidence/pre.txt
-select 'instrument', count(*) from instrument;
-select 'live_master_digest', encode(sha256(convert_to(coalesce(string_agg(x, E'\n' order by x), ''), 'UTF8')), 'hex')
-  from (select t::text as x from instrument t where identity_scope = 'LIVE_MASTER') s;
-select 'provider_keys_digest', encode(sha256(convert_to(coalesce(string_agg(x, E'\n' order by x), ''), 'UTF8')), 'hex')
-  from (select t::text as x from instrument_provider_key t) s;
-select 'other_candles_digest', encode(sha256(convert_to(coalesce(string_agg(x, E'\n' order by x), ''), 'UTF8')), 'hex')
-  from (select t::text as x from candle t where source <> 'NSE_BHAVCOPY_RAW') s;
-select 'instrument_live_digest', encode(sha256(convert_to(coalesce(string_agg(x, E'\n' order by x), ''), 'UTF8')), 'hex')
-  from (select t::text as x from instrument_live t) s;
-select 'paper_order', count(*) from paper_order;
-select 'paper_position', count(*) from paper_position;
-select 'watchlist_item', count(*) from watchlist_item;
+set -euo pipefail
+TS=$(date -u +%Y%m%dT%H%M%SZ)
+mkdir -p backups
+docker compose exec -T db pg_dump -U aura -d auratrade --format=custom --no-owner --no-privileges \
+  --exclude-table-data='candle_m1_*' --exclude-table-data=candle_quality > "backups/om27-pre-$TS.dump"
+test -s "backups/om27-pre-$TS.dump"
+docker compose exec -T db pg_restore --list < "backups/om27-pre-$TS.dump" > "backups/om27-pre-$TS.list"
+test -s "backups/om27-pre-$TS.list"
+sha256sum "backups/om27-pre-$TS.dump"
+echo "$TS" > backups/om27-pre-latest.txt
+```
+
+**P3. Restore the backup into an alternate database, and compare it with master.** Git Bash:
+
+```bash
+set -euo pipefail
+TS=$(cat backups/om27-pre-latest.txt)
+docker compose exec -T db createdb -U aura "auratrade_restore_$TS"
+docker compose exec -T db pg_restore -U aura -d "auratrade_restore_$TS" --no-owner --exit-on-error < "backups/om27-pre-$TS.dump"
+```
+
+Then run the P4 queries against **both** `auratrade` and `auratrade_restore_$TS`. The outputs must be identical. If they differ, stop: the backup is not a recovery. The restored database is kept until the run is accepted; it is the recovery target.
+
+**P4. Pre-run digests on master.** Git Bash, saved to `evidence/pre.txt`. Stop unless the Flyway version is 78:
+
+```bash
+docker compose exec -T db psql -U aura -d auratrade -At -c "select max(version::int) from flyway_schema_history where success" > evidence/flyway-pre.txt
+test "$(cat evidence/flyway-pre.txt)" = "78"
+docker compose exec -T db psql -U aura -d auratrade -At -c "select max(id) from instrument" > evidence/max-id.txt
+MAX_ID=$(cat evidence/max-id.txt)
+docker compose exec -T db psql -U aura -d auratrade -At > evidence/pre.txt <<SQL
+select 'instrument', count(*), encode(sha256(convert_to(coalesce(string_agg(x, E'\n' order by x), ''), 'UTF8')), 'hex')
+  from (select (id, exchange, trading_symbol, series, segment, instrument_type, name, exchange_token, tick_size, lot_size, first_seen_on, last_seen_on, isin)::text as x from instrument where id <= $MAX_ID) s;
+select 'provider_keys', count(*), encode(sha256(convert_to(coalesce(string_agg(x, E'\n' order by x), ''), 'UTF8')), 'hex')
+  from (select (provider, provider_key, instrument_id, first_seen_on, last_seen_on)::text as x from instrument_provider_key) s;
+select 'archives', count(*), encode(sha256(convert_to(coalesce(string_agg(x, E'\n' order by x), ''), 'UTF8')), 'hex')
+  from (select (id, trading_date, file_name, file_sha256, file_bytes, data_rows)::text as x from nse_bhavcopy_archive) s;
+select 'absences', count(*), encode(sha256(convert_to(coalesce(string_agg(x, E'\n' order by x), ''), 'UTF8')), 'hex')
+  from (select (archive_id, isin, reason, recorded_at)::text as x from nse_bhavcopy_absence) s;
+select 'selections', count(*), encode(sha256(convert_to(coalesce(string_agg(x, E'\n' order by x), ''), 'UTF8')), 'hex')
+  from (select (archive_id, instrument_id, isin, bar_interval, source, ts, origin, selected_at)::text as x from nse_bhavcopy_import_selection) s;
+select 'raw_candles', count(*), encode(sha256(convert_to(coalesce(string_agg(x, E'\n' order by x), ''), 'UTF8')), 'hex')
+  from (select (instrument_id, bar_interval, ts, open, high, low, close, volume, source, ingested_at, history_confirmed_at)::text as x from candle_day where source = 'NSE_BHAVCOPY_RAW') s;
+select 'other_day_count', count(*) from candle_day where source <> 'NSE_BHAVCOPY_RAW';
+select 'other_intraday_count', count(*) from candle_intraday;
+select 'other_candles_checksum', coalesce(sum(hashtext(x)::bigint), 0)::text from (
+  select (instrument_id, bar_interval, ts, open, high, low, close, volume, source, ingested_at, history_confirmed_at)::text as x from candle_day where source <> 'NSE_BHAVCOPY_RAW'
+  union all
+  select (instrument_id, bar_interval, ts, open, high, low, close, volume, source, ingested_at, history_confirmed_at)::text from candle_intraday) s;
 SQL
 ```
 
-**P4. Flyway state.** Record the current version before starting: `docker compose exec -T db psql -U aura -d auratrade -At -c "select max(version::int) from flyway_schema_history where success"`. Expect 78 on a master that has not applied OM-27. Stop if it is above 78 without an explanation.
+Run the same queries against the restore for P3 and compare. Keep both outputs.
 
-## Steps
+**P5. Effective configuration.** PowerShell:
 
-**Step 1. Migrations V79 to V84.** Start the app once with the jobs and the live feed off. Both are set through the environment, so the compose file must pass them through. Confirm before the window with `docker compose config` (the `app` environment must show the overrides, or the compose file needs a reviewed change). PowerShell:
+```powershell
+docker compose config --format json | Select-String -Pattern "SPRING_DATASOURCE_URL|AURATRADE_JOBS_ENABLED|AURATRADE_MARKETDATA_UPSTOX_STREAM_ENABLED"
+```
+
+The `app` service must point at the `auratrade` database and the jobs and feed must be off for the window. If the compose file does not pass these through, stop and make a reviewed change first.
+
+## The window
+
+Runs only after P1 to P5 pass.
+
+**Step 1. Migrations V79 to V84.** PowerShell:
 
 ```powershell
 $env:AURATRADE_JOBS_ENABLED = "false"
 $env:AURATRADE_MARKETDATA_UPSTOX_STREAM_ENABLED = "false"
 docker compose --profile app up -d app
-docker compose logs app | Select-String "Successfully applied|Current version|Started "
+docker compose logs app | Select-String "Successfully applied|Current version"
+docker compose stop app
 ```
 
-Expect `Successfully applied 6 migrations` and `Current version of schema "public": 84`. Then `docker compose stop app`.
+Expect `Successfully applied 6 migrations` and `Current version of schema "public": 84`. Any failure goes to Recovery.
 
-Stop if any migration fails: restore the P1 backup (Recovery).
-
-**Step 2. Archive check and dry run.** Feature flag on for the window only: `AURATRADE_MARKETDATA_HISTORICAL_IDENTITY_ENABLED=true`, with the paths `AURATRADE_MARKETDATA_HISTORICAL_IDENTITY_ARCHIVE_ROOT` and `..._ISIN_FILE` set. Start the app with the jobs off as in Step 1.
+**Step 2. Pre-existing rows and live readers after the migration.** Git Bash. Repeat the P4 queries with the same `MAX_ID`, save to `evidence/post-migrate.txt`, and compare with `pre.txt`: every line must match. Then the live readers, which see only `LIVE_MASTER` rows through `instrument_live`:
 
 ```bash
-curl -s -X POST -H "Content-Type: application/json" -d '{"dryRun": true}' http://localhost:8080/dev/marketdata/historical-identities/provision
+MAX_ID=$(cat evidence/max-id.txt)
+docker compose exec -T db psql -U aura -d auratrade -At -c "select count(*), encode(sha256(convert_to(coalesce(string_agg(x, E'\n' order by x), ''), 'UTF8')), 'hex') from (select (id, exchange, trading_symbol, series, segment, instrument_type, name, exchange_token, tick_size, lot_size, first_seen_on, last_seen_on, isin)::text as x from instrument_live where id <= $MAX_ID) s"
 ```
 
-(Owner sign-in first: `scripts/dev/aura-curl.sh signin <owner>`, then the same path through `aura-curl.sh POST`.)
+Its output must equal the `instrument` line of `pre.txt`. Stop on any difference.
 
-Expect `archives: 1478`, `firstDate: 2014-01-01`, `lastDate: 2019-12-31`, `isins: 942`, `liveRows: 106`, `newHistorical: 836`, `alreadyHistorical: 0`. Stop on any other value, or on any refusal message.
-
-**Step 3. Write the instruments.**
+**Step 3. Provision the historical identities.** Feature flag on for the window: `AURATRADE_MARKETDATA_HISTORICAL_IDENTITY_ENABLED=true`, with `AURATRADE_MARKETDATA_HISTORICAL_IDENTITY_ARCHIVE_ROOT` and `..._ISIN_FILE` set. Start the app as in Step 1, sign in as the owner, then (Git Bash):
 
 ```bash
-curl -s -X POST -H "Content-Type: application/json" -d '{"dryRun": false}' http://localhost:8080/dev/marketdata/historical-identities/provision
-curl -s -X POST -H "Content-Type: application/json" -d '{"dryRun": false}' http://localhost:8080/dev/marketdata/historical-identities/provision
+docker compose exec -T db psql -U aura -d auratrade -At -c "select clock_timestamp()::text" > evidence/run-start.txt
+scripts/dev/aura-curl.sh POST /dev/marketdata/historical-identities/provision '{"dryRun": true}'
+scripts/dev/aura-curl.sh POST /dev/marketdata/historical-identities/provision '{"dryRun": false}'
+scripts/dev/aura-curl.sh POST /dev/marketdata/historical-identities/provision '{"dryRun": false}'
 ```
 
-First run: `newHistorical: 836`, `historicalAfter: 836`. Second run: `newHistorical: 0`, `alreadyHistorical: 836`.
+Expect the dry run: `archives: 1478`, `isins: 942`, `liveRows: 106`, `newHistorical: 836`. The first write: `newHistorical: 836`, `historicalAfter: 836`. The second write: `newHistorical: 0`, `alreadyHistorical: 836`. Any other value stops the run.
 
-**Step 4. Import the archives** (writes candles; the confirm flag is required):
+**Step 4. Import the archives** (writes candles; `confirm` is required):
 
 ```bash
-curl -s -X POST -H "Content-Type: application/json" -d '{"confirm": true}' http://localhost:8080/dev/marketdata/historical-identities/import > evidence/import.json
+scripts/dev/aura-curl.sh POST /dev/marketdata/historical-identities/import '{"confirm": true}' > evidence/import.json
 ```
 
-Expect `files: 1478`, `outcomes: {"IMPORTED": 1478}`, `inserted: 778936`, `alreadyPresent: 0`, `noEqObservations: 613340`. Any other outcome stops the run.
+Expect `files: 1478`, no `IMPORTED` in `outcomes`, `inserted: 778936`, `alreadyPresent: 0`, `noEqObservations: 613340`. The importer's refusals ("historical identities are not all provisioned", "pinned (ISIN, id, series) mapping", or any file refusal) stop the run.
 
-**Step 5. Reconciliation.** Every line must match. Git Bash:
+**Step 5. Scoped deltas and pre-existing rows.** Git Bash. The new rows are exactly those stamped at or after `RUN_START`:
 
 ```bash
-docker compose exec -T db psql -U aura -d auratrade -At <<'SQL'
-select 'eq_candles', count(*) from candle where source = 'NSE_BHAVCOPY_RAW' and bar_interval = 'DAY';
-select 'selection', count(*) from nse_bhavcopy_import_selection;
-select 'observations_rows', coalesce(sum(row_count), 0) from historical_identity_observation;
-select 'extraction_markers', count(*) from historical_identity_extraction;
-select 'absences', count(*) from nse_bhavcopy_absence;
-select 'historical_instruments', count(*) from instrument where identity_scope = 'HISTORICAL_ONLY';
+RUN_START=$(cat evidence/run-start.txt)
+docker compose exec -T db psql -U aura -d auratrade -At -v run="$RUN_START" <<'SQL'
+select 'new_selections', count(*), count(*) filter (where isin in (select isin from instrument where identity_scope = 'HISTORICAL_ONLY')) from nse_bhavcopy_import_selection where selected_at >= :'run'::timestamptz;
+select 'new_absences', count(*), count(*) filter (where isin in (select isin from instrument where identity_scope = 'HISTORICAL_ONLY')) from nse_bhavcopy_absence where recorded_at >= :'run'::timestamptz;
+select 'new_raw_candles', count(*) from candle_day where source = 'NSE_BHAVCOPY_RAW' and ingested_at >= :'run'::timestamptz;
+select 'new_extractions', count(*) from historical_identity_extraction where extracted_at >= :'run'::timestamptz;
 SQL
 ```
 
-Expected: `eq_candles 778936`, `selection 778936`, `observations_rows 882074`, `extraction_markers 1392276` (942 × 1,478), `absences 613340`, `historical_instruments 836`.
+Expected: `new_selections 778936` (all in scope), `new_absences 613340` (all in scope), `new_raw_candles 778936`, `new_extractions 1392276`. Then repeat the pre-existing digests of P4, filtered to rows stamped before `RUN_START`, and compare with `pre.txt`: every line must match.
 
-The rehearsal (below) also reads every archive independently and compares the EQ OHLCV, the per-series counts and the per-date absences. Run the same comparison here before Step 6 if the rehearsal evidence is not available for this exact head.
+**Step 6. Replay.** Run Step 4 again. Expect only `REPLAYED` in `outcomes`, `inserted: 0`, and the Step 5 counts unchanged.
 
-**Step 6. Replay.** `POST /dev/marketdata/historical-identities/import` again with `{"confirm": true}`. Expect `outcomes: {"REPLAYED": 1478}` and `inserted: 0`.
-
-**Step 7. Post-run digests and reader comparison.** Git Bash, saved to `evidence/post.txt`. Run the same SQL as P3, then diff:
-
-```bash
-diff evidence/pre.txt evidence/post.txt
-```
-
-Expected differences: `instrument` count +836 only. `live_master_digest`, `provider_keys_digest`, `other_candles_digest`, `instrument_live_digest`, `paper_order`, `paper_position`, `watchlist_item` must be identical. Any other difference stops the run and triggers Recovery.
-
-Live readers: the screener, paper trading and discovery read `instrument_live`, which holds `LIVE_MASTER` only. Its digest must not change (above). No historical exposure exists: `select count(*) from paper_position p join instrument i on i.id = p.instrument_id where i.identity_scope = 'HISTORICAL_ONLY'` returns 0, and the same for `paper_order`, `watchlist_item` and `instrument_provider_key`.
-
-**Step 8. Restart as normal.** Remove the overrides, then start the app and the backup:
+**Step 7. Restart as normal.** PowerShell:
 
 ```powershell
 Remove-Item Env:AURATRADE_JOBS_ENABLED, Env:AURATRADE_MARKETDATA_UPSTOX_STREAM_ENABLED, Env:AURATRADE_MARKETDATA_HISTORICAL_IDENTITY_ENABLED
 docker compose --profile app up -d
 ```
 
-Confirm the Operations Center shows no failed job, and the next EOD run completes for the latest session.
+Confirm in the Operations Center that no job failed and that the next EOD run completes.
 
 ## Promotion: deferred, fails closed
 
-This migration never promotes a `HISTORICAL_ONLY` row to `LIVE_MASTER`. Promotion needs the V79 transaction flag `auratrade.promote_instrument`, and nothing in this change sets it outside tests. There is no validated promotion path yet. Until one is reviewed, no row may be promoted, and the Step 7 digest check fails if one is.
+This run never promotes a `HISTORICAL_ONLY` row to `LIVE_MASTER`. Promotion needs the transaction flag `auratrade.promote_instrument`, which nothing sets outside tests. There is no validated promotion path yet. Until one is reviewed, no row may be promoted; Step 2's `instrument_live` comparison fails if one is.
 
 ## Recovery
 
-- **Before Step 6 is accepted, or on any failed check:** stop the app. Restore the P1 backup over the live database, then start the app again with the previous image:
+**Do not drop master as the first action.** Master keeps every row it had, which is the evidence.
+
+- **A failure before Step 4 is accepted:** stop `app` and `backup`, and investigate on master. The migrations are forward-only: do not edit them or their history rows.
+- **A rollback is needed:** the alternate database `auratrade_restore_<TS>` was checked against master at P3. Cut over by renaming, not dropping:
 
   ```bash
   docker compose stop app backup
-  docker compose exec -T db dropdb -U aura auratrade
-  docker compose exec -T db createdb -U aura auratrade
-  docker compose exec -T db pg_restore -U aura -d auratrade --no-owner < backups/om27-pre-<UTC>.dump
+  docker compose exec -T db psql -U aura -d postgres -c "alter database auratrade rename to auratrade_om27_failed_$TS"
+  docker compose exec -T db psql -U aura -d postgres -c "alter database auratrade_restore_$TS rename to auratrade"
+  docker compose --profile app up -d
   ```
 
-  Then rerun P3 and diff it against `evidence/pre.txt`. It must be identical. Flyway history comes back with the dump, so the app applies V79 to V84 again on the next start.
-- **Restore tested first:** the P1 restore check is the proof that the backup restores. A recovery that has not been rehearsed is not a recovery.
-- **Migrations are forward-only.** Do not drop or edit a migration row to recover. The backup is the rollback.
+  The failed database is kept and can be renamed back. **Cost:** the restored database has no 1-minute candle data, because `candle_m1_*` is excluded from the backup. Intraday history is empty until the backfill in `docs/runbooks/always-on.md` has run. Use the cutover only when master cannot be repaired.
 
-## Rehearsal (scratch database only, never master)
+## Rehearsal (scratch only, never master)
 
-The rehearsal (`HistoricalIdentityRehearsalIT`) is disabled unless `OM27_REHEARSAL=true`. Before any Spring context or write, a static guard refuses unless the datasource is `localhost` or `127.0.0.1`, names exactly `auratrade_om27_rehearsal`, holds the launcher's sentinel token, and has the pristine baseline (10,153 instruments, none historical, 10,153 provider keys, no import rows, 1,478 registered hashes, Flyway at 84). Jobs and the feed are off for that context.
+Two rehearsals run on the exact head. Each refuses to start unless `Om27RehearsalGuard` passes: the datasource is the scratch URL (localhost port 5444), the login is the dedicated role `om27_rehearsal`, the sentinel matches, and the baseline matches. The datasource is fixed in each test's annotation, so Spring cannot use another one.
 
-Build the scratch baseline (PowerShell, scratch container `om27-scratch` on port 5444; the dev database is read, never written):
+- **Isolated** (`HistoricalIdentityRehearsalIT`, database `auratrade_om27_rehearsal`, empty archive baseline at V84): 836 instruments, 1,478 `IMPORTED`, 778,936 candles, 613,340 absences, 1,392,276 extractions, a replay with zero inserts, and an independent check of the EQ prices against the zip files.
+- **Restored copy** (`HistoricalIdentityRestoredCopyIT`, database `auratrade_om27_v78`, a restore of the V78 dump of the dev database): Flyway migrates it forward, the pre-existing rows are checked, and the new rows are checked by scope. Its outcomes are `EXTENDED`, as on master.
+
+Each run consumes its baseline: rebuild before every run. PowerShell, from the repository root, with the scratch container `om27-scratch` on port 5444:
 
 ```powershell
-# 1. Empty scratch database.
-docker exec om27-scratch psql -U postgres -c "drop database if exists auratrade_om27_rehearsal" -c "create database auratrade_om27_rehearsal"
+# 1. Dedicated role (once). It owns the scratch databases and nothing else.
+docker exec om27-scratch psql -U postgres -c "do `$`$ begin if not exists (select 1 from pg_roles where rolname='om27_rehearsal') then create role om27_rehearsal login password 'om27-rehearsal-local'; end if; end `$`$"
 
-# 2. Schema: start the app once against it with jobs and the feed off (Step 1 above, with the
-#    datasource pointed at localhost:5444/auratrade_om27_rehearsal). Flyway applies V1 to V84.
-#    Stop the app afterwards.
-
-# 3. Instrument master and provider keys, read from the dev database (read-only export).
-docker exec auratrade-db-1 psql -U aura -d auratrade -c "COPY (select id, exchange, trading_symbol, series, segment, instrument_type, name, exchange_token, tick_size, lot_size, first_seen_on, last_seen_on, isin from instrument order by id) TO STDOUT WITH CSV HEADER" > evidence\instrument.csv
-docker exec auratrade-db-1 psql -U aura -d auratrade -c "COPY (select provider, provider_key, instrument_id, first_seen_on, last_seen_on from instrument_provider_key) TO STDOUT WITH CSV HEADER" > evidence\ipk.csv
-docker cp evidence\instrument.csv om27-scratch:/tmp/instrument.csv
-docker cp evidence\ipk.csv om27-scratch:/tmp/ipk.csv
-docker exec om27-scratch psql -U postgres -d auratrade_om27_rehearsal -c "\copy instrument (id, exchange, trading_symbol, series, segment, instrument_type, name, exchange_token, tick_size, lot_size, first_seen_on, last_seen_on, isin) from '/tmp/instrument.csv' with csv header" -c "\copy instrument_provider_key (provider, provider_key, instrument_id, first_seen_on, last_seen_on) from '/tmp/ipk.csv' with csv header" -c "select setval(pg_get_serial_sequence('instrument','id'), (select max(id) from instrument))"
-
-# 4. Registrations from the manifest, not from any other table: one row per archive.
-Get-Content src\main\resources\om27\nse-archive-manifest.tsv | ForEach-Object {
-  $name, $sha = $_ -split "`t"
-  $date = [datetime]::ParseExact($name.Substring(2, 9), 'ddMMMyyyy', [Globalization.CultureInfo]::InvariantCulture).ToString('yyyy-MM-dd')
-  "$date,$sha"
-} | Set-Content -Encoding ascii evidence\reg.csv
-docker cp evidence\reg.csv om27-scratch:/tmp/reg.csv
-docker exec om27-scratch psql -U postgres -d auratrade_om27_rehearsal -c "create temp table reg_in (trading_date date, file_sha256 text)" -c "\copy reg_in from '/tmp/reg.csv' with csv" -c "insert into nse_bhavcopy_expected_hash (trading_date, file_sha256, source_ref, registered_at) select trading_date, file_sha256, 'nse-archive-manifest', now() from reg_in"
+# 2. Restored copy: create the empty database owned by the role. The restore follows in Git Bash.
+docker exec om27-scratch psql -U postgres -c "drop database if exists auratrade_om27_v78" -c "create database auratrade_om27_v78 owner om27_rehearsal"
 ```
 
-Note: step 3 reads the dev database and writes nothing to it. Step 4 registers hashes from the pinned manifest, so the registry does not depend on any earlier table. The `docker exec` steps write to the scratch database only.
+Git Bash, restoring the V78 dump into it:
 
-Sentinel and launcher (PowerShell):
+```bash
+docker exec -i om27-scratch pg_restore -U postgres -d auratrade_om27_v78 --no-owner --no-privileges --exit-on-error < "C:/WorkSpace/auratrade/data/nse-historical/v78-restore-copy.dump"
+```
+
+Then, for the restored copy and for the isolated database (each separately), hand the public tables to the role and add the sentinel (Git Bash, `$DB` set to the database name):
+
+```bash
+docker exec -i om27-scratch psql -U postgres -d "$DB" -v ON_ERROR_STOP=1 <<'SQL'
+do $$
+declare r record;
+begin
+  for r in select c.relname, c.relkind from pg_class c join pg_namespace n on n.oid = c.relnamespace
+           where n.nspname = 'public' and c.relkind in ('r','p','v','m') and pg_get_userbyid(c.relowner) = 'postgres' loop
+    if r.relkind = 'v' then execute format('alter view public.%I owner to om27_rehearsal', r.relname);
+    elsif r.relkind = 'm' then execute format('alter materialized view public.%I owner to om27_rehearsal', r.relname);
+    else execute format('alter table public.%I owner to om27_rehearsal', r.relname);
+    end if;
+  end loop;
+  alter schema public owner to om27_rehearsal;
+end $$;
+create table if not exists om27_rehearsal_sentinel (id int primary key, token text not null);
+insert into om27_rehearsal_sentinel values (1, 'om27-rehearsal-sentinel-2026-12-16') on conflict (id) do nothing;
+alter table om27_rehearsal_sentinel owner to om27_rehearsal;
+SQL
+```
+
+The isolated baseline is built the same way from an empty database: `create database auratrade_om27_rehearsal owner om27_rehearsal`, then start the app once against it with `SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5444/auratrade_om27_rehearsal` (jobs and feed off) so Flyway reaches V84, stop the app, copy `instrument` and `instrument_provider_key` read-only from the dev database into it, register the 1,478 hashes from the pinned manifest into `nse_bhavcopy_expected_hash`, then run the ownership block above.
+
+Environment for each run (PowerShell):
 
 ```powershell
-$token = [guid]::NewGuid().ToString()
-docker exec om27-scratch psql -U postgres -d auratrade_om27_rehearsal -c "create table om27_rehearsal_sentinel (id int primary key, token text not null)" -c "insert into om27_rehearsal_sentinel values (1, '$token')"
-
-$env:OM27_REHEARSAL = "true"
-$env:OM27_EXPECTED_DATABASE = "auratrade_om27_rehearsal"
-$env:OM27_SENTINEL = $token
-$env:SPRING_DATASOURCE_URL = "jdbc:postgresql://localhost:5444/auratrade_om27_rehearsal"
-$env:SPRING_DATASOURCE_USERNAME = "postgres"
-$env:SPRING_DATASOURCE_PASSWORD = "scratch"
+$env:OM27_REHEARSAL = "true"                # or OM27_RESTORED_REHEARSAL = "true" for the restored copy
+$env:OM27_DB_USER = "om27_rehearsal"
+$env:OM27_DB_PASSWORD = "om27-rehearsal-local"
+$env:OM27_SENTINEL = "om27-rehearsal-sentinel-2026-12-16"
 $env:OM27_ARCHIVE_ROOT = "C:\WorkSpace\auratrade\data\nse-historical\import-root"
 $env:OM27_ISIN_FILE = "C:\WorkSpace\auratrade\data\nse-historical\quarantine-unresolved-isin-2026-12-15.txt"
-$env:OM27_EVIDENCE_DIR = "C:\WorkSpace\auratrade\data\nse-historical\evidence-<exact head sha>"
+$env:OM27_EVIDENCE_DIR = "C:\WorkSpace\auratrade\data\nse-historical\evidence-<head sha>"
 .\mvnw.cmd -B verify -Dtest=NONE -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=HistoricalIdentityRehearsalIT -Dfailsafe.failIfNoSpecifiedTests=false
 ```
 
-Run the sentinel step after the baseline loads, so the guard sees the sentinel and the pristine baseline together. The rehearsal checks every count above, the EQ OHLCV set (read from the zip files, not from the importer), the per-series counts, the per-date absences, the replay, and the digests of every row that existed before the window. Its evidence is `summary.txt` and `per-file.csv` in `OM27_EVIDENCE_DIR`. Evidence stays outside git: it holds exchange data.
-
-A rehearsal run is evidence only for the commit it ran on. Record the head SHA in the evidence folder name.
+Use `-Dit.test=HistoricalIdentityRestoredCopyIT` with `OM27_RESTORED_REHEARSAL`. Evidence stays outside git: it holds exchange data.
 
 ## Evidence to keep
 
-Backup SHA-256 and `pg_restore --list` output; P1 restore-check counts; `evidence/pre.txt` and `evidence/post.txt` with the diff; the Step 2 to 6 responses; the rehearsal `summary.txt` and `per-file.csv` for the exact head; the Operations Center status after Step 8. Keep them with the OM-27 execution report. Do not commit exchange data.
+The P2 dump SHA-256 and `pg_restore --list` output; the P3 comparison; `evidence/pre.txt`, `evidence/post-migrate.txt` and the Step 5 output; the responses of Steps 2 to 6; the rehearsal `summary.txt` and per-file CSVs for each head. Keep them with the OM-27 execution report.
