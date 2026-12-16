@@ -5,155 +5,538 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.auratrade.marketdata.HistoricalIdentityLoader.ArchiveCheck;
 import com.auratrade.marketdata.HistoricalIdentityLoader.Report;
 import com.auratrade.marketdata.NseBhavcopyImporter.FileResult;
-import com.auratrade.marketdata.NseBhavcopyImporter.Source;
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.Date;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
+import java.time.format.ResolverStyle;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.stream.Stream;
+import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
- * OM-27 rehearsal (Jira execution order 10955, step 3). Runs the real Java loader and importer
- * against a disposable scratch database, never the dev or master database. Off unless {@code
- * OM27_REHEARSAL=true}. The database is named by {@code SPRING_DATASOURCE_URL}; the archive folder
- * and the quarantine ISIN file come from {@code OM27_ARCHIVE_ROOT} and {@code OM27_ISIN_FILE}.
+ * OM-27 rehearsal (review corrections 2 and 4): the real loader and importer on a restored scratch
+ * database, with exact expectations that are derived independently of the importer. Never run
+ * against master.
  *
- * <p>Writes a plain-text evidence file to {@code OM27_REPORT}: archive check, provisioning reports,
- * per-outcome import counts, and the second-run result. It does not print ISINs or symbols.
+ * <p>Off unless {@code OM27_REHEARSAL=true}. Before the Spring context exists, before any migration
+ * and before any write, a static guard refuses (the class fails) unless all of these hold:
+ *
+ * <ul>
+ *   <li>{@code SPRING_DATASOURCE_URL} is localhost or 127.0.0.1 and names exactly database {@value
+ *       #SCRATCH_DATABASE}, and {@code OM27_EXPECTED_DATABASE} says the same;
+ *   <li>the database holds the sentinel row written by the launcher, whose token equals {@code
+ *       OM27_SENTINEL};
+ *   <li>the baseline is pristine: 10,153 instruments, none historical, 10,153 provider keys, no
+ *       archive, import, observation, extraction, absence or raw candle rows, 1,478 registered
+ *       hashes, and Flyway at version 84.
+ * </ul>
+ *
+ * <p>Flyway, the scheduled jobs and the live feed are off for this context. The evidence (a summary
+ * and a per-file CSV) goes to {@code OM27_EVIDENCE_DIR}.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@SpringBootTest(
+    webEnvironment = SpringBootTest.WebEnvironment.NONE,
+    properties = {
+      "spring.flyway.enabled=false",
+      "auratrade.jobs.enabled=false",
+      "auratrade.marketdata.upstox.stream.enabled=false",
+      "auratrade.marketdata.historical-identity.enabled=true",
+    })
 @EnabledIfEnvironmentVariable(named = "OM27_REHEARSAL", matches = "true")
 class HistoricalIdentityRehearsalIT {
 
-  private static final DateTimeFormatter ARCHIVE_DATE =
+  static {
+    // Runs when JUnit loads the class, before any Spring context. Off unless the flag is set, so an
+    // ordinary build that discovers this class does not touch a database.
+    if ("true".equals(System.getenv("OM27_REHEARSAL"))) {
+      try {
+        RehearsalGuard.check();
+      } catch (SQLException | RuntimeException e) {
+        throw new ExceptionInInitializerError("rehearsal refused: " + e.getMessage());
+      }
+    }
+  }
+
+  static final String SCRATCH_DATABASE = "auratrade_om27_rehearsal";
+
+  private static final Pattern SCRATCH_URL =
+      Pattern.compile(
+          "^jdbc:postgresql://(localhost|127\\.0\\.0\\.1):\\d+/auratrade_om27_rehearsal$");
+
+  private static final DateTimeFormatter NSE_DATE =
       new DateTimeFormatterBuilder()
           .parseCaseInsensitive()
-          .appendPattern("ddMMMyyyy")
-          .toFormatter(Locale.ENGLISH);
+          .appendPattern("dd-MMM-uuuu")
+          .toFormatter(Locale.ENGLISH)
+          .withResolverStyle(ResolverStyle.STRICT);
 
+  @Autowired JdbcClient jdbc;
   @Autowired HistoricalIdentityLoader loader;
   @Autowired NseBhavcopyImporter importer;
 
   @Test
-  void rehearseLoaderAndImporterOnTheScratchDatabase() throws IOException {
+  void rehearsalMatchesTheDesignExactlyAndLeavesExistingRowsUnchanged() throws Exception {
     Path root = Path.of(System.getenv("OM27_ARCHIVE_ROOT"));
     Path isinFile = Path.of(System.getenv("OM27_ISIN_FILE"));
-    Path report = Path.of(System.getenv("OM27_REPORT"));
-    List<String> log = new ArrayList<>();
+    Path evidence = Path.of(System.getenv("OM27_EVIDENCE_DIR"));
+    Files.createDirectories(evidence);
+    StringBuilder summary = new StringBuilder("OM-27 rehearsal, scratch database only\n");
 
-    ArchiveCheck archives = loader.verifyArchives(root, HistoricalIdentityLoader.PINNED.archives());
-    log.add(
-        "archives verified: "
-            + archives.files()
-            + " first "
-            + archives.first()
-            + " last "
-            + archives.last());
+    // Digests of every row this migration must not change, taken before the first write.
+    String liveBefore =
+        digest("select t::text from instrument t where identity_scope = 'LIVE_MASTER'");
+    String keysBefore = digest("select t::text from instrument_provider_key t");
+    String otherCandlesBefore =
+        digest("select t::text from candle t where source <> 'NSE_BHAVCOPY_RAW'");
+    summary
+        .append("before live_master=")
+        .append(liveBefore)
+        .append(" provider_keys=")
+        .append(keysBefore)
+        .append(" other_candles=")
+        .append(otherCandlesBefore)
+        .append('\n');
 
-    Report dry =
-        loader.provision(
-            isinFile,
-            HistoricalIdentityLoader.QUARANTINE_SHA256,
-            HistoricalIdentityLoader.PINNED,
-            false);
-    log.add("provision dry run: " + dry);
-    Report write =
-        loader.provision(
-            isinFile,
-            HistoricalIdentityLoader.QUARANTINE_SHA256,
-            HistoricalIdentityLoader.PINNED,
-            true);
-    log.add("provision write: " + write);
-    Report again =
-        loader.provision(
-            isinFile,
-            HistoricalIdentityLoader.QUARANTINE_SHA256,
-            HistoricalIdentityLoader.PINNED,
-            true);
-    log.add("provision second write: " + again);
-    assertThat(again.newHistorical()).isZero();
+    // Archive check, then a dry run, then the write.
+    ArchiveCheck archives = loader.verifyArchives(root);
+    assertThat(archives.files()).isEqualTo(1478);
+    assertThat(archives.first()).isEqualTo(LocalDate.of(2014, 1, 1));
+    assertThat(archives.last()).isEqualTo(LocalDate.of(2019, 12, 31));
 
-    Set<String> isins = new TreeSet<>(quarantineIsins(isinFile));
-    log.add("allowlist size: " + isins.size());
+    Report dry = loader.provision(root, isinFile, false);
+    assertThat(dry.dryRun()).isTrue();
+    assertThat(dry.isins()).isEqualTo(942);
+    assertThat(dry.liveRows()).isEqualTo(106);
+    assertThat(dry.alreadyHistorical()).isZero();
+    assertThat(dry.newHistorical()).isEqualTo(836);
 
-    List<Source> sources = new ArrayList<>();
-    try (Stream<Path> files = Files.list(root)) {
-      for (Path file : files.sorted().toList()) {
-        String name = file.getFileName().toString();
-        String date = name.substring(2, 11);
-        LocalDate day = LocalDate.parse(date, ARCHIVE_DATE);
-        sources.add(new Source(file, day, null));
-      }
-    }
+    long instrumentsBefore = count("instrument");
+    Report write = loader.provision(root, isinFile, true);
+    assertThat(write.dryRun()).isFalse();
+    assertThat(write.liveRows()).isEqualTo(106);
+    assertThat(write.alreadyHistorical()).isZero();
+    assertThat(write.newHistorical()).isEqualTo(836);
+    assertThat(write.historicalAfter()).isEqualTo(836);
+    assertThat(count("instrument")).isEqualTo(instrumentsBefore + 836);
+    summary.append("provision dry-run isins=942 live=106 new=836; write new=836 after=836\n");
 
-    Map<String, Integer> outcomes = new LinkedHashMap<>();
-    long inserted = 0;
-    long alreadyPresent = 0;
-    long noEq = 0;
-    long dataRows = 0;
-    long start = System.nanoTime();
-    for (int from = 0; from < sources.size(); from += 100) {
-      List<Source> batch = sources.subList(from, Math.min(from + 100, sources.size()));
-      for (FileResult r : importer.importFiles(batch, isins)) {
-        outcomes.merge(r.outcome(), 1, Integer::sum);
-        inserted += r.inserted();
-        alreadyPresent += r.alreadyPresent();
-        noEq += r.noEqObservations();
-        dataRows += r.dataRows();
-      }
-    }
-    long seconds = (System.nanoTime() - start) / 1_000_000_000L;
-    log.add("import outcomes: " + outcomes);
-    log.add(
-        "import totals: dataRows "
-            + dataRows
-            + " inserted "
-            + inserted
-            + " alreadyPresent "
-            + alreadyPresent
-            + " noEqObservations "
-            + noEq
-            + " seconds "
-            + seconds);
+    // The import, through the manifest-bound path. Every file IMPORTED; exact totals.
+    List<FileResult> first = importThroughLoader();
+    assertThat(first).hasSize(1478);
+    assertThat(first).allMatch(r -> r.outcome().equals("IMPORTED"));
+    long inserted = sum(first, FileResult::inserted);
+    assertThat(sum(first, FileResult::alreadyPresent)).isZero();
+    assertThat(sum(first, FileResult::noEqObservations)).isEqualTo(613340);
+    assertThat(inserted).isEqualTo(778936);
+    writeFileEvidence(evidence.resolve("per-file.csv"), first);
+    summary
+        .append("import files=1478 IMPORTED inserted=")
+        .append(inserted)
+        .append(" absences=613340\n");
 
-    long insertedAgain = 0;
-    Map<String, Integer> againOutcomes = new LinkedHashMap<>();
-    for (int from = 0; from < sources.size(); from += 100) {
-      List<Source> batch = sources.subList(from, Math.min(from + 100, sources.size()));
-      for (FileResult r : importer.importFiles(batch, isins)) {
-        againOutcomes.merge(r.outcome(), 1, Integer::sum);
-        insertedAgain += r.inserted();
-      }
-    }
-    log.add("second import outcomes: " + againOutcomes + " inserted " + insertedAgain);
-    assertThat(insertedAgain).isZero();
+    // Database-side counts, each fixed by the design.
+    assertThat(count("nse_bhavcopy_import_selection")).isEqualTo(778936);
+    assertThat(count("candle where source = 'NSE_BHAVCOPY_RAW' and bar_interval = 'DAY'"))
+        .isEqualTo(778936);
+    assertThat(count("nse_bhavcopy_absence")).isEqualTo(613340);
+    assertThat(count("historical_identity_extraction")).isEqualTo(1392276);
+    assertThat(
+            jdbc.sql("select coalesce(sum(row_count), 0) from historical_identity_observation")
+                .query(Long.class)
+                .single())
+        .isEqualTo(882074);
 
-    Files.writeString(report, String.join("\n", log) + "\n", StandardCharsets.UTF_8);
+    // Independent reconciliation: the zip files are read here, not by the importer.
+    Independent expected = Independent.from(root, isinFile);
+    assertThat(expected.eqPairs()).isEqualTo(778936);
+    assertThat(expected.seriesRows()).containsEntry("EQ", 778936L);
+    assertThat(expected.seriesRows().values().stream().mapToLong(Long::longValue).sum())
+        .isEqualTo(882074);
+    assertThat(expected.absences()).isEqualTo(613340);
+    assertThat(seriesObservationCounts()).isEqualTo(expected.seriesRows());
+    assertThat(absenceCountsByDate()).isEqualTo(expected.absencesByDate());
+    assertThat(ohlcvDigest()).isEqualTo(expected.ohlcvDigest());
+    summary
+        .append("independent eq_pairs=")
+        .append(expected.eqPairs())
+        .append(" series=")
+        .append(expected.seriesRows())
+        .append(" absences=")
+        .append(expected.absences())
+        .append(" ohlcv=")
+        .append(expected.ohlcvDigest())
+        .append('\n');
+
+    // Replay: a second run changes nothing, and every file says so.
+    List<FileResult> again = importThroughLoader();
+    assertThat(again).hasSize(1478);
+    assertThat(again).allMatch(r -> r.outcome().equals("REPLAYED"));
+    assertThat(sum(again, FileResult::inserted)).isZero();
+    Report replay = loader.provision(root, isinFile, true);
+    assertThat(replay.newHistorical()).isZero();
+    assertThat(replay.alreadyHistorical()).isEqualTo(836);
+    summary.append("replay files=1478 REPLAYED inserted=0; provision new=0 already=836\n");
+
+    // Nothing that existed before the window moved, and no historical exposure exists.
+    assertThat(digest("select t::text from instrument t where identity_scope = 'LIVE_MASTER'"))
+        .isEqualTo(liveBefore);
+    assertThat(digest("select t::text from instrument_provider_key t")).isEqualTo(keysBefore);
+    assertThat(digest("select t::text from candle t where source <> 'NSE_BHAVCOPY_RAW'"))
+        .isEqualTo(otherCandlesBefore);
+    assertThat(
+            jdbc.sql(
+                    """
+                    select (select count(*) from instrument_provider_key k join instrument i
+                             on i.id = k.instrument_id where i.identity_scope = 'HISTORICAL_ONLY')
+                         + (select count(*) from watchlist_item w join instrument i
+                             on i.id = w.instrument_id where i.identity_scope = 'HISTORICAL_ONLY')
+                         + (select count(*) from paper_position p join instrument i
+                             on i.id = p.instrument_id where i.identity_scope = 'HISTORICAL_ONLY')
+                         + (select count(*) from paper_order o join instrument i
+                             on i.id = o.instrument_id where i.identity_scope = 'HISTORICAL_ONLY')
+                    """)
+                .query(Long.class)
+                .single())
+        .isZero();
+    summary.append("unchanged live_master, provider_keys, other_candles; historical exposure 0\n");
+    Files.writeString(evidence.resolve("summary.txt"), summary.toString(), StandardCharsets.UTF_8);
   }
 
-  /** The ISINs of the quarantine file, read with the loader's own checks. */
-  private static Set<String> quarantineIsins(Path isinFile) throws IOException {
-    List<String> lines = Files.readAllLines(isinFile, StandardCharsets.US_ASCII);
-    Set<String> isins = new TreeSet<>();
-    for (String line : lines.subList(1, lines.size())) {
-      if (!line.isBlank()) {
-        isins.add(line.split("\t", -1)[0]);
+  private List<FileResult> importThroughLoader() {
+    return loader.importArchives(
+        Path.of(System.getenv("OM27_ARCHIVE_ROOT")),
+        Path.of(System.getenv("OM27_ISIN_FILE")),
+        importer);
+  }
+
+  private static long sum(
+      List<FileResult> results, java.util.function.ToIntFunction<FileResult> f) {
+    long total = 0;
+    for (FileResult r : results) {
+      total += f.applyAsInt(r);
+    }
+    return total;
+  }
+
+  private long count(String fromAndWhere) {
+    return jdbc.sql("select count(*) from " + fromAndWhere).query(Long.class).single();
+  }
+
+  /** SHA-256 of the rows of a one-column text query, sorted in the database. */
+  private String digest(String rowsSql) {
+    return jdbc.sql(
+            "select encode(sha256(convert_to(coalesce(string_agg(x, E'\\n' order by x), ''), 'UTF8')),"
+                + " 'hex') from ("
+                + rowsSql
+                + ") s(x)")
+        .query(String.class)
+        .single();
+  }
+
+  /**
+   * Every EQ candle written from the archives: ISIN, IST trading day and OHLCV, sorted, digested.
+   */
+  private String ohlcvDigest() {
+    List<String> rows =
+        jdbc.sql(
+                """
+                select i.isin || '|' || to_char((c.ts at time zone 'Asia/Kolkata')::date, 'YYYY-MM-DD')
+                       || '|' || c.open::text || '|' || c.high::text || '|' || c.low::text
+                       || '|' || c.close::text || '|' || c.volume::text
+                  from candle c join instrument i on i.id = c.instrument_id
+                 where c.source = 'NSE_BHAVCOPY_RAW' and c.bar_interval = 'DAY' and i.exchange = 'NSE'
+                """)
+            .query(String.class)
+            .list();
+    List<String> normalised = new ArrayList<>(rows.size());
+    for (String row : rows) {
+      normalised.add(Independent.normaliseCandleLine(row));
+    }
+    Collections.sort(normalised);
+    return Independent.digest(normalised);
+  }
+
+  private Map<String, Long> seriesObservationCounts() {
+    Map<String, Long> counts = new TreeMap<>();
+    for (Map<String, Object> row :
+        jdbc.sql(
+                "select series, sum(row_count) as n from historical_identity_observation group by series")
+            .query()
+            .listOfRows()) {
+      counts.put(String.valueOf(row.get("series")), ((Number) row.get("n")).longValue());
+    }
+    return counts;
+  }
+
+  private Map<LocalDate, Long> absenceCountsByDate() {
+    Map<LocalDate, Long> counts = new TreeMap<>();
+    for (Map<String, Object> row :
+        jdbc.sql(
+                """
+                select a.trading_date as d, count(*) as n
+                  from nse_bhavcopy_absence b join nse_bhavcopy_archive a on a.id = b.archive_id
+                 group by a.trading_date
+                """)
+            .query()
+            .listOfRows()) {
+      counts.put(((Date) row.get("d")).toLocalDate(), ((Number) row.get("n")).longValue());
+    }
+    return counts;
+  }
+
+  private static void writeFileEvidence(Path out, List<FileResult> results) throws IOException {
+    StringBuilder csv =
+        new StringBuilder(
+            "file,trading_date,sha256,data_rows,inserted,already_present,outcome,no_eq\n");
+    for (FileResult r : results) {
+      csv.append(r.fileName())
+          .append(',')
+          .append(r.tradingDate())
+          .append(',')
+          .append(r.sha256())
+          .append(',')
+          .append(r.dataRows())
+          .append(',')
+          .append(r.inserted())
+          .append(',')
+          .append(r.alreadyPresent())
+          .append(',')
+          .append(r.outcome())
+          .append(',')
+          .append(r.noEqObservations())
+          .append('\n');
+    }
+    Files.writeString(out, csv.toString(), StandardCharsets.UTF_8);
+  }
+
+  /**
+   * An independent reading of the archives. The zip files are read here and every expectation is
+   * derived from the rows, not from the importer's own counts: the EQ rows of the quarantined ISINs
+   * (ISIN, date, OHLCV), the rows of every series, and the absences per archive date.
+   */
+  record Independent(
+      long eqPairs,
+      Map<String, Long> seriesRows,
+      long absences,
+      Map<LocalDate, Long> absencesByDate,
+      String ohlcvDigest) {
+
+    static Independent from(Path root, Path isinFile) throws IOException {
+      Set<String> isins =
+          HistoricalIdentityLoader.readQuarantine(
+              isinFile,
+              HistoricalIdentityLoader.QUARANTINE_SHA256,
+              HistoricalIdentityLoader.PINNED);
+      Map<String, Long> seriesRows = new TreeMap<>();
+      Map<LocalDate, Long> absencesByDate = new TreeMap<>();
+      List<String> eqLines = new ArrayList<>();
+      long absences = 0;
+      for (String name : manifestNames()) {
+        LocalDate date = HistoricalIdentityLoader.archiveDate(name);
+        Set<String> eqPresent = new TreeSet<>();
+        for (String[] row : rowsOf(root.resolve(name))) {
+          String isin = row[12];
+          if (!isins.contains(isin)) {
+            continue;
+          }
+          String series = row[1];
+          seriesRows.merge(series, 1L, Long::sum);
+          if (!"EQ".equals(series)) {
+            continue;
+          }
+          if (!LocalDate.parse(row[10].trim(), NSE_DATE).equals(date)) {
+            throw new IllegalStateException("EQ row dated away from its file: " + name);
+          }
+          if (!eqPresent.add(isin)) {
+            throw new IllegalStateException("two EQ rows for one ISIN in " + name);
+          }
+          eqLines.add(
+              normaliseCandleLine(
+                  String.join("|", isin, date.toString(), row[2], row[3], row[4], row[5], row[8])));
+        }
+        long absentHere = isins.size() - eqPresent.size();
+        absences += absentHere;
+        absencesByDate.put(date, absentHere);
+      }
+      Collections.sort(eqLines);
+      return new Independent(eqLines.size(), seriesRows, absences, absencesByDate, digest(eqLines));
+    }
+
+    /** Normalises a candle line so both sides compare at scale 4 for prices and integer volume. */
+    static String normaliseCandleLine(String line) {
+      String[] f = line.split("\\|", -1);
+      if (f.length != 7) {
+        throw new IllegalStateException("candle line has " + f.length + " fields");
+      }
+      StringBuilder out = new StringBuilder(f[0]).append('|').append(f[1]);
+      for (int i = 2; i <= 5; i++) {
+        out.append('|')
+            .append(
+                new BigDecimal(f[i].trim()).setScale(4, RoundingMode.UNNECESSARY).toPlainString());
+      }
+      return out.append('|').append(Long.parseLong(f[6].trim())).toString();
+    }
+
+    static String digest(List<String> sortedLines) {
+      StringBuilder text = new StringBuilder();
+      for (String line : sortedLines) {
+        text.append(line).append('\n');
+      }
+      return NseBhavcopyImporter.sha256Hex(text.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** Rows of one archive: the first zip entry, the header checked, fields split on commas. */
+    static List<String[]> rowsOf(Path file) throws IOException {
+      List<String[]> rows = new ArrayList<>();
+      try (ZipInputStream zin = new ZipInputStream(Files.newInputStream(file))) {
+        ZipEntry entry = zin.getNextEntry();
+        if (entry == null) {
+          throw new IllegalStateException("archive has no entry: " + file.getFileName());
+        }
+        BufferedReader reader =
+            new BufferedReader(new InputStreamReader(zin, StandardCharsets.UTF_8));
+        String header = reader.readLine();
+        if (header == null || !header.startsWith("SYMBOL,SERIES,")) {
+          throw new IllegalStateException("unexpected header: " + file.getFileName());
+        }
+        String line;
+        while ((line = reader.readLine()) != null) {
+          if (line.isBlank()) {
+            continue;
+          }
+          String[] f = line.split(",", -1);
+          if (f.length < 13) {
+            throw new IllegalStateException("short row in " + file.getFileName());
+          }
+          rows.add(f);
+        }
+      }
+      return rows;
+    }
+
+    /** The manifest's file names, read from the same classpath resource the loader pins. */
+    static List<String> manifestNames() throws IOException {
+      List<String> names = new ArrayList<>();
+      try (var in =
+          HistoricalIdentityLoader.class.getResourceAsStream(
+              HistoricalIdentityLoader.ARCHIVE_MANIFEST_RESOURCE)) {
+        if (in == null) {
+          throw new IOException("archive manifest is missing");
+        }
+        for (String line : new String(in.readAllBytes(), StandardCharsets.UTF_8).split("\\R")) {
+          names.add(line.split("\t", -1)[0]);
+        }
+      }
+      return names;
+    }
+  }
+
+  /**
+   * The pre-Spring guard. Uses plain JDBC, so it can refuse before Flyway, the context or any
+   * write. Every failure names the check, never a secret.
+   */
+  static final class RehearsalGuard {
+
+    static void check() throws SQLException {
+      String url = requireEnv("SPRING_DATASOURCE_URL");
+      if (!SCRATCH_URL.matcher(url).matches()) {
+        throw new SQLException("datasource is not the scratch database on localhost");
+      }
+      if (!SCRATCH_DATABASE.equals(requireEnv("OM27_EXPECTED_DATABASE"))) {
+        throw new SQLException("OM27_EXPECTED_DATABASE is not the scratch database");
+      }
+      try (Connection c =
+          DriverManager.getConnection(
+              url,
+              requireEnv("SPRING_DATASOURCE_USERNAME"),
+              requireEnv("SPRING_DATASOURCE_PASSWORD"))) {
+        expectOne(c, "select current_database()", SCRATCH_DATABASE, "database name");
+        expectOne(
+            c,
+            "select token from om27_rehearsal_sentinel where id = 1",
+            requireEnv("OM27_SENTINEL"),
+            "sentinel token");
+        expectOne(c, "select count(*)::text from instrument", "10153", "baseline instruments");
+        expectOne(
+            c,
+            "select count(*)::text from instrument where identity_scope = 'HISTORICAL_ONLY'",
+            "0",
+            "baseline historical instruments");
+        expectOne(
+            c,
+            "select count(*)::text from instrument_provider_key",
+            "10153",
+            "baseline provider keys");
+        for (String table :
+            List.of(
+                "nse_bhavcopy_archive",
+                "nse_bhavcopy_import_selection",
+                "nse_bhavcopy_absence",
+                "historical_identity_observation",
+                "historical_identity_extraction")) {
+          expectOne(c, "select count(*)::text from " + table, "0", "baseline " + table);
+        }
+        expectOne(
+            c,
+            "select count(*)::text from candle where source = 'NSE_BHAVCOPY_RAW'",
+            "0",
+            "baseline raw candles");
+        expectOne(
+            c,
+            "select count(*)::text from nse_bhavcopy_expected_hash",
+            "1478",
+            "registered archive hashes");
+        expectOne(
+            c,
+            "select max(version::int)::text from flyway_schema_history where success",
+            "84",
+            "Flyway version");
       }
     }
-    return isins;
+
+    private static String requireEnv(String name) throws SQLException {
+      String value = System.getenv(name);
+      if (value == null || value.isBlank()) {
+        throw new SQLException("missing " + name);
+      }
+      return value;
+    }
+
+    private static void expectOne(Connection c, String sql, String expected, String what)
+        throws SQLException {
+      try (Statement s = c.createStatement();
+          ResultSet rs = s.executeQuery(sql)) {
+        if (!rs.next() || !expected.equals(rs.getString(1)) || rs.next()) {
+          throw new SQLException(what + " is not " + expected);
+        }
+      }
+    }
   }
 }

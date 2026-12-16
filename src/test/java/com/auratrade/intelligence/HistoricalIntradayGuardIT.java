@@ -3,6 +3,7 @@ package com.auratrade.intelligence;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.auratrade.PostgresIntegrationTest;
+import com.auratrade.marketdata.LegacyHistoricalState;
 import com.auratrade.marketdata.LiveMarketTick;
 import com.auratrade.marketdata.LiveQuoteCache;
 import com.auratrade.marketdata.MarketDataGapRegistry;
@@ -13,6 +14,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.Set;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -31,6 +33,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @Transactional
 class HistoricalIntradayGuardIT extends PostgresIntegrationTest {
+
+  /** Rows as they existed before V84: the historical guards are off for this transaction only. */
+  @BeforeEach
+  void legacyHistoricalState() {
+    LegacyHistoricalState.disableV84Guards(jdbc);
+  }
 
   private static final LocalDate SESSION = LocalDate.parse("2026-12-15");
   private static final Instant NOW = Instant.parse("2026-12-15T04:00:02Z");
@@ -63,9 +71,16 @@ class HistoricalIntradayGuardIT extends PostgresIntegrationTest {
   }
 
   @Test
-  void historicalIdentityCannotGainAProviderKeyForTicks() {
+  void aFreshInBandTickNeverRevisesAHistoricalInstrumentWithACorruptProviderKey() {
     long instrument = historicalInstrument();
-    refusedWrite(() -> providerKey(instrument));
+    String key = providerKey(instrument);
+    long rec = intradayRecommendation(instrument);
+    LiveQuoteCache quotes = new LiveQuoteCache(CLOCK);
+    quotes.onTick(tick(instrument, key, 100.0));
+
+    lifecycle(quotes).reconcile();
+
+    assertThat(revisions(rec)).isEqualTo(1);
   }
 
   @Test
@@ -82,9 +97,17 @@ class HistoricalIntradayGuardIT extends PostgresIntegrationTest {
   }
 
   @Test
-  void historicalIdentityCannotGainAProviderKeyForAdvice() {
+  void entryProximityNeverAdvisesAHistoricalInstrument() {
+    long owner = owner();
     long instrument = historicalInstrument();
-    refusedWrite(() -> providerKey(instrument));
+    String key = providerKey(instrument);
+    long rec = intradayRecommendation(instrument);
+    LiveQuoteCache quotes = new LiveQuoteCache(CLOCK);
+    quotes.onTick(tick(instrument, key, 99.75));
+
+    proximity(quotes).reconcile();
+
+    assertThat(advisories(owner, rec)).isZero();
   }
 
   @Test
@@ -300,18 +323,5 @@ class HistoricalIntradayGuardIT extends PostgresIntegrationTest {
         .param("key", "entry-near:" + rec + ":1")
         .query(Long.class)
         .single();
-  }
-
-  /**
-   * Runs a write the database must refuse, in a savepoint, so the test transaction stays usable.
-   */
-  private void refusedWrite(Runnable write) {
-    jdbc.sql("savepoint refused_write").update();
-    try {
-      org.assertj.core.api.Assertions.assertThatThrownBy(write::run)
-          .hasMessageContaining("HISTORICAL_ONLY");
-    } finally {
-      jdbc.sql("rollback to savepoint refused_write").update();
-    }
   }
 }

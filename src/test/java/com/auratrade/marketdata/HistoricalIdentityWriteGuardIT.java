@@ -73,12 +73,11 @@ class HistoricalIdentityWriteGuardIT extends PostgresIntegrationTest {
   }
 
   @Test
-  void exitSellIsStillAllowedForAHistoricalIdentity() {
+  void anySellIsRefusedForAHistoricalIdentity() {
     long account = account("guard-sell");
     long historical = historical(HIST);
-    order(account, historical, "SELL", "STOP");
-    assertThat(count("paper_order where account_id = " + account + " and side = 'SELL'"))
-        .isEqualTo(1);
+    refusedWith(() -> order(account, historical, "SELL", "STOP"), "HISTORICAL_ONLY");
+    assertThat(count("paper_order where account_id = " + account)).isZero();
   }
 
   @Test
@@ -94,6 +93,91 @@ class HistoricalIdentityWriteGuardIT extends PostgresIntegrationTest {
                 .param("id", orderId)
                 .update(),
         "HISTORICAL_ONLY");
+  }
+
+  @Test
+  void changingTheSideOfAnOrderOnAHistoricalIdentityIsRefused() {
+    // A historical order cannot exist, so the side change is refused for a live row moved onto a
+    // historical identity in the same statement, and for any side change on a historical row.
+    long account = account("guard-side");
+    long live = live(LIVE);
+    long historical = historical(HIST);
+    long orderId = order(account, live, "SELL", "STOP");
+    refusedWith(
+        () ->
+            jdbc.sql("update paper_order set side = 'BUY', instrument_id = :i where id = :id")
+                .param("i", historical)
+                .param("id", orderId)
+                .update(),
+        "HISTORICAL_ONLY");
+    assertThat(count("paper_order where id = " + orderId + " and side = 'SELL'")).isEqualTo(1);
+  }
+
+  @Test
+  void upsertOfAnOrderOntoAHistoricalIdentityIsRefused() {
+    long account = account("guard-upsert-order");
+    long live = live(LIVE);
+    long historical = historical(HIST);
+    long orderId = order(account, live, "SELL", "STOP");
+    refusedWith(
+        () ->
+            jdbc.sql(
+                    """
+                    insert into paper_order (id, account_id, instrument_id, symbol, side, quantity,
+                                             reason, signal_date, fill_date, status, created_at)
+                    values (:id, :a, :i, 'SYNTH', 'SELL', 1, 'STOP', '2026-12-01', '2026-12-02',
+                            'PROPOSED', :now)
+                    on conflict (id) do update set instrument_id = excluded.instrument_id
+                    """)
+                .param("id", orderId)
+                .param("a", account)
+                .param("i", historical)
+                .param("now", Timestamp.from(NOW))
+                .update(),
+        "HISTORICAL_ONLY");
+    assertThat(count("paper_order where id = " + orderId + " and instrument_id = " + live))
+        .isEqualTo(1);
+  }
+
+  @Test
+  void rebindingAProviderKeyToAHistoricalIdentityIsRefused() {
+    long live = live(LIVE);
+    long historical = historical(HIST);
+    providerKey(live, "UPSTOX", "NSE_EQ|" + LIVE);
+    refusedWith(
+        () ->
+            jdbc.sql(
+                    """
+                    update instrument_provider_key set instrument_id = :i
+                     where provider = 'UPSTOX' and provider_key = :key
+                    """)
+                .param("i", historical)
+                .param("key", "NSE_EQ|" + LIVE)
+                .update(),
+        "HISTORICAL_ONLY");
+    assertThat(count("instrument_provider_key where instrument_id = " + live)).isEqualTo(1);
+  }
+
+  @Test
+  void upsertOfAProviderKeyOntoAHistoricalIdentityIsRefused() {
+    long live = live(LIVE);
+    long historical = historical(HIST);
+    providerKey(live, "UPSTOX", "NSE_EQ|" + LIVE);
+    refusedWith(
+        () ->
+            jdbc.sql(
+                    """
+                    insert into instrument_provider_key (provider, provider_key, instrument_id,
+                                                         first_seen_on, last_seen_on)
+                    values ('UPSTOX', :key, :i, '2026-12-15', '2026-12-15')
+                    on conflict (provider, provider_key)
+                      do update set instrument_id = excluded.instrument_id
+                    """)
+                .param("key", "NSE_EQ|" + LIVE)
+                .param("i", historical)
+                .update(),
+        "HISTORICAL_ONLY");
+    assertThat(count("instrument_provider_key where instrument_id = " + live)).isEqualTo(1);
   }
 
   @Test

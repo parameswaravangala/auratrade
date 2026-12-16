@@ -1,7 +1,6 @@
 package com.auratrade.marketdata;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.auratrade.PostgresIntegrationTest;
 import com.auratrade.watchlist.WatchlistRepository;
@@ -10,6 +9,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -25,6 +25,12 @@ import org.springframework.transaction.annotation.Transactional;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @Transactional
 class HistoricalScopeGuardIT extends PostgresIntegrationTest {
+
+  /** Rows as they existed before V84: the historical guards are off for this transaction only. */
+  @BeforeEach
+  void legacyHistoricalState() {
+    LegacyHistoricalState.disableV84Guards(jdbc);
+  }
 
   private static final LocalDate EX_DATE = LocalDate.parse("2017-07-10");
   private static final Instant NOW = Instant.parse("2026-12-16T00:00:00Z");
@@ -67,14 +73,12 @@ class HistoricalScopeGuardIT extends PostgresIntegrationTest {
   }
 
   @Test
-  void watchlistReadsKeepTheLiveControlAndTheDatabaseRefusesAHistoricalRow() {
+  void watchlistReadsHideALegacyHistoricalRowAndKeepTheLiveControl() {
     long account = account("guard-visibility");
     long list = watchlistFor(account);
     long historical = historicalInstrument("INE00GUARDH3");
     long live = liveInstrument("INE00GUARDL3");
-    // V84: the database refuses a historical row, so a legacy row cannot be seeded for this read
-    // path.
-    refusedInsert(list, historical);
+    insertWatchlistItem(list, historical);
     insertWatchlistItem(list, live);
 
     List<WatchlistRepository.Item> items = watchlists.items(list);
@@ -85,26 +89,15 @@ class HistoricalScopeGuardIT extends PostgresIntegrationTest {
   }
 
   @Test
-  void watchlistRemoveStillWorksForALiveInstrument() {
+  void watchlistRemoveAllowsCleanupOfALegacyHistoricalRow() {
     long list = watchlistFor(account("guard-cleanup"));
-    long live = liveInstrument("INE00GUARDL5");
-    insertWatchlistItem(list, live);
+    long historical = historicalInstrument("INE00GUARDH4");
+    insertWatchlistItem(list, historical);
 
-    boolean removed = watchlists.remove(list, live);
+    boolean removed = watchlists.remove(list, historical);
 
     assertThat(removed).isTrue();
-    assertThat(watchlistItemCount(list, live)).isZero();
-  }
-
-  /** Runs an insert that must be refused, in a savepoint so the test transaction stays usable. */
-  private void refusedInsert(long watchlistId, long instrumentId) {
-    jdbc.sql("savepoint refused_watchlist_item").update();
-    try {
-      assertThatThrownBy(() -> insertWatchlistItem(watchlistId, instrumentId))
-          .hasMessageContaining("HISTORICAL_ONLY");
-    } finally {
-      jdbc.sql("rollback to savepoint refused_watchlist_item").update();
-    }
+    assertThat(watchlistItemCount(list, historical)).isZero();
   }
 
   @Test

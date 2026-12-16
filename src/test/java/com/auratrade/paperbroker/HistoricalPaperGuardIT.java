@@ -6,6 +6,7 @@ import com.auratrade.PostgresIntegrationTest;
 import com.auratrade.backtest.CostModel;
 import com.auratrade.marketdata.Candle;
 import com.auratrade.marketdata.CandleSeriesReader;
+import com.auratrade.marketdata.LegacyHistoricalState;
 import com.auratrade.marketdata.MarketDataProvider;
 import com.auratrade.marketdata.TradingCalendar;
 import com.auratrade.platform.time.MarketZones;
@@ -18,6 +19,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -37,6 +39,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @Transactional
 class HistoricalPaperGuardIT extends PostgresIntegrationTest {
+
+  /** Rows as they existed before V84: the historical guards are off for this transaction only. */
+  @BeforeEach
+  void legacyHistoricalState() {
+    LegacyHistoricalState.disableV84Guards(jdbc);
+  }
 
   private static final LocalDate DAY = LocalDate.parse("2026-12-15");
   private static final Instant NOW = Instant.parse("2026-12-16T00:00:00Z");
@@ -164,9 +172,15 @@ class HistoricalPaperGuardIT extends PostgresIntegrationTest {
   }
 
   @Test
-  void historicalIdentityCannotGainAProviderKeyForOrders() {
+  void sessionOrdersOmitAHistoricalInstrumentWithACorruptProviderKey() {
+    long account = account("hist-orders");
     long historical = historicalInstrument();
-    refusedWrite(() -> providerKey(historical, "HISTKEY" + unique()));
+    providerKey(historical, "HISTKEY" + unique());
+    long order = approvedOrder(account, historical, "BUY");
+
+    assertThat(paper.sessionOrders(DAY, "UPSTOX"))
+        .extracting(PaperRepository.SessionOrder::id)
+        .doesNotContain(order);
   }
 
   @Test
@@ -222,19 +236,31 @@ class HistoricalPaperGuardIT extends PostgresIntegrationTest {
   }
 
   @Test
-  void historicalIdentityCannotGainAProviderKeyOnAClosingAccount() {
+  void sessionOrdersOmitAHistoricalSellOnAClosingAccount() {
     long account = accountWithStatus("hist-sell-closing", "CLOSING");
     long historical = historicalInstrument();
-    refusedWrite(() -> providerKey(historical, "HISTKEY" + unique()));
-    long sell = approvedOrder(account, historical, "SELL"); // exits stay allowed at the database
+    providerKey(historical, "HISTKEY" + unique());
+    long order = approvedOrder(account, historical, "SELL");
 
-    assertThat(status(sell)).isEqualTo("APPROVED");
+    assertThat(paper.sessionOrders(DAY, "UPSTOX"))
+        .extracting(PaperRepository.SessionOrder::id)
+        .doesNotContain(order);
   }
 
   @Test
-  void historicalIdentityCannotGainAProviderKeyForWatch() {
+  void watchOmitsAHistoricalPositionWithACorruptProviderKey() {
+    long account = account("hist-watch");
     long historical = historicalInstrument();
-    refusedWrite(() -> providerKey(historical, "HISTKEY" + unique()));
+    providerKey(historical, "HISTKEY" + unique());
+    long run = strategyRun("UPSTOX");
+    evaluation(run, historical, PLAN_WITH_TARGET);
+    long order = filledEntry(account, historical);
+    authorization(order, run, historical);
+    position(account, historical, order);
+
+    assertThat(selection().watch("UPSTOX", DAY))
+        .extracting(PaperPlanSelection.WatchedPosition::entryOrderId)
+        .doesNotContain(order);
   }
 
   @Test
@@ -260,13 +286,22 @@ class HistoricalPaperGuardIT extends PostgresIntegrationTest {
   }
 
   @Test
-  void historicalIdentityCannotBeFilledOrHeld() {
+  void historicalExposureReportsAHistoricalPositionAndAnOpenOrder() {
     long account = account("exposure-hist");
     long historical = historicalInstrument();
-    refusedWrite(() -> filledEntry(account, historical));
-    long sell = approvedOrder(account, historical, "SELL"); // exits stay allowed at the database
+    long entry = filledEntry(account, historical);
+    long run = strategyRun("UPSTOX");
+    evaluation(run, historical, PLAN_WITH_TARGET);
+    authorization(entry, run, historical);
+    position(account, historical, entry);
+    long sell = approvedOrder(account, historical, "SELL");
 
-    assertThat(status(sell)).isEqualTo("APPROVED");
+    assertThat(paper.historicalExposure(account))
+        .extracting(
+            PaperRepository.HistoricalExposure::kind, PaperRepository.HistoricalExposure::orderId)
+        .contains(
+            org.assertj.core.groups.Tuple.tuple("POSITION", entry),
+            org.assertj.core.groups.Tuple.tuple("ORDER", sell));
   }
 
   @Test
@@ -304,10 +339,17 @@ class HistoricalPaperGuardIT extends PostgresIntegrationTest {
   }
 
   @Test
-  void approvedBuyCannotBeCreatedForAHistoricalIdentity() {
+  void sessionNeverFillsAnApprovedBuyOnAHistoricalInstrument() {
     long account = account("session-hist-buy");
     long historical = historicalInstrument();
-    refusedWrite(() -> approvedOrder(account, historical, "BUY"));
+    bar(historical, PRIOR, "99", "101", "98", "100");
+    bar(historical, DAY, "100", "102", "99", "101");
+    long order = approvedOrder(account, historical, "BUY");
+
+    session().process(account, DAY);
+
+    assertThat(status(order)).isEqualTo("APPROVED");
+    assertThat(positions(account, historical)).isZero();
   }
 
   @Test
@@ -326,10 +368,16 @@ class HistoricalPaperGuardIT extends PostgresIntegrationTest {
   }
 
   @Test
-  void historicalIdentityCannotBeHeldInAPosition() {
+  void sessionProposesNoStopExitForAHistoricalPosition() {
     long account = account("session-hist-stop");
     long historical = historicalInstrument();
-    refusedWrite(() -> manualPosition(account, historical));
+    bar(historical, PRIOR, "99", "101", "98", "100");
+    bar(historical, DAY, "95", "96", "80", "85");
+    manualPosition(account, historical);
+
+    session().process(account, DAY);
+
+    assertThat(proposedSells(account, historical)).isZero();
   }
 
   @Test
@@ -359,34 +407,77 @@ class HistoricalPaperGuardIT extends PostgresIntegrationTest {
   }
 
   @Test
-  void historicalIdentityCannotGainAProviderKeyForManualSell() {
+  void sessionOrdersOmitAHistoricalManualSell() {
     long account = account("manual-sell-hist");
     long historical = historicalInstrument();
-    refusedWrite(() -> providerKey(historical, "HISTKEY" + unique()));
-    long sell = manualSell(account, historical); // exits stay allowed at the database
+    providerKey(historical, "HISTKEY" + unique());
+    long order = manualSell(account, historical);
 
-    assertThat(status(sell)).isEqualTo("APPROVED");
+    assertThat(paper.sessionOrders(DAY, "UPSTOX"))
+        .extracting(PaperRepository.SessionOrder::id)
+        .doesNotContain(order);
   }
 
   @Test
-  void historicalPositionCannotBeWrittenBesideLiveExits() {
+  void mixedExposureBlocksNewEntriesButKeepsLiveExits() {
     long account = account("mixed-exposure-exit");
     long historical = historicalInstrument();
-    refusedWrite(() -> manualPosition(account, historical));
+    long live = liveInstrument();
+    providerKey(live, "LIVEKEY" + unique());
+    manualPosition(account, historical);
+    manualPosition(account, live);
+    bar(live, PRIOR, "99", "101", "98", "100");
+    bar(live, DAY, "95", "96", "80", "85");
+
+    var r = session().process(account, DAY);
+
+    assertThat(proposedSells(account, live)).isEqualTo(1);
+    assertThat(proposedSells(account, historical)).isZero();
+    assertThat(r.note()).contains("open exposure outside the live master");
+    assertThat(auditCount(account, "PAPER_HISTORICAL_EXPOSURE")).isEqualTo(1);
   }
 
   @Test
-  void historicalPositionCannotBeWrittenBeforeAnApprovedBuy() {
+  void mixedExposureUnfillsALiveApprovedBuy() {
     long account = account("mixed-exposure-buy");
     long historical = historicalInstrument();
-    refusedWrite(() -> manualPosition(account, historical));
+    long live = liveInstrument();
+    providerKey(live, "LIVEKEY" + unique());
+    manualPosition(account, historical);
+    bar(live, PRIOR, "99", "101", "98", "100");
+    bar(live, DAY, "100", "102", "99", "101");
+    long order = approvedOrder(account, live, "BUY");
+
+    session().process(account, DAY);
+
+    assertThat(status(order)).isEqualTo("UNFILLED");
+    assertThat(positions(account, live)).isZero();
   }
 
   @Test
-  void historicalPositionCannotBeWrittenForAManualBuy() {
+  void manualBuyIsRefusedWhileTheAccountHoldsHistoricalExposure() {
     long account = account("manual-buy-exposure");
     long historical = historicalInstrument();
-    refusedWrite(() -> manualPosition(account, historical));
+    long live = liveInstrument();
+    providerKey(live, "LIVEKEY" + unique());
+    manualPosition(account, historical);
+    bar(live, PRIOR, "99", "101", "98", "100");
+    bar(live, DAY, "100", "102", "99", "101");
+    String symbol =
+        jdbc.sql("select trading_symbol from instrument where id = :id")
+            .param("id", live)
+            .query(String.class)
+            .single();
+
+    var preview = session().previewManualBuy(account, symbol);
+
+    assertThat(preview.blockers())
+        .anyMatch(b -> b.contains("open exposure outside the live master"));
+    assertThat(preview.allowed()).isFalse();
+    org.assertj.core.api.Assertions.assertThatThrownBy(
+            () -> session().placeManualBuy(account, symbol, 1, null, "owner", null))
+        .hasMessageContaining("open exposure outside the live master");
+    assertThat(positions(account, live)).isZero();
   }
 
   @Test
@@ -478,10 +569,17 @@ class HistoricalPaperGuardIT extends PostgresIntegrationTest {
           100_000L);
 
   @Test
-  void historicalPositionCannotBeWrittenForAnIntradayBuy() {
+  void intradayBuyFillIsRefusedWhileTheAccountHoldsHistoricalExposure() {
     long account = account("intraday-buy-exposure");
-    long historical = historicalInstrument();
-    refusedWrite(() -> manualPosition(account, historical));
+    manualPosition(account, historicalInstrument());
+    priorEquity(account);
+    long live = liveWithBars();
+    long buy = approvedBeforeOpen(account, live, "BUY");
+
+    assertThat(sessionAt(ist(DAY, 9, 16)).fillDuringSession(buy, DAY, OPEN, null)).isFalse();
+
+    assertThat(status(buy)).isEqualTo("APPROVED");
+    assertThat(positions(account, live)).isZero();
   }
 
   @Test
@@ -497,17 +595,36 @@ class HistoricalPaperGuardIT extends PostgresIntegrationTest {
   }
 
   @Test
-  void historicalPositionCannotBeWrittenForAnIntradaySell() {
+  void intradaySellFillIsKeptWhileTheAccountHoldsHistoricalExposure() {
     long account = account("intraday-sell-exposure");
-    long historical = historicalInstrument();
-    refusedWrite(() -> manualPosition(account, historical));
+    manualPosition(account, historicalInstrument());
+    priorEquity(account);
+    long live = liveWithBars();
+    manualPosition(account, live);
+    long sell = approvedBeforeOpen(account, live, "SELL");
+
+    assertThat(sessionAt(ist(DAY, 9, 16)).fillDuringSession(sell, DAY, OPEN, null)).isTrue();
+
+    assertThat(status(sell)).isEqualTo("FILLED");
+    assertThat(positions(account, live)).isZero();
   }
 
   @Test
-  void historicalPositionCannotBeWrittenForAnApproval() {
+  void approvingABuyIsRefusedWhileTheAccountHoldsHistoricalExposure() {
     long account = account("approve-buy-exposure");
-    long historical = historicalInstrument();
-    refusedWrite(() -> manualPosition(account, historical));
+    manualPosition(account, historicalInstrument());
+    priorEquity(account);
+    long live = liveWithBars();
+    long buy = proposedBuy(account, live);
+
+    org.assertj.core.api.Assertions.assertThatThrownBy(
+            () -> sessionAt(ist(DAY, 8, 0)).decide(buy, true, "owner", null))
+        .hasMessageContaining("open exposure outside the live master");
+    assertThat(status(buy)).isEqualTo("PROPOSED");
+
+    // Rejection still works, so an owner can clear a buy that should not proceed.
+    sessionAt(ist(DAY, 8, 0)).decide(buy, false, "owner", null);
+    assertThat(status(buy)).isEqualTo("REJECTED");
   }
 
   @Test
@@ -707,18 +824,5 @@ class HistoricalPaperGuardIT extends PostgresIntegrationTest {
         .param("instrument", instrument)
         .param("order", entryOrder)
         .update();
-  }
-
-  /**
-   * Runs a write the database must refuse, in a savepoint, so the test transaction stays usable.
-   */
-  private void refusedWrite(Runnable write) {
-    jdbc.sql("savepoint refused_write").update();
-    try {
-      org.assertj.core.api.Assertions.assertThatThrownBy(write::run)
-          .hasMessageContaining("HISTORICAL_ONLY");
-    } finally {
-      jdbc.sql("rollback to savepoint refused_write").update();
-    }
   }
 }
