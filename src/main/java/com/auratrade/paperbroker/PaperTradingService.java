@@ -246,6 +246,9 @@ public class PaperTradingService {
         throw new IllegalStateException(
             "the account is " + accountStatus + "; it takes no new positions");
       }
+      if (approve && o.side().equals("BUY") && holdsHistoricalExposure(o.accountId())) {
+        throw new IllegalStateException(EXPOSURE_BLOCK);
+      }
       if (automatic
           && (!automaticAllowed(o.accountId(), accountStatus, masterEnabled)
               || ("BUY".equals(o.side())
@@ -467,9 +470,8 @@ public class PaperTradingService {
     if (a.startedOn().isAfter(fill)) {
       blockers.add("account starts on " + a.startedOn() + ", after the fill date " + fill);
     }
-    if (!repo.historicalExposure(accountId).isEmpty()) {
-      blockers.add(
-          "account holds open exposure outside the live master; no manual buys until resolved");
+    if (holdsHistoricalExposure(accountId)) {
+      blockers.add(EXPOSURE_BLOCK);
     }
     Optional<Long> id = activeShareId(sym);
     if (id.isEmpty()) {
@@ -676,6 +678,10 @@ public class PaperTradingService {
 
   /** Who is recorded as deciding an order an autonomous account approved itself (ADR 0076). */
   public static final String AUTONOMOUS = "autonomous";
+
+  /** Why new buys stop while an account holds exposure outside the live master (OM-27). */
+  static final String EXPOSURE_BLOCK =
+      "account holds open exposure outside the live master; no new buys until resolved";
 
   /**
    * Approves every PROPOSED order of an account that is autonomous (ADR 0076), within the same
@@ -981,6 +987,10 @@ public class PaperTradingService {
           || (buy
               ? !stored.acceptsEntries()
               : !Set.of("ACTIVE", "CLOSING").contains(stored.status()))) {
+        return false;
+      }
+      // Risk-increasing fills stop while exposure is historical; exits and sells continue.
+      if (buy && holdsHistoricalExposure(stored.id())) {
         return false;
       }
       Account a =
@@ -2102,6 +2112,11 @@ public class PaperTradingService {
               > 0;
         })
         .orElse(false);
+  }
+
+  /** Open positions or orders outside the live master; the one predicate every buy path uses. */
+  private boolean holdsHistoricalExposure(long accountId) {
+    return !repo.historicalExposure(accountId).isEmpty();
   }
 
   private Optional<Long> activeShareId(String symbol) {

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.auratrade.PostgresIntegrationTest;
 import com.auratrade.backtest.CostModel;
+import com.auratrade.marketdata.Candle;
 import com.auratrade.marketdata.CandleSeriesReader;
 import com.auratrade.marketdata.MarketDataProvider;
 import com.auratrade.marketdata.TradingCalendar;
@@ -59,7 +60,11 @@ class HistoricalPaperGuardIT extends PostgresIntegrationTest {
 
   /** The end-of-day session, run on DAY at 20:15 IST as the paper job does. */
   private PaperTradingService session() {
-    Clock clock = Clock.fixed(ist(DAY, 20, 15), ZoneOffset.UTC);
+    return sessionAt(ist(DAY, 20, 15));
+  }
+
+  private PaperTradingService sessionAt(Instant now) {
+    Clock clock = Clock.fixed(now, ZoneOffset.UTC);
     return new PaperTradingService(
         paper,
         reader,
@@ -484,6 +489,146 @@ class HistoricalPaperGuardIT extends PostgresIntegrationTest {
 
     assertThat(preview.blockers())
         .noneMatch(b -> b.contains("open exposure outside the live master"));
+  }
+
+  /** A live share with the prior and session-day candles the intraday fill path needs. */
+  private long liveWithBars() {
+    long live = liveInstrument();
+    providerKey(live, "LIVEKEY" + unique());
+    bar(live, PRIOR, "99", "101", "98", "100");
+    bar(live, DAY, "105", "106", "104", "105");
+    return live;
+  }
+
+  private void priorEquity(long account) {
+    jdbc.sql(
+            """
+            insert into paper_equity (account_id, session_date, cash, equity, positions)
+            values (:account, :prior, 1000000, 1000000, 0)
+            """)
+        .param("account", account)
+        .param("prior", PRIOR)
+        .update();
+  }
+
+  /** An APPROVED order decided before the open, so the session-open fill may take it. */
+  private long approvedBeforeOpen(long account, long instrument, String side) {
+    return jdbc.sql(
+            """
+            insert into paper_order (account_id, instrument_id, symbol, side, quantity, reason,
+              signal_date, fill_date, status, decided_at, created_at, stop_price)
+            values (:account, :instrument, 'SYNORD', :side, 10, :reason, :prior, :day,
+              'APPROVED', :decided, :now, 95)
+            returning id
+            """)
+        .param("account", account)
+        .param("instrument", instrument)
+        .param("side", side)
+        .param("reason", side.equals("BUY") ? "ENTRY" : "STOP")
+        .param("prior", PRIOR)
+        .param("day", DAY)
+        .param("decided", Timestamp.from(ist(DAY, 8, 0)))
+        .param("now", Timestamp.from(NOW))
+        .query(Long.class)
+        .single();
+  }
+
+  private long proposedBuy(long account, long instrument) {
+    return jdbc.sql(
+            """
+            insert into paper_order (account_id, instrument_id, symbol, side, quantity, reason,
+              signal_date, fill_date, status, created_at, stop_price)
+            values (:account, :instrument, 'SYNORD', 'BUY', 10, 'ENTRY', :prior, :day,
+              'PROPOSED', :now, 95)
+            returning id
+            """)
+        .param("account", account)
+        .param("instrument", instrument)
+        .param("prior", PRIOR)
+        .param("day", DAY)
+        .param("now", Timestamp.from(NOW))
+        .query(Long.class)
+        .single();
+  }
+
+  private static final Candle OPEN =
+      Candle.daily(
+          DAY,
+          new BigDecimal("105"),
+          new BigDecimal("106"),
+          new BigDecimal("104"),
+          new BigDecimal("105"),
+          100_000L);
+
+  @Test
+  void intradayBuyFillIsRefusedWhileTheAccountHoldsHistoricalExposure() {
+    long account = account("intraday-buy-exposure");
+    manualPosition(account, historicalInstrument());
+    priorEquity(account);
+    long live = liveWithBars();
+    long buy = approvedBeforeOpen(account, live, "BUY");
+
+    assertThat(sessionAt(ist(DAY, 9, 16)).fillDuringSession(buy, DAY, OPEN, null)).isFalse();
+
+    assertThat(status(buy)).isEqualTo("APPROVED");
+    assertThat(positions(account, live)).isZero();
+  }
+
+  @Test
+  void intradayBuyFillIsAllowedWithoutHistoricalExposure() {
+    long account = account("intraday-buy-clean");
+    priorEquity(account);
+    long live = liveWithBars();
+    long buy = approvedBeforeOpen(account, live, "BUY");
+
+    assertThat(sessionAt(ist(DAY, 9, 16)).fillDuringSession(buy, DAY, OPEN, null)).isTrue();
+
+    assertThat(positions(account, live)).isEqualTo(1);
+  }
+
+  @Test
+  void intradaySellFillIsKeptWhileTheAccountHoldsHistoricalExposure() {
+    long account = account("intraday-sell-exposure");
+    manualPosition(account, historicalInstrument());
+    priorEquity(account);
+    long live = liveWithBars();
+    manualPosition(account, live);
+    long sell = approvedBeforeOpen(account, live, "SELL");
+
+    assertThat(sessionAt(ist(DAY, 9, 16)).fillDuringSession(sell, DAY, OPEN, null)).isTrue();
+
+    assertThat(status(sell)).isEqualTo("FILLED");
+    assertThat(positions(account, live)).isZero();
+  }
+
+  @Test
+  void approvingABuyIsRefusedWhileTheAccountHoldsHistoricalExposure() {
+    long account = account("approve-buy-exposure");
+    manualPosition(account, historicalInstrument());
+    priorEquity(account);
+    long live = liveWithBars();
+    long buy = proposedBuy(account, live);
+
+    org.assertj.core.api.Assertions.assertThatThrownBy(
+            () -> sessionAt(ist(DAY, 8, 0)).decide(buy, true, "owner", null))
+        .hasMessageContaining("open exposure outside the live master");
+    assertThat(status(buy)).isEqualTo("PROPOSED");
+
+    // Rejection still works, so an owner can clear a buy that should not proceed.
+    sessionAt(ist(DAY, 8, 0)).decide(buy, false, "owner", null);
+    assertThat(status(buy)).isEqualTo("REJECTED");
+  }
+
+  @Test
+  void approvingABuyIsAllowedWithoutHistoricalExposure() {
+    long account = account("approve-buy-clean");
+    priorEquity(account);
+    long live = liveWithBars();
+    long buy = proposedBuy(account, live);
+
+    sessionAt(ist(DAY, 8, 0)).decide(buy, true, "owner", null);
+
+    assertThat(status(buy)).isEqualTo("APPROVED");
   }
 
   private long auditCount(long account, String action) {
