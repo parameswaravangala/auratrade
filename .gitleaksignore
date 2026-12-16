@@ -1,0 +1,5 @@
+# MVP-only, documented exception (OM-36, founder direction 2026-12-16).
+# bdd183fc: OmegaHandoffIT.java line 62 concatenated a PEM delimiter string ("-----BEGIN PRIVATE
+# KEY-----") onto a key generated at runtime by KeyPairGenerator. No credential was ever committed.
+# The current file contains no such literal. This entry is narrow: one fingerprint, one rule.
+bdd183fc16f036434db51acc89289e754b02f0bc:src/test/java/com/auratrade/omegabridge/OmegaHandoffIT.java:private-key:62
