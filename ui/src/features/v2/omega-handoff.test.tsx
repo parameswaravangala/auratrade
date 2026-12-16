@@ -156,4 +156,99 @@ describe("Omega research panel (OM-36)", () => {
     });
     expect(screen.getByRole("status")).not.toHaveTextContent("READY");
   });
+
+  it("keeps polling through QUEUED and RUNNING and shows n only once verified", async () => {
+    const sequence = ["QUEUED", "RUNNING", "SUCCEEDED"];
+    let reads = 0;
+    server.use(
+      http.get("*/api/v1/owner/omega/health", () =>
+        HttpResponse.json({ status: "READY", reason: "runner heartbeat current" }),
+      ),
+      http.post("*/api/v1/owner/omega/runs", () =>
+        HttpResponse.json(
+          {
+            runId: RUN,
+            state: "QUEUED",
+            label: "SYNTHETIC / NOT SCIENTIFICALLY VALIDATED",
+            provenance: "SYNTHETIC",
+            expiresAt: "2026-12-16T12:00:00Z",
+          },
+          { status: 202 },
+        ),
+      ),
+      http.get("*/api/v1/owner/omega/runs/:id", () => {
+        const state = sequence[Math.min(reads, sequence.length - 1)];
+        reads += 1;
+        const succeeded = state === "SUCCEEDED";
+        return HttpResponse.json({
+          runId: RUN,
+          state,
+          reason: null,
+          label: "SYNTHETIC / NOT SCIENTIFICALLY VALIDATED",
+          provenance: "SYNTHETIC",
+          expiresAt: "2026-12-16T12:00:00Z",
+          output: succeeded ? { n: "25", engine: "omega.feasibility.power.required_n" } : null,
+          evaluatorStatus: "NOT_RUN",
+        });
+      }),
+    );
+    renderPanel();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Submit synthetic run" }));
+
+    const status = await screen.findByRole("status", { name: "Run status" }, { timeout: 12000 });
+    await waitFor(
+      () => {
+        expect(within(status).getByText("SUCCEEDED")).toBeInTheDocument();
+      },
+      { timeout: 12000 },
+    );
+    expect(reads).toBeGreaterThanOrEqual(3);
+    expect(within(status).getByText("25")).toBeInTheDocument();
+  }, 30000);
+
+  it("clears the previous run when a new submission is refused", async () => {
+    let refuse = false;
+    server.use(
+      http.get("*/api/v1/owner/omega/health", () =>
+        HttpResponse.json({ status: "READY", reason: "runner heartbeat current" }),
+      ),
+      http.post("*/api/v1/owner/omega/runs", () =>
+        refuse
+          ? HttpResponse.json({ error: "TOO_MANY_PENDING" }, { status: 429 })
+          : HttpResponse.json(
+              {
+                runId: RUN,
+                state: "SUCCEEDED",
+                label: "SYNTHETIC / NOT SCIENTIFICALLY VALIDATED",
+                provenance: "SYNTHETIC",
+                expiresAt: "2026-12-16T12:00:00Z",
+              },
+              { status: 202 },
+            ),
+      ),
+      http.get("*/api/v1/owner/omega/runs/:id", () =>
+        HttpResponse.json({
+          runId: RUN,
+          state: "SUCCEEDED",
+          reason: null,
+          label: "SYNTHETIC / NOT SCIENTIFICALLY VALIDATED",
+          provenance: "SYNTHETIC",
+          expiresAt: "2026-12-16T12:00:00Z",
+          output: { n: "25", engine: "omega.feasibility.power.required_n" },
+          evaluatorStatus: "NOT_RUN",
+        }),
+      ),
+    );
+    renderPanel();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Submit synthetic run" }));
+    expect(await screen.findByRole("status", { name: "Run status" })).toBeInTheDocument();
+
+    refuse = true;
+    await user.click(screen.getByRole("button", { name: "Submit synthetic run" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("The run was not accepted");
+    expect(screen.queryByRole("status", { name: "Run status" })).not.toBeInTheDocument();
+  });
 });

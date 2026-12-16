@@ -444,6 +444,30 @@ class OmegaHandoffIT extends PostgresIntegrationTest {
   }
 
   @Test
+  void theFirstObservationDecidesAndTheOutcomeIsFinal() throws Exception {
+    // Run A: polled after the deadline with no result, so it times out first.
+    UUID timedOut = UUID.fromString(service.submit(golden(), "owner").runId());
+    OmegaHandoffService late =
+        serviceWith(
+            configured(Duration.ofMinutes(30), 20), at(Instant.parse("2026-12-15T11:45:00Z")));
+    assertThat(late.status(timedOut.toString()).state()).isEqualTo("TIMED_OUT");
+
+    // A valid result signed inside the window appears afterwards and does not change the decision.
+    Map<String, Object> lateResult = resultBody(timedOut, sha256Of(requestFile(timedOut)));
+    lateResult.put("at", "2026-12-15T11:20:00Z");
+    writeOutbox(timedOut, "result.json", sealed(lateResult));
+    assertThat(late.status(timedOut.toString()).state()).isEqualTo("TIMED_OUT");
+
+    // Run B: the same valid result, first observed after the deadline and never polled before, is
+    // accepted. Arrival and observation order decide the outcome; the signed time bounds it.
+    UUID accepted = UUID.fromString(service.submit(golden(), "owner").runId());
+    Map<String, Object> result = resultBody(accepted, sha256Of(requestFile(accepted)));
+    result.put("at", "2026-12-15T11:20:00Z");
+    writeOutbox(accepted, "result.json", sealed(result));
+    assertThat(late.status(accepted.toString()).state()).isEqualTo("SUCCEEDED");
+  }
+
+  @Test
   void aResultSignedInsideTheWindowIsAcceptedHoursLaterWhenFirstObserved() throws Exception {
     UUID runId = UUID.fromString(service.submit(golden(), "owner").runId());
     Map<String, Object> body = resultBody(runId, sha256Of(requestFile(runId)));

@@ -49,6 +49,10 @@ export function OmegaHandoffPanel() {
               onSuccess: (receipt) => {
                 setRunId(receipt.runId);
               },
+              onError: () => {
+                // A refused submit must not leave the previous run looking current.
+                setRunId(null);
+              },
             },
           );
         }}
@@ -136,7 +140,7 @@ export function OmegaHandoffPanel() {
             Run <code>{run.data.runId}</code>: <b>{run.data.state}</b>
             {run.data.reason ? ` (${run.data.reason})` : ""}
           </p>
-          {run.data.output && (
+          {run.data.state === "SUCCEEDED" && run.data.output?.n && run.data.output.engine && (
             <p>
               n = <b>{run.data.output.n}</b> via <code>{run.data.output.engine}</code>
             </p>
@@ -145,6 +149,11 @@ export function OmegaHandoffPanel() {
             Evaluator: <b>{run.data.evaluatorStatus ?? "not reported"}</b> · {run.data.label} ·{" "}
             {run.data.provenance}
           </p>
+          {(run.data.state === "INVALID" || run.data.state === "UNAVAILABLE") && (
+            <button type="button" className="oc-switch" onClick={() => void run.refetch()}>
+              Check again
+            </button>
+          )}
         </div>
       )}
       {run.isError && (

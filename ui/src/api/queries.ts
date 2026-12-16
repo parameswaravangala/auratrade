@@ -1623,7 +1623,10 @@ export function useOmegaSubmit() {
 }
 
 /** States the backend reports before a run is decided: QUEUED at submit, SUBMITTING during recovery. */
-export const OMEGA_IN_FLIGHT = new Set(["QUEUED", "SUBMITTING", "ACCEPTED", "RUNNING"]);
+export const OMEGA_IN_FLIGHT = new Set(["QUEUED", "ACCEPTED", "SUBMITTING", "RUNNING"]);
+/** States that can clear on their own (a result still being written or checked). Polling stops after a bound. */
+const OMEGA_RECOVERABLE = new Set(["INVALID", "UNAVAILABLE"]);
+const OMEGA_MAX_RECOVERABLE_POLLS = 10;
 
 /** One run's state. Polls every 3 seconds while the run is in flight, then stops. */
 export function useOmegaRun(runId: string | null) {
@@ -1631,6 +1634,14 @@ export function useOmegaRun(runId: string | null) {
     enabled: runId !== null,
     queryKey: [...ownerKey, "omega", "run", runId],
     queryFn: ({ signal }) => getJson(`${OMEGA}/runs/${String(runId)}`, OmegaRunStatus, { signal }),
-    refetchInterval: (q) => (q.state.data && !OMEGA_IN_FLIGHT.has(q.state.data.state) ? false : 3_000),
+    refetchInterval: (q) => {
+      const state = q.state.data?.state;
+      if (state === undefined) return 3_000;
+      if (OMEGA_IN_FLIGHT.has(state)) return 3_000;
+      if (OMEGA_RECOVERABLE.has(state) && q.state.dataUpdateCount < OMEGA_MAX_RECOVERABLE_POLLS) {
+        return 3_000;
+      }
+      return false;
+    },
   });
 }

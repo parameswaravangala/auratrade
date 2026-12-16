@@ -13,14 +13,18 @@ under its own principal. It is not evidence of research validity: results carry 
 ## Decision and capacity policy
 
 - **Result window.** A result is acceptable only if its signed `at` lies between the request's
-  creation and the decision deadline (expiry plus 60 s clock skew). A valid result inside that window
-  is accepted whenever it is first observed; a late poll does not change the outcome.
-- **Timeout.** A run is timed out only by the first observation after its decision deadline that
-  finds no valid result. A result written after that is refused.
+  creation and the decision deadline (expiry plus 60 s clock skew).
+- **First observation wins.** The first observation that finds a valid result in that window accepts
+  it, even after the deadline, if no timeout was recorded earlier. The first observation after the
+  deadline that finds no valid result records a timeout. Arrival and observation order therefore
+  decide the outcome. This is an explicit bounded-demo choice, not a deterministic deadline.
 - **Once decided** the outcome, its envelope SHA-256 and its signed time are written once and never
   change.
-- **Capacity.** A run counts toward the queue limit until it is decided, including during its grace
-  window, so the admission bound holds.
+- **Capacity.** A run counts toward the queue limit through its grace window (until expiry plus the
+  skew). A run that is decided later than that is no longer counted, so capacity is an admission
+  bound, not a guarantee of execution.
+- **Trusted release time.** The release adapter stamps its own release time. The worker-supplied
+  timestamp is not trusted for acceptance: this is part of the A6 release adapter, not yet built.
 
 ## Deployment evidence (required before enabling)
 

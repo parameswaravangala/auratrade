@@ -56,15 +56,18 @@ import tools.jackson.databind.json.JsonMapper;
  * the release public key, binds to the run, the exact request digest, the requested maximum n, and
  * a signed time no later than the deadline plus the clock skew.
  *
- * <p>Decision window (the bound is on the signed time, never on when we look): a result is
+ * <p>Decision semantics (first observation wins; the signed time bounds acceptance): a result is
  * acceptable only if its signed {@code at} lies between the request's creation and the run's
- * decision deadline (expiry plus {@link #CLOCK_SKEW}). A valid result inside that window is
- * accepted whenever it is first observed, so a late poll does not change the outcome. A run is
- * timed out only by the first observation after its decision deadline that finds no valid result; a
- * result written after that is refused. Once decided, the outcome, its envelope digest and its
- * signed time are written once and never change. Capacity counts a run until it is decided, so the
- * admission bound holds during the grace window. A signature shows who released the envelope; it is
- * not evidence that the research is true. Results carry the label and the evaluator status NOT_RUN.
+ * decision deadline (expiry plus {@link #CLOCK_SKEW}). The first observation that finds a valid
+ * result in that window accepts it, even after the deadline, provided no timeout was recorded
+ * earlier. The first observation after the deadline that finds no valid result records a timeout.
+ * So arrival and observation order decide the outcome, and once decided it is final: the outcome,
+ * its envelope digest and its signed time are written once and never change. This is an explicit
+ * bounded-demo choice, not a deterministic deadline. Capacity counts a run through its grace window
+ * (until expiry plus skew), so the admission bound holds while a run can still succeed; a run that
+ * is decided later than that is no longer counted. A signature shows who released the envelope; it
+ * is not evidence that the research is true. Results carry the label and the evaluator status
+ * NOT_RUN.
  */
 @Service
 public class OmegaHandoffService {
