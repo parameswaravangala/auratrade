@@ -10,7 +10,7 @@ create temp table b1 as
 select c.instrument_id id, (c.ts at time zone 'Asia/Kolkata')::date d, s.si,
        c.open::float8 o, c.high::float8 h, c.low::float8 l, c.close::float8 cl, c.volume::float8 v
 from candle c
-join instrument i on i.id=c.instrument_id and i.series='EQ' and i.segment='EQ'
+join instrument_live i on i.id=c.instrument_id and i.series='EQ' and i.segment='EQ'
 join sess s on s.ts=c.ts
 where c.bar_interval='DAY' and c.source='UPSTOX';
 

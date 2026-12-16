@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.namedparam.SqlParameterSource;
@@ -37,8 +38,9 @@ public class InstrumentRepository {
             select case when isin is not null then 'ISIN|' || isin
                         else 'INDEX|' || trading_symbol end,
                    trading_symbol
-            from instrument
-            where exchange = :exchange and (isin is not null or segment = 'INDEX')
+            from instrument_live
+            where exchange = :exchange and identity_scope = 'LIVE_MASTER'
+              and (isin is not null or segment = 'INDEX')
             """)
         .param("exchange", exchange)
         .query(rs -> {
@@ -50,7 +52,7 @@ public class InstrumentRepository {
   /** The most recent load date before {@code date}, if any. */
   Optional<LocalDate> lastLoadBefore(String exchange, LocalDate date) {
     return jdbc.sql(
-            "select max(last_seen_on) from instrument where exchange = :exchange"
+            "select max(last_seen_on) from instrument_live where exchange = :exchange"
                 + " and last_seen_on < :date")
         .param("exchange", exchange)
         .param("date", date)
@@ -60,11 +62,58 @@ public class InstrumentRepository {
 
   int countSeenOn(String exchange, LocalDate date) {
     return jdbc.sql(
-            "select count(*) from instrument where exchange = :exchange and last_seen_on = :date")
+            "select count(*) from instrument_live where exchange = :exchange and last_seen_on = :date")
         .param("exchange", exchange)
         .param("date", date)
         .query(Integer.class)
         .single();
+  }
+
+  /**
+   * The ISINs among {@code isins} that exist only as HISTORICAL_ONLY identities on {@code
+   * exchange}.
+   */
+  Set<String> historicalIsins(String exchange, Set<String> isins) {
+    if (isins.isEmpty()) {
+      return Set.of();
+    }
+    return Set.copyOf(
+        jdbc.sql(
+                """
+                select isin from instrument
+                where exchange = :exchange and identity_scope = 'HISTORICAL_ONLY' and isin in (:isins)
+                """)
+            .param("exchange", exchange)
+            .param("isins", isins)
+            .query(String.class)
+            .list());
+  }
+
+  /**
+   * Explicit promotion of one HISTORICAL_ONLY identity to the live master, in the caller's
+   * transaction. The same row and id are kept; only master metadata and scope change, and the
+   * identity key (exchange, isin) is never touched. Fails closed unless exactly one historical row
+   * matches. The promotion flag is transaction-local and cleared straight after the update.
+   */
+  void promoteHistorical(Instrument i, String provider, LocalDate seenOn) {
+    SqlParameterSource row = params(List.of(i), false, provider, seenOn)[0];
+    jdbc.sql("select set_config('auratrade.promote_instrument', 'on', true)").query().singleRow();
+    int updated =
+        batch.update(
+            """
+            update instrument
+            set identity_scope = 'LIVE_MASTER', segment = :segment, trading_symbol = :symbol,
+                series = :series, instrument_type = :series, name = :name,
+                exchange_token = :exchangeToken, tick_size = :tick, lot_size = :lot,
+                first_seen_on = :seen, last_seen_on = :seen
+            where exchange = :exchange and isin = :isin and identity_scope = 'HISTORICAL_ONLY'
+            """,
+            row);
+    jdbc.sql("select set_config('auratrade.promote_instrument', 'off', true)").query().singleRow();
+    if (updated != 1) {
+      throw new IllegalStateException(
+          "promotion matched " + updated + " historical rows; refused (fail closed)");
+    }
   }
 
   /**
@@ -118,8 +167,8 @@ public class InstrumentRepository {
         insert into instrument_provider_key (provider, provider_key, instrument_id,
                                              first_seen_on, last_seen_on)
         select :provider, :providerKey, i.id, :seen, :seen
-        from instrument i
-        where i.exchange = :exchange
+        from instrument_live i
+        where i.exchange = :exchange and i.identity_scope = 'LIVE_MASTER'
           and (i.isin = cast(:isin as text)
                or (cast(:isin as text) is null and i.isin is null
                    and i.segment = :segment and i.trading_symbol = :symbol))
@@ -244,14 +293,14 @@ public class InstrumentRepository {
             """
             select p.provider_key, i.id
             from index_constituent c
-            join instrument i on i.isin = c.isin and i.exchange = 'NSE'
+            join instrument_live i on i.isin = c.isin and i.exchange = 'NSE'
             join instrument_provider_key p
               on p.instrument_id = i.id and p.provider = 'UPSTOX'
             where c.index_code = 'NIFTY500'
               and i.segment = 'EQ'
               and i.series = 'EQ'
               and i.last_seen_on = (
-                select max(last_seen_on) from instrument where exchange = 'NSE'
+                select max(last_seen_on) from instrument_live where exchange = 'NSE'
               )
             order by c.trading_symbol
             """)
@@ -265,7 +314,7 @@ public class InstrumentRepository {
     return jdbc.sql(
             """
             select c.index_code from index_constituent c
-            join instrument i on i.isin = c.isin
+            join instrument_live i on i.isin = c.isin
             where i.id = :id
             order by c.index_code
             """)
@@ -288,7 +337,7 @@ public class InstrumentRepository {
             select count(*) as constituents,
                    count(p.instrument_id) as mapped
             from index_constituent c
-            left join instrument i
+            left join instrument_live i
               on i.isin = c.isin and i.exchange = 'NSE' and i.segment = 'EQ'
                  and i.series = 'EQ'
             left join instrument_provider_key p
@@ -307,9 +356,10 @@ public class InstrumentRepository {
             select series,
                    count(*) filter (where last_seen_on = latest.d) as active,
                    count(*) filter (where last_seen_on < latest.d) as inactive
-            from instrument,
-                 (select max(last_seen_on) as d from instrument where exchange = :exchange) latest
-            where exchange = :exchange
+            from instrument_live,
+                 (select max(last_seen_on) as d from instrument_live
+                   where exchange = :exchange and identity_scope = 'LIVE_MASTER') latest
+            where exchange = :exchange and identity_scope = 'LIVE_MASTER'
             group by series
             order by active desc, series
             """)

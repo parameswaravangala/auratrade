@@ -39,7 +39,7 @@ class InstrumentLoaderIT extends PostgresIntegrationTest {
     jdbc.sql("delete from index_constituent").update();
     jdbc.sql(
             "truncate paper_review, paper_equity, paper_signal_snapshot, paper_trade, paper_position, paper_order, paper_account_settings, paper_account_event, paper_account,"
-                + " candle_quality, nse_bhavcopy_import_selection, nse_bhavcopy_archive, candle, backfill_item, backfill_request, autonomy_switch_event, paper_account_autonomy, watchlist_item, watchlist, instrument_alias,"
+                + " candle_quality, historical_identity_extraction, historical_identity_observation, nse_bhavcopy_absence, nse_bhavcopy_import_selection, nse_bhavcopy_archive, candle, backfill_item, backfill_request, autonomy_switch_event, paper_account_autonomy, watchlist_item, watchlist, instrument_alias,"
                 + " instrument_provider_key, instrument"
                 + " restart identity cascade")
         .update();
@@ -292,5 +292,170 @@ class InstrumentLoaderIT extends PostgresIntegrationTest {
     assertThat(again.added()).isZero();
     assertThat(again.updated()).isEqualTo(2);
     assertThat(count("instrument_provider_key")).isEqualTo(2);
+  }
+
+  @Test
+  void aHistoricalIdentityIsPromotedInPlaceWhenTheLiveMasterListsIt() {
+    // OM-27: the archive knew this ISIN as historical only; the live master now lists it.
+    jdbc.sql(
+            """
+            insert into instrument (exchange, isin, identity_scope)
+            values ('NSE', :isin, 'HISTORICAL_ONLY')
+            """)
+        .param("isin", isin(77))
+        .update();
+    long idBefore =
+        jdbc.sql("select id from instrument where isin = :isin")
+            .param("isin", isin(77))
+            .query(Long.class)
+            .single();
+
+    loader(
+            "2026-12-13",
+            List.of(share(77, "PROMO", "Promoted Limited"), share(78, "OTHER", "Other")))
+        .load();
+
+    assertThat(
+            jdbc.sql("select identity_scope from instrument where isin = :isin")
+                .param("isin", isin(77))
+                .query(String.class)
+                .single())
+        .isEqualTo("LIVE_MASTER");
+    assertThat(
+            jdbc.sql("select id from instrument where isin = :isin")
+                .param("isin", isin(77))
+                .query(Long.class)
+                .single())
+        .isEqualTo(idBefore);
+    assertThat(
+            jdbc.sql(
+                    "select count(*) from instrument_provider_key where provider = 'TEST' and instrument_id = :id")
+                .param("id", idBefore)
+                .query(Long.class)
+                .single())
+        .isEqualTo(1L);
+  }
+
+  private long historicalRow(int n, String symbol) {
+    jdbc.sql(
+            """
+            insert into instrument (exchange, isin, trading_symbol, identity_scope)
+            values ('NSE', :isin, :symbol, 'HISTORICAL_ONLY')
+            """)
+        .param("isin", isin(n))
+        .param("symbol", symbol)
+        .update();
+    return jdbc.sql("select id from instrument where isin = :isin")
+        .param("isin", isin(n))
+        .query(Long.class)
+        .single();
+  }
+
+  private void dayBarFor(long instrumentId) {
+    jdbc.sql(
+            """
+            insert into candle (instrument_id, bar_interval, ts, open, high, low, close, volume,
+                                source, ingested_at)
+            values (:id, 'DAY', '2014-02-03T00:00:00+05:30', 10, 12, 9, 11, 1000, 'TEST', now())
+            """)
+        .param("id", instrumentId)
+        .update();
+  }
+
+  @Test
+  void promotionKeepsTheSameIdAndItsCandlesAndEvidence() {
+    long id = historicalRow(77, "OLDHIST");
+    dayBarFor(id);
+    jdbc.sql(
+            """
+            insert into nse_bhavcopy_archive (trading_date, file_name, file_sha256, file_bytes,
+                                              data_rows, first_ingested_at)
+            values ('2014-02-03', 'promo.csv.zip',
+                    '0000000000000000000000000000000000000000000000000000000000000077', 1, 1, now())
+            """)
+        .update();
+    long archive =
+        jdbc.sql("select id from nse_bhavcopy_archive where file_name = 'promo.csv.zip'")
+            .query(Long.class)
+            .single();
+    jdbc.sql(
+            """
+            insert into historical_identity_observation (archive_id, instrument_id, isin, series,
+                                                         symbol, row_count)
+            values (:archive, :id, :isin, 'EQ', 'OLDHIST', 1)
+            """)
+        .param("archive", archive)
+        .param("id", id)
+        .param("isin", isin(77))
+        .update();
+
+    loader(
+            "2026-12-13",
+            List.of(share(77, "PROMO", "Promoted Limited"), share(78, "OTHER", "Other")))
+        .load();
+
+    assertThat(
+            jdbc.sql("select id from instrument where isin = :isin")
+                .param("isin", isin(77))
+                .query(Long.class)
+                .single())
+        .isEqualTo(id);
+    assertThat(
+            jdbc.sql("select count(*) from candle where instrument_id = :id")
+                .param("id", id)
+                .query(Long.class)
+                .single())
+        .isEqualTo(1L);
+    assertThat(
+            jdbc.sql(
+                    "select count(*) from historical_identity_observation where instrument_id = :id")
+                .param("id", id)
+                .query(Long.class)
+                .single())
+        .isEqualTo(1L);
+  }
+
+  @Test
+  void aPromotionThatFailsRollsBackTheWholeLoad() {
+    long id = historicalRow(78, "OLDHIST2");
+    dayBarFor(id);
+    jdbc.sql(
+            """
+            insert into instrument (exchange, segment, trading_symbol, series, instrument_type,
+                                    name, isin, tick_size, lot_size, first_seen_on, last_seen_on)
+            values ('NSE', 'EQ', 'CLASH', 'EQ', 'EQ', 'Live holder', :isin, 0.05, 1,
+                    '2026-12-01', '2026-12-01')
+            """)
+        .param("isin", isin(79))
+        .update();
+
+    // A promoted identity must have a symbol (live-scope CHECK). The promotion fails, and the whole
+    // load, including the other file row, is rolled back.
+    assertThatThrownBy(() ->
+            loader(
+                    "2026-12-13",
+                    List.of(
+                        share(78, null, "Promoted without symbol"), share(80, "OTHER", "Other")))
+                .load())
+        .isInstanceOf(RuntimeException.class);
+
+    assertThat(
+            jdbc.sql("select identity_scope from instrument where id = :id")
+                .param("id", id)
+                .query(String.class)
+                .single())
+        .isEqualTo("HISTORICAL_ONLY");
+    assertThat(
+            jdbc.sql("select trading_symbol from instrument where id = :id")
+                .param("id", id)
+                .query(String.class)
+                .single())
+        .isEqualTo("OLDHIST2");
+    assertThat(
+            jdbc.sql("select count(*) from candle where instrument_id = :id")
+                .param("id", id)
+                .query(Long.class)
+                .single())
+        .isEqualTo(1L);
   }
 }

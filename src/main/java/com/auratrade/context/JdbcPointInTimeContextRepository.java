@@ -79,7 +79,7 @@ public class JdbcPointInTimeContextRepository {
                    false as is_retraction, 'VALID' as quality_status
             from market_intelligence_event e
             join market_intelligence_source_document s on s.id = e.source_document_id
-            join instrument i on i.id = e.instrument_id
+            join instrument_live i on i.id = e.instrument_id
             left join specialist_validated_release released
               on released.event_id = e.id and released.released_at <= :decisionAt
             where concat(i.exchange, ':', i.isin) = :subjectKey

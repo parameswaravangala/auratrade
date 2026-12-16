@@ -44,9 +44,9 @@ final class IntradayWindowReader {
                    coalesce(q.volume_complete,false)
             from index_constituent c
             left join lateral (
-              select id from instrument
+              select id from instrument_live
               where isin=c.isin and exchange='NSE' and segment='EQ' and series='EQ'
-                and last_seen_on=(select max(last_seen_on) from instrument where exchange='NSE')
+                and last_seen_on=(select max(last_seen_on) from instrument_live where exchange='NSE')
               order by id limit 1
             ) i on true
             left join candle b on b.instrument_id=i.id and b.bar_interval='MINUTE_1'

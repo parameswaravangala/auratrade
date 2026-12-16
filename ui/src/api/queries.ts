@@ -15,6 +15,9 @@ import { useContext, useEffect, useSyncExternalStore } from "react";
 import { RealtimeContext } from "@/features/realtime/realtime-context";
 import { getJson, signIn } from "./client";
 import {
+  OmegaHealth,
+  OmegaReceipt,
+  OmegaRunStatus,
   ScreenRadarComparison,
   IntelligenceLatency,
   AccountResetResult,
@@ -1590,4 +1593,55 @@ export function useValidatedIntelligenceReleases(traceId?: string) {
     },
   });
   return { recent, release };
+}
+
+const OMEGA = `${OWNER}/omega`;
+
+/** Runner readiness from its signed heartbeat, refreshed every 30 seconds. */
+export function useOmegaHealth() {
+  return useQuery({
+    queryKey: [...ownerKey, "omega", "health"],
+    queryFn: ({ signal }) => getJson(`${OMEGA}/health`, OmegaHealth, { signal }),
+    refetchInterval: 30_000,
+  });
+}
+
+/** Submits one synthetic run. The backend allowlists the experiment and bounds every parameter. */
+export function useOmegaSubmit() {
+  return useMutation({
+    mutationFn: (v: {
+      experiment: string;
+      delta: string;
+      sigma: string;
+      alpha: string;
+      target: string;
+      direction: string;
+      maxN: number;
+    }) => postJson(`${OMEGA}/runs`, OmegaReceipt, v),
+    retry: false,
+  });
+}
+
+/** States the backend reports before a run is decided: QUEUED at submit, SUBMITTING during recovery. */
+export const OMEGA_IN_FLIGHT = new Set(["QUEUED", "ACCEPTED", "SUBMITTING", "RUNNING"]);
+/** States that can clear on their own (a result still being written or checked). Polling stops after a bound. */
+const OMEGA_RECOVERABLE = new Set(["INVALID", "UNAVAILABLE"]);
+const OMEGA_MAX_RECOVERABLE_POLLS = 10;
+
+/** One run's state. Polls every 3 seconds while the run is in flight, then stops. */
+export function useOmegaRun(runId: string | null) {
+  return useQuery({
+    enabled: runId !== null,
+    queryKey: [...ownerKey, "omega", "run", runId],
+    queryFn: ({ signal }) => getJson(`${OMEGA}/runs/${String(runId)}`, OmegaRunStatus, { signal }),
+    refetchInterval: (q) => {
+      const state = q.state.data?.state;
+      if (state === undefined) return 3_000;
+      if (OMEGA_IN_FLIGHT.has(state)) return 3_000;
+      if (OMEGA_RECOVERABLE.has(state) && q.state.dataUpdateCount < OMEGA_MAX_RECOVERABLE_POLLS) {
+        return 3_000;
+      }
+      return false;
+    },
+  });
 }

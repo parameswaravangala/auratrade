@@ -76,6 +76,7 @@ final class RecommendationProximityRuntime {
         jdbc.sql(
                 """
                 select h.id,h.instrument_id from recommendation h
+                join instrument_live il on il.id = h.instrument_id
                 cross join lateral (
                   select * from recommendation_revision
                   where recommendation_id=h.id order by revision desc limit 1
@@ -132,7 +133,7 @@ final class RecommendationProximityRuntime {
               join strategy_run s on s.id=p.run_id
               join strategy_evaluation e on e.run_id=p.run_id
                 and e.instrument_id=p.instrument_id
-              join instrument i on i.id=h.instrument_id
+              join instrument_live i on i.id=h.instrument_id
               left join intraday_run_window w on w.run_id=p.run_id
               where h.id=:id and h.instrument_id=:instrument and p.state='PUBLISHED'
                 and p.published_at<=:observed and p.valid_until>:now

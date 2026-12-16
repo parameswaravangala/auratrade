@@ -116,7 +116,7 @@ final class SwingDailyCloseLifecycle {
                 join strategy_run s on s.id=p.run_id
                 join strategy_evaluation e on e.run_id=p.run_id
                   and e.instrument_id=p.instrument_id
-                join instrument i on i.id=h.instrument_id
+                join instrument_live i on i.id=h.instrument_id
                 join candle b on b.instrument_id=h.instrument_id and b.bar_interval='DAY'
                   and b.source=upper(s.provider) and b.ts=:dayStart
                 where h.id=:id and h.style='SWING' and p.state='PUBLISHED'
@@ -179,7 +179,7 @@ final class SwingDailyCloseLifecycle {
                 join strategy_run s on s.id=p.run_id
                 join strategy_evaluation e on e.run_id=p.run_id
                   and e.instrument_id=p.instrument_id
-                join instrument i on i.id=h.instrument_id
+                join instrument_live i on i.id=h.instrument_id
                 join candle b on b.instrument_id=h.instrument_id and b.bar_interval='DAY'
                   and b.source=upper(s.provider) and b.ts=:dayStart
                 where h.id=:id and h.style='SWING' and p.state='PUBLISHED'

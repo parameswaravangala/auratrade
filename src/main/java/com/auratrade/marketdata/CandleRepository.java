@@ -34,7 +34,7 @@ public class CandleRepository {
         jdbc.sql(
                 """
                 select i.id, i.trading_symbol, k.provider_key
-                from instrument i
+                from instrument_live i
                 join instrument_provider_key k
                   on k.instrument_id = i.id and k.provider = :provider
                 where i.exchange = :exchange
@@ -42,7 +42,7 @@ public class CandleRepository {
                   and i.isin is not null
                   and i.series in ('EQ', 'BE', 'SM', 'ST', 'BZ')
                   and i.last_seen_on =
-                      (select max(last_seen_on) from instrument where exchange = :exchange)
+                      (select max(last_seen_on) from instrument_live where exchange = :exchange)
                 """)
             .param("provider", provider)
             .param("exchange", exchange)
@@ -63,14 +63,14 @@ public class CandleRepository {
     return jdbc.sql(
             """
             select i.id, i.trading_symbol, k.provider_key
-            from instrument i
+            from instrument_live i
             join instrument_provider_key k
               on k.instrument_id = i.id and k.provider = :provider
             where i.exchange = :exchange
               and i.isin is not null
               and i.series in (:series)
               and i.last_seen_on =
-                  (select max(last_seen_on) from instrument where exchange = :exchange)
+                  (select max(last_seen_on) from instrument_live where exchange = :exchange)
             order by i.trading_symbol
             limit :limit
             """)
@@ -88,7 +88,7 @@ public class CandleRepository {
         .sql(
             """
             select i.id, i.trading_symbol, k.provider_key
-            from instrument i
+            from instrument_live i
             join instrument_provider_key k on k.instrument_id = i.id and k.provider = :provider
             where i.exchange = :exchange and i.segment = 'INDEX' and i.trading_symbol = :symbol
             """)

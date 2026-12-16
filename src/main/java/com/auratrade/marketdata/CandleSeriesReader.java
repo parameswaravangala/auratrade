@@ -87,11 +87,11 @@ public class CandleSeriesReader {
   public int countShares(List<String> series) {
     return jdbc.sql(
             """
-            select count(*) from instrument i
+            select count(*) from instrument_live i
             where i.exchange = :exchange and i.isin is not null and i.series in (:series)
               and i.isin not like :fundUnits
               and i.last_seen_on =
-                  (select max(last_seen_on) from instrument where exchange = :exchange)
+                  (select max(last_seen_on) from instrument_live where exchange = :exchange)
             """)
         .param("exchange", EXCHANGE)
         .param("series", series)
@@ -115,11 +115,11 @@ public class CandleSeriesReader {
     List<Long> ids =
         jdbc.sql(
                 """
-                select i.id from instrument i
+                select i.id from instrument_live i
                 where i.exchange = :exchange and i.isin is not null and i.series in (:series)
                   and i.isin not like :fundUnits
                   and i.last_seen_on =
-                      (select max(last_seen_on) from instrument where exchange = :exchange)
+                      (select max(last_seen_on) from instrument_live where exchange = :exchange)
                 order by i.id
                 """)
             .param("exchange", EXCHANGE)
@@ -139,11 +139,12 @@ public class CandleSeriesReader {
     List<Long> ids =
         jdbc.sql(
                 """
-                select i.id from instrument i
+                select i.id from instrument_live i
                 where i.exchange = :exchange and i.isin is not null and i.series in (:series)
+                  and i.identity_scope = 'LIVE_MASTER'
                   and i.isin not like :fundUnits and i.trading_symbol = :symbol
                   and i.last_seen_on =
-                      (select max(last_seen_on) from instrument where exchange = :exchange)
+                      (select max(last_seen_on) from instrument_live where exchange = :exchange)
                 """)
             .param("exchange", EXCHANGE)
             .param("series", series)
@@ -194,7 +195,7 @@ public class CandleSeriesReader {
                   and c.bar_interval = :interval and c.ts < :until
               )
               select i.id, i.trading_symbol, i.name, r.ts, r.open, r.high, r.low, r.close, r.volume
-              from recent r join instrument i on i.id = r.instrument_id
+              from recent r join instrument_live i on i.id = r.instrument_id
               where r.rn <= :lookback
               order by i.id, r.ts
               """)
@@ -216,7 +217,7 @@ public class CandleSeriesReader {
     jdbc.sql(
             """
             select i.id, i.trading_symbol, i.name, c.ts, c.open, c.high, c.low, c.close, c.volume
-            from instrument i
+            from instrument_live i
             join lateral (
               select * from candle c
               where c.instrument_id = i.id and c.source = :source and c.bar_interval = :interval
@@ -251,7 +252,7 @@ public class CandleSeriesReader {
                        (select min((c.ts at time zone 'Asia/Kolkata')::date)
                           from candle c where c.instrument_id=i.id and c.source=:source
                             and c.bar_interval='DAY')
-                from instrument i
+                from instrument_live i
                 where i.exchange='NSE' and i.segment='INDEX' and i.trading_symbol=:symbol
                 """)
             .param("source", source)

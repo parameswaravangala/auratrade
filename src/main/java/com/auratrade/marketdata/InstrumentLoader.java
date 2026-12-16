@@ -139,6 +139,21 @@ public class InstrumentLoader {
     }
     int notInFile = (int) existing.keySet().stream().filter(id -> !inFile.contains(id)).count();
 
+    // Explicit promotion first: a file row for a HISTORICAL_ONLY identity becomes the live master
+    // row
+    // (same id and provenance) in this transaction. The upsert below then matches it as a live row.
+    Set<String> isinsInFile = new HashSet<>();
+    for (Instrument i : instruments) {
+      if (!i.isIndex()) {
+        isinsInFile.add(i.isin());
+      }
+    }
+    Set<String> historical = repository.historicalIsins(rules.exchange(), isinsInFile);
+    for (Instrument i : instruments) {
+      if (!i.isIndex() && historical.contains(i.isin())) {
+        repository.promoteHistorical(i, feed.provider(), today);
+      }
+    }
     repository.upsertAll(instruments, feed.provider(), today);
     return new Result(
         feed.provider(),

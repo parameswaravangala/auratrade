@@ -30,7 +30,7 @@ class SimulationIdentityStore {
                   (simulation_instrument_id,master_instrument_id,master_symbol,master_isin,
                    session_date,candle_source,recorded_at)
                 select id,:master,:symbol,:isin,:date,:source,:recorded
-                from instrument where id=:local and exchange='SIMULATION'
+                from instrument_live where id=:local and exchange='SIMULATION'
                 """)
             .param("local", localId)
             .param("master", identity.id())

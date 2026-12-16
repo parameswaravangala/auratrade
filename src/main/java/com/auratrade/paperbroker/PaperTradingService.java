@@ -246,6 +246,9 @@ public class PaperTradingService {
         throw new IllegalStateException(
             "the account is " + accountStatus + "; it takes no new positions");
       }
+      if (approve && o.side().equals("BUY") && holdsHistoricalExposure(o.accountId())) {
+        throw new IllegalStateException(EXPOSURE_BLOCK);
+      }
       if (automatic
           && (!automaticAllowed(o.accountId(), accountStatus, masterEnabled)
               || ("BUY".equals(o.side())
@@ -467,6 +470,9 @@ public class PaperTradingService {
     if (a.startedOn().isAfter(fill)) {
       blockers.add("account starts on " + a.startedOn() + ", after the fill date " + fill);
     }
+    if (holdsHistoricalExposure(accountId)) {
+      blockers.add(EXPOSURE_BLOCK);
+    }
     Optional<Long> id = activeShareId(sym);
     if (id.isEmpty()) {
       blockers.add(sym + " is not an active share in " + screener.series());
@@ -672,6 +678,10 @@ public class PaperTradingService {
 
   /** Who is recorded as deciding an order an autonomous account approved itself (ADR 0076). */
   public static final String AUTONOMOUS = "autonomous";
+
+  /** Why new buys stop while an account holds exposure outside the live master (OM-27). */
+  static final String EXPOSURE_BLOCK =
+      "account holds open exposure outside the live master; no new buys until resolved";
 
   /**
    * Approves every PROPOSED order of an account that is autonomous (ADR 0076), within the same
@@ -977,6 +987,10 @@ public class PaperTradingService {
           || (buy
               ? !stored.acceptsEntries()
               : !Set.of("ACTIVE", "CLOSING").contains(stored.status()))) {
+        return false;
+      }
+      // Risk-increasing fills stop while exposure is historical; exits and sells continue.
+      if (buy && holdsHistoricalExposure(stored.id())) {
         return false;
       }
       Account a =
@@ -1535,6 +1549,33 @@ public class PaperTradingService {
     // ADR 0079 slice 5: the settings version effective on this session, not the latest edit.
     Account a =
         repo.settingsFor(accountId, d).map(v -> v.settings().applyTo(stored)).orElse(stored);
+    // Alert only (PR 248 review): exposure on an instrument outside the live master gets no
+    // protective exit and no approved sell. Nothing is closed here; the owner resolves each case.
+    var historical = repo.historicalExposure(accountId);
+    if (!historical.isEmpty()) {
+      log.error(
+          "Paper account {} holds {} open position or order(s) on instruments outside the live"
+              + " master, unmanaged until resolved: {}. See docs/runbooks/historical-paper-exposure.md",
+          accountId,
+          historical.size(),
+          historical);
+      // Durable and visible to the owner: new entries stop until the exposure is resolved.
+      audit.record(
+          "paper-job",
+          "PAPER_HISTORICAL_EXPOSURE",
+          "PAPER_ACCOUNT",
+          accountId,
+          accountId,
+          AuditLog.details(
+              "session",
+              d.toString(),
+              "exposures",
+              historical.size(),
+              "entriesBlocked",
+              true,
+              "reason",
+              "open position or order outside the live master"));
+    }
     Map<Long, Integer> holdLimits = repo.positionHoldLimits(accountId);
     String source = provider.name();
     LocalDate next = calendar.nextTradingDay(d);
@@ -1543,6 +1584,7 @@ public class PaperTradingService {
     // 1. Undecided orders for today expire.
     int expired = 0;
     for (Order o : repo.ordersToFill(accountId, d, "PROPOSED")) {
+      if (!repo.isLive(o.instrumentId())) continue; // historical scope: no automatic processing
       if (repo.decide(o.id(), "PROPOSED", "EXPIRED", null, null, "not decided before the open")) {
         expired++;
       }
@@ -1559,6 +1601,12 @@ public class PaperTradingService {
     int unfilled = 0;
     int reviews = 0;
     for (Order o : approved) {
+      if (!repo.isLive(o.instrumentId())) continue; // historical scope: never filled here
+      if ("BUY".equals(o.side()) && !historical.isEmpty()) {
+        repo.markUnfilled(o.id(), "open exposure outside the live master: no new buys");
+        unfilled++;
+        continue;
+      }
       var authorization = plans.authorization(o.id()).orElse(null);
       if (authorization != null) {
         if (!d.isBefore(authorization.lastSession())) {
@@ -1641,6 +1689,7 @@ public class PaperTradingService {
     int exits = 0;
     List<Long> exitOrderIds = new ArrayList<>();
     for (Position p : new ArrayList<>(held.values())) {
+      if (!repo.isLive(p.instrumentId())) continue; // historical scope: no automatic exit (alerted)
       boolean heldBefore = p.entryDate().isBefore(d);
       var strategyPosition = plans.position(accountId, p.instrumentId()).orElse(null);
       if (!heldBefore && !closing && strategyPosition == null) {
@@ -1731,6 +1780,8 @@ public class PaperTradingService {
     List<Map<String, Object>> candidateDecisions = new ArrayList<>();
     if (!a.acceptsEntries()) {
       note = "account " + a.status().toLowerCase(java.util.Locale.ROOT) + ": no new entries";
+    } else if (!historical.isEmpty()) {
+      note = "open exposure outside the live master: no new entries until resolved";
     } else if (!AccountExecutionPolicy.legacyEntries(jdbc, accountId)) {
       note = "recommendation preview policy: legacy entry generation disabled";
     } else if (a.regimeFilter() && !regimeAllows(source, d)) {
@@ -2063,14 +2114,19 @@ public class PaperTradingService {
         .orElse(false);
   }
 
+  /** Open positions or orders outside the live master; the one predicate every buy path uses. */
+  private boolean holdsHistoricalExposure(long accountId) {
+    return !repo.historicalExposure(accountId).isEmpty();
+  }
+
   private Optional<Long> activeShareId(String symbol) {
     return jdbc
         .sql(
             """
-            select i.id from instrument i
+            select i.id from instrument_live i
             where i.exchange = :exchange and i.trading_symbol = :symbol and i.isin is not null
               and i.series in (:series)
-              and i.last_seen_on = (select max(last_seen_on) from instrument where exchange = :exchange)
+              and i.last_seen_on = (select max(last_seen_on) from instrument_live where exchange = :exchange)
             """)
         .param("exchange", EXCHANGE)
         .param("symbol", symbol)

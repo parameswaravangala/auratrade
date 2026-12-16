@@ -138,7 +138,7 @@ public class PriceAdjustmentRepository {
             select p.instrument_id, i.trading_symbol, p.candle_source, p.ex_date, p.factor,
               p.observed_ratio, p.volume_ratio, p.status, p.detail, p.detected_at,
               p.provider_checked_on, p.reviewed_note
-            from price_adjustment p join instrument i on i.id = p.instrument_id
+            from price_adjustment p join instrument_live i on i.id = p.instrument_id
             where (:status = '' or p.status = :status)
             order by p.ex_date desc, i.trading_symbol
             """)
@@ -175,6 +175,7 @@ public class PriceAdjustmentRepository {
                 update price_adjustment set status = :status, reviewed_note = :note
                 where instrument_id = :id and candle_source = :source and ex_date = :exDate
                   and (:status = 'REJECTED' or factor is not null)
+                  and exists (select 1 from instrument_live il where il.id = :id)
                 """)
             .param("status", status)
             .param("note", note)

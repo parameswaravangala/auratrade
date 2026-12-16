@@ -71,7 +71,7 @@ class NseBhavcopyCampaignIT extends PostgresIntegrationTest {
             """
             truncate nse_bhavcopy_campaign_day, nse_bhavcopy_campaign_scope,
                      nse_bhavcopy_campaign_session, nse_bhavcopy_expected_hash,
-                     nse_bhavcopy_import_selection, nse_bhavcopy_archive,
+                     historical_identity_extraction, historical_identity_observation, nse_bhavcopy_absence, nse_bhavcopy_import_selection, nse_bhavcopy_archive,
                      candle_quality, candle, instrument_provider_key, instrument restart identity cascade
             """)
         .update();
@@ -556,5 +556,111 @@ class NseBhavcopyCampaignIT extends PostgresIntegrationTest {
     assertThat(summary.pending()).isEqualTo(days.size() - 1);
     assertThat(summary.failed()).isZero();
     assertThat(summary.exhausted()).isZero();
+  }
+
+  /**
+   * An archive with EQ rows only for the given ISINs; an unrelated row keeps dataRows above zero.
+   */
+  private void writeArchiveWithOnly(LocalDate day, Set<String> present) throws IOException {
+    String date = BHAV_DATE.format(day).toUpperCase(Locale.ROOT);
+    List<String> lines = new ArrayList<>();
+    lines.add(NseBhavcopyParser.HEADER);
+    for (int i = 0; i < ISINS.length; i++) {
+      if (!present.contains(ISINS[i])) {
+        continue;
+      }
+      int open = 100 + i;
+      lines.add(
+          String.join(
+              ",",
+              SYMBOLS[i],
+              "EQ",
+              open + ".00",
+              (open + 5) + ".00",
+              (open - 1) + ".00",
+              (open + 2) + ".50",
+              (open + 2) + ".50",
+              (open + 2) + ".50",
+              "1000",
+              "5000",
+              date,
+              "10",
+              ISINS[i],
+              ""));
+    }
+    lines.add(
+        String.join(
+            ",",
+            "UNRELATED",
+            "EQ",
+            "10.00",
+            "11.00",
+            "9.00",
+            "10.50",
+            "10.50",
+            "10.50",
+            "1000",
+            "5000",
+            date,
+            "10",
+            "INE000T00099",
+            ""));
+    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+    try (ZipOutputStream out = new ZipOutputStream(bytes)) {
+      out.putNextEntry(new ZipEntry("synthetic.csv"));
+      out.write((String.join("\n", lines) + "\n").getBytes(StandardCharsets.UTF_8));
+      out.closeEntry();
+    }
+    Files.write(dir.resolve(NseBhavcopyCampaign.fileName(day)), bytes.toByteArray());
+  }
+
+  @Test
+  void mixedAndAllAbsentScopesImportAndReportAbsencesSeparately() throws IOException {
+    List<LocalDate> days =
+        calendar.tradingDaysBetween(LocalDate.of(2018, 1, 1), LocalDate.of(2018, 1, 5));
+    campaign.seed(LocalDate.of(2018, 1, 1), LocalDate.of(2018, 1, 5));
+    LocalDate mixed = days.get(0);
+    LocalDate allAbsent = days.get(1);
+    // Mixed: the first two allowlisted ISINs trade; the third has no EQ row that day.
+    writeArchiveWithOnly(mixed, Set.of(ISINS[0], ISINS[1]));
+    // All-absent: the file has data rows, but none for any allowlisted ISIN.
+    writeArchiveWithOnly(allAbsent, Set.of());
+
+    campaign.run(dir, ALLOWED, 50);
+
+    // Processing succeeded for both scope-days; absence does not change that status.
+    assertThat(status(mixed)).isEqualTo("IMPORTED");
+    assertThat(status(allAbsent)).isEqualTo("IMPORTED");
+    assertThat(count("select count(*) from candle where source = 'NSE_BHAVCOPY_RAW'"))
+        .isEqualTo(2L);
+
+    // Absences are reported separately: one for the mixed day, three for the all-absent day.
+    var summary = campaign.summary();
+    assertThat(summary.noEqObservations()).isEqualTo(4);
+    assertThat(summary.imported()).isEqualTo(2);
+    assertThat(summary.failed()).isZero();
+
+    // Retrieval for the scope: each absence joined to its archive date and the scope's day rows.
+    List<String> absent =
+        jdbc.sql(
+                """
+                select to_char(d.trading_date, 'YYYY-MM-DD') || '|' || x.isin
+                from nse_bhavcopy_absence x
+                join nse_bhavcopy_archive a on a.id = x.archive_id
+                join nse_bhavcopy_campaign_day d
+                  on d.trading_date = a.trading_date and d.scope_sha256 = :scope
+                where x.isin in (:isins)
+                order by 1
+                """)
+            .param("scope", NseBhavcopyCampaign.scopeHash(ALLOWED))
+            .param("isins", List.of(ISINS))
+            .query(String.class)
+            .list();
+    assertThat(absent)
+        .containsExactlyInAnyOrder(
+            mixed + "|" + ISINS[2],
+            allAbsent + "|" + ISINS[0],
+            allAbsent + "|" + ISINS[1],
+            allAbsent + "|" + ISINS[2]);
   }
 }

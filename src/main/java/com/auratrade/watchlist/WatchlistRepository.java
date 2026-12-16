@@ -57,7 +57,9 @@ public class WatchlistRepository {
             """
             select instrument_id, symbol, added_at, added_by, added_from, added_session, added_close,
                    score_at_add, tags_at_add, note
-            from watchlist_item where watchlist_id = :id order by added_at, symbol
+            from watchlist_item w where w.watchlist_id = :id
+              and exists (select 1 from instrument_live il where il.id = w.instrument_id)
+            order by added_at, symbol
             """)
         .param("id", watchlistId)
         .query(WatchlistRepository::item)
@@ -65,7 +67,11 @@ public class WatchlistRepository {
   }
 
   public int count(long watchlistId) {
-    return jdbc.sql("select count(*) from watchlist_item where watchlist_id = :id")
+    return jdbc.sql(
+            """
+            select count(*) from watchlist_item w where w.watchlist_id = :id
+              and exists (select 1 from instrument_live il where il.id = w.instrument_id)
+            """)
         .param("id", watchlistId)
         .query(Integer.class)
         .single();
@@ -77,6 +83,7 @@ public class WatchlistRepository {
             """
             select count(*) from watchlist_item i join watchlist w on w.id = i.watchlist_id
             where w.account_id = :account
+              and exists (select 1 from instrument_live il where il.id = i.instrument_id)
             """)
         .param("account", accountId)
         .query(Integer.class)
@@ -89,8 +96,10 @@ public class WatchlistRepository {
                 """
                 insert into watchlist_item (watchlist_id, instrument_id, symbol, added_at, added_by,
                     added_from, added_session, added_close, score_at_add, tags_at_add, note)
-                values (:list, :instrument, :symbol, :addedAt, :by, :from, :session, :close, :score,
-                        cast(:tags as text[]), :note)
+                select :list, il.id, :symbol, :addedAt, :by, :from, :session, :close, :score,
+                       cast(:tags as text[]), :note
+                from instrument_live il
+                where il.id = :instrument
                 on conflict (watchlist_id, instrument_id) do nothing
                 """)
             .param("list", watchlistId)

@@ -315,7 +315,7 @@ class IntradayRunRecorder {
         jdbc.sql(
                 """
                 select s.id,s.read_seq,s.state,s.complete
-                from regime_snapshot s join instrument i on i.id=s.index_instrument_id
+                from regime_snapshot s join instrument_live i on i.id=s.index_instrument_id
                 where s.methodology_id='nifty-trend' and s.methodology_version='1.0.0'
                   and s.session_date=:session and s.computed_at<=:now
                   and i.exchange='NSE' and i.trading_symbol='NIFTY'

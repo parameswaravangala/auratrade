@@ -166,7 +166,7 @@ public class RegimeSnapshotRepository {
                 and x.methodology_version=s.methodology_version and x.index_instrument_id=s.index_instrument_id
                 and x.candle_source=s.candle_source and x.adjustment=s.adjustment
                 and x.session_date=s.session_date)-1
-            from regime_snapshot_current s join instrument i on i.id=s.index_instrument_id
+            from regime_snapshot_current s join instrument_live i on i.id=s.index_instrument_id
             where s.methodology_id=:method and s.methodology_version=:version
               and s.session_date=:session and s.candle_source=:source
             """)
@@ -196,7 +196,7 @@ public class RegimeSnapshotRepository {
                 and x.methodology_version=s.methodology_version and x.index_instrument_id=s.index_instrument_id
                 and x.candle_source=s.candle_source and x.adjustment=s.adjustment
                 and x.session_date=s.session_date)-1
-            from regime_snapshot_current s join instrument i on i.id=s.index_instrument_id
+            from regime_snapshot_current s join instrument_live i on i.id=s.index_instrument_id
             where s.methodology_id=:method and s.methodology_version=:version
               and s.candle_source=:source and s.session_date between :from and :to
               and (:after is null or s.session_date>:after)
@@ -221,7 +221,7 @@ public class RegimeSnapshotRepository {
               s.complete,s.bars_used,s.data_as_of,s.missing_sessions,s.read_seq,s.max_bar_ingested_at,
               s.input_hash,s.hash_schema,s.supersedes_id,s.fill_preview_id,s.computed_at,s.features::text,
               0::bigint
-            from regime_snapshot s join instrument i on i.id=s.index_instrument_id
+            from regime_snapshot s join instrument_live i on i.id=s.index_instrument_id
             where (s.methodology_id,s.methodology_version,s.index_instrument_id,s.candle_source,
               s.adjustment,s.session_date)=(select methodology_id,methodology_version,index_instrument_id,
               candle_source,adjustment,session_date from regime_snapshot where id=:id)

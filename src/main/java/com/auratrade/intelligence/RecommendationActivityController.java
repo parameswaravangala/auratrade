@@ -55,7 +55,7 @@ final class RecommendationActivityController {
             join recommendation_revision r on r.recommendation_id=o.recommendation_id
               and r.revision=o.revision
             join recommendation h on h.id=r.recommendation_id
-            join instrument i on i.id=h.instrument_id
+            join instrument_live i on i.id=h.instrument_id
             order by o.recorded_at desc,o.id desc limit 100
             """)
         .query((rs, n) ->

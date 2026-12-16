@@ -2029,3 +2029,31 @@ export const IntelligenceLatency = z.array(
     p99Ms: z.number().nullable(),
   }),
 );
+
+/**
+ * OM-36 synthetic Omega research runs (owner only, ADR research demonstrator). Every run is labelled
+ * synthetic; the evaluator never runs, so a result is never evidence.
+ */
+export const OmegaHealth = z.object({ status: z.string(), reason: z.string() });
+export type OmegaHealth = z.infer<typeof OmegaHealth>;
+
+export const OmegaReceipt = z.object({
+  runId: z.string(),
+  state: z.string(),
+  label: z.string(),
+  provenance: z.string(),
+  expiresAt: z.string(),
+});
+export type OmegaReceipt = z.infer<typeof OmegaReceipt>;
+
+export const OmegaRunStatus = z.object({
+  runId: z.string(),
+  state: z.string(),
+  reason: z.string().nullish(),
+  label: z.string(),
+  provenance: z.string(),
+  expiresAt: z.string(),
+  output: z.record(z.string(), z.string()).nullish(),
+  evaluatorStatus: z.string().nullish(),
+});
+export type OmegaRunStatus = z.infer<typeof OmegaRunStatus>;

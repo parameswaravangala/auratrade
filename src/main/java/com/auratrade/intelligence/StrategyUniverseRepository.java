@@ -29,7 +29,7 @@ final class StrategyUniverseRepository {
 
   private Snapshot allEquities(List<String> series, LocalDate session) {
     LocalDate latestMaster =
-        jdbc.sql("select max(last_seen_on) from instrument where exchange = 'NSE'")
+        jdbc.sql("select max(last_seen_on) from instrument_live where exchange = 'NSE'")
             .query(LocalDate.class)
             .optional()
             .orElse(null);
@@ -41,7 +41,7 @@ final class StrategyUniverseRepository {
         jdbc.sql(
                 """
                 select i.id, i.trading_symbol, i.name
-                from instrument i
+                from instrument_live i
                 where i.exchange = 'NSE' and i.segment = 'EQ' and i.isin is not null
                   and i.series in (:series) and i.isin not like 'INF%'
                   and i.last_seen_on = :snapshotDate
@@ -75,9 +75,9 @@ final class StrategyUniverseRepository {
                 """
                 select i.id, i.trading_symbol, i.name
                 from index_constituent c
-                join instrument i on i.isin = c.isin and i.exchange = 'NSE'
+                join instrument_live i on i.isin = c.isin and i.exchange = 'NSE'
                 where c.index_code = 'NIFTY500' and i.segment = 'EQ' and i.series = 'EQ'
-                  and i.last_seen_on = (select max(last_seen_on) from instrument where exchange = 'NSE')
+                  and i.last_seen_on = (select max(last_seen_on) from instrument_live where exchange = 'NSE')
                 order by i.id
                 """)
             .query((rs, n) -> new Member(rs.getLong(1), rs.getString(2), rs.getString(3)))

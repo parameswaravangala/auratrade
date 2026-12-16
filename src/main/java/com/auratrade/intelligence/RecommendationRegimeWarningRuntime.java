@@ -98,9 +98,9 @@ final class RecommendationRegimeWarningRuntime {
                 where recommendation_id=h.id order by revision desc limit 1
               ) p
               join strategy_run s on s.id=p.run_id
-              join instrument i on i.id=h.instrument_id
+              join instrument_live i on i.id=h.instrument_id
               join regime_snapshot b on s.regime_snapshot_ids @> jsonb_build_array(b.id)
-              join instrument idx on idx.id=b.index_instrument_id
+              join instrument_live idx on idx.id=b.index_instrument_id
               cross join lateral (
                 select x.* from regime_snapshot x
                 where x.methodology_id=b.methodology_id

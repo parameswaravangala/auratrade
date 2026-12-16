@@ -74,6 +74,9 @@ class NseBhavcopyParserTest {
     assertThat(a.symbol()).isEqualTo("SYNTHA");
     assertThat(a.candle().tradingDate()).isEqualTo(DAY);
     assertThat(a.candle().volume()).isEqualTo(5000L);
+    assertThat(a.candle().open().toPlainString()).isEqualTo("100.0000");
+    assertThat(a.candle().high().toPlainString()).isEqualTo("105.0000");
+    assertThat(a.candle().low().toPlainString()).isEqualTo("99.0000");
     assertThat(a.candle().close().toPlainString()).isEqualTo("104.0000");
   }
 
@@ -87,11 +90,73 @@ class NseBhavcopyParserTest {
   }
 
   @Test
-  void refusesMissingAllowlistedIsin() throws IOException {
+  void acceptsAllowlistedIsinAbsentFromTheDay() throws IOException {
     byte[] file = zip(line("SYNTHA", "EQ", "100", "105", "99", "104", "5000", DATE_TEXT, ISIN_A));
-    assertThatThrownBy(() -> NseBhavcopyParser.parse(file, DAY, Set.of(ISIN_A, ISIN_B)))
+    NseBhavcopyParser.Parsed parsed = NseBhavcopyParser.parse(file, DAY, Set.of(ISIN_A, ISIN_B));
+    assertThat(parsed.rows()).extracting(NseBhavcopyParser.Row::isin).containsExactly(ISIN_A);
+    assertThat(parsed.noEqObservation()).containsExactly(ISIN_B);
+  }
+
+  @Test
+  void acceptsTheHeaderLayoutWithoutTrailingComma() throws IOException {
+    String row =
+        String.join(
+            ",", "SYNTHA", "EQ", "100", "105", "99", "104", "104", "104", "5000", "1000", DATE_TEXT,
+            "10", ISIN_A);
+    String csv = NseBhavcopyParser.HEADER_WITHOUT_TRAILING_COMMA + "\n" + row + "\n";
+    byte[] file = zipEntries(new String[] {"synthetic.csv"}, new String[] {csv});
+
+    NseBhavcopyParser.Parsed parsed = NseBhavcopyParser.parse(file, DAY, Set.of(ISIN_A));
+
+    assertThat(parsed.dataRows()).isEqualTo(1);
+    assertThat(parsed.rows()).extracting(NseBhavcopyParser.Row::isin).containsExactly(ISIN_A);
+    NseBhavcopyParser.Row a = parsed.rows().get(0);
+    assertThat(a.candle().open().toPlainString()).isEqualTo("100.0000");
+    assertThat(a.candle().high().toPlainString()).isEqualTo("105.0000");
+    assertThat(a.candle().low().toPlainString()).isEqualTo("99.0000");
+    assertThat(a.candle().close().toPlainString()).isEqualTo("104.0000");
+    assertThat(a.candle().volume()).isEqualTo(5000L);
+    assertThat(parsed.noEqObservation()).isEmpty();
+  }
+
+  @Test
+  void refusesTrailingFieldUnderTheLayoutWithoutTrailingComma() throws IOException {
+    String row = line("SYNTHA", "EQ", "100", "105", "99", "104", "5000", DATE_TEXT, ISIN_A);
+    String csv = NseBhavcopyParser.HEADER_WITHOUT_TRAILING_COMMA + "\n" + row + "\n";
+    byte[] file = zipEntries(new String[] {"synthetic.csv"}, new String[] {csv});
+    assertThatThrownBy(() -> NseBhavcopyParser.parse(file, DAY, Set.of(ISIN_A)))
         .isInstanceOf(NseBhavcopyException.class)
-        .hasMessageContaining("matched 0");
+        .hasMessageContaining("unexpected field count");
+  }
+
+  @Test
+  void refusesHeaderOnlyArchiveUnderEitherLayout() throws IOException {
+    for (String header : List.of(HEADER, NseBhavcopyParser.HEADER_WITHOUT_TRAILING_COMMA)) {
+      byte[] file = zipEntries(new String[] {"synthetic.csv"}, new String[] {header + "\n"});
+      assertThatThrownBy(() -> NseBhavcopyParser.parse(file, DAY, Set.of(ISIN_A)))
+          .isInstanceOf(NseBhavcopyException.class)
+          .hasMessageContaining("no data rows");
+    }
+  }
+
+  @Test
+  void refusesReorderedColumns() throws IOException {
+    String reordered = HEADER.replace("OPEN,HIGH", "HIGH,OPEN");
+    String row = line("SYNTHA", "EQ", "100", "105", "99", "104", "5000", DATE_TEXT, ISIN_A);
+    byte[] file =
+        zipEntries(new String[] {"synthetic.csv"}, new String[] {reordered + "\n" + row + "\n"});
+    assertThatThrownBy(() -> NseBhavcopyParser.parse(file, DAY, Set.of(ISIN_A)))
+        .isInstanceOf(NseBhavcopyException.class)
+        .hasMessageContaining("header does not match");
+  }
+
+  @Test
+  void refusesMissingColumnUnderTheLayoutWithoutTrailingComma() throws IOException {
+    String missing = NseBhavcopyParser.HEADER_WITHOUT_TRAILING_COMMA.replace(",TOTALTRADES", "");
+    byte[] file = zipEntries(new String[] {"synthetic.csv"}, new String[] {missing + "\n"});
+    assertThatThrownBy(() -> NseBhavcopyParser.parse(file, DAY, Set.of(ISIN_A)))
+        .isInstanceOf(NseBhavcopyException.class)
+        .hasMessageContaining("header does not match");
   }
 
   @Test
@@ -101,6 +166,17 @@ class NseBhavcopyParserTest {
             line("SYNTHA", "EQ", "100", "105", "99", "104", "5000", DATE_TEXT, ISIN_A),
             line("SYNTHA2", "EQ", "100", "105", "99", "104", "5000", DATE_TEXT, ISIN_A));
     assertThatThrownBy(() -> NseBhavcopyParser.parse(file, DAY, Set.of(ISIN_A)))
+        .isInstanceOf(NseBhavcopyException.class)
+        .hasMessageContaining("matched 2");
+  }
+
+  @Test
+  void refusesDuplicateEqRowWhenTheIsinIsOtherwiseAbsent() throws IOException {
+    byte[] file =
+        zip(
+            line("SYNTHA", "EQ", "100", "105", "99", "104", "5000", DATE_TEXT, ISIN_A),
+            line("SYNTHA2", "EQ", "100", "105", "99", "104", "5000", DATE_TEXT, ISIN_A));
+    assertThatThrownBy(() -> NseBhavcopyParser.parse(file, DAY, Set.of(ISIN_A, ISIN_B)))
         .isInstanceOf(NseBhavcopyException.class)
         .hasMessageContaining("matched 2");
   }
