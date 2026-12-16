@@ -21,7 +21,7 @@ import org.springframework.test.context.ActiveProfiles;
 /**
  * OM-27 simulation gate, refusal check. Runs against the running isolated simulation stack
  * (database 127.0.0.1:5434, read-only master 127.0.0.1:5433). Excluded from the normal build; run
- * with {@code ./mvnw -Psimulation-smoke failsafe:integration-test failsafe:verify
+ * with {@code ./mvnw -Psimulation-smoke test-compile failsafe:integration-test failsafe:verify
  * -Dit.test=FullMarketReplayRefusalIT}.
  *
  * <p>Preflight: the test first checks that the master holds no NIFTY 500 membership on or before
