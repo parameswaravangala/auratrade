@@ -72,18 +72,6 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 @EnabledIfEnvironmentVariable(named = "OM27_REHEARSAL", matches = "true")
 class HistoricalIdentityRehearsalIT {
 
-  static {
-    // Runs when JUnit loads the class, before any Spring context. Off unless the flag is set, so an
-    // ordinary build that discovers this class does not touch a database.
-    if ("true".equals(System.getenv("OM27_REHEARSAL"))) {
-      try {
-        RehearsalGuard.check();
-      } catch (SQLException | RuntimeException e) {
-        throw new ExceptionInInitializerError("rehearsal refused: " + e.getMessage());
-      }
-    }
-  }
-
   static final String SCRATCH_DATABASE = "auratrade_om27_rehearsal";
 
   private static final Pattern SCRATCH_URL =
@@ -96,6 +84,20 @@ class HistoricalIdentityRehearsalIT {
           .appendPattern("dd-MMM-uuuu")
           .toFormatter(Locale.ENGLISH)
           .withResolverStyle(ResolverStyle.STRICT);
+
+  static {
+    // Runs when JUnit loads the class, before any Spring context. Declared after the fields it uses
+    // so they are initialised first. Off unless the flag is set, so an ordinary build that
+    // discovers
+    // this class does not touch a database.
+    if ("true".equals(System.getenv("OM27_REHEARSAL"))) {
+      try {
+        RehearsalGuard.check();
+      } catch (SQLException | RuntimeException e) {
+        throw new ExceptionInInitializerError("rehearsal refused: " + e.getMessage());
+      }
+    }
+  }
 
   @Autowired JdbcClient jdbc;
   @Autowired HistoricalIdentityLoader loader;
