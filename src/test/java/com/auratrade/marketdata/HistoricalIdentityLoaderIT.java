@@ -41,6 +41,7 @@ class HistoricalIdentityLoaderIT extends PostgresIntegrationTest {
 
   @Autowired JdbcClient jdbc;
   @Autowired PlatformTransactionManager transactions;
+  @Autowired NseBhavcopyImporter importer;
 
   @TempDir Path dir;
 
@@ -189,6 +190,42 @@ class HistoricalIdentityLoaderIT extends PostgresIntegrationTest {
             () -> loader(manifestOf(folder), sha(file), SMALL).provision(folder, file, false))
         .isInstanceOf(NseBhavcopyException.class)
         .hasMessageContaining("not in series BE or BZ");
+  }
+
+  @Test
+  void importRefusesWhenAHistoricalIdentityIsNotProvisioned() throws IOException {
+    newIsins();
+    Path file = quarantine(liveIsin, missingA, missingB);
+    Path folder = archiveFolder();
+    HistoricalIdentityLoader hist = loader(manifestOf(folder), sha(file), SMALL);
+    assertThatThrownBy(() -> hist.importArchives(folder, file, importer))
+        .isInstanceOf(NseBhavcopyException.class)
+        .hasMessageContaining("not all provisioned");
+    assertThat(rawCandleRows()).isZero();
+  }
+
+  @Test
+  void importRefusesBeforeWritingWhenTheReusedMappingHasDrifted() throws IOException {
+    newIsins();
+    Path file = quarantine(liveIsin, missingA, missingB);
+    Path folder = archiveFolder();
+    HistoricalIdentityLoader hist = loader(manifestOf(folder), sha(file), SMALL);
+    hist.provision(folder, file, true);
+    jdbc.sql(
+            "update instrument set series = 'BZ' where exchange = 'NSE' and isin = :isin"
+                + " and identity_scope = 'LIVE_MASTER'")
+        .param("isin", liveIsin)
+        .update();
+    assertThatThrownBy(() -> hist.importArchives(folder, file, importer))
+        .isInstanceOf(NseBhavcopyException.class)
+        .hasMessageContaining("pinned (ISIN, id, series) mapping");
+    assertThat(rawCandleRows()).isZero();
+  }
+
+  private long rawCandleRows() {
+    return jdbc.sql("select count(*) from candle where source = 'NSE_BHAVCOPY_RAW'")
+        .query(Long.class)
+        .single();
   }
 
   @Test

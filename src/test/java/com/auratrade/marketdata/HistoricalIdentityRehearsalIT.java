@@ -13,12 +13,8 @@ import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.sql.Connection;
 import java.sql.Date;
-import java.sql.DriverManager;
-import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
@@ -31,7 +27,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import org.junit.jupiter.api.Test;
@@ -64,6 +59,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.NONE,
     properties = {
+      "spring.datasource.url=" + Om27RehearsalGuard.ISOLATED_URL,
+      "spring.datasource.username=${OM27_DB_USER}",
+      "spring.datasource.password=${OM27_DB_PASSWORD}",
       "spring.flyway.enabled=false",
       "auratrade.jobs.enabled=false",
       "auratrade.marketdata.upstox.stream.enabled=false",
@@ -74,9 +72,46 @@ class HistoricalIdentityRehearsalIT {
 
   static final String SCRATCH_DATABASE = "auratrade_om27_rehearsal";
 
-  private static final Pattern SCRATCH_URL =
-      Pattern.compile(
-          "^jdbc:postgresql://(localhost|127\\.0\\.0\\.1):\\d+/auratrade_om27_rehearsal$");
+  private static final List<Om27RehearsalGuard.Check> ISOLATED_BASELINE =
+      List.of(
+          new Om27RehearsalGuard.Check(
+              "select count(*)::text from instrument", "10153", "baseline instruments"),
+          new Om27RehearsalGuard.Check(
+              "select count(*)::text from instrument where identity_scope = 'HISTORICAL_ONLY'",
+              "0",
+              "baseline historical instruments"),
+          new Om27RehearsalGuard.Check(
+              "select count(*)::text from instrument_provider_key",
+              "10153",
+              "baseline provider keys"),
+          new Om27RehearsalGuard.Check(
+              "select count(*)::text from nse_bhavcopy_archive", "0", "baseline archives"),
+          new Om27RehearsalGuard.Check(
+              "select count(*)::text from nse_bhavcopy_import_selection",
+              "0",
+              "baseline selections"),
+          new Om27RehearsalGuard.Check(
+              "select count(*)::text from nse_bhavcopy_absence", "0", "baseline absences"),
+          new Om27RehearsalGuard.Check(
+              "select count(*)::text from historical_identity_observation",
+              "0",
+              "baseline observations"),
+          new Om27RehearsalGuard.Check(
+              "select count(*)::text from historical_identity_extraction",
+              "0",
+              "baseline extractions"),
+          new Om27RehearsalGuard.Check(
+              "select count(*)::text from candle where source = 'NSE_BHAVCOPY_RAW'",
+              "0",
+              "baseline raw candles"),
+          new Om27RehearsalGuard.Check(
+              "select count(*)::text from nse_bhavcopy_expected_hash",
+              "1478",
+              "registered archive hashes"),
+          new Om27RehearsalGuard.Check(
+              "select max(version::int)::text from flyway_schema_history where success",
+              "84",
+              "Flyway version"));
 
   private static final DateTimeFormatter NSE_DATE =
       new DateTimeFormatterBuilder()
@@ -92,7 +127,8 @@ class HistoricalIdentityRehearsalIT {
     // this class does not touch a database.
     if ("true".equals(System.getenv("OM27_REHEARSAL"))) {
       try {
-        RehearsalGuard.check();
+        Om27RehearsalGuard.check(
+            Om27RehearsalGuard.ISOLATED_URL, SCRATCH_DATABASE, ISOLATED_BASELINE);
       } catch (SQLException | RuntimeException e) {
         throw new ExceptionInInitializerError("rehearsal refused: " + e.getMessage());
       }
@@ -457,88 +493,6 @@ class HistoricalIdentityRehearsalIT {
         }
       }
       return names;
-    }
-  }
-
-  /**
-   * The pre-Spring guard. Uses plain JDBC, so it can refuse before Flyway, the context or any
-   * write. Every failure names the check, never a secret.
-   */
-  static final class RehearsalGuard {
-
-    static void check() throws SQLException {
-      String url = requireEnv("SPRING_DATASOURCE_URL");
-      if (!SCRATCH_URL.matcher(url).matches()) {
-        throw new SQLException("datasource is not the scratch database on localhost");
-      }
-      if (!SCRATCH_DATABASE.equals(requireEnv("OM27_EXPECTED_DATABASE"))) {
-        throw new SQLException("OM27_EXPECTED_DATABASE is not the scratch database");
-      }
-      try (Connection c =
-          DriverManager.getConnection(
-              url,
-              requireEnv("SPRING_DATASOURCE_USERNAME"),
-              requireEnv("SPRING_DATASOURCE_PASSWORD"))) {
-        expectOne(c, "select current_database()", SCRATCH_DATABASE, "database name");
-        expectOne(
-            c,
-            "select token from om27_rehearsal_sentinel where id = 1",
-            requireEnv("OM27_SENTINEL"),
-            "sentinel token");
-        expectOne(c, "select count(*)::text from instrument", "10153", "baseline instruments");
-        expectOne(
-            c,
-            "select count(*)::text from instrument where identity_scope = 'HISTORICAL_ONLY'",
-            "0",
-            "baseline historical instruments");
-        expectOne(
-            c,
-            "select count(*)::text from instrument_provider_key",
-            "10153",
-            "baseline provider keys");
-        for (String table :
-            List.of(
-                "nse_bhavcopy_archive",
-                "nse_bhavcopy_import_selection",
-                "nse_bhavcopy_absence",
-                "historical_identity_observation",
-                "historical_identity_extraction")) {
-          expectOne(c, "select count(*)::text from " + table, "0", "baseline " + table);
-        }
-        expectOne(
-            c,
-            "select count(*)::text from candle where source = 'NSE_BHAVCOPY_RAW'",
-            "0",
-            "baseline raw candles");
-        expectOne(
-            c,
-            "select count(*)::text from nse_bhavcopy_expected_hash",
-            "1478",
-            "registered archive hashes");
-        expectOne(
-            c,
-            "select max(version::int)::text from flyway_schema_history where success",
-            "84",
-            "Flyway version");
-      }
-    }
-
-    private static String requireEnv(String name) throws SQLException {
-      String value = System.getenv(name);
-      if (value == null || value.isBlank()) {
-        throw new SQLException("missing " + name);
-      }
-      return value;
-    }
-
-    private static void expectOne(Connection c, String sql, String expected, String what)
-        throws SQLException {
-      try (Statement s = c.createStatement();
-          ResultSet rs = s.executeQuery(sql)) {
-        if (!rs.next() || !expected.equals(rs.getString(1)) || rs.next()) {
-          throw new SQLException(what + " is not " + expected);
-        }
-      }
     }
   }
 }

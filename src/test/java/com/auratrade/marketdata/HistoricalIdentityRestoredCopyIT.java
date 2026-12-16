@@ -1,0 +1,360 @@
+package com.auratrade.marketdata;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.auratrade.marketdata.HistoricalIdentityLoader.Report;
+import com.auratrade.marketdata.NseBhavcopyImporter.FileResult;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+/**
+ * OM-27 restored-copy rehearsal (review HOLD 2): the migration run on a copy of the V78 database,
+ * not on an empty baseline. The copy holds the existing NSE import (1,478 archives, 411,358
+ * absences, 1,378,500 selections, 1,378,500 raw candles) and the other candles. The test takes
+ * digests of those rows at V78, migrates forward with Flyway, provisions and imports, and then
+ * checks that every pre-existing row is unchanged and that the new rows are exactly the scoped set.
+ *
+ * <p>Rows are told apart by their timestamps: anything written before this run started has a
+ * timestamp earlier than {@code runStart}. Scope is checked by key (the quarantined ISINs), not by
+ * total count alone.
+ *
+ * <p>Off unless {@code OM27_RESTORED_REHEARSAL=true}. Never run against master or the dev database:
+ * {@link Om27RehearsalGuard} refuses unless the datasource is the restored scratch copy, the
+ * connected role is the dedicated rehearsal role, and the V78 baseline holds. Flyway runs inside
+ * the test, after the V78 snapshot, so the snapshot is of the real V78 state.
+ */
+@SpringBootTest(
+    webEnvironment = SpringBootTest.WebEnvironment.NONE,
+    properties = {
+      "spring.datasource.url=" + Om27RehearsalGuard.RESTORED_URL,
+      "spring.datasource.username=${OM27_DB_USER}",
+      "spring.datasource.password=${OM27_DB_PASSWORD}",
+      "spring.flyway.enabled=false",
+      "auratrade.jobs.enabled=false",
+      "auratrade.marketdata.upstox.stream.enabled=false",
+      "auratrade.marketdata.historical-identity.enabled=true",
+    })
+@EnabledIfEnvironmentVariable(named = "OM27_RESTORED_REHEARSAL", matches = "true")
+class HistoricalIdentityRestoredCopyIT {
+
+  static final String RESTORED_DATABASE = "auratrade_om27_v78";
+
+  private static final List<Om27RehearsalGuard.Check> RESTORED_BASELINE =
+      List.of(
+          new Om27RehearsalGuard.Check(
+              "select count(*)::text from instrument", "10153", "baseline instruments"),
+          new Om27RehearsalGuard.Check(
+              "select count(*)::text from instrument_provider_key",
+              "10153",
+              "baseline provider keys"),
+          new Om27RehearsalGuard.Check(
+              "select count(*)::text from nse_bhavcopy_archive", "1478", "baseline archives"),
+          new Om27RehearsalGuard.Check(
+              "select count(*)::text from nse_bhavcopy_absence", "411358", "baseline absences"),
+          new Om27RehearsalGuard.Check(
+              "select count(*)::text from nse_bhavcopy_import_selection",
+              "1378500",
+              "baseline selections"),
+          new Om27RehearsalGuard.Check(
+              "select count(*)::text from candle where source = 'NSE_BHAVCOPY_RAW'",
+              "1378500",
+              "baseline raw candles"),
+          new Om27RehearsalGuard.Check(
+              "select max(version::int)::text from flyway_schema_history where success",
+              "78",
+              "Flyway version"));
+
+  static {
+    if ("true".equals(System.getenv("OM27_RESTORED_REHEARSAL"))) {
+      try {
+        Om27RehearsalGuard.check(
+            Om27RehearsalGuard.RESTORED_URL, RESTORED_DATABASE, RESTORED_BASELINE);
+      } catch (java.sql.SQLException | RuntimeException e) {
+        throw new ExceptionInInitializerError("restored-copy rehearsal refused: " + e.getMessage());
+      }
+    }
+  }
+
+  /** The instrument columns that exist at V78. Scope and later columns are excluded on purpose. */
+  private static final String INSTRUMENT_V78 =
+      "(id, exchange, trading_symbol, series, segment, instrument_type, name, exchange_token,"
+          + " tick_size, lot_size, first_seen_on, last_seen_on, isin)";
+
+  @Autowired JdbcClient jdbc;
+  @Autowired HistoricalIdentityLoader loader;
+  @Autowired NseBhavcopyImporter importer;
+
+  @Test
+  void theRestoredCopyMigratesImportsAndLeavesExistingRowsUnchanged() throws Exception {
+    Path root = Path.of(Om27RehearsalGuard.requireEnv("OM27_ARCHIVE_ROOT"));
+    Path isinFile = Path.of(Om27RehearsalGuard.requireEnv("OM27_ISIN_FILE"));
+    Path evidence = Path.of(Om27RehearsalGuard.requireEnv("OM27_EVIDENCE_DIR"));
+    Files.createDirectories(evidence);
+    StringBuilder summary = new StringBuilder("OM-27 restored-copy rehearsal, scratch copy only\n");
+
+    Set<String> quarantine =
+        HistoricalIdentityLoader.readQuarantine(
+            isinFile, HistoricalIdentityLoader.QUARANTINE_SHA256, HistoricalIdentityLoader.PINNED);
+
+    // 1. Snapshot at V78, before any migration or write. Each digest covers the V78 columns only.
+    String runStart = jdbc.sql("select clock_timestamp()::text").query(String.class).single();
+    long maxInstrumentId = jdbc.sql("select max(id) from instrument").query(Long.class).single();
+    Snapshot before = snapshot(maxInstrumentId, runStart);
+    summary.append("V78 snapshot ").append(before).append('\n');
+
+    // 2. Migrate V78 to the current version, with the repository's migration files.
+    var migrated =
+        Flyway.configure()
+            .dataSource(
+                Om27RehearsalGuard.RESTORED_URL,
+                Om27RehearsalGuard.requireEnv("OM27_DB_USER"),
+                Om27RehearsalGuard.requireEnv("OM27_DB_PASSWORD"))
+            .locations("classpath:db/migration")
+            .load()
+            .migrate();
+    assertThat(migrated.migrationsExecuted).isEqualTo(6);
+    assertThat(
+            jdbc.sql("select max(version::int) from flyway_schema_history where success")
+                .query(Integer.class)
+                .single())
+        .isEqualTo(84);
+    summary
+        .append("migrated V78 to V84, migrations executed ")
+        .append(migrated.migrationsExecuted)
+        .append('\n');
+
+    // 3. After migration, the pre-existing rows are byte-for-byte the same in the V78 columns.
+    Snapshot afterMigration = snapshot(maxInstrumentId, runStart);
+    assertThat(afterMigration).isEqualTo(before);
+    summary.append("after migration: unchanged\n");
+
+    // 4. Provision the historical identities (dry run, then write).
+    Report dry = loader.provision(root, isinFile, false);
+    assertThat(dry.isins()).isEqualTo(942);
+    assertThat(dry.liveRows()).isEqualTo(106);
+    assertThat(dry.newHistorical()).isEqualTo(836);
+    Report write = loader.provision(root, isinFile, true);
+    assertThat(write.historicalAfter()).isEqualTo(836);
+    assertThat(write.liveRows()).isEqualTo(106);
+    summary.append("provision new=836 historicalAfter=836\n");
+
+    // 5. The import, through the manifest-bound path. Every file already has an archive from the
+    //    earlier import, so each is EXTENDED with the new instruments, never IMPORTED.
+    List<FileResult> first = loader.importArchives(root, isinFile, importer);
+    assertThat(first).hasSize(1478);
+    assertThat(first).noneMatch(r -> r.outcome().equals("IMPORTED"));
+    assertThat(sum(first, FileResult::alreadyPresent)).isZero();
+    long inserted = sum(first, FileResult::inserted);
+    long noEq = sum(first, FileResult::noEqObservations);
+    assertThat(inserted).isEqualTo(778936);
+    assertThat(noEq).isEqualTo(613340);
+    Map<String, Long> outcomes = countOutcomes(first);
+    summary
+        .append("import files=1478 outcomes=")
+        .append(outcomes)
+        .append(" inserted=")
+        .append(inserted)
+        .append(" absences=")
+        .append(noEq)
+        .append('\n');
+
+    // 6. Scoped deltas: the new rows are exactly the quarantined set; the old rows are unchanged.
+    Scope scope = scope(quarantine, runStart);
+    assertThat(scope.newSelections()).isEqualTo(778936);
+    assertThat(scope.newSelectionsInScope()).isEqualTo(778936);
+    assertThat(scope.newAbsences()).isEqualTo(613340);
+    assertThat(scope.newAbsencesInScope()).isEqualTo(613340);
+    assertThat(scope.newRawCandles()).isEqualTo(778936);
+    assertThat(scope.newRawCandlesInScope()).isEqualTo(778936);
+    assertThat(scope.newExtractions()).isEqualTo(1392276);
+    Snapshot afterImport = snapshot(maxInstrumentId, runStart);
+    assertThat(afterImport).isEqualTo(before);
+    summary
+        .append("scoped deltas: selections=778936 absences=613340 raw=778936 extractions=1392276;")
+        .append(" every new row in scope; pre-existing rows unchanged\n");
+
+    // 7. Replay: the same import again inserts nothing and changes nothing.
+    List<FileResult> replay = loader.importArchives(root, isinFile, importer);
+    assertThat(replay).hasSize(1478);
+    assertThat(replay).allMatch(r -> r.outcome().equals("REPLAYED"));
+    assertThat(sum(replay, FileResult::inserted)).isZero();
+    Scope afterReplay = scope(quarantine, runStart);
+    assertThat(afterReplay).isEqualTo(scope);
+    assertThat(snapshot(maxInstrumentId, runStart)).isEqualTo(before);
+    summary.append("replay files=1478 REPLAYED inserted=0; scope unchanged\n");
+
+    Report again = loader.provision(root, isinFile, true);
+    assertThat(again.newHistorical()).isZero();
+    assertThat(again.alreadyHistorical()).isEqualTo(836);
+    summary.append("provision replay new=0 already=836\n");
+
+    Files.writeString(evidence.resolve("summary-restored.txt"), summary.toString());
+    writeFileEvidence(evidence.resolve("per-file-restored.csv"), first);
+  }
+
+  /**
+   * What existed before this run, over the V78 columns. Every digest is of rows that a run cannot
+   * change: instruments up to the pre-run maximum id, and absence, selection and raw candle rows
+   * stamped before {@code runStart}. Rows this run adds are checked separately by {@link Scope}.
+   */
+  record Snapshot(
+      long instrumentsUpToMax,
+      String instruments,
+      String providerKeys,
+      String archives,
+      String absences,
+      long absenceCount,
+      String selections,
+      long selectionCount,
+      String rawCandles,
+      long rawCandleCount,
+      long otherCandleCount,
+      String otherCandleChecksum) {}
+
+  private Snapshot snapshot(long maxInstrumentId, String runStart) {
+    String before = "'" + runStart + "'::timestamptz";
+    return new Snapshot(
+        maxInstrumentId,
+        digest(
+            "select "
+                + INSTRUMENT_V78
+                + "::text as x from instrument where id <= "
+                + maxInstrumentId),
+        digest(
+            "select (provider, provider_key, instrument_id, first_seen_on, last_seen_on)::text as x"
+                + " from instrument_provider_key"),
+        digest(
+            "select (id, trading_date, file_name, file_sha256, file_bytes, data_rows)::text as x"
+                + " from nse_bhavcopy_archive"),
+        digest(
+            "select (archive_id, isin, reason, recorded_at)::text as x from nse_bhavcopy_absence"
+                + " where recorded_at < "
+                + before),
+        count("select count(*) from nse_bhavcopy_absence where recorded_at < " + before),
+        digest(
+            "select (archive_id, instrument_id, isin, bar_interval, source, ts, origin, selected_at)::text"
+                + " as x from nse_bhavcopy_import_selection where selected_at < "
+                + before),
+        count("select count(*) from nse_bhavcopy_import_selection where selected_at < " + before),
+        digest(
+            "select (instrument_id, bar_interval, ts, open, high, low, close, volume, source,"
+                + " ingested_at, history_confirmed_at)::text as x from candle"
+                + " where source = 'NSE_BHAVCOPY_RAW' and ingested_at < "
+                + before),
+        count(
+            "select count(*) from candle where source = 'NSE_BHAVCOPY_RAW' and ingested_at < "
+                + before),
+        count("select count(*) from candle where source <> 'NSE_BHAVCOPY_RAW'"),
+        checksum(
+            "select (instrument_id, bar_interval, ts, open, high, low, close, volume, source,"
+                + " ingested_at, history_confirmed_at)::text as x from candle"
+                + " where source <> 'NSE_BHAVCOPY_RAW'"));
+  }
+
+  /** The new rows of this run, and whether each is in the quarantined scope. */
+  record Scope(
+      long newSelections,
+      long newSelectionsInScope,
+      long newAbsences,
+      long newAbsencesInScope,
+      long newRawCandles,
+      long newRawCandlesInScope,
+      long newExtractions) {}
+
+  private Scope scope(Set<String> quarantine, String runStart) {
+    String since = "'" + runStart + "'::timestamptz";
+    return new Scope(
+        count("select count(*) from nse_bhavcopy_import_selection where selected_at >= " + since),
+        jdbc.sql(
+                "select count(*) from nse_bhavcopy_import_selection"
+                    + " where selected_at >= "
+                    + since
+                    + " and isin in (:isins)")
+            .param("isins", quarantine)
+            .query(Long.class)
+            .single(),
+        count("select count(*) from nse_bhavcopy_absence where recorded_at >= " + since),
+        jdbc.sql(
+                "select count(*) from nse_bhavcopy_absence where recorded_at >= "
+                    + since
+                    + " and isin in (:isins)")
+            .param("isins", quarantine)
+            .query(Long.class)
+            .single(),
+        count(
+            "select count(*) from candle where source = 'NSE_BHAVCOPY_RAW' and ingested_at >= "
+                + since),
+        jdbc.sql(
+                "select count(*) from candle c join instrument i on i.id = c.instrument_id"
+                    + " where c.source = 'NSE_BHAVCOPY_RAW' and c.ingested_at >= "
+                    + since
+                    + " and i.isin in (:isins)")
+            .param("isins", quarantine)
+            .query(Long.class)
+            .single(),
+        count(
+            "select count(*) from historical_identity_extraction where extracted_at >= " + since));
+  }
+
+  private String digest(String rows) {
+    return jdbc.sql(
+            "select encode(sha256(convert_to(coalesce(string_agg(x, E'\\n' order by x), ''),"
+                + " 'UTF8')), 'hex') from ("
+                + rows
+                + ") s")
+        .query(String.class)
+        .single();
+  }
+
+  private String checksum(String rows) {
+    return jdbc.sql("select coalesce(sum(hashtext(x)::bigint), 0)::text from (" + rows + ") s")
+        .query(String.class)
+        .single();
+  }
+
+  private long count(String sql) {
+    return jdbc.sql(sql).query(Long.class).single();
+  }
+
+  private static long sum(
+      List<FileResult> results, java.util.function.ToLongFunction<FileResult> f) {
+    return results.stream().mapToLong(f).sum();
+  }
+
+  private static Map<String, Long> countOutcomes(List<FileResult> results) {
+    Map<String, Long> out = new TreeMap<>();
+    for (FileResult r : results) {
+      out.merge(r.outcome(), 1L, Long::sum);
+    }
+    return out;
+  }
+
+  private static void writeFileEvidence(Path out, List<FileResult> results) throws IOException {
+    StringBuilder csv =
+        new StringBuilder("file,outcome,inserted,alreadyPresent,noEqObservations\n");
+    for (FileResult r : results) {
+      csv.append(r.fileName())
+          .append(',')
+          .append(r.outcome())
+          .append(',')
+          .append(r.inserted())
+          .append(',')
+          .append(r.alreadyPresent())
+          .append(',')
+          .append(r.noEqObservations())
+          .append('\n');
+    }
+    Files.writeString(out, csv.toString());
+  }
+}

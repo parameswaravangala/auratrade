@@ -236,52 +236,18 @@ public class HistoricalIdentityLoader {
               "select count(*) from (select pg_advisory_xact_lock(hashtextextended('historical-identity-provision', 0))) l")
           .query(Long.class)
           .single();
-      Set<String> live = new TreeSet<>();
-      Set<String> historical = new TreeSet<>();
-      Set<String> missing = new TreeSet<>();
-      for (String isin : isins) {
-        List<String> scopes =
-            jdbc.sql(
-                    "select identity_scope from instrument where exchange = 'NSE' and isin = :isin")
-                .param("isin", isin)
-                .query(String.class)
-                .list();
-        if (scopes.isEmpty()) {
-          missing.add(isin);
-        } else if (scopes.get(0).equals("HISTORICAL_ONLY")) {
-          historical.add(isin);
-        } else {
-          live.add(isin);
-        }
-      }
-      if (live.size() != expect.liveRows()) {
-        throw new NseBhavcopyException(
-            "live rows under the quarantined ISINs are "
-                + live.size()
-                + ", expected "
-                + expect.liveRows()
-                + "; the master has changed since the design, refused");
-      }
-      if (historical.size() + missing.size() != expect.newHistorical()) {
-        throw new NseBhavcopyException(
-            "ISINs without a live row are "
-                + (historical.size() + missing.size())
-                + ", expected "
-                + expect.newHistorical()
-                + "; refused");
-      }
-      checkReusedMapping(isins, expect);
+      Preflight pre = preflight(isins, expect);
       if (!write) {
         return new Report(
             true,
             archives,
             isins.size(),
-            live.size(),
-            historical.size(),
-            missing.size(),
-            historical.size() + missing.size());
+            pre.live().size(),
+            pre.historical().size(),
+            pre.missing().size(),
+            pre.historical().size() + pre.missing().size());
       }
-      for (String isin : missing) {
+      for (String isin : pre.missing()) {
         jdbc.sql(
                 """
                 insert into instrument (exchange, isin, identity_scope)
@@ -309,23 +275,79 @@ public class HistoricalIdentityLoader {
           false,
           archives,
           isins.size(),
-          live.size(),
-          historical.size(),
-          missing.size(),
+          pre.live().size(),
+          pre.historical().size(),
+          pre.missing().size(),
           historicalAfter);
     });
   }
 
+  /** Which quarantined ISINs are live, provisioned historical, or not yet in the master. */
+  private record Preflight(Set<String> live, Set<String> historical, Set<String> missing) {}
+
+  /**
+   * The read-only checks shared by provisioning and import: each quarantined ISIN is live,
+   * historical or missing; the live and historical counts match the design; the reused rows match
+   * the pinned mapping. Throws on any mismatch. Run inside a transaction.
+   */
+  private Preflight preflight(Set<String> isins, Expectation expect) {
+    Set<String> live = new TreeSet<>();
+    Set<String> historical = new TreeSet<>();
+    Set<String> missing = new TreeSet<>();
+    for (String isin : isins) {
+      List<String> scopes =
+          jdbc.sql("select identity_scope from instrument where exchange = 'NSE' and isin = :isin")
+              .param("isin", isin)
+              .query(String.class)
+              .list();
+      if (scopes.isEmpty()) {
+        missing.add(isin);
+      } else if (scopes.get(0).equals("HISTORICAL_ONLY")) {
+        historical.add(isin);
+      } else {
+        live.add(isin);
+      }
+    }
+    if (live.size() != expect.liveRows()) {
+      throw new NseBhavcopyException(
+          "live rows under the quarantined ISINs are "
+              + live.size()
+              + ", expected "
+              + expect.liveRows()
+              + "; the master has changed since the design, refused");
+    }
+    if (historical.size() + missing.size() != expect.newHistorical()) {
+      throw new NseBhavcopyException(
+          "ISINs without a live row are "
+              + (historical.size() + missing.size())
+              + ", expected "
+              + expect.newHistorical()
+              + "; refused");
+    }
+    checkReusedMapping(isins, expect);
+    return new Preflight(live, historical, missing);
+  }
+
   /**
    * Imports the verified archives for the quarantined ISINs: the only import path for this
-   * migration. It verifies the manifest and the registrations first, gives the importer each file's
-   * hash from the manifest, and refuses any result whose hash differs. Files go oldest first, in
-   * batches. The importer keeps its own per-file rules (EQ-only selection, OHLC, duplicates).
+   * migration. It verifies the manifest and the registrations, then the master: every historical
+   * identity must already be provisioned and the reused rows must match the pinned mapping. Only
+   * then does it give the importer each file's hash from the manifest, and refuse any result whose
+   * hash differs. Files go oldest first, in batches. The importer keeps its own per-file rules
+   * (EQ-only selection, OHLC, duplicates).
    */
   public List<NseBhavcopyImporter.FileResult> importArchives(
       Path archiveRoot, Path isinFile, NseBhavcopyImporter importer) {
     verifyArchives(archiveRoot);
-    Set<String> isins = readQuarantine(isinFile, pins.quarantineSha256(), pins.expect());
+    Expectation expect = pins.expect();
+    Set<String> isins = readQuarantine(isinFile, pins.quarantineSha256(), expect);
+    Preflight pre = transactions.execute(status -> preflight(isins, expect));
+    if (!pre.missing().isEmpty() || pre.historical().size() != expect.newHistorical()) {
+      throw new NseBhavcopyException(
+          "historical identities are not all provisioned: "
+              + pre.missing().size()
+              + " missing, expected 0; provision first, import refused");
+    }
     TreeMap<LocalDate, NseBhavcopyImporter.Source> byDate = new TreeMap<>();
     Map<String, String> shaByName = new HashMap<>();
     for (Map.Entry<String, String> entry : pins.archives().entrySet()) {
