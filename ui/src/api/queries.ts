@@ -15,6 +15,9 @@ import { useContext, useEffect, useSyncExternalStore } from "react";
 import { RealtimeContext } from "@/features/realtime/realtime-context";
 import { getJson, signIn } from "./client";
 import {
+  OmegaHealth,
+  OmegaReceipt,
+  OmegaRunStatus,
   ScreenRadarComparison,
   IntelligenceLatency,
   AccountResetResult,
@@ -1590,4 +1593,43 @@ export function useValidatedIntelligenceReleases(traceId?: string) {
     },
   });
   return { recent, release };
+}
+
+const OMEGA = `${OWNER}/omega`;
+
+/** Runner readiness from its signed heartbeat, refreshed every 30 seconds. */
+export function useOmegaHealth() {
+  return useQuery({
+    queryKey: [...ownerKey, "omega", "health"],
+    queryFn: ({ signal }) => getJson(`${OMEGA}/health`, OmegaHealth, { signal }),
+    refetchInterval: 30_000,
+  });
+}
+
+/** Submits one synthetic run. The backend allowlists the experiment and bounds every parameter. */
+export function useOmegaSubmit() {
+  return useMutation({
+    mutationFn: (v: {
+      experiment: string;
+      delta: string;
+      sigma: string;
+      alpha: string;
+      target: string;
+      direction: string;
+      maxN: number;
+    }) => postJson(`${OMEGA}/runs`, OmegaReceipt, v),
+    retry: false,
+  });
+}
+
+const OMEGA_IN_FLIGHT = new Set(["ACCEPTED", "RUNNING"]);
+
+/** One run's state. Polls every 3 seconds while the run is in flight, then stops. */
+export function useOmegaRun(runId: string | null) {
+  return useQuery({
+    enabled: runId !== null,
+    queryKey: [...ownerKey, "omega", "run", runId],
+    queryFn: ({ signal }) => getJson(`${OMEGA}/runs/${String(runId)}`, OmegaRunStatus, { signal }),
+    refetchInterval: (q) => (q.state.data && !OMEGA_IN_FLIGHT.has(q.state.data.state) ? false : 3_000),
+  });
 }

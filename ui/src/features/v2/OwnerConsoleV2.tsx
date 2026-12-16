@@ -14,6 +14,7 @@ import { AccountResetControl } from "./AccountResetControl";
 import { AccountStatusControl } from "./AccountStatusControl";
 import { CloneAccountForm } from "./CloneAccountForm";
 import { AuditTable } from "./AuditTable";
+import { OmegaHandoffPanel } from "./OmegaHandoffPanel";
 import { OwnerUsersPanel } from "./OwnerUsersPanel";
 import { formatInt, formatPrice, formatSigned } from "@/lib/format";
 import { istDayMonth, istHm } from "@/lib/time";
@@ -165,6 +166,8 @@ export function OwnerConsoleV2() {
       </section>
 
       <OwnerUsersPanel />
+
+      <OmegaHandoffPanel />
 
       <AuditSection />
     </div>

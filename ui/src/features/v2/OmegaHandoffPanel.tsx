@@ -1,0 +1,157 @@
+import { useState } from "react";
+import { useOmegaHealth, useOmegaRun, useOmegaSubmit } from "@/api/queries";
+
+/** The one experiment the runner allows; the form only fills its parameters. */
+const EXPERIMENT = "power.required_n";
+
+/**
+ * OM-36 synthetic research runner (owner only). Submits one allowlisted synthetic run through the
+ * signed handoff and shows its state. A result is never evidence: the evaluator has not run, and
+ * every run is labelled synthetic.
+ */
+export function OmegaHandoffPanel() {
+  const health = useOmegaHealth();
+  const submit = useOmegaSubmit();
+  const [runId, setRunId] = useState<string | null>(null);
+  const run = useOmegaRun(runId);
+  const [delta, setDelta] = useState("1.0");
+  const [sigma, setSigma] = useState("2.0");
+  const [alpha, setAlpha] = useState("0.05");
+  const [target, setTarget] = useState("0.8");
+  const [direction, setDirection] = useState("upper");
+  const [maxN, setMaxN] = useState("1000");
+
+  return (
+    <section className="dd-card" aria-label="Omega research">
+      <h2 className="dd-h2">Omega research (synthetic)</h2>
+      <p className="dd-note">
+        Synthetic demonstrator only. A result is not evidence: the evaluator has not run, so every result
+        shows NOT_RUN.
+      </p>
+
+      {health.isPending && <p className="dd-note">Checking the runner…</p>}
+      {health.isError && <p className="dd-error">The runner status could not be loaded.</p>}
+      {health.data && (
+        <p className="dd-note" role="status">
+          Runner: <b>{health.data.status}</b> ({health.data.reason})
+        </p>
+      )}
+
+      <form
+        className="oc-user-form"
+        aria-label="Submit synthetic run"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const parsedMax = Number(maxN);
+          submit.mutate(
+            { experiment: EXPERIMENT, delta, sigma, alpha, target, direction, maxN: parsedMax },
+            {
+              onSuccess: (receipt) => {
+                setRunId(receipt.runId);
+              },
+            },
+          );
+        }}
+      >
+        <p className="dd-label">Experiment: {EXPERIMENT}</p>
+        <label>
+          <span className="dd-label">Delta</span>
+          <input
+            required
+            value={delta}
+            onChange={(e) => {
+              setDelta(e.target.value);
+            }}
+          />
+        </label>
+        <label>
+          <span className="dd-label">Sigma</span>
+          <input
+            required
+            value={sigma}
+            onChange={(e) => {
+              setSigma(e.target.value);
+            }}
+          />
+        </label>
+        <label>
+          <span className="dd-label">Alpha</span>
+          <input
+            required
+            value={alpha}
+            onChange={(e) => {
+              setAlpha(e.target.value);
+            }}
+          />
+        </label>
+        <label>
+          <span className="dd-label">Target</span>
+          <input
+            required
+            value={target}
+            onChange={(e) => {
+              setTarget(e.target.value);
+            }}
+          />
+        </label>
+        <label>
+          <span className="dd-label">Direction</span>
+          <select
+            value={direction}
+            onChange={(e) => {
+              setDirection(e.target.value);
+            }}
+          >
+            <option value="upper">upper</option>
+            <option value="lower">lower</option>
+          </select>
+        </label>
+        <label>
+          <span className="dd-label">Max n</span>
+          <input
+            required
+            type="number"
+            min={1}
+            max={1000000}
+            value={maxN}
+            onChange={(e) => {
+              setMaxN(e.target.value);
+            }}
+          />
+        </label>
+        <button type="submit" className="oc-switch" disabled={submit.isPending}>
+          Submit synthetic run
+        </button>
+      </form>
+
+      {submit.error && (
+        <p className="dd-error" role="alert">
+          The run was not accepted: {submit.error.message}
+        </p>
+      )}
+
+      {run.data && (
+        <div className="oc-issued" role="status" aria-label="Run status">
+          <p>
+            Run <code>{run.data.runId}</code>: <b>{run.data.state}</b>
+            {run.data.reason ? ` (${run.data.reason})` : ""}
+          </p>
+          {run.data.output && (
+            <p>
+              n = <b>{run.data.output.n}</b> via <code>{run.data.output.engine}</code>
+            </p>
+          )}
+          <p>
+            Evaluator: <b>{run.data.evaluatorStatus ?? "not reported"}</b> · {run.data.label} ·{" "}
+            {run.data.provenance}
+          </p>
+        </div>
+      )}
+      {run.isError && (
+        <p className="dd-error" role="alert">
+          The run status could not be loaded.
+        </p>
+      )}
+    </section>
+  );
+}
