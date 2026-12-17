@@ -8,6 +8,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -177,7 +179,7 @@ class HistoricalIdentityRestoredCopyIT {
     //    earlier import, so each is EXTENDED with the new instruments, never IMPORTED.
     List<FileResult> first = loader.importArchives(root, isinFile, importer);
     assertThat(first).hasSize(1478);
-    assertThat(first).noneMatch(r -> r.outcome().equals("IMPORTED"));
+    assertThat(first).allMatch(r -> r.outcome().equals("EXTENDED"));
     assertThat(sum(first, FileResult::alreadyPresent)).isZero();
     long inserted = sum(first, FileResult::inserted);
     long noEq = sum(first, FileResult::noEqObservations);
@@ -208,6 +210,46 @@ class HistoricalIdentityRestoredCopyIT {
         .append("scoped deltas: selections=778936 absences=613340 raw=778936 extractions=1392276;")
         .append(" every new row in scope; pre-existing rows unchanged\n");
 
+    // 6b. Exact reconciliation of the new rows against an independent reading of the archives:
+    //     keys (ISIN and trading day), OHLCV, absences per day, and the observation totals per
+    //     series. The observation table did not exist at V78, so every row in it is from this run.
+    HistoricalIdentityRehearsalIT.Independent expected =
+        HistoricalIdentityRehearsalIT.Independent.from(root, isinFile);
+    assertThat(expected.eqPairs()).isEqualTo(778936);
+    assertThat(expected.absences()).isEqualTo(613340);
+    String since = "'" + runStart + "'::timestamptz";
+    assertThat(
+            sortedDigest(
+                "select s.isin || '|' || a.trading_date::text from nse_bhavcopy_import_selection s"
+                    + " join nse_bhavcopy_archive a on a.id = s.archive_id"
+                    + " where s.bar_interval = 'DAY' and s.selected_at >= "
+                    + since))
+        .isEqualTo(expected.eqKeyDigest());
+    assertThat(
+            sortedDigest(
+                "select b.isin || '|' || a.trading_date::text from nse_bhavcopy_absence b"
+                    + " join nse_bhavcopy_archive a on a.id = b.archive_id"
+                    + " where b.recorded_at >= "
+                    + since))
+        .isEqualTo(expected.absenceKeyDigest());
+    assertThat(newOhlcvDigest(since)).isEqualTo(expected.ohlcvDigest());
+    assertThat(newAbsenceCountsByDate(since)).isEqualTo(expected.absencesByDate());
+    assertThat(observationCounts()).isEqualTo(expected.seriesRows());
+    assertThat(
+            count(
+                "select count(*) from (select distinct archive_id, isin"
+                    + " from historical_identity_extraction where extracted_at >= "
+                    + since
+                    + ") s"))
+        .isEqualTo(1392276);
+    assertThat(observationCounts().values().stream().mapToLong(Long::longValue).sum())
+        .isEqualTo(882074);
+    String newRowsAfterImport = newRowsDigest(runStart);
+    assertLiveReaderAndExposure(maxInstrumentId, before);
+    summary
+        .append("independent keys, OHLCV, absences by day, observation totals: match\n")
+        .append("live reader unchanged; historical exposure 0\n");
+
     // 7. Replay: the same import again inserts nothing and changes nothing.
     List<FileResult> replay = loader.importArchives(root, isinFile, importer);
     assertThat(replay).hasSize(1478);
@@ -216,7 +258,9 @@ class HistoricalIdentityRestoredCopyIT {
     Scope afterReplay = scope(quarantine, runStart);
     assertThat(afterReplay).isEqualTo(scope);
     assertThat(snapshot(maxInstrumentId, runStart)).isEqualTo(before);
-    summary.append("replay files=1478 REPLAYED inserted=0; scope unchanged\n");
+    assertThat(newRowsDigest(runStart)).isEqualTo(newRowsAfterImport);
+    assertLiveReaderAndExposure(maxInstrumentId, before);
+    summary.append("replay files=1478 REPLAYED inserted=0; new rows digest unchanged\n");
 
     Report again = loader.provision(root, isinFile, true);
     assertThat(again.newHistorical()).isZero();
@@ -329,6 +373,117 @@ class HistoricalIdentityRestoredCopyIT {
             .single(),
         count(
             "select count(*) from historical_identity_extraction where extracted_at >= " + since));
+  }
+
+  /** Digest of one text column, sorted in Java so it matches the independent reading. */
+  private String sortedDigest(String sql) {
+    List<String> rows = new ArrayList<>(jdbc.sql(sql).query(String.class).list());
+    Collections.sort(rows);
+    return HistoricalIdentityRehearsalIT.Independent.digest(rows);
+  }
+
+  /** The EQ candles this run wrote, normalised and digested exactly as the oracle does. */
+  private String newOhlcvDigest(String since) {
+    List<String> rows =
+        jdbc.sql(
+                """
+                select i.isin || '|' || to_char((c.ts at time zone 'Asia/Kolkata')::date, 'YYYY-MM-DD')
+                       || '|' || c.open::text || '|' || c.high::text || '|' || c.low::text
+                       || '|' || c.close::text || '|' || c.volume::text
+                  from candle c join instrument i on i.id = c.instrument_id
+                 where c.source = 'NSE_BHAVCOPY_RAW' and c.bar_interval = 'DAY'
+                   and i.exchange = 'NSE' and c.ingested_at >=\
+                """
+                    + since)
+            .query(String.class)
+            .list();
+    List<String> normalised = new ArrayList<>(rows.size());
+    for (String row : rows) {
+      normalised.add(HistoricalIdentityRehearsalIT.Independent.normaliseCandleLine(row));
+    }
+    Collections.sort(normalised);
+    return HistoricalIdentityRehearsalIT.Independent.digest(normalised);
+  }
+
+  private Map<LocalDate, Long> newAbsenceCountsByDate(String since) {
+    Map<LocalDate, Long> counts = new TreeMap<>();
+    for (Map<String, Object> row :
+        jdbc.sql(
+                "select a.trading_date as d, count(*) as n from nse_bhavcopy_absence b"
+                    + " join nse_bhavcopy_archive a on a.id = b.archive_id"
+                    + " where b.recorded_at >= "
+                    + since
+                    + " group by a.trading_date")
+            .query()
+            .listOfRows()) {
+      counts.put(((java.sql.Date) row.get("d")).toLocalDate(), ((Number) row.get("n")).longValue());
+    }
+    return counts;
+  }
+
+  private Map<String, Long> observationCounts() {
+    Map<String, Long> counts = new TreeMap<>();
+    for (Map<String, Object> row :
+        jdbc.sql(
+                "select series, sum(row_count) as n from historical_identity_observation group by series")
+            .query()
+            .listOfRows()) {
+      counts.put(String.valueOf(row.get("series")), ((Number) row.get("n")).longValue());
+    }
+    return counts;
+  }
+
+  /**
+   * Digest of every row this run writes: selections, absences, raw candles, extractions and the
+   * observations. A replay that inserts or changes anything changes this digest.
+   */
+  private String newRowsDigest(String runStart) {
+    String since = "'" + runStart + "'::timestamptz";
+    return String.join(
+        "|",
+        digest(
+            "select (archive_id, instrument_id, isin, bar_interval, source, ts, origin, selected_at)::text"
+                + " as x from nse_bhavcopy_import_selection where selected_at >= "
+                + since),
+        digest(
+            "select (archive_id, isin, reason, recorded_at)::text as x from nse_bhavcopy_absence"
+                + " where recorded_at >= "
+                + since),
+        digest(
+            "select (instrument_id, bar_interval, ts, open, high, low, close, volume, source,"
+                + " ingested_at, history_confirmed_at)::text as x from candle"
+                + " where source = 'NSE_BHAVCOPY_RAW' and ingested_at >= "
+                + since),
+        digest(
+            "select (archive_id, isin, extracted_at)::text as x"
+                + " from historical_identity_extraction where extracted_at >= "
+                + since),
+        digest(
+            "select (archive_id, instrument_id, isin, series, symbol, row_count, exchange)::text as x"
+                + " from historical_identity_observation"));
+  }
+
+  /**
+   * The live reader sees exactly the V78 instrument rows it saw before the run, and nothing scoped
+   * to historical identity is exposed to a paper, watchlist or live reader.
+   */
+  private void assertLiveReaderAndExposure(long maxInstrumentId, Snapshot before) {
+    assertThat(
+            digest(
+                "select "
+                    + INSTRUMENT_V78
+                    + "::text as x from instrument_live where id <= "
+                    + maxInstrumentId))
+        .isEqualTo(before.instruments());
+    assertThat(
+            count(
+                "select (select count(*) from watchlist_item w join instrument i"
+                    + " on i.id = w.instrument_id where i.identity_scope = 'HISTORICAL_ONLY')"
+                    + " + (select count(*) from paper_position p join instrument i"
+                    + " on i.id = p.instrument_id where i.identity_scope = 'HISTORICAL_ONLY')"
+                    + " + (select count(*) from paper_order o join instrument i"
+                    + " on i.id = o.instrument_id where i.identity_scope = 'HISTORICAL_ONLY')"))
+        .isZero();
   }
 
   private String digest(String rows) {

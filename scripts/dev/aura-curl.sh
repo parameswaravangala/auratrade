@@ -36,8 +36,10 @@ case "$cmd" in
   POST|DELETE)
     path=${1:?path}; body=${2:-}
     t=$(token)
-    curl -s -b "$jar" -c "$jar" -X "$cmd" -H "X-XSRF-TOKEN: $t" -H 'Content-Type: application/json' \
-      ${body:+--data "$body"} "$api$path"; echo
+    # Writes fail the script on any HTTP error (4xx or 5xx): the response body is printed, the exit
+    # status is non-zero. A runbook step that writes must never continue past a refusal.
+    curl -sS --fail-with-body -b "$jar" -c "$jar" -X "$cmd" -H "X-XSRF-TOKEN: $t" \
+      -H 'Content-Type: application/json' ${body:+--data "$body"} "$api$path"; echo
     ;;
   *)
     sed -n '2,7p' "$0" >&2; exit 2 ;;

@@ -16,6 +16,10 @@ FROM eclipse-temurin:25-jre
 RUN apt-get update \
     && apt-get install -y --no-install-recommends --only-upgrade libc6 libc-bin libc-gconv-modules-extra locales \
     && rm -rf /var/lib/apt/lists/*
+# Remove Canonical's pebble service manager from the base image. The app does not use it, and its
+# Go standard library (1.27.3) carries CVE-2026-97044/47/48/49/53 (HIGH, fixed in 1.27.5 and 1.26.12),
+# which the Trivy gate fails on. Removing the binary is the fix; there is no exception.
+RUN rm -f /usr/bin/pebble
 RUN groupadd --system aura && useradd --system --gid aura --no-create-home aura
 WORKDIR /app
 COPY --from=build /workspace/target/auratrade-*.jar app.jar
