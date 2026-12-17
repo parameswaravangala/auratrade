@@ -1,0 +1,25 @@
+# OM-27 historical identity window. Apply on top of docker-compose.yml with -f, never alone:
+#   docker compose -f docker-compose.yml -f docker-compose.om27.yml --profile app up -d app
+# Every value that must be set fails closed (the ${VAR:?} form stops compose when it is missing).
+# The jobs and the live feed are forced off for the window, whatever the dev profile or .env says.
+# The archive folder and the pinned quarantine list are mounted read-only; nothing writes to them.
+services:
+  app:
+    build:
+      args:
+        GIT_REVISION: ${OM27_GIT_REVISION:?set OM27_GIT_REVISION to the head from git rev-parse HEAD}
+    environment:
+      AURATRADE_JOBS_ENABLED: "false"
+      AURATRADE_MARKETDATA_UPSTOX_STREAM_ENABLED: "false"
+      AURATRADE_MARKETDATA_HISTORICAL_IDENTITY_ENABLED: "true"
+      AURATRADE_MARKETDATA_HISTORICAL_IDENTITY_ARCHIVE_ROOT: /om27/archives
+      AURATRADE_MARKETDATA_HISTORICAL_IDENTITY_ISIN_FILE: /om27/quarantine-isins.txt
+    volumes:
+      - type: bind
+        source: ${OM27_ARCHIVE_ROOT:?set OM27_ARCHIVE_ROOT to the folder of the 1,478 bhavcopy zips}
+        target: /om27/archives
+        read_only: true
+      - type: bind
+        source: ${OM27_ISIN_FILE:?set OM27_ISIN_FILE to the pinned quarantine list}
+        target: /om27/quarantine-isins.txt
+        read_only: true

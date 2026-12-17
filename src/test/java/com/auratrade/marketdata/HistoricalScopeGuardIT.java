@@ -9,6 +9,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -24,6 +25,12 @@ import org.springframework.transaction.annotation.Transactional;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @Transactional
 class HistoricalScopeGuardIT extends PostgresIntegrationTest {
+
+  /** Rows as they existed before V84: the historical guards are off for this transaction only. */
+  @BeforeEach
+  void legacyHistoricalState() {
+    LegacyHistoricalState.disableV84Guards(jdbc);
+  }
 
   private static final LocalDate EX_DATE = LocalDate.parse("2017-07-10");
   private static final Instant NOW = Instant.parse("2026-12-16T00:00:00Z");

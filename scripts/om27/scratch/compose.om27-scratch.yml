@@ -1,0 +1,16 @@
+# OM-27 disposable operational stack (scratch only). Never use against master.
+# Use with its own project name, so its containers and volume are separate from the dev stack:
+#   docker compose -p om27op -f docker-compose.yml -f docker-compose.om27.yml -f scripts/om27/scratch/compose.om27-scratch.yml --profile app ...
+# Both the database (127.0.0.1:5455) and the app (127.0.0.1:8091) move off the dev ports, and the app gets its own
+# owner. The owner's BCrypt hash comes from the shell (OP_OWNER_HASH), never from this file, and the compose
+# variable form stops when it is missing. The override file is committed; the hash and any password are not.
+services:
+  db:
+    ports: !override
+      - "127.0.0.1:5455:5432"
+  app:
+    ports: !override
+      - "127.0.0.1:8091:8080"
+    environment:
+      AURATRADE_OWNER_USERNAME: om27op-owner
+      AURATRADE_OWNER_PASSWORD_HASH: ${OP_OWNER_HASH:?set OP_OWNER_HASH to a BCrypt hash from scripts/security/hash-password.sh}

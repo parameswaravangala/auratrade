@@ -6,6 +6,7 @@ import com.auratrade.PostgresIntegrationTest;
 import com.auratrade.backtest.CostModel;
 import com.auratrade.marketdata.Candle;
 import com.auratrade.marketdata.CandleSeriesReader;
+import com.auratrade.marketdata.LegacyHistoricalState;
 import com.auratrade.marketdata.MarketDataProvider;
 import com.auratrade.marketdata.TradingCalendar;
 import com.auratrade.platform.time.MarketZones;
@@ -18,6 +19,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -37,6 +39,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @Transactional
 class HistoricalPaperGuardIT extends PostgresIntegrationTest {
+
+  /** Rows as they existed before V84: the historical guards are off for this transaction only. */
+  @BeforeEach
+  void legacyHistoricalState() {
+    LegacyHistoricalState.disableV84Guards(jdbc);
+  }
 
   private static final LocalDate DAY = LocalDate.parse("2026-12-15");
   private static final Instant NOW = Instant.parse("2026-12-16T00:00:00Z");

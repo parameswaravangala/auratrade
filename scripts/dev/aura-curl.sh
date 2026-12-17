@@ -21,9 +21,16 @@ case "$cmd" in
     user=${1:?username}
     read -rs -p "Password for $user: " pw; echo >&2
     t=$(token)
-    code=$(curl -s -o /dev/stderr -w '%{http_code}' -b "$jar" -c "$jar" -H "X-XSRF-TOKEN: $t" \
-      --data-urlencode "username=$user" --data-urlencode "password=$pw" "$api/api/v1/auth/login")
-    [ "$code" = 204 ] && echo "Signed in as $user." >&2 || { echo "Sign-in failed (HTTP $code)." >&2; exit 1; }
+    # The response body goes to a file, not to /dev/stderr: writing to /dev/stderr inside $(...) made
+    # curl fail with exit 23 (write error) even on a successful sign-in.
+    reply=$(mktemp)
+    code=$(curl -s -o "$reply" -w '%{http_code}' -b "$jar" -c "$jar" -H "X-XSRF-TOKEN: $t" \
+      --data-urlencode "username=$user" --data-urlencode "password=$pw" "$api/api/v1/auth/login") || code=000
+    if [ "$code" = 204 ]; then
+      rm -f "$reply"; echo "Signed in as $user." >&2
+    else
+      echo "Sign-in failed (HTTP $code): $(cat "$reply" 2>/dev/null)" >&2; rm -f "$reply"; exit 1
+    fi
     ;;
   signout)
     t=$(token)
@@ -36,8 +43,10 @@ case "$cmd" in
   POST|DELETE)
     path=${1:?path}; body=${2:-}
     t=$(token)
-    curl -s -b "$jar" -c "$jar" -X "$cmd" -H "X-XSRF-TOKEN: $t" -H 'Content-Type: application/json' \
-      ${body:+--data "$body"} "$api$path"; echo
+    # Writes fail the script on any HTTP error (4xx or 5xx): the response body is printed, the exit
+    # status is non-zero. A runbook step that writes must never continue past a refusal.
+    curl -sS --fail-with-body -b "$jar" -c "$jar" -X "$cmd" -H "X-XSRF-TOKEN: $t" \
+      -H 'Content-Type: application/json' ${body:+--data "$body"} "$api$path"; echo
     ;;
   *)
     sed -n '2,7p' "$0" >&2; exit 2 ;;
