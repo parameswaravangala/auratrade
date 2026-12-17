@@ -106,8 +106,8 @@ class HistoricalIdentityRehearsalIT {
               "baseline raw candles"),
           new Om27RehearsalGuard.Check(
               "select count(*)::text from nse_bhavcopy_expected_hash",
-              "1478",
-              "registered archive hashes"),
+              "0",
+              "baseline registrations (the master state: none)"),
           new Om27RehearsalGuard.Check(
               "select max(version::int)::text from flyway_schema_history where success",
               "84",
@@ -138,6 +138,7 @@ class HistoricalIdentityRehearsalIT {
   @Autowired JdbcClient jdbc;
   @Autowired HistoricalIdentityLoader loader;
   @Autowired NseBhavcopyImporter importer;
+  @Autowired NseBhavcopyCampaign campaign;
 
   @Test
   void rehearsalMatchesTheDesignExactlyAndLeavesExistingRowsUnchanged() throws Exception {
@@ -161,6 +162,21 @@ class HistoricalIdentityRehearsalIT {
         .append(" other_candles=")
         .append(otherCandlesBefore)
         .append('\n');
+
+    // Register the 1,478 pinned archive hashes, as runbook Step 2b does on master. The importer
+    // refuses any archive without exactly one registration.
+    int registered = 0;
+    for (Map.Entry<String, String> entry :
+        HistoricalIdentityLoader.loadProductionManifest().entrySet()) {
+      LocalDate date = HistoricalIdentityLoader.archiveDate(entry.getKey());
+      if (campaign
+          .registerExpectedHash(date, entry.getValue(), "nse-archive-manifest")
+          .newlyRegistered()) {
+        registered++;
+      }
+    }
+    assertThat(registered).isEqualTo(1478);
+    assertThat(count("nse_bhavcopy_expected_hash")).isEqualTo(1478);
 
     // Archive check, then a dry run, then the write.
     ArchiveCheck archives = loader.verifyArchives(root);
