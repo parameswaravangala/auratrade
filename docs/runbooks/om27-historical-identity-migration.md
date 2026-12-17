@@ -69,6 +69,16 @@ test "$(cat evidence/target.txt)" = "auratrade|true"
 
 Stop unless `app` and `backup` are stopped and `job_lock` holds no unexpired lease. The target guard stops the run unless the database is `auratrade` and holds no scratch sentinel: a rehearsal database cannot be mistaken for master. `evidence/` is created here, before any file is written to it.
 
+**P1b. Measure the data the backup leaves out (read-only).** Git Bash. `scripts/om27/excluded-data-size.sql` reads catalogue sizes and planner estimates only, so it scans no minute data. It writes `evidence/excluded-data.txt`, which records what the backup scope (below) leaves out of the dump:
+
+```bash
+set -euo pipefail
+docker compose exec -T db psql -v ON_ERROR_STOP=1 -U aura -d auratrade -At < scripts/om27/excluded-data-size.sql > evidence/excluded-data.txt
+cat evidence/excluded-data.txt
+```
+
+The sizes are for the partitions `candle_m1_*` and `candle_quality`, the same set the backup excludes. The row counts are estimates. Master is measured only in the owner's window, after the owner has been told what it reads.
+
 **P2. Backup, with every failure fatal.** Git Bash. The flags match the nightly backup (`scripts/backup/backup-loop.sh`):
 
 ```bash
@@ -94,8 +104,15 @@ echo "$TS" > backups/om27-pre-latest.txt
 set -euo pipefail
 TS=$(cat backups/om27-pre-latest.txt)
 docker compose exec -T db createdb -U aura "auratrade_restore_$TS"
-docker compose exec -T db pg_restore -U aura -d "auratrade_restore_$TS" --no-owner --exit-on-error < "backups/om27-pre-$TS.dump"
+if ! docker compose exec -T -e PGOPTIONS='-c max_parallel_maintenance_workers=0' db pg_restore -U aura -d "auratrade_restore_$TS" --no-owner --exit-on-error < "backups/om27-pre-$TS.dump"; then
+  # Remove only the target this step created, so a failed restore cannot be mistaken for a recovery copy.
+  docker compose exec -T db dropdb -U aura "auratrade_restore_$TS"
+  echo "restore failed: auratrade_restore_$TS dropped" >&2
+  exit 1
+fi
 ```
+
+The restore sets `max_parallel_maintenance_workers=0` for its own session only, which is the setting the restores that completed used (no persistent server configuration is changed). **Unresolved:** during the rehearsal run of 2026-12-17, three restores of this dump ended with exit code 2, the backend terminated during an `ALTER TABLE ... ADD CONSTRAINT ... PRIMARY KEY`. The same dump restored cleanly when run alone and with the setting above. The cause is not confirmed: the container was not OOM-killed (`OOMKilled=false`). Treat a restore that exits 2 as a failed restore, not a recovery, and do not proceed past P3 until a clean restore and the digests in P3 match.
 
 Then run the digests on both databases and compare them (P4 shows the command). The outputs must be identical. If they differ, stop: the backup is not a recovery. The restored database is kept until the run is accepted; it is the recovery target.
 
@@ -126,7 +143,7 @@ Stop unless the `git status` line printed nothing (no tracked change). Then buil
 ```powershell
 $env:OM27_GIT_REVISION = $head
 $head | Tee-Object -FilePath evidence\head.txt
-docker compose -f docker-compose.yml -f docker-compose.om27.yml --profile app build app
+docker compose -f docker-compose.yml -f docker-compose.om27.yml --profile app build --no-cache app
 docker compose -f docker-compose.yml -f docker-compose.om27.yml --profile app config --format json | Select-String -Pattern "JOBS_ENABLED|UPSTOX_STREAM_ENABLED|HISTORICAL_IDENTITY|DB_URL|GIT_REVISION" | Tee-Object -FilePath evidence\config-effective.txt
 ```
 
@@ -136,18 +153,23 @@ Expect `JOBS_ENABLED` and `UPSTOX_STREAM_ENABLED` to be `"false"`, `HISTORICAL_I
 
 Runs only after P1 to P5 pass. The app is started once in Step 1 and stays up through Step 4. Sign in once, when Step 2b asks.
 
-**Step 1. Migrations V79 to V84, with the app started under the override.** PowerShell, with the paths from "Paths for the window" set:
+**Step 1. Migrations V79 to V84, with the app started under the override.** PowerShell, with the paths from "Paths for the window" set. The image is checked **before** the app starts, because Flyway runs on startup and would write to master first:
 
 ```powershell
 $env:OM27_GIT_REVISION = (Get-Content evidence\head.txt)
-docker compose -f docker-compose.yml -f docker-compose.om27.yml --profile app up -d --no-build app
-$cid = docker compose -f docker-compose.yml -f docker-compose.om27.yml --profile app ps -q app
+$compose = @("-f", "docker-compose.yml", "-f", "docker-compose.om27.yml", "--profile", "app")
+docker compose @compose up --no-start --no-build app
+$cid = docker compose @compose ps -a -q app
 $rev = docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' $cid
-if ($rev -ne (Get-Content evidence\head.txt)) { throw "the running app image is revision $rev, not the head" }
+if ($rev -ne (Get-Content evidence\head.txt)) { throw "the app image is revision $rev, not the head: nothing has started" }
+docker inspect --format '{{.Image}}' $cid | Tee-Object -FilePath evidence\image-id.txt
+docker compose @compose start db app
+$running = docker inspect --format '{{.Image}}' $cid
+if ($running -ne (Get-Content evidence\image-id.txt)) { throw "the running app image is not the checked image" }
 docker compose logs app | Select-String "Successfully applied|Current version"
 ```
 
-`--no-build` starts the image built in P5 and nothing else: a stale image fails the label check and stops the run. Expect `Successfully applied 6 migrations` and `Current version of schema "public": 84`. Any failure goes to Recovery. The app stays up for Steps 2b to 4.
+`--no-build` uses the image built in P5 and nothing else. The label check happens while the container is created but not started, so a stale or wrong image stops the run before any migration runs. The image id is recorded in `evidence/image-id.txt`, and the running container must use the same id. Expect `Successfully applied 6 migrations` and `Current version of schema "public": 84`. Any failure goes to Recovery. The app stays up for Steps 2b to 4.
 
 **Step 2. Pre-existing rows and live readers after the migration.** Git Bash:
 
@@ -176,9 +198,10 @@ Stop unless the output is `0|0`.
 
 ```bash
 scripts/dev/aura-curl.sh signin <owner-username>
+scripts/dev/aura-curl.sh GET /api/v1/auth/me
 ```
 
-Then register the 1,478 hashes, one call per file, through the campaign's registration endpoint. Git Bash, from the repository root. The run stops unless the table is empty before and holds exactly 1,478 rows after, and every response says it was newly registered:
+A successful sign-in prints `Signed in as <owner-username>.` and exits 0. A refusal prints the HTTP status and the server's body and exits 1. `scripts/dev/aura-curl.test.sh` checks both against a local stand-in, with the real curl. The script passes the password as a curl argument, so it is visible to other programs on this machine while the request runs: sign in only on the operator's own machine. Then check that `/api/v1/auth/me` names the owner. Then register the 1,478 hashes, one call per file, through the campaign's registration endpoint. Git Bash, from the repository root. The run stops unless the table is empty before and holds exactly 1,478 rows after, and every response says it was newly registered:
 
 ```bash
 set -euo pipefail
@@ -295,7 +318,9 @@ Two rehearsals run on the exact head. Each refuses to start unless `Om27Rehearsa
 - **Isolated** (`HistoricalIdentityRehearsalIT`, database `auratrade_om27_rehearsal`, empty archive baseline at V84): 836 instruments, 1,478 `IMPORTED`, 778,936 candles, 613,340 absences, 1,392,276 extractions, 882,074 observations, a replay with zero inserts, and an independent reading of the zip files, matched by key and value: selection keys (ISIN and trading day), absence keys, extraction keys, observation keys (archive date, ISIN, series, symbol, row count), OHLCV digest, absences per day, and series totals.
 - **Restored copy** (`HistoricalIdentityRestoredCopyIT`, database `auratrade_om27_v78`, a restore of the V78 dump of the dev database, which holds no registrations): it requires zero registrations at baseline and registers the 1,478 pinned hashes itself (Step 2b). It then migrates forward and checks: the pre-existing rows are unchanged; every file is `EXTENDED`; the new selections, absences, candles, extractions and observations match the independent reading exactly by key and value (the same four key sets as Step 5); the observation row sum is 882,074; the replay leaves a digest of every new row unchanged; and the live reader (the whole `instrument_live` view, not only the pre-run ids) and exposure are unchanged after the import and after the replay. It writes `expected-keys.txt`, the four key sets in the form `scoped-deltas.sql` prints them; copy it into the window's evidence for Step 5.
 
-Not yet done: the window sequence has not been run end to end on a scratch copy. The window commands use `docker compose` and its `db` service, which on the host is master, so they cannot be run against scratch as they stand. A scratch run needs its own compose project and database name, and its own target guard; the P1 guard refuses any database that holds the scratch sentinel, so it cannot pass for the scratch copy.
+**Disposable operational run (2026-12-17, head `9d7eafee`).** The window sequence ran end to end on a disposable stack, not master: Compose project `om27op`, database on 127.0.0.1:5455, app on 127.0.0.1:8091, with `scripts/om27/scratch/compose.om27-scratch.yml` added to the two compose files, and `OP_OWNER_HASH` set in the shell. Its database was named `auratrade` and held no scratch sentinel, so the P1 target guard passed for it. Steps 1 to 6 passed there. Step 7 was not run, because restarting with the dev profile starts provider jobs. The Step 1 order above (label check before start) is the corrected order; the run itself checked the label before startup, then started the app with `up -d --no-build`. The run's evidence is in `evidence-op-9d7eafee`, outside git, with a SHA-256 list.
+
+Scratch runs of the rehearsal tests use their own database and sentinel, and the P1 guard refuses any database that holds the scratch sentinel, so they cannot pass for master.
 
 Each run consumes its baseline: rebuild before every run. PowerShell, from the repository root, with the scratch container `om27-scratch` on port 5444:
 
@@ -354,4 +379,4 @@ Use `-Dit.test=HistoricalIdentityRestoredCopyIT` with `OM27_RESTORED_REHEARSAL`.
 
 ## Evidence to keep
 
-The head commit (`evidence/head.txt`), the image revision label it was checked against (`evidence/config-effective.txt`, and Step 1's check), the target guard (`evidence/target.txt`); the P2 dump SHA-256 (`evidence/backup-sha256.txt`) and `pg_restore --list` output; the P3 comparison; `evidence/pre.txt`, `evidence/post-migrate.txt`, `evidence/live-pre.txt`, `evidence/import-baseline.txt`, `evidence/registrations-pre.txt`, `evidence/registrations.jsonl` (every response), `evidence/registrations-post.txt`, `evidence/scoped-deltas.txt` (with the key lines checked against `evidence/expected-keys.txt`), `evidence/post-run.txt`, `evidence/live-post-run.txt` and `evidence/post-replay.txt`; the JSON responses of Steps 3, 4 and 6 (`evidence/provision-*.json`, `evidence/import.json`, `evidence/replay.json`); the owner's acceptance of the backup scope; the rehearsal `summary-*.txt`, `expected-keys.txt` and per-file CSVs for each head. Keep them with the OM-27 execution report.
+The head commit (`evidence/head.txt`), the image revision label and image id checked before start (`evidence/image-id.txt`, and Step 1's check), `evidence/excluded-data.txt` (P1b), the target guard (`evidence/target.txt`); the P2 dump SHA-256 (`evidence/backup-sha256.txt`) and `pg_restore --list` output; the P3 comparison; `evidence/pre.txt`, `evidence/post-migrate.txt`, `evidence/live-pre.txt`, `evidence/import-baseline.txt`, `evidence/registrations-pre.txt`, `evidence/registrations.jsonl` (every response), `evidence/registrations-post.txt`, `evidence/scoped-deltas.txt` (with the key lines checked against `evidence/expected-keys.txt`), `evidence/post-run.txt`, `evidence/live-post-run.txt` and `evidence/post-replay.txt`; the JSON responses of Steps 3, 4 and 6 (`evidence/provision-*.json`, `evidence/import.json`, `evidence/replay.json`); the owner's acceptance of the backup scope; the rehearsal `summary-*.txt`, `expected-keys.txt` and per-file CSVs for each head. Keep them with the OM-27 execution report.
