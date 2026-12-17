@@ -235,13 +235,28 @@ class HistoricalIdentityRestoredCopyIT {
     assertThat(newOhlcvDigest(since)).isEqualTo(expected.ohlcvDigest());
     assertThat(newAbsenceCountsByDate(since)).isEqualTo(expected.absencesByDate());
     assertThat(observationCounts()).isEqualTo(expected.seriesRows());
+    // Extraction markers: every (archive date, ISIN) of this run, exactly, and the row count.
+    assertThat(
+            sortedDigest(
+                "select e.isin || '|' || a.trading_date::text from historical_identity_extraction e"
+                    + " join nse_bhavcopy_archive a on a.id = e.archive_id"
+                    + " where e.extracted_at >= "
+                    + since))
+        .isEqualTo(expected.extractionKeyDigest());
     assertThat(
             count(
-                "select count(*) from (select distinct archive_id, isin"
-                    + " from historical_identity_extraction where extracted_at >= "
-                    + since
-                    + ") s"))
-        .isEqualTo(1392276);
+                "select count(*) from historical_identity_extraction where extracted_at >= "
+                    + since))
+        .isEqualTo(expected.extractionKeys());
+    // Observations: every (archive date, ISIN, series, symbol, row count) key, exactly.
+    assertThat(
+            sortedDigest(
+                "select o.isin || '|' || a.trading_date::text || '|' || o.series || '|' || o.symbol"
+                    + " || '|' || o.row_count::text from historical_identity_observation o"
+                    + " join nse_bhavcopy_archive a on a.id = o.archive_id"))
+        .isEqualTo(expected.observationKeyDigest());
+    assertThat(count("select count(*) from historical_identity_observation"))
+        .isEqualTo(expected.observationKeys());
     assertThat(observationCounts().values().stream().mapToLong(Long::longValue).sum())
         .isEqualTo(882074);
     String newRowsAfterImport = newRowsDigest(runStart);
@@ -269,6 +284,32 @@ class HistoricalIdentityRestoredCopyIT {
 
     Files.writeString(evidence.resolve("summary-restored.txt"), summary.toString());
     writeFileEvidence(evidence.resolve("per-file-restored.csv"), first);
+    // The same key sets, as scripts/om27/scoped-deltas.sql prints them on the operational copy.
+    Files.writeString(evidence.resolve("expected-keys.txt"), expectedKeysFile(expected));
+  }
+
+  /** The independent key sets, in the form scripts/om27/scoped-deltas.sql prints them. */
+  private static String expectedKeysFile(HistoricalIdentityRehearsalIT.Independent e) {
+    return "key_selections|"
+        + e.eqPairs()
+        + "|"
+        + e.eqKeyDigest()
+        + "\n"
+        + "key_absences|"
+        + e.absences()
+        + "|"
+        + e.absenceKeyDigest()
+        + "\n"
+        + "key_extractions|"
+        + e.extractionKeys()
+        + "|"
+        + e.extractionKeyDigest()
+        + "\n"
+        + "key_observations|"
+        + e.observationKeys()
+        + "|"
+        + e.observationKeyDigest()
+        + "\n";
   }
 
   /**
@@ -468,12 +509,9 @@ class HistoricalIdentityRestoredCopyIT {
    * to historical identity is exposed to a paper, watchlist or live reader.
    */
   private void assertLiveReaderAndExposure(long maxInstrumentId, Snapshot before) {
-    assertThat(
-            digest(
-                "select "
-                    + INSTRUMENT_V78
-                    + "::text as x from instrument_live where id <= "
-                    + maxInstrumentId))
+    // The whole live view, not only the pre-run ids: a row this run adds with a higher id must
+    // not reach the live reader either.
+    assertThat(digest("select " + INSTRUMENT_V78 + "::text as x from instrument_live"))
         .isEqualTo(before.instruments());
     assertThat(
             count(

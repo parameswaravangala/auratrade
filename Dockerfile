@@ -23,6 +23,10 @@ RUN rm -f /usr/bin/pebble
 RUN groupadd --system aura && useradd --system --gid aura --no-create-home aura
 WORKDIR /app
 COPY --from=build /workspace/target/auratrade-*.jar app.jar
+# The commit this image was built from. The OM-27 window reads it from the running container and
+# refuses to continue unless it equals the head it was given (docs/runbooks/om27-historical-identity-migration.md).
+ARG GIT_REVISION=unknown
+LABEL org.opencontainers.image.revision=$GIT_REVISION
 USER aura
 EXPOSE 8080
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "app.jar"]

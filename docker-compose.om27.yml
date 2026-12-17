@@ -5,6 +5,9 @@
 # The archive folder and the pinned quarantine list are mounted read-only; nothing writes to them.
 services:
   app:
+    build:
+      args:
+        GIT_REVISION: ${OM27_GIT_REVISION:?set OM27_GIT_REVISION to the head from git rev-parse HEAD}
     environment:
       AURATRADE_JOBS_ENABLED: "false"
       AURATRADE_MARKETDATA_UPSTOX_STREAM_ENABLED: "false"

@@ -59,12 +59,15 @@ All digests cover the **V78 columns only**. `identity_scope` and `instrument_liv
 
 ```bash
 set -o pipefail
+mkdir -p evidence
 docker compose stop app backup
 docker compose ps
 docker compose exec -T db psql -v ON_ERROR_STOP=1 -U aura -d auratrade -At -c "select * from job_lock"
+docker compose exec -T db psql -v ON_ERROR_STOP=1 -U aura -d auratrade -At -c "select current_database() || '|' || (to_regclass('om27_rehearsal_sentinel') is null)" | tee evidence/target.txt
+test "$(cat evidence/target.txt)" = "auratrade|true"
 ```
 
-Stop unless `app` and `backup` are stopped and `job_lock` holds no unexpired lease.
+Stop unless `app` and `backup` are stopped and `job_lock` holds no unexpired lease. The target guard stops the run unless the database is `auratrade` and holds no scratch sentinel: a rehearsal database cannot be mistaken for master. `evidence/` is created here, before any file is written to it.
 
 **P2. Backup, with every failure fatal.** Git Bash. The flags match the nightly backup (`scripts/backup/backup-loop.sh`):
 
@@ -100,7 +103,6 @@ Then run the digests on both databases and compare them (P4 shows the command). 
 
 ```bash
 set -euo pipefail
-mkdir -p evidence
 docker compose exec -T db psql -v ON_ERROR_STOP=1 -U aura -d auratrade -At -c "select max(version::int) from flyway_schema_history where success" > evidence/flyway-pre.txt
 test "$(cat evidence/flyway-pre.txt)" = "78"
 docker compose exec -T db psql -v ON_ERROR_STOP=1 -U aura -d auratrade -At -c "select max(id) from instrument" > evidence/max-id.txt
@@ -111,14 +113,24 @@ test -s evidence/pre.txt
 
 Run the same script against the restore for P3 (`-d "auratrade_restore_$TS"`) and compare with `diff`. Keep both outputs.
 
-**P5. Effective configuration and the exact head.** PowerShell, from the repository root, with the two paths above set:
+**P5. The exact head, a clean build of it, and the effective configuration.** PowerShell, from the repository root, with the two paths above set. The build is of the committed head only: the image carries the commit in its `org.opencontainers.image.revision` label, and Step 1 checks that label.
 
 ```powershell
-git rev-parse HEAD | Tee-Object -FilePath evidence\head.txt
-docker compose -f docker-compose.yml -f docker-compose.om27.yml --profile app config --format json | Select-String -Pattern "JOBS_ENABLED|UPSTOX_STREAM_ENABLED|HISTORICAL_IDENTITY|DB_URL"
+$head = git rev-parse HEAD
+git status --porcelain --untracked-files=no
+if ($LASTEXITCODE -ne 0) { throw "git status failed" }
 ```
 
-Expect `JOBS_ENABLED` and `UPSTOX_STREAM_ENABLED` to be `"false"`, `HISTORICAL_IDENTITY_ENABLED` to be `"true"`, and `DB_URL` to be `jdbc:postgresql://db:5432/auratrade`. Stop on any other value.
+Stop unless the `git status` line printed nothing (no tracked change). Then build and record:
+
+```powershell
+$env:OM27_GIT_REVISION = $head
+$head | Tee-Object -FilePath evidence\head.txt
+docker compose -f docker-compose.yml -f docker-compose.om27.yml --profile app build app
+docker compose -f docker-compose.yml -f docker-compose.om27.yml --profile app config --format json | Select-String -Pattern "JOBS_ENABLED|UPSTOX_STREAM_ENABLED|HISTORICAL_IDENTITY|DB_URL|GIT_REVISION" | Tee-Object -FilePath evidence\config-effective.txt
+```
+
+Expect `JOBS_ENABLED` and `UPSTOX_STREAM_ENABLED` to be `"false"`, `HISTORICAL_IDENTITY_ENABLED` to be `"true"`, `DB_URL` to be `jdbc:postgresql://db:5432/auratrade`, and `GIT_REVISION` to be the head in `evidence/head.txt`. Stop on any other value, or if the build fails.
 
 ## The window
 
@@ -127,11 +139,15 @@ Runs only after P1 to P5 pass. The app is started once in Step 1 and stays up th
 **Step 1. Migrations V79 to V84, with the app started under the override.** PowerShell, with the paths from "Paths for the window" set:
 
 ```powershell
-docker compose -f docker-compose.yml -f docker-compose.om27.yml --profile app up -d app
+$env:OM27_GIT_REVISION = (Get-Content evidence\head.txt)
+docker compose -f docker-compose.yml -f docker-compose.om27.yml --profile app up -d --no-build app
+$cid = docker compose -f docker-compose.yml -f docker-compose.om27.yml --profile app ps -q app
+$rev = docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' $cid
+if ($rev -ne (Get-Content evidence\head.txt)) { throw "the running app image is revision $rev, not the head" }
 docker compose logs app | Select-String "Successfully applied|Current version"
 ```
 
-Expect `Successfully applied 6 migrations` and `Current version of schema "public": 84`. Any failure goes to Recovery. The app stays up for Steps 2b to 4.
+`--no-build` starts the image built in P5 and nothing else: a stale image fails the label check and stops the run. Expect `Successfully applied 6 migrations` and `Current version of schema "public": 84`. Any failure goes to Recovery. The app stays up for Steps 2b to 4.
 
 **Step 2. Pre-existing rows and live readers after the migration.** Git Bash:
 
@@ -144,7 +160,17 @@ docker compose exec -T db psql -v ON_ERROR_STOP=1 -U aura -d auratrade -At -v ma
 grep '^instrument|' evidence/live-pre.txt | diff - <(grep '^instrument|' evidence/pre.txt)
 ```
 
-Both `diff` commands must print nothing. `live-pre.txt` also holds the exposure counts, which must all be `0` (the `historical_only_rows` count is `0` here, before provisioning).
+Both `diff` commands must print nothing. `live-pre.txt` also holds the exposure counts, which must all be `0` (the `historical_only_rows` count is `0` here, before provisioning). The live reader reads the whole `instrument_live` view, so a row added later with any id reaches the comparison.
+
+Then check the import tables start empty, because the Step 5 key checks assume it (Git Bash):
+
+```bash
+set -euo pipefail
+docker compose exec -T db psql -v ON_ERROR_STOP=1 -U aura -d auratrade -At -c "select (select count(*) from historical_identity_observation) || '|' || (select count(*) from historical_identity_extraction)" > evidence/import-baseline.txt
+test "$(cat evidence/import-baseline.txt)" = "0|0"
+```
+
+Stop unless the output is `0|0`.
 
 **Step 2b. Register the pinned archive hashes.** The importer refuses any archive without exactly one row in `nse_bhavcopy_expected_hash`, and the master has none today. Sign in first, as the owner (this prompts for the password in the terminal):
 
@@ -158,29 +184,34 @@ Then register the 1,478 hashes, one call per file, through the campaign's regist
 set -euo pipefail
 docker compose exec -T db psql -v ON_ERROR_STOP=1 -U aura -d auratrade -At -c "select count(*) from nse_bhavcopy_expected_hash" > evidence/registrations-pre.txt
 test "$(cat evidence/registrations-pre.txt)" = "0"
+: > evidence/registrations.jsonl
 while IFS=$'\t' read -r name sha; do
   iso=$(date -d "$(echo "$name" | sed -E 's/^cm([0-9]{2})([A-Z]{3})([0-9]{4})bhav.*/\1 \2 \3/')" +%F)
   scripts/dev/aura-curl.sh POST /dev/marketdata/nse-bhavcopy/campaign/expected-hash "{\"date\":\"$iso\",\"sha256\":\"$sha\",\"sourceRef\":\"nse-archive-manifest\"}" \
+    | tee -a evidence/registrations.jsonl \
     | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8")); if (j.newlyRegistered!==true) { console.error("not newly registered"); process.exit(1); }'
-done < src/main/resources/om27/nse-archive-manifest.tsv > evidence/registrations.txt
+done < src/main/resources/om27/nse-archive-manifest.tsv
 docker compose exec -T db psql -v ON_ERROR_STOP=1 -U aura -d auratrade -At -c "select count(*) from nse_bhavcopy_expected_hash" > evidence/registrations-post.txt
 test "$(cat evidence/registrations-post.txt)" = "1478"
+test "$(wc -l < evidence/registrations.jsonl)" = "1478"
 ```
 
-The endpoint refuses a different hash for a date already registered, and every refusal stops the loop.
+The endpoint refuses a different hash for a date already registered, and every refusal stops the loop. `evidence/registrations.jsonl` keeps the body of every response, one line each, so the registrations are evidence and not only a count.
 
 **Step 3. Provision the historical identities.** Git Bash. Each response is parsed, and the step stops on any value other than the expected one:
 
 ```bash
 set -euo pipefail
 docker compose exec -T db psql -v ON_ERROR_STOP=1 -U aura -d auratrade -At -c "select clock_timestamp()::text" > evidence/run-start.txt
-scripts/dev/aura-curl.sh POST /dev/marketdata/historical-identities/provision '{"dryRun": true}' \
+scripts/dev/aura-curl.sh POST /dev/marketdata/historical-identities/provision '{"dryRun": true}' | tee evidence/provision-dry-run.json \
   | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8")); if (!(j.archives===1478 && j.report.isins===942 && j.report.liveRows===106 && j.report.newHistorical===836)) { console.error(JSON.stringify(j)); process.exit(1); }'
-scripts/dev/aura-curl.sh POST /dev/marketdata/historical-identities/provision '{"dryRun": false}' \
+scripts/dev/aura-curl.sh POST /dev/marketdata/historical-identities/provision '{"dryRun": false}' | tee evidence/provision-write.json \
   | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8")); if (!(j.report.newHistorical===836 && j.report.historicalAfter===836)) { console.error(JSON.stringify(j)); process.exit(1); }'
-scripts/dev/aura-curl.sh POST /dev/marketdata/historical-identities/provision '{"dryRun": false}' \
+scripts/dev/aura-curl.sh POST /dev/marketdata/historical-identities/provision '{"dryRun": false}' | tee evidence/provision-replay.json \
   | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8")); if (!(j.report.newHistorical===0 && j.report.alreadyHistorical===836)) { console.error(JSON.stringify(j)); process.exit(1); }'
 ```
+
+Each response is saved to `evidence/provision-*.json` before it is checked, so a failing check still leaves the body in evidence.
 
 **Step 4. Import the archives** (writes candles; `confirm` is required). Git Bash. The response must match exactly:
 
@@ -205,13 +236,15 @@ ISIN_FILE="C:/WorkSpace/auratrade/data/nse-historical/quarantine-unresolved-isin
   cat scripts/om27/scoped-deltas.sql
 } | docker compose exec -T db psql -v ON_ERROR_STOP=1 -U aura -d auratrade -At -v run_start="$RUN_START" > evidence/scoped-deltas.txt
 cat evidence/scoped-deltas.txt
+grep '^observation_rows_sum|' evidence/scoped-deltas.txt | cut -d'|' -f3 | grep -qx 882074
+grep '^key_' evidence/scoped-deltas.txt | diff - evidence/expected-keys.txt
 docker compose exec -T db psql -v ON_ERROR_STOP=1 -U aura -d auratrade -At -v max_id="$MAX_ID" -v run_start="$RUN_START" < scripts/om27/digests.sql > evidence/post-run.txt
 diff evidence/pre.txt evidence/post-run.txt
 docker compose exec -T db psql -v ON_ERROR_STOP=1 -U aura -d auratrade -At -v max_id="$MAX_ID" < scripts/om27/live-reader.sql > evidence/live-post-run.txt
 grep '^instrument|' evidence/live-post-run.txt | diff - <(grep '^instrument|' evidence/pre.txt)
 ```
 
-Expected in `scoped-deltas.txt`: `scope_rows 942`, `scope_historical_only 836`, `scope_live_master 106`, `new_selections 778936` with all of them in scope, `new_absences 613340` with all in scope, `new_raw_candles 778936` with all in scope, `new_extractions 1392276` with all in scope. Then the pre-existing digests must match `pre.txt` line for line (`diff` prints nothing), and the live reader must match and show every exposure count at `0`. Stop on any difference.
+Expected in `scoped-deltas.txt`: `scope_rows 942`, `scope_historical_only 836`, `scope_live_master 106`, `new_selections 778936` with all of them in scope, `new_absences 613340` with all in scope, `new_raw_candles 778936` with all in scope, `new_extractions 1392276` with all in scope, and `observation_rows_sum` of 882074. The four `key_` lines are the exact key sets of the rows this run wrote (selection, absence, extraction and observation keys, each with its count and a SHA-256 of the sorted keys). They must equal `evidence/expected-keys.txt` line for line, which is the restored rehearsal's independent reading of the same archives for this head: copy it from the rehearsal's evidence folder before the window. Then the pre-existing digests must match `pre.txt` line for line (`diff` prints nothing), and the live reader must match, show `live_not_live_master` at `0`, and show every exposure count at `0`. Stop on any difference.
 
 **Step 6. Replay.** Run the Step 4 import again and check the replay (Git Bash):
 
@@ -259,8 +292,10 @@ This run never promotes a `HISTORICAL_ONLY` row to `LIVE_MASTER`. Promotion need
 
 Two rehearsals run on the exact head. Each refuses to start unless `Om27RehearsalGuard` passes: the datasource is the scratch URL (localhost port 5444), the login is the dedicated role `om27_rehearsal`, the sentinel matches, and the baseline matches. The datasource is fixed in each test's annotation, so Spring cannot use another one.
 
-- **Isolated** (`HistoricalIdentityRehearsalIT`, database `auratrade_om27_rehearsal`, empty archive baseline at V84): 836 instruments, 1,478 `IMPORTED`, 778,936 candles, 613,340 absences, 1,392,276 extractions, 882,074 observations, a replay with zero inserts, and an independent reading of the zip files: EQ keys (ISIN and trading day), absence keys, OHLCV digest, absences per day, and series totals.
-- **Restored copy** (`HistoricalIdentityRestoredCopyIT`, database `auratrade_om27_v78`, a restore of the V78 dump of the dev database, which holds no registrations): it requires zero registrations at baseline and registers the 1,478 pinned hashes itself (Step 2b). It then migrates forward and checks: the pre-existing rows are unchanged; every file is `EXTENDED`; the new selections, absences, candles and extractions match the independent reading exactly by key and value; the observation totals match; the replay leaves a digest of every new row unchanged; and the live reader and exposure are unchanged after the import and after the replay.
+- **Isolated** (`HistoricalIdentityRehearsalIT`, database `auratrade_om27_rehearsal`, empty archive baseline at V84): 836 instruments, 1,478 `IMPORTED`, 778,936 candles, 613,340 absences, 1,392,276 extractions, 882,074 observations, a replay with zero inserts, and an independent reading of the zip files, matched by key and value: selection keys (ISIN and trading day), absence keys, extraction keys, observation keys (archive date, ISIN, series, symbol, row count), OHLCV digest, absences per day, and series totals.
+- **Restored copy** (`HistoricalIdentityRestoredCopyIT`, database `auratrade_om27_v78`, a restore of the V78 dump of the dev database, which holds no registrations): it requires zero registrations at baseline and registers the 1,478 pinned hashes itself (Step 2b). It then migrates forward and checks: the pre-existing rows are unchanged; every file is `EXTENDED`; the new selections, absences, candles, extractions and observations match the independent reading exactly by key and value (the same four key sets as Step 5); the observation row sum is 882,074; the replay leaves a digest of every new row unchanged; and the live reader (the whole `instrument_live` view, not only the pre-run ids) and exposure are unchanged after the import and after the replay. It writes `expected-keys.txt`, the four key sets in the form `scoped-deltas.sql` prints them; copy it into the window's evidence for Step 5.
+
+Not yet done: the window sequence has not been run end to end on a scratch copy. The window commands use `docker compose` and its `db` service, which on the host is master, so they cannot be run against scratch as they stand. A scratch run needs its own compose project and database name, and its own target guard; the P1 guard refuses any database that holds the scratch sentinel, so it cannot pass for the scratch copy.
 
 Each run consumes its baseline: rebuild before every run. PowerShell, from the repository root, with the scratch container `om27-scratch` on port 5444:
 
@@ -319,4 +354,4 @@ Use `-Dit.test=HistoricalIdentityRestoredCopyIT` with `OM27_RESTORED_REHEARSAL`.
 
 ## Evidence to keep
 
-The head commit and image id (`evidence/head.txt`); the P2 dump SHA-256 and `pg_restore --list` output; the P3 comparison; `evidence/pre.txt`, `evidence/post-migrate.txt`, `evidence/live-pre.txt`, `evidence/registrations*.txt`, `evidence/scoped-deltas.txt`, `evidence/post-run.txt`, `evidence/live-post-run.txt` and `evidence/post-replay.txt`; the JSON responses of Steps 3, 4 and 6; the owner's acceptance of the backup scope; the rehearsal `summary.txt` and per-file CSVs for each head. Keep them with the OM-27 execution report.
+The head commit (`evidence/head.txt`), the image revision label it was checked against (`evidence/config-effective.txt`, and Step 1's check), the target guard (`evidence/target.txt`); the P2 dump SHA-256 (`evidence/backup-sha256.txt`) and `pg_restore --list` output; the P3 comparison; `evidence/pre.txt`, `evidence/post-migrate.txt`, `evidence/live-pre.txt`, `evidence/import-baseline.txt`, `evidence/registrations-pre.txt`, `evidence/registrations.jsonl` (every response), `evidence/registrations-post.txt`, `evidence/scoped-deltas.txt` (with the key lines checked against `evidence/expected-keys.txt`), `evidence/post-run.txt`, `evidence/live-post-run.txt` and `evidence/post-replay.txt`; the JSON responses of Steps 3, 4 and 6 (`evidence/provision-*.json`, `evidence/import.json`, `evidence/replay.json`); the owner's acceptance of the backup scope; the rehearsal `summary-*.txt`, `expected-keys.txt` and per-file CSVs for each head. Keep them with the OM-27 execution report.

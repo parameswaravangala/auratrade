@@ -247,6 +247,19 @@ class HistoricalIdentityRehearsalIT {
                 "select b.isin || '|' || a.trading_date::text from nse_bhavcopy_absence b"
                     + " join nse_bhavcopy_archive a on a.id = b.archive_id"))
         .isEqualTo(expected.absenceKeyDigest());
+    assertThat(
+            sortedDigest(
+                "select e.isin || '|' || a.trading_date::text from historical_identity_extraction e"
+                    + " join nse_bhavcopy_archive a on a.id = e.archive_id"))
+        .isEqualTo(expected.extractionKeyDigest());
+    assertThat(count("historical_identity_extraction")).isEqualTo(expected.extractionKeys());
+    assertThat(
+            sortedDigest(
+                "select o.isin || '|' || a.trading_date::text || '|' || o.series || '|' || o.symbol"
+                    + " || '|' || o.row_count::text from historical_identity_observation o"
+                    + " join nse_bhavcopy_archive a on a.id = o.archive_id"))
+        .isEqualTo(expected.observationKeyDigest());
+    assertThat(count("historical_identity_observation")).isEqualTo(expected.observationKeys());
     summary
         .append("independent eq_pairs=")
         .append(expected.eqPairs())
@@ -419,7 +432,11 @@ class HistoricalIdentityRehearsalIT {
       Map<LocalDate, Long> absencesByDate,
       String ohlcvDigest,
       String eqKeyDigest,
-      String absenceKeyDigest) {
+      String absenceKeyDigest,
+      long extractionKeys,
+      String extractionKeyDigest,
+      long observationKeys,
+      String observationKeyDigest) {
 
     static Independent from(Path root, Path isinFile) throws IOException {
       Set<String> isins =
@@ -433,6 +450,9 @@ class HistoricalIdentityRehearsalIT {
       long absences = 0;
       List<String> eqKeys = new ArrayList<>();
       List<String> absenceKeys = new ArrayList<>();
+      List<String> extractionKeys = new ArrayList<>();
+      // isin|date|series|symbol -> rows, the same key the observation table is unique on.
+      Map<String, Long> observations = new TreeMap<>();
       for (String name : manifestNames()) {
         LocalDate date = HistoricalIdentityLoader.archiveDate(name);
         Set<String> eqPresent = new TreeSet<>();
@@ -443,6 +463,7 @@ class HistoricalIdentityRehearsalIT {
           }
           String series = row[1];
           seriesRows.merge(series, 1L, Long::sum);
+          observations.merge(isin + "|" + date + "|" + series + "|" + row[0].trim(), 1L, Long::sum);
           if (!"EQ".equals(series)) {
             continue;
           }
@@ -466,11 +487,19 @@ class HistoricalIdentityRehearsalIT {
           if (!eqPresent.contains(isin)) {
             absenceKeys.add(isin + "|" + date);
           }
+          // Every allowlisted ISIN gets one extraction marker per archive, present or not.
+          extractionKeys.add(isin + "|" + date);
         }
+      }
+      List<String> observationLines = new ArrayList<>(observations.size());
+      for (Map.Entry<String, Long> e : observations.entrySet()) {
+        observationLines.add(e.getKey() + "|" + e.getValue());
       }
       Collections.sort(eqLines);
       Collections.sort(eqKeys);
       Collections.sort(absenceKeys);
+      Collections.sort(extractionKeys);
+      Collections.sort(observationLines);
       return new Independent(
           eqLines.size(),
           seriesRows,
@@ -478,7 +507,11 @@ class HistoricalIdentityRehearsalIT {
           absencesByDate,
           digest(eqLines),
           digest(eqKeys),
-          digest(absenceKeys));
+          digest(absenceKeys),
+          extractionKeys.size(),
+          digest(extractionKeys),
+          observationLines.size(),
+          digest(observationLines));
     }
 
     /** Normalises a candle line so both sides compare at scale 4 for prices and integer volume. */
