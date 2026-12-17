@@ -12,9 +12,10 @@ RUN ./mvnw -B -q -DskipTests package
 # ---- runtime stage ----
 # TODO (hardening): pin base images by digest once the pipeline is stable.
 FROM eclipse-temurin:25-jre
-# Apply the Ubuntu glibc security update while the Temurin base image still ships the prior build.
+# Apply the Ubuntu security updates while the Temurin base image still ships the prior build: glibc, and
+# passwd, which ships login.defs and carries CVE-2026-150246 (shadow-utils, HIGH; fixed in 1:4.17.4-2ubuntu3.2).
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends --only-upgrade libc6 libc-bin libc-gconv-modules-extra locales \
+    && apt-get install -y --no-install-recommends --only-upgrade libc6 libc-bin libc-gconv-modules-extra locales passwd \
     && rm -rf /var/lib/apt/lists/*
 # Remove Canonical's pebble service manager from the base image. The app does not use it, and its
 # Go standard library (1.27.3) carries CVE-2026-97044/47/48/49/53 (HIGH, fixed in 1.27.5 and 1.26.12),
