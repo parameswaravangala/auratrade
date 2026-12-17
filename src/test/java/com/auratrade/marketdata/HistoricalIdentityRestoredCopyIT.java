@@ -7,6 +7,7 @@ import com.auratrade.marketdata.NseBhavcopyImporter.FileResult;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -61,6 +62,10 @@ class HistoricalIdentityRestoredCopyIT {
           new Om27RehearsalGuard.Check(
               "select count(*)::text from nse_bhavcopy_archive", "1478", "baseline archives"),
           new Om27RehearsalGuard.Check(
+              "select count(*)::text from nse_bhavcopy_expected_hash",
+              "0",
+              "baseline registrations (the master state: none)"),
+          new Om27RehearsalGuard.Check(
               "select count(*)::text from nse_bhavcopy_absence", "411358", "baseline absences"),
           new Om27RehearsalGuard.Check(
               "select count(*)::text from nse_bhavcopy_import_selection",
@@ -94,6 +99,7 @@ class HistoricalIdentityRestoredCopyIT {
   @Autowired JdbcClient jdbc;
   @Autowired HistoricalIdentityLoader loader;
   @Autowired NseBhavcopyImporter importer;
+  @Autowired NseBhavcopyCampaign campaign;
 
   @Test
   void theRestoredCopyMigratesImportsAndLeavesExistingRowsUnchanged() throws Exception {
@@ -138,6 +144,24 @@ class HistoricalIdentityRestoredCopyIT {
     Snapshot afterMigration = snapshot(maxInstrumentId, runStart);
     assertThat(afterMigration).isEqualTo(before);
     summary.append("after migration: unchanged\n");
+
+    // 3b. Register the 1,478 pinned archive hashes, as runbook Step 1b does on master. The master
+    //     has no registrations, and the importer refuses any archive without exactly one. The
+    //     registration table is append-only and outside the V78 digests, so the pre-existing rows
+    //     are still compared unchanged after the import.
+    int registered = 0;
+    for (Map.Entry<String, String> entry :
+        HistoricalIdentityLoader.loadProductionManifest().entrySet()) {
+      LocalDate date = HistoricalIdentityLoader.archiveDate(entry.getKey());
+      if (campaign
+          .registerExpectedHash(date, entry.getValue(), "nse-archive-manifest")
+          .newlyRegistered()) {
+        registered++;
+      }
+    }
+    assertThat(registered).isEqualTo(1478);
+    assertThat(count("select count(*) from nse_bhavcopy_expected_hash")).isEqualTo(1478);
+    summary.append("registered 1478 pinned archive hashes (nse-archive-manifest)\n");
 
     // 4. Provision the historical identities (dry run, then write).
     Report dry = loader.provision(root, isinFile, false);

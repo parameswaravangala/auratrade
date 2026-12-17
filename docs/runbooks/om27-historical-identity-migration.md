@@ -142,6 +142,22 @@ docker compose exec -T db psql -U aura -d auratrade -At -c "select count(*), enc
 
 Its output must equal the `instrument` line of `pre.txt`. Stop on any difference.
 
+**Step 2b. Register the pinned archive hashes.** The importer refuses any archive that does not have exactly one row in `nse_bhavcopy_expected_hash`, and the master has none today (the earlier import did not register them). Register the 1,478 hashes from the pinned manifest through the campaign's registration endpoint, one call per file. The table is append-only and sits outside the P4 digests. Git Bash, from the repository root. The run stops unless the table is empty before and holds exactly 1,478 rows after:
+
+```bash
+set -euo pipefail
+docker compose exec -T db psql -U aura -d auratrade -At -c "select count(*) from nse_bhavcopy_expected_hash" > evidence/registrations-pre.txt
+test "$(cat evidence/registrations-pre.txt)" = "0"
+while IFS=$'\t' read -r name sha; do
+  iso=$(date -d "$(echo "$name" | sed -E 's/^cm([0-9]{2})([A-Z]{3})([0-9]{4})bhav.*/\1 \2 \3/')" +%F)
+  scripts/dev/aura-curl.sh POST /dev/marketdata/nse-bhavcopy/campaign/expected-hash "{\"date\":\"$iso\",\"sha256\":\"$sha\",\"sourceRef\":\"nse-archive-manifest\"}"
+done < src/main/resources/om27/nse-archive-manifest.tsv > evidence/registrations.txt
+docker compose exec -T db psql -U aura -d auratrade -At -c "select count(*) from nse_bhavcopy_expected_hash" > evidence/registrations-post.txt
+test "$(cat evidence/registrations-post.txt)" = "1478"
+```
+
+Expect every line of `evidence/registrations.txt` to report `"newlyRegistered": true` and `"verification"` to be present. A different value for a date is refused by the endpoint; any refusal stops the run.
+
 **Step 3. Provision the historical identities.** Feature flag on for the window: `AURATRADE_MARKETDATA_HISTORICAL_IDENTITY_ENABLED=true`, with `AURATRADE_MARKETDATA_HISTORICAL_IDENTITY_ARCHIVE_ROOT` and `..._ISIN_FILE` set. Start the app as in Step 1, sign in as the owner, then (Git Bash):
 
 ```bash
@@ -211,7 +227,7 @@ This run never promotes a `HISTORICAL_ONLY` row to `LIVE_MASTER`. Promotion need
 Two rehearsals run on the exact head. Each refuses to start unless `Om27RehearsalGuard` passes: the datasource is the scratch URL (localhost port 5444), the login is the dedicated role `om27_rehearsal`, the sentinel matches, and the baseline matches. The datasource is fixed in each test's annotation, so Spring cannot use another one.
 
 - **Isolated** (`HistoricalIdentityRehearsalIT`, database `auratrade_om27_rehearsal`, empty archive baseline at V84): 836 instruments, 1,478 `IMPORTED`, 778,936 candles, 613,340 absences, 1,392,276 extractions, a replay with zero inserts, and an independent check of the EQ prices against the zip files.
-- **Restored copy** (`HistoricalIdentityRestoredCopyIT`, database `auratrade_om27_v78`, a restore of the V78 dump of the dev database): Flyway migrates it forward, the pre-existing rows are checked, and the new rows are checked by scope. Its outcomes are `EXTENDED`, as on master.
+- **Restored copy** (`HistoricalIdentityRestoredCopyIT`, database `auratrade_om27_v78`, a restore of the V78 dump of the dev database, which holds no registrations): it requires zero registrations at baseline, registers the 1,478 pinned hashes itself (Step 2b on master), then Flyway migrates it forward, the pre-existing rows are checked, and the new rows are checked by scope. Its outcomes are `EXTENDED`, as on master.
 
 Each run consumes its baseline: rebuild before every run. PowerShell, from the repository root, with the scratch container `om27-scratch` on port 5444:
 
