@@ -2,6 +2,7 @@ package com.auratrade.news;
 
 import com.auratrade.news.OfficialRssAdapter.Publisher;
 import com.auratrade.platform.audit.AuditLog;
+import com.auratrade.platform.externalfetch.ExternalFetchGate;
 import java.io.IOException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -40,16 +41,19 @@ public class FeedMonitoring {
   private final OfficialRssCollector collector;
   private final AuditLog audit;
   private final List<String> allowed;
+  private final ExternalFetchGate gate;
 
   public FeedMonitoring(
       JdbcClient jdbc,
       OfficialRssCollector collector,
       AuditLog audit,
-      @Value("${auratrade.news.feed-monitor.allowed-sources:}") String allowed) {
+      @Value("${auratrade.news.feed-monitor.allowed-sources:}") String allowed,
+      ExternalFetchGate gate) {
     this.jdbc = jdbc;
     this.collector = collector;
     this.audit = audit;
     this.allowed = java.util.Arrays.stream(allowed.split(",")).map(String::strip).toList();
+    this.gate = gate;
   }
 
   @Transactional
@@ -83,6 +87,7 @@ public class FeedMonitoring {
   }
 
   public Feed runNow(Publisher feed, String actor) {
+    gate.require("Feed collection");
     if (!allowed.contains(feed.name())) {
       throw new IllegalStateException("Collection is not configured for this source");
     }
@@ -92,6 +97,9 @@ public class FeedMonitoring {
 
   @Scheduled(fixedDelay = 60_000)
   void pollDue() {
+    if (!gate.enabled()) {
+      return;
+    }
     for (Publisher feed : Publisher.values()) {
       if (allowed.contains(feed.name())) {
         poll(feed, "system", false);

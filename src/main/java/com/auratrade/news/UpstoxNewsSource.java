@@ -1,5 +1,6 @@
 package com.auratrade.news;
 
+import com.auratrade.platform.externalfetch.ExternalFetchGate;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -40,15 +41,18 @@ public class UpstoxNewsSource {
   private final HttpClient http = HttpClient.newBuilder().connectTimeout(TIMEOUT).build();
   private final String token;
   private final List<String> keys;
+  private final ExternalFetchGate gate;
   private Snapshot cached;
   private Instant nextAttempt = Instant.EPOCH;
 
   public UpstoxNewsSource(
       Clock clock,
       @Value("${UPSTOX_ACCESS_TOKEN:}") String token,
-      @Value("${auratrade.news.upstox.instrument-keys:}") String instruments) {
+      @Value("${auratrade.news.upstox.instrument-keys:}") String instruments,
+      ExternalFetchGate gate) {
     this.clock = clock;
     this.token = token;
+    this.gate = gate;
     keys =
         Arrays.stream(instruments.split(","))
             .map(String::strip)
@@ -63,6 +67,7 @@ public class UpstoxNewsSource {
   }
 
   public synchronized Snapshot latest() throws IOException, InterruptedException {
+    gate.require("Upstox news");
     if (token.isBlank() || keys.isEmpty()) {
       return new Snapshot(false, null, List.of());
     }

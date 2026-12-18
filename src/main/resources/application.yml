@@ -30,6 +30,10 @@ management:
       show-details: never
 
 auratrade:
+  external-fetch:
+    # Restricted-mode interlock (OM-27): outside fetches to sites and providers are refused (503)
+    # unless a profile enables them. Environment override: AURATRADE_EXTERNAL_FETCH_ENABLED.
+    enabled: false
   security:
     # The first owner, created at startup only if no active owner exists (ADR 0079). A BCrypt hash,
     # never a password: see docs/runbooks/sign-in.md. Empty means nobody can sign in yet.
