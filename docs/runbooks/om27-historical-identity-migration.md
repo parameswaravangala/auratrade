@@ -63,11 +63,11 @@ mkdir -p evidence
 docker compose stop app backup
 docker compose ps
 docker compose exec -T db psql -v ON_ERROR_STOP=1 -U aura -d auratrade -At -c "select * from job_lock"
-docker compose exec -T db psql -v ON_ERROR_STOP=1 -U aura -d auratrade -At -c "select current_database() || '|' || (to_regclass('om27_rehearsal_sentinel') is null)" | tee evidence/target.txt
-test "$(cat evidence/target.txt)" = "auratrade|true"
+docker compose exec -T db psql -v ON_ERROR_STOP=1 -U aura -d auratrade -At -c "select current_database() || '|' || (select system_identifier::text from pg_control_system()) || '|' || (to_regclass('om27_rehearsal_sentinel') is null)" | tee evidence/target.txt
+test "$(cat evidence/target.txt)" = "auratrade|7712023237386952742|true"
 ```
 
-Stop unless `app` and `backup` are stopped and `job_lock` holds no unexpired lease. The target guard stops the run unless the database is `auratrade` and holds no scratch sentinel: a rehearsal database cannot be mistaken for master. `evidence/` is created here, before any file is written to it.
+Stop unless `app` and `backup` are stopped and `job_lock` holds no unexpired lease. The target guard stops the run unless the database is `auratrade`, the cluster's system identifier is the master's recorded identifier (`7712023237386952742`, read from the master on 18 Dec 2026), and the database holds no scratch sentinel. A rehearsal cluster is refused even when its database is also named `auratrade`, because a separate cluster has its own system identifier. If the master volume is ever re-initialised, the identifier changes and the guard fails closed; confirm the new identifier from the master before updating this line. `evidence/` is created here, before any file is written to it.
 
 **P1b. Measure the data the backup leaves out (read-only).** Git Bash. `scripts/om27/excluded-data-size.sql` reads catalogue sizes and planner estimates only, so it scans no minute data. It writes `evidence/excluded-data.txt`, which records what the backup scope (below) leaves out of the dump:
 
