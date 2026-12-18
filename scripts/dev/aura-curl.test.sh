@@ -65,4 +65,66 @@ set -e
 [ "$status" = 1 ] || fail "unreachable server exit status $status, expected 1: $out"
 case "$out" in *"HTTP 000"*) ;; *) fail "unreachable message missing: $out" ;; esac
 
-echo "aura-curl sign-in: 3 of 3 checks passed"
+# Helper: run aura-curl with a clean OM-27 environment plus the given assignments; sets rc and out.
+run_pinned() {
+  set +e
+  out=$(printf 'test-only-password\n' | env -u OM27_API_BASE -u OM27_COOKIE_JAR -u OM27_EVIDENCE_DIR \
+        HOME="$home" "$@" bash "$script" signin tester 2>&1)
+  rc=$?
+  set -e
+}
+
+# 4. Defaults unchanged: no OM27 variables -> the jar stays at $HOME/.auratrade/cookies.txt.
+run_pinned AURATRADE_API="$api"
+[ "$rc" = 0 ] || fail "default path sign-in exit $rc: $out"
+[ -f "$home/.auratrade/cookies.txt" ] || fail "default jar not created at \$HOME/.auratrade/cookies.txt"
+
+# 5. OM27_COOKIE_JAR honoured: the jar is created at the pinned path, the default is not touched.
+mkdir -p "$home/isolated"
+rm -rf "$home/.auratrade"
+run_pinned OM27_COOKIE_JAR="$home/isolated/jar.txt" AURATRADE_API="$api"
+[ "$rc" = 0 ] || fail "pinned jar sign-in exit $rc: $out"
+[ -f "$home/isolated/jar.txt" ] || fail "pinned jar not created"
+[ ! -e "$home/.auratrade/cookies.txt" ] || fail "default jar was used although OM27_COOKIE_JAR was set"
+
+# 6. OM27_API_BASE pins the backend; a different AURATRADE_API is refused before any request.
+run_pinned OM27_API_BASE="$api" AURATRADE_API="http://127.0.0.1:1"
+[ "$rc" = 2 ] || fail "mismatched API exit $rc, expected 2: $out"
+case "$out" in *"differs from the pinned"*) ;; *) fail "mismatch message missing: $out" ;; esac
+
+# 7. OM27_API_BASE alone is used when AURATRADE_API is unset.
+run_pinned OM27_API_BASE="$api"
+[ "$rc" = 0 ] || fail "pinned API sign-in exit $rc: $out"
+
+# 8. The cookie jar inside OM27_EVIDENCE_DIR is refused (path overlap).
+mkdir -p "$home/evidence"
+set +e
+out=$(printf 'test-only-password\n' | env HOME="$home" OM27_COOKIE_JAR="$home/evidence/jar.txt" \
+      OM27_EVIDENCE_DIR="$home/evidence" AURATRADE_API="$api" bash "$script" signin tester 2>&1)
+rc=$?
+set -e
+[ "$rc" = 2 ] || fail "jar in evidence dir exit $rc, expected 2: $out"
+
+# 9. A cookie jar that is a symbolic link is refused.
+mkdir -p "$home/linked"
+ln -s "$home/isolated/jar.txt" "$home/linked/jar.txt"
+if [ -L "$home/linked/jar.txt" ]; then
+  run_pinned OM27_COOKIE_JAR="$home/linked/jar.txt" AURATRADE_API="$api"
+  [ "$rc" = 2 ] || fail "symlinked jar exit $rc, expected 2: $out"
+  case "$out" in *"symbolic link"*) ;; *) fail "symlink message missing: $out" ;; esac
+  symlink_checked=1
+else
+  # Git Bash on Windows without developer mode copies instead of linking; CI (Linux) runs this case.
+  symlink_checked=0
+fi
+
+# 10. A pinned jar whose directory does not exist is refused, not created.
+run_pinned OM27_COOKIE_JAR="$home/missing/dir/jar.txt" AURATRADE_API="$api"
+[ "$rc" = 2 ] || fail "missing jar directory exit $rc, expected 2: $out"
+[ ! -d "$home/missing" ] || fail "a missing jar directory was created"
+
+if [ "$symlink_checked" = 1 ]; then
+  echo "aura-curl: 10 of 10 checks passed (sign-in, refusal, unreachable, defaults, pinned jar and API, path overlap, symlink, missing directory)"
+else
+  echo "aura-curl: 9 of 10 checks passed; symlink case NOT EXECUTED here (no symbolic links in this environment); CI runs it"
+fi

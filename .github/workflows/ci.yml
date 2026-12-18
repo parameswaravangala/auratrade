@@ -97,6 +97,10 @@ jobs:
           persist-credentials: false
       - name: OM-27 synthetic research tests
         run: python3 -m unittest discover -s scripts/research/om27 -p "test_*.py" -v
+      - name: OM-27 target guard and operator fixtures (stub docker and curl; no Docker needed)
+        run: |
+          bash scripts/om27/target-guard.test.sh
+          bash scripts/dev/aura-curl.test.sh
 
   dependency-review:
     if: github.event_name == 'pull_request'

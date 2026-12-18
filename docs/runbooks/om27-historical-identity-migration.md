@@ -40,7 +40,7 @@ Both `provision` and `importArchives` run the same preflight first: live and his
 
 ## Paths for the window
 
-Set these once, in the PowerShell session that starts the app (Step 1). Both are read-only inside the container through the override (`docker-compose.om27.yml`):
+Every `evidence/` path in this runbook means `$OM27_EVIDENCE_DIR/` (Git Bash) or `$env:OM27_EVIDENCE_DIR\` (PowerShell): one pinned evidence directory, outside the repository, created before the first write. The cookie jar is `OM27_COOKIE_JAR`, a separate path that `scripts/dev/aura-curl.sh` uses when it is set (and refuses if it is a symbolic link or lies inside the evidence directory). `OM27_API_BASE` pins the backend the same way. Set these once, in the PowerShell session that starts the app (Step 1). Both are read-only inside the container through the override (`docker-compose.om27.yml`):
 
 ```powershell
 $env:OM27_ARCHIVE_ROOT = "C:\WorkSpace\auratrade\data\nse-historical\import-root"
@@ -57,12 +57,13 @@ All digests cover the **V78 columns only**. `identity_scope` and `instrument_liv
 
 This exception applies to OM-27 development work only. It does not authorise a master window. A window is requested separately, as described at the end of this section.
 
-- Not required for development: a full minute and quality backup, a full restore rehearsal, a search for another drive, or storage expansion. Their absence is recorded as residual risk.
+- Not required for development: a full minute and quality backup, a new full restore rehearsal, a search for another drive, or storage expansion. Their absence is recorded as residual risk.
 - Residual risk, recorded: about 166 GB of minute data, including indexes, and about 352 MB of `candle_quality` are excluded from the nightly dumps. No verified recoverable copy of them exists.
 - Preserve every existing partial backup and all data. Do not delete, relocate or buy storage.
-- No unsafe rollback, and no provider restart. The dev profile starts provider jobs, so the app is not restarted with it.
-- Production backup and restore certification remains mandatory before any production use.
-- Before a master migration or import, the window request must state: the exact master target (the guard's output), quiescence (guard PASS), the existing partial backup and its availability, and operational free space for the migration, import and WAL. Free space is measured against that work, not against the roughly 170 GB a full restore would need. The request is submitted once, as a concise execution window, for explicit authorisation.
+- **Development path, explicit.** Step P3 (a new restore into an alternate database) is not run. Its evidence is replaced by the existing partial-backup evidence and the accepted rehearsal oracle (`expected-keys.txt` and the restored-copy test), both already recorded. No provider restart is performed: Step 7 is not run, and the app stays stopped after Step 6 unless the owner decides otherwise and the ACTIVE_IMPORT guard passes with jobs and the feed off.
+- **No automatic cutover or rollback.** The database renames in Recovery are never run by a script or by default. Each one is an owner decision taken at that moment, after the guard passes, and is recorded in the evidence.
+- Production backup and restore certification remains mandatory before any production use. This exception does not change that gate.
+- Before a master migration or import, the window request must state: the exact master target (the guard's PRE_START and ACTIVE_IMPORT output), quiescence (no writer running other than the approved app during the import), the existing partial backup and its availability, and operational free space for the migration, import and WAL. Free space is measured against that work, not against the roughly 170 GB a full restore would need. The request is submitted once, as a concise execution window, for explicit authorisation. It is submitted only after the guard and CI pass.
 
 ## Preconditions, in order
 
@@ -70,25 +71,44 @@ This exception applies to OM-27 development work only. It does not authorise a m
 
 ```bash
 set -o pipefail
-mkdir -p evidence
-# Stop only the app and backup containers of the approved target, by name.
-# Do not stop by compose project: the label "auratrade" is also carried on this
-# host by aura-s24-replay-auth-app, which is not part of the target.
-docker stop auratrade-backup-1
-# Prove the target. The guard is read-only and refuses on any mismatch.
-export OM27_COMPOSE_PROJECT=auratrade OM27_DB_CONTAINER=auratrade-db-1 \
-       OM27_DB_VOLUME=auratrade_pgdata OM27_DB_NAME=auratrade OM27_DB_USER=aura \
-       OM27_SYSTEM_ID=7712023237386952742
-export OM27_MIN_FREE_BYTES=<owner's figure, in bytes>
 export OM27_EVIDENCE_DIR=<existing evidence directory, outside the repository>
 export OM27_COOKIE_JAR=<cookie jar path, outside OM27_EVIDENCE_DIR>
-export OM27_EXPECT_CONTAINER_ID=<id recorded at the first run; leave empty on the first run>
+mkdir -p "$OM27_EVIDENCE_DIR"
+# Every compose command names the project and the files. There is no implicit project.
+COMPOSE="-p auratrade -f docker-compose.yml -f docker-compose.om27.yml"
+DB_ID=$(docker compose $COMPOSE ps -q db)
+BK_ID=$(docker compose $COMPOSE ps -q backup)
+# Validate the backup before anything is stopped: it must belong to this project and be the backup service.
+docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}|{{index .Config.Labels "com.docker.compose.service"}}' "$BK_ID"
+# Stop only that container, by its validated id. Stop unless the line above printed auratrade|backup.
+docker stop "$BK_ID"
+# Prove the target and quiescence. The guard is read-only and refuses on any mismatch.
+export OM27_PHASE=PRE_START OM27_COMPOSE_PROJECT=auratrade \
+       OM27_COMPOSE_FILES=docker-compose.yml,docker-compose.om27.yml \
+       OM27_DB_CONTAINER=auratrade-db-1 OM27_DB_CONTAINER_ID="$DB_ID" \
+       OM27_DB_VOLUME=auratrade_pgdata OM27_DB_NAME=auratrade OM27_DB_USER=aura \
+       OM27_SYSTEM_ID=7712023237386952742 OM27_EXPECT_SCHEMA=78
+export OM27_MIN_FREE_BYTES=<owner's figure, in bytes>
 bash scripts/om27/target-guard.sh
 ```
 
-The guard (`scripts/om27/target-guard.sh`, fixture tests in `scripts/om27/target-guard.test.sh`) refuses unless every value matches exactly: the compose project and database container with their identity labels, exactly one mount of the approved volume on the Postgres data path, the database name and login, the cluster system identifier (`7712023237386952742`, read from the master on 18 Dec 2026), the absence of the rehearsal sentinel, no running `app` or `backup` container in the project, no unexpired `job_lock` lease, and free space at or above `OM27_MIN_FREE_BYTES`. It writes one new file, `evidence/target-guard-<stamp>-<pid>.txt`, and never overwrites. A refusal names the failed check. The `om27op` disposable stack would have passed the old database-name check; the project and system identifier checks refuse it.
+**Do not stop by compose project.** The label `auratrade` is also carried on this host by `aura-s24-replay-auth-app` (running, its own data, not part of the target). A project-wide `docker compose stop` would stop it. Its disposition is an owner decision; the guard refuses until it is decided.
 
-Run the guard again immediately before each write or start (the migration, the import, and the Step 1 start), with `OM27_EXPECT_CONTAINER_ID` set to the id recorded at P1. A changed container id is a stale target, and the run stops.
+The guard (`scripts/om27/target-guard.sh`, fixture tests in `scripts/om27/target-guard.test.sh`) refuses unless every value matches exactly: the compose project and database container with their identity labels, exactly one mount of the approved volume on the Postgres data path, the database name and login, the cluster system identifier (`7712023237386952742`, read from the master on 18 Dec 2026), the absence of the rehearsal sentinel, every running container is the approved database (PRE_START; ACTIVE_IMPORT adds only the pinned app), no unexpired `job_lock` lease, Flyway at the expected version, and free space at or above `OM27_MIN_FREE_BYTES`. Every Docker, Compose, psql and curl call is checked: a failed or partial enumeration refuses, and it is never read as "nothing running". It writes one new file, `evidence/target-guard-<phase>-<stamp>-<pid>.txt`, and never overwrites. A refusal names the failed check. The `om27op` disposable stack would have passed the old database-name check; the project and system identifier checks refuse it.
+
+The guard has two phases, and each write or start runs the phase that matches it:
+
+- **PRE_START** runs before the Step 1 start (the Flyway migration V79 to V84 runs on that start). It requires every running container to be the approved database, and Flyway at 78. The DB id is the one recorded above (`OM27_DB_CONTAINER_ID`); a changed id is a stale target.
+- **ACTIVE_IMPORT** runs after Step 1 and before Steps 2b to 6. It requires Flyway at 84, the approved app running and pinned by container id, image id and configuration fingerprint (`OM27_APP_FINGERPRINT`, the sha256 of the inspected environment, network and port bindings, recorded at approval), its pinned API (`OM27_API_BASE`) answering `"status":"UP"`, the running containers to be exactly the approved database and app, and no unexpired job lease. A replay or unknown app, or a changed configuration, refuses.
+
+Example for ACTIVE_IMPORT (Git Bash), with the approved app id, image id and fingerprint recorded at approval:
+
+```bash
+export OM27_PHASE=ACTIVE_IMPORT OM27_EXPECT_SCHEMA=84 \
+       OM27_APP_CONTAINER_ID=<approved app id> OM27_APP_IMAGE_ID=<approved image id> \
+       OM27_APP_FINGERPRINT=<approved sha256> OM27_API_BASE=<pinned API base>
+bash scripts/om27/target-guard.sh
+```
 
 `evidence/` is created here, before any file is written to it.
 
@@ -186,13 +206,15 @@ $cid = docker compose @compose ps -a -q app
 $rev = docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' $cid
 if ($rev -ne (Get-Content evidence\head.txt)) { throw "the app image is revision $rev, not the head: nothing has started" }
 docker inspect --format '{{.Image}}' $cid | Tee-Object -FilePath evidence\image-id.txt
+# Run the PRE_START guard now, from Git Bash, with the P1 variables: bash scripts/om27/target-guard.sh
+# (OM27_PHASE=PRE_START, OM27_EXPECT_SCHEMA=78). A refusal stops the run here, before the start below.
 docker compose @compose start db app
 $running = docker inspect --format '{{.Image}}' $cid
 if ($running -ne (Get-Content evidence\image-id.txt)) { throw "the running app image is not the checked image" }
 docker compose logs app | Select-String "Successfully applied|Current version"
 ```
 
-`--no-build` uses the image built in P5 and nothing else. The label check happens while the container is created but not started, so a stale or wrong image stops the run before any migration runs. The image id is recorded in `evidence/image-id.txt`, and the running container must use the same id. Expect `Successfully applied 6 migrations` and `Current version of schema "public": 84`. Any failure goes to Recovery. The app stays up for Steps 2b to 4.
+`--no-build` uses the image built in P5 and nothing else. The label check happens while the container is created but not started, so a stale or wrong image stops the run before any migration runs. The image id is recorded in `evidence/image-id.txt`, and the running container must use the same id. Expect `Successfully applied 6 migrations` and `Current version of schema "public": 84`. Any failure goes to Recovery. The app stays up for Steps 2b to 4, and **before Step 2b** run the ACTIVE_IMPORT guard (`OM27_PHASE=ACTIVE_IMPORT`, `OM27_EXPECT_SCHEMA=84`, with the approved app id, image id, fingerprint and pinned API). A refusal stops the run; a replay or unknown app refuses there too.
 
 **Step 2. Pre-existing rows and live readers after the migration.** Git Bash:
 
@@ -304,14 +326,13 @@ scripts/dev/aura-curl.sh POST /dev/marketdata/historical-identities/provision '{
 
 Then repeat the Step 5 comparisons (the scoped deltas must be unchanged, the digests and the live reader must match) and save them as `evidence/post-replay.txt`. Expect the same numbers as Step 5.
 
-**Step 7. Restart as normal.** Stop the app and start it again without the override, so the jobs and the feed return to the dev profile's settings (PowerShell):
+**Step 7. Not run on the development path.** Restarting the app with the dev profile starts the provider jobs and the live feed, which the development exception does not allow. After Step 6, stop the app by its validated id and leave it stopped:
 
-```powershell
-docker compose stop app
-docker compose --profile app up -d
+```bash
+docker stop "$APP_ID"   # the id validated at the ACTIVE_IMPORT guard
 ```
 
-Confirm in the Operations Center that no job failed and that the next EOD run completes.
+A restart needs the owner's decision first. If it is authorised, the restart is checked with the ACTIVE_IMPORT guard, with jobs and the feed confirmed off, before anything else starts.
 
 ## Promotion: deferred, fails closed
 
@@ -321,18 +342,17 @@ This run never promotes a `HISTORICAL_ONLY` row to `LIVE_MASTER`. Promotion need
 
 **Do not drop master as the first action.** Master keeps every row it had, which is the evidence.
 
-- **A failure before Step 4 is accepted:** stop `app` and `backup`, and investigate on master. The migrations are forward-only: do not edit them or their history rows.
-- **A rollback is needed:** the alternate database `auratrade_restore_<TS>` was checked against master at P3. Cut over by renaming, not dropping:
+- **A failure before Step 4 is accepted:** stop `app` and `backup` by their validated ids (never by compose project), and investigate on master. The migrations are forward-only: do not edit them or their history rows.
+- **A rollback is needed:** the alternate database `auratrade_restore_<TS>` is the rollback target only if it was checked against master at P3 (or, on the development path, against the accepted rehearsal oracle). The cutover is an owner decision taken at that moment. Nothing runs it by default, and no script runs it. Before it, record the owner's decision in the evidence and run the PRE_START guard against the database being renamed. Cut over by renaming, never dropping; the containers are stopped by their validated ids, not by compose project:
 
   ```bash
   set -euo pipefail
-  docker compose stop app backup
-  docker compose exec -T db psql -v ON_ERROR_STOP=1 -U aura -d postgres -c "alter database auratrade rename to auratrade_om27_failed_$TS"
-  docker compose exec -T db psql -v ON_ERROR_STOP=1 -U aura -d postgres -c "alter database auratrade_restore_$TS rename to auratrade"
-  docker compose --profile app up -d
+  docker stop "$APP_ID" "$BK_ID"   # validated ids from P1 and the ACTIVE_IMPORT guard
+  docker compose -p auratrade -f docker-compose.yml -f docker-compose.om27.yml exec -T db psql -v ON_ERROR_STOP=1 -U aura -d postgres -c "alter database auratrade rename to auratrade_om27_failed_$TS"
+  docker compose -p auratrade -f docker-compose.yml -f docker-compose.om27.yml exec -T db psql -v ON_ERROR_STOP=1 -U aura -d postgres -c "alter database auratrade_restore_$TS rename to auratrade"
   ```
 
-  The failed database is kept and can be renamed back. **Cost:** the restored database has no 1-minute candle data, because `candle_m1_*` is excluded from the backup (see the backup scope above). Use the cutover only when master cannot be repaired.
+  The app is **not** restarted here. A restart with the dev profile starts provider jobs and the feed, so it needs the owner's decision (Step 7). The failed database is kept and can be renamed back. **Cost:** the restored database has no 1-minute candle data, because `candle_m1_*` is excluded from the backup (see the backup scope above). Use the cutover only when master cannot be repaired.
 
 ## Rehearsal (scratch only, never master)
 
