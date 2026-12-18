@@ -79,7 +79,7 @@ This exception applies to OM-27 development work only. It does not authorise a m
 - **Development path, explicit.** P3 (a restore into an alternate database) is not run on the development path. Its evidence is replaced by the existing partial-backup evidence and the accepted rehearsal oracle (`expected-keys.txt` and the restored-copy test), both already recorded. No provider restart is performed: Step 7 is not run, and the app stays stopped after Step 6 unless the owner decides otherwise and the ACTIVE_IMPORT guard passes with jobs and the feed off.
 - **No executable cutover or rollback on the development path.** Recovery below stops and preserves; no rename, drop or restore is run from this runbook.
 - Production backup and restore certification remains mandatory before any production use. This exception does not change that gate.
-- Before a master migration or import, the window request must state: the exact master target (the guard's DB_IDENTITY and PRE_START output before the backup stop, and APP_STAGED output before the app starts; ACTIVE_IMPORT runs after the migration as the next gate, so it is not a precondition of the request), quiescence (no writer running other than the approved app during the import), the existing partial backup and its availability, and operational free space for the migration, import and WAL. Free space is measured against that work, not against the roughly 170 GB a full restore would need. The request is submitted once, as a concise execution window, for explicit authorisation. It is submitted only after the guard and CI pass.
+- Before a master migration or import, the window request must state: the exact master target, as read-only evidence before authorisation: the guard's DB_IDENTITY output, plus the identified backup and replay container dispositions. The request does not require PRE_START before the backup stop, because PRE_START requires the backup to be stopped. After the owner authorises quiescence: the backup stop, then PRE_START (passing after the stop and before Step 1a creates anything), then APP_STAGED before the app starts, and ACTIVE_IMPORT after the migration as the next gate. The replay container stays untouched until its disposition is authorised by the owner; PRE_START refuses while it exists. Quiescence (no writer running other than the approved app during the import), the existing partial backup and its availability, and operational free space for the migration, import and WAL. Free space is measured against that work, not against the roughly 170 GB a full restore would need. The request is submitted once, as a concise execution window, for explicit authorisation. It is submitted only after the guard and CI pass.
 
 ## Preconditions, in order
 
@@ -214,12 +214,12 @@ Expect `JOBS_ENABLED` and `UPSTOX_STREAM_ENABLED` to be `"false"`, `HISTORICAL_I
 
 Runs only after P1 to P5 pass. The app is created in Step 1a, validated and started in Step 1c, checked in Step 1d, and stays up through Step 4. Sign in once, when Step 2b asks.
 
-**Step 1a. Create the app, do not start it.** Git Bash. The database is re-checked read-only immediately before creation. Compose creates the app with `--no-deps`, so it cannot create or recreate the database. The created app must be the one container of the project's `app` service, and it must use the built image recorded at P5:
+**Step 1a. Create the app, do not start it.** Git Bash. Creation is gated by PRE_START, not DB_IDENTITY: PRE_START refuses while any app container of the project exists in any state, so a stale app or the replay app is never replaced or touched by Compose. Compose creates the app with `--no-deps`, so it cannot create or recreate the database. The created app must be the one container of the project's `app` service, and it must use the built image recorded at P5:
 
 ```bash
 set -euo pipefail
 . scripts/om27/window-pins.sh || exit 1
-om27_preflight DB_IDENTITY || exit 1
+om27_preflight PRE_START || exit 1
 OM27_GIT_REVISION=$(om27_read "$EV/head.txt") || exit 1; export OM27_GIT_REVISION
 docker compose -p auratrade -f docker-compose.yml -f docker-compose.om27.yml --profile app up --no-start --no-build --no-deps app || exit 1
 APPS=$(docker ps -aq --no-trunc --filter "label=com.docker.compose.project=$OM27_COMPOSE_PROJECT" --filter "label=com.docker.compose.service=app") || exit 1
