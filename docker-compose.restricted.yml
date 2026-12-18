@@ -1,0 +1,30 @@
+# Restricted mode override (OM-27). Use only with the base file and the app profile.
+# The app runs the restricted profile, reads no .env file (so no Upstox tokens reach it), and has
+# outside fetches, scheduled jobs, the live feed, historical import, shadow review and the feed
+# allowlist turned off. Start only as the runbook says: docs/runbooks/restricted-mode.md, after
+# scripts/security/restricted-preflight.sh prints PREFLIGHT PASS, and only with owner authorisation.
+# Do not print the resolved config: it shows secret values.
+# The app joins the database's network (auratrade_default, created by the main stack) so that
+# "db" resolves. It starts with its own project name and --no-deps, so the main stack's containers
+# are never recreated or removed:
+#   docker compose -p auratrade-restricted -f docker-compose.yml -f docker-compose.restricted.yml \
+#     --profile app up -d --no-deps app
+services:
+  app:
+    networks:
+      - default
+      - auratrade_db
+    env_file: !reset []
+    environment:
+      SPRING_PROFILES_ACTIVE: restricted
+      AURATRADE_EXTERNAL_FETCH_ENABLED: "false"
+      AURATRADE_JOBS_ENABLED: "false"
+      AURATRADE_MARKETDATA_UPSTOX_STREAM_ENABLED: "false"
+      AURATRADE_MARKETDATA_HISTORICAL_IDENTITY_ENABLED: "false"
+      AURATRADE_NEWS_SHADOW_REVIEW_ENABLED: "false"
+      AURATRADE_NEWS_FEED_MONITOR_ALLOWED_SOURCES: ""
+
+networks:
+  auratrade_db:
+    external: true
+    name: auratrade_default

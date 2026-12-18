@@ -57,7 +57,7 @@ class JobRunnerIT extends PostgresIntegrationTest {
   }
 
   private JobRunner runner() {
-    return new JobRunner(runs, clock, Duration.ofHours(1));
+    return new JobRunner(runs, clock, Duration.ofHours(1), true);
   }
 
   @BeforeEach
@@ -174,7 +174,7 @@ class JobRunnerIT extends PostgresIntegrationTest {
 
     // The other holder crashed: once its lease has expired, the next trigger takes over.
     var later =
-        new JobRunner(runs, Clock.offset(clock, Duration.ofMinutes(31)), Duration.ofHours(1));
+        new JobRunner(runs, Clock.offset(clock, Duration.ofMinutes(31)), Duration.ofHours(1), true);
     assertThat(later.run(job, Trigger.SCHEDULE)).isEqualTo(Result.RAN);
   }
 
@@ -214,14 +214,15 @@ class JobRunnerIT extends PostgresIntegrationTest {
           }
         };
 
-    assertThat(new JobRunner(runs, time, lease).run(job, Trigger.SCHEDULE)).isEqualTo(Result.RAN);
+    assertThat(new JobRunner(runs, time, lease, true).run(job, Trigger.SCHEDULE))
+        .isEqualTo(Result.RAN);
     assertThat(job.stolen).isFalse();
   }
 
   @Test
   void aReleasedLeaseIsNeverRenewedByALateHeartbeat() {
     var time = new MovingClock(clock.instant());
-    var runner = new JobRunner(runs, time, Duration.ofMinutes(10));
+    var runner = new JobRunner(runs, time, Duration.ofMinutes(10), true);
     assertThat(runs.tryLock("test-daily", runner.owner(), time.instant(), Duration.ofMinutes(10)))
         .isTrue();
     var guard = runner.new LeaseGuard("test-daily");

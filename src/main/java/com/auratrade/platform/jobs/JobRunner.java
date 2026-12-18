@@ -41,7 +41,9 @@ public class JobRunner implements AutoCloseable {
     RAN,
     NOTHING_DUE,
     LOCKED,
-    FAILED
+    FAILED,
+    /** Refused before anything was taken or planned: job execution is disabled in this process. */
+    DISABLED
   }
 
   /**
@@ -55,6 +57,7 @@ public class JobRunner implements AutoCloseable {
   private final JobRunRepository runs;
   private final Clock clock;
   private final Duration lease;
+  private final boolean executionEnabled;
   private final String owner = "auratrade-" + UUID.randomUUID();
   private final java.util.Set<String> runningHere =
       java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -65,16 +68,47 @@ public class JobRunner implements AutoCloseable {
         return t;
       });
 
-  public JobRunner(JobRunRepository runs, Clock clock, Duration lease) {
+  /**
+   * @param executionEnabled {@code auratrade.jobs.enabled}. When false, every trigger (scheduled,
+   *     startup, event or manual) is refused before any lease, plan, job work, provider call or
+   *     write. There is no default: the caller must say which it is.
+   */
+  public JobRunner(JobRunRepository runs, Clock clock, Duration lease, boolean executionEnabled) {
     this.runs = runs;
     this.clock = clock;
     this.lease = lease;
+    this.executionEnabled = executionEnabled;
+  }
+
+  /** Whether this process executes jobs at all (auratrade.jobs.enabled). */
+  public boolean executionEnabled() {
+    return executionEnabled;
+  }
+
+  /**
+   * Thrown by a manual control before it starts anything, so the caller gets an explicit refusal
+   * (409) rather than an accepted run that never happens.
+   */
+  public static final class ExecutionDisabled extends RuntimeException {
+    public ExecutionDisabled(String job) {
+      super(
+          "job '"
+              + job
+              + "' was not started: job execution is disabled (auratrade.jobs.enabled=false)");
+    }
   }
 
   public Result run(ScheduledJob job, Trigger trigger) {
+    Instant at = clock.instant();
+    // Fail closed first: nothing below (lease, plan, execute, provider, write) runs when disabled.
+    if (!executionEnabled) {
+      log.info("{} {} trigger refused: job execution is disabled", job.name(), trigger);
+      remember(
+          job, trigger, Result.DISABLED, at, "job execution disabled (auratrade.jobs.enabled)");
+      return Result.DISABLED;
+    }
     // In this process a job never runs twice at once, even after its lease was lost; so the
     // abandoned-run cleanup below can never close a run that is still alive here.
-    Instant at = clock.instant();
     if (!runningHere.add(job.name())) {
       log.info("{} is already running in this process; {} trigger skipped", job.name(), trigger);
       remember(job, trigger, Result.LOCKED, at, "already running in this process");

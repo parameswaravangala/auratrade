@@ -10,6 +10,8 @@ server:
   address: 127.0.0.1
 
 auratrade:
+  external-fetch:
+    enabled: true
   jobs:
     enabled: true
     eod-candles:
