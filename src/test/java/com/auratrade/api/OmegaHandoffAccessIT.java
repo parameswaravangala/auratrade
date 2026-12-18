@@ -8,6 +8,8 @@ import com.auratrade.platform.security.Role;
 import com.auratrade.platform.security.TestSessions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -18,6 +20,9 @@ import org.springframework.boot.test.context.SpringBootTest;
  * is disabled in tests, so the owner's submit is refused by the service with NOT_CONFIGURED, which
  * also shows that the demo cannot run by default.
  */
+// Needs a POSIX host: OmegaHandoffProperties fails closed (NOT_CONFIGURED) where file permissions
+// cannot be verified, such as Windows. CI runs on Linux, where these run.
+@EnabledOnOs({OS.LINUX, OS.MAC})
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class OmegaHandoffAccessIT extends PostgresIntegrationTest {
 

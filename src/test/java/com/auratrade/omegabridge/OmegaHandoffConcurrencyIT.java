@@ -28,6 +28,8 @@ import java.util.concurrent.Future;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -39,6 +41,9 @@ import org.springframework.transaction.PlatformTransactionManager;
  * production, so the database lock is what decides who gets the last slot. Rows are removed after
  * each test.
  */
+// Needs a POSIX host: OmegaHandoffProperties fails closed (NOT_CONFIGURED) where file permissions
+// cannot be verified, such as Windows. CI runs on Linux, where these run.
+@EnabledOnOs({OS.LINUX, OS.MAC})
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class OmegaHandoffConcurrencyIT extends PostgresIntegrationTest {
 
