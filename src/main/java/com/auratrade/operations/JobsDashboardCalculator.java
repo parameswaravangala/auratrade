@@ -192,6 +192,10 @@ final class JobsDashboardCalculator {
           status = JobStatus.FAILED;
           detail = t.message() == null ? "Last trigger failed." : t.message();
         }
+        case DISABLED -> {
+          status = JobStatus.DISABLED;
+          detail = "Last trigger was refused: " + t.message() + ".";
+        }
         default -> {
           status = latest == null ? JobStatus.NEVER_RAN : JobStatus.valueOf(latest.status().name());
           detail = null;

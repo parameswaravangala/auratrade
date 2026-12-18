@@ -55,6 +55,7 @@ class JobsDashboardControllerMvcTest {
   @BeforeEach
   void setUp() {
     runner = mock(JobRunner.class);
+    when(runner.executionEnabled()).thenReturn(true);
     backfills = mock(BackfillService.class);
     executions = mock(ExecutionJobService.class);
     mvc =
@@ -77,6 +78,22 @@ class JobsDashboardControllerMvcTest {
     when(runner.isRunningHere("eod-candles")).thenReturn(true);
     mvc.perform(post("/api/v1/jobs/eod-candles/run")).andExpect(status().isConflict());
     verify(runner, never()).run(any(), any());
+  }
+
+  @Test
+  void runNowRefusesWhenJobExecutionIsDisabledAndStartsNothing() throws Exception {
+    when(runner.executionEnabled()).thenReturn(false);
+    mvc.perform(post("/api/v1/jobs/eod-candles/run"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.detail").isString());
+    verify(runner, never()).run(any(), any());
+    verify(runner, never()).isRunningHere(any());
+  }
+
+  @Test
+  void theDisabledRefusalComesBeforeTheJobLookup() throws Exception {
+    when(runner.executionEnabled()).thenReturn(false);
+    mvc.perform(post("/api/v1/jobs/nope/run")).andExpect(status().isConflict());
   }
 
   @Test

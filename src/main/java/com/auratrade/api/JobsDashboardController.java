@@ -68,6 +68,10 @@ class JobsDashboardController {
   @PostMapping("/{name}/run")
   @ResponseStatus(HttpStatus.ACCEPTED)
   Started run(@PathVariable String name) {
+    // Refuse before anything starts: never 202 for a run that cannot happen (review #11034).
+    if (!runner.executionEnabled()) {
+      throw new JobRunner.ExecutionDisabled(name);
+    }
     ScheduledJob job = jobs.get(name);
     if (job == null) {
       throw new IllegalArgumentException("unknown job '" + name + "'; known: " + jobs.keySet());
@@ -116,6 +120,11 @@ class JobsDashboardController {
 
   @ExceptionHandler(AlreadyRunning.class)
   ProblemDetail conflict(AlreadyRunning e) {
+    return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
+  }
+
+  @ExceptionHandler(JobRunner.ExecutionDisabled.class)
+  ProblemDetail executionDisabled(JobRunner.ExecutionDisabled e) {
     return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
   }
 }

@@ -36,6 +36,9 @@ class JobsDevController {
   /** Runs whatever the job still owes, for example POST /dev/jobs/eod-candles/run. */
   @PostMapping("/{name}/run")
   Map<String, String> run(@PathVariable String name) {
+    if (!runner.executionEnabled()) {
+      throw new JobRunner.ExecutionDisabled(name);
+    }
     ScheduledJob job = jobs.get(name);
     if (job == null) {
       throw new IllegalArgumentException("unknown job '" + name + "'; known: " + jobs.keySet());
@@ -51,5 +54,10 @@ class JobsDevController {
   @ExceptionHandler(IllegalArgumentException.class)
   ProblemDetail badRequest(IllegalArgumentException e) {
     return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
+  }
+
+  @ExceptionHandler(JobRunner.ExecutionDisabled.class)
+  ProblemDetail executionDisabled(JobRunner.ExecutionDisabled e) {
+    return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
   }
 }
