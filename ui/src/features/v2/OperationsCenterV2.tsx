@@ -166,7 +166,15 @@ function Pipeline({
 }
 
 /** Facts about one pipeline step, from the backend, with its Run now control. */
-function Inspector({ step, explain }: { step: Step; explain: ReturnType<typeof useOpsExplain> }) {
+function Inspector({
+  step,
+  explain,
+  executionOn,
+}: {
+  step: Step;
+  explain: ReturnType<typeof useOpsExplain>;
+  executionOn: boolean;
+}) {
   const run = useRunJobNow();
   const mine = explain.variables === step.job;
   return (
@@ -203,7 +211,12 @@ function Inspector({ step, explain }: { step: Step; explain: ReturnType<typeof u
         <button
           type="button"
           className="oc-btn"
-          disabled={run.isPending || step.status === "RUNNING"}
+          disabled={run.isPending || step.status === "RUNNING" || !executionOn}
+          title={
+            executionOn
+              ? undefined
+              : "Job execution is disabled in this process (auratrade.jobs.enabled is false)"
+          }
           onClick={() => {
             run.mutate(step.job);
           }}
@@ -1204,7 +1217,13 @@ export function OperationsCenterV2() {
           >
             <div ref={pipelineRef}>
               <Pipeline steps={o.pipeline} selected={step?.job ?? null} onSelect={setSelected} />
-              {step && <Inspector step={step} explain={explain} />}
+              {step && (
+                <Inspector
+                  step={step}
+                  explain={explain}
+                  executionOn={o.services.find((s) => s.name === "Job scheduler")?.level !== "OFF"}
+                />
+              )}
             </div>
           </Panel>
 

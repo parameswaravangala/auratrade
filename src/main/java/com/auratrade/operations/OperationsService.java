@@ -231,7 +231,7 @@ public class OperationsService {
   private static Service scheduler(JobsDashboard d) {
     if (!d.schedulesEnabled()) {
       return new Service(
-          "Job scheduler", Level.OFF, "schedules off in this process", "Run now still works.");
+          "Job scheduler", Level.OFF, "schedules off in this process", "Run now is refused.");
     }
     long held = d.jobs().stream().filter(j -> j.lock() != null && j.lock().held()).count();
     return new Service(

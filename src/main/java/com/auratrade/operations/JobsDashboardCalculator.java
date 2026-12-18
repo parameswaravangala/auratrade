@@ -125,7 +125,7 @@ final class JobsDashboardCalculator {
     if (!schedulesEnabled) {
       notes.add(
           "Schedules are off in this process (auratrade.jobs.enabled is false): nothing runs on"
-              + " its own, but Run now works.");
+              + " its own, and Run now is refused (409) until execution is enabled.");
     }
     return new JobsDashboard(
         now,
@@ -177,7 +177,7 @@ final class JobsDashboardCalculator {
       detail = "This job is individually disabled by configuration.";
     } else if (!enabled) {
       status = JobStatus.DISABLED;
-      detail = "Schedules are off in this process; Run now still works.";
+      detail = "Schedules are off in this process; Run now is refused.";
     } else if (t != null && (latest == null || t.at().isAfter(latest.startedAt()))) {
       switch (t.result()) {
         case NOTHING_DUE -> {
