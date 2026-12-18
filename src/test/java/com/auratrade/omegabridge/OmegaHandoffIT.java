@@ -31,6 +31,8 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -44,6 +46,9 @@ import org.springframework.transaction.annotation.Transactional;
  * checked separately by its own tests. Keys are written as raw base64 DER, so no PEM marker appears
  * in the source or the test resources.
  */
+// Needs a POSIX host: OmegaHandoffProperties fails closed (NOT_CONFIGURED) where file permissions
+// cannot be verified, such as Windows. CI runs on Linux, where these run.
+@EnabledOnOs({OS.LINUX, OS.MAC})
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @Transactional
 class OmegaHandoffIT extends PostgresIntegrationTest {

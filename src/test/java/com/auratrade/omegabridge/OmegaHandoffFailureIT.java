@@ -23,6 +23,8 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -34,6 +36,9 @@ import org.springframework.transaction.PlatformTransactionManager;
  * published. Not transactional, so the rollback is real. Rows are removed after each test; the
  * audit rows are append-only and stay.
  */
+// Needs a POSIX host: OmegaHandoffProperties fails closed (NOT_CONFIGURED) where file permissions
+// cannot be verified, such as Windows. CI runs on Linux, where these run.
+@EnabledOnOs({OS.LINUX, OS.MAC})
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class OmegaHandoffFailureIT extends PostgresIntegrationTest {
 

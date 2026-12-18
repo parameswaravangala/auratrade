@@ -18,6 +18,8 @@ import org.springframework.boot.test.context.SpringBootTest;
  * is disabled in tests, so the owner's submit is refused by the service with NOT_CONFIGURED, which
  * also shows that the demo cannot run by default.
  */
+// Runs on every host: it has no POSIX fixtures. The owner-only, default NOT_CONFIGURED and
+// unknown-run checks hold on Windows too, and the fail-closed result there is what it asserts.
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class OmegaHandoffAccessIT extends PostgresIntegrationTest {
 
