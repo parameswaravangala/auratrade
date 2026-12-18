@@ -57,13 +57,21 @@ case "$1" in
   *) exit 2 ;;
 esac
 STUB
+# Host df: the guard measures the host drive with `df -B1 --output=avail <path>`. The stub answers from
+# STUB_HOST_DF; the guest reading (docker exec df) is a separate stub value and must not be used.
+cat > "$WORK/stub/df" <<'STUB'
+#!/usr/bin/env bash
+echo "df $*" >> "$STUB_LOG"
+[ -n "${STUB_HOST_DF:-}" ] || exit 2
+printf 'Avail\n%s\n' "$STUB_HOST_DF"
+STUB
 cat > "$WORK/stub/curl" <<'STUB'
 #!/usr/bin/env bash
 echo "curl $*" >> "$STUB_LOG"
 [ "${STUB_CURL_RC:-0}" = 0 ] || exit "$STUB_CURL_RC"
 printf '%s' "$STUB_HEALTH"
 STUB
-chmod +x "$WORK/stub/docker" "$WORK/stub/curl"
+chmod +x "$WORK/stub/docker" "$WORK/stub/curl" "$WORK/stub/df"
 export PATH="$WORK/stub:$PATH"
 
 # Fixture identifiers: full-length, so the guard's format checks pass for the approved values.
@@ -96,14 +104,14 @@ base_pre() {
     OM27_DB_CONTAINER_ID="$DB" OM27_DB_VOLUME=auratrade_pgdata OM27_DB_NAME=auratrade OM27_DB_USER=aura \
     OM27_SYSTEM_ID=7712023237386952742 OM27_MIN_FREE_BYTES=100 \
     OM27_EVIDENCE_DIR="$WORK/evidence" OM27_COOKIE_JAR="$WORK/cookies/jar.txt" \
-    OM27_API_BASE=http://127.0.0.1:8080 HOME="$WORK/home"
+    OM27_API_BASE=http://127.0.0.1:8080 HOME="$WORK/home" OM27_HOST_FREE_PATH="$WORK"
   unset OM27_GIT_REVISION OM27_APP_CONTAINER_ID OM27_APP_IMAGE_ID OM27_APP_FINGERPRINT
   export STUB_DB_ALL="$DB" \
     STUB_DB_IDENT='/auratrade-db-1|auratrade|db' \
     STUB_MOUNTS='volume|auratrade_pgdata|/var/lib/postgresql/data' \
     STUB_RUNNING="$DB" STUB_APP_ALL="" \
     STUB_PSQL='auratrade|aura|7712023237386952742|true' \
-    STUB_LOCKS=0 STUB_SCHEMA=78 STUB_DF=500 STUB_PS_RC=0 STUB_CURL_RC=0 STUB_HEALTH='{"status":"UP"}' \
+    STUB_LOCKS=0 STUB_SCHEMA=78 STUB_DF=500 STUB_HOST_DF=500 STUB_PS_RC=0 STUB_CURL_RC=0 STUB_HEALTH='{"status":"UP"}' \
     STUB_APP_STATE=created STUB_APP_IMAGE="$IMG" STUB_APP_REVISION="$REV" \
     STUB_APP_ENV="$ENV_OK" STUB_APP_FP_SOURCE="$FP_SRC_OK" STUB_APP_PORTS="$PORTS_OK" \
     STUB_APP_NETS=auratrade_default STUB_NET_CONTAINERS="$DB" STUB_ALIAS_DB_IDS="$DB"
@@ -179,8 +187,17 @@ expect "bind mount refused" 1 base_pre STUB_MOUNTS='bind|/host/path|/var/lib/pos
 expect "flyway 77 when 78 expected refused" 1 base_pre STUB_SCHEMA=77
 expect "flyway 79 when 78 expected refused" 1 base_pre STUB_SCHEMA=79
 expect "unexpired job lease refused" 1 base_pre STUB_LOCKS=1
-expect "free space below the owner's figure refused" 1 base_pre STUB_DF=99
-expect "free space at the owner's figure passes" 0 base_pre STUB_DF=100
+expect "host C: free space below the owner's figure refused" 1 base_pre STUB_HOST_DF=99
+expect "host C: free space at the owner's figure passes" 0 base_pre STUB_HOST_DF=100
+expect "low guest reading refused even with ample host space" 1 base_pre STUB_DF=1 STUB_HOST_DF=500
+expect "guest at the threshold and host at the threshold passes" 0 base_pre STUB_DF=100 STUB_HOST_DF=100
+expect "guest free-space reading that is not a number refused" 1 base_pre STUB_DF=unknown
+expect "guest df failure refused" 1 base_pre STUB_DF=
+expect "ample guest reading does not rescue low host C: space" 1 base_pre STUB_DF=999999999999 STUB_HOST_DF=99
+expect "host free-space path that is not a directory refused" 1 base_pre OM27_HOST_FREE_PATH=/nonexistent/om27-host-path
+expect "missing host free-space path pin refused" 1 base_pre OM27_HOST_FREE_PATH=
+expect "host df failure refused" 1 base_pre STUB_HOST_DF=
+expect "non-numeric host reading refused" 1 base_pre STUB_HOST_DF=unknown
 expect "missing recorded db id refused" 1 base_pre OM27_DB_CONTAINER_ID=
 expect "short db id (not a full container id) refused" 1 base_pre OM27_DB_CONTAINER_ID=db-id-approved
 expect "non-numeric system identifier refused" 1 base_pre OM27_SYSTEM_ID=abc

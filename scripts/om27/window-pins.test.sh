@@ -21,7 +21,7 @@ base() {
     OM27_API_BASE=http://127.0.0.1:8080 OM27_COMPOSE_PROJECT=auratrade OM27_DB_CONTAINER=auratrade-db-1 \
     OM27_DB_CONTAINER_ID="$DB" OM27_DB_VOLUME=auratrade_pgdata OM27_DB_NAME=auratrade OM27_DB_USER=aura \
     OM27_SYSTEM_ID=7712023237386952742 OM27_MIN_FREE_BYTES=100 \
-    OM27_ARCHIVE_ROOT=/archives OM27_ISIN_FILE=/isins.txt
+    OM27_ARCHIVE_ROOT=/archives OM27_ISIN_FILE=/isins.txt OM27_HOST_FREE_PATH=/c
 }
 
 pass=0; fail=0
@@ -45,6 +45,9 @@ expect "missing cookie jar refused" 1 "$CHECK"
 
 base; unset OM27_ISIN_FILE
 expect "missing ISIN file pin refused" 1 "$CHECK"
+
+base; unset OM27_HOST_FREE_PATH
+expect "missing host free-space path pin refused" 1 "$CHECK"
 
 base; export OM27_DB_CONTAINER_ID=db-id-approved
 expect "short database id refused" 1 "$CHECK"
