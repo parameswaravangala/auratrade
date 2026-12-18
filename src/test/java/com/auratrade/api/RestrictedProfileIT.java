@@ -24,7 +24,9 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  * jobs dashboard, the 409 refusal of Run now, 404 for dev-only endpoints, and 503 for outside
  * fetches. The context closes after the class so it releases its database connections.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
+@SpringBootTest(
+    webEnvironment = SpringBootTest.WebEnvironment.MOCK,
+    properties = {"spring.datasource.hikari.maximum-pool-size=2"})
 @AutoConfigureMockMvc
 @ActiveProfiles("restricted")
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
