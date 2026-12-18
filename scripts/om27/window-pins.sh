@@ -15,7 +15,7 @@ om27_pins_check() {
   local v
   for v in OM27_EVIDENCE_DIR OM27_COOKIE_JAR OM27_API_BASE OM27_COMPOSE_PROJECT OM27_DB_CONTAINER \
            OM27_DB_CONTAINER_ID OM27_DB_VOLUME OM27_DB_NAME OM27_DB_USER OM27_SYSTEM_ID \
-           OM27_MIN_FREE_BYTES OM27_ARCHIVE_ROOT OM27_ISIN_FILE; do
+           OM27_MIN_FREE_BYTES OM27_HOST_FREE_PATH OM27_ARCHIVE_ROOT OM27_ISIN_FILE; do
     [ -n "${!v:-}" ] || { om27_pins_fail "$v is not set (set every pin in P1)"; return 1; }
   done
   [[ "$OM27_DB_CONTAINER_ID" =~ ^[0-9a-f]{64}$ ]] || { om27_pins_fail "OM27_DB_CONTAINER_ID is not a full container id"; return 1; }

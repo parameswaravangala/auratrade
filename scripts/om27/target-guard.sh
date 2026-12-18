@@ -31,7 +31,8 @@
 #   OM27_DB_NAME               expected database name
 #   OM27_DB_USER               expected database login
 #   OM27_SYSTEM_ID             expected cluster system identifier
-#   OM27_MIN_FREE_BYTES        free bytes required on the data path (the owner's figure)
+#   OM27_MIN_FREE_BYTES        free bytes required on the host drive measured below (the owner figure: 5368709120 proposed, 5 GiB)
+#   OM27_HOST_FREE_PATH        a host path on the drive that holds the Docker data disk and the backups folder (C:, as /c in Git Bash); measured with df on the host, not inside the guest
 #   OM27_EVIDENCE_DIR          existing evidence directory, outside the repository
 #   OM27_COOKIE_JAR            cookie jar path: outside the repository and the evidence directory,
 #                              not the default jar, not a symbolic link
@@ -71,7 +72,7 @@ QUIESCE=1
 if [ "$OM27_PHASE" = DB_IDENTITY ]; then QUIESCE=0; fi
 
 for v in OM27_COMPOSE_PROJECT OM27_DB_CONTAINER OM27_DB_CONTAINER_ID OM27_DB_VOLUME OM27_DB_NAME \
-         OM27_DB_USER OM27_SYSTEM_ID OM27_MIN_FREE_BYTES OM27_EVIDENCE_DIR OM27_COOKIE_JAR OM27_API_BASE; do
+         OM27_DB_USER OM27_SYSTEM_ID OM27_MIN_FREE_BYTES OM27_HOST_FREE_PATH OM27_EVIDENCE_DIR OM27_COOKIE_JAR OM27_API_BASE; do
   need "$v"
 done
 digits "$OM27_SYSTEM_ID" OM27_SYSTEM_ID
@@ -250,11 +251,14 @@ leases=$(docker exec "$OM27_DB_CONTAINER_ID" psql -U "$OM27_DB_USER" -d "$OM27_D
   -c "select count(*) from job_lock where locked_until > now()" | tr -d '\r') || refuse "lease query failed"
 [ "$leases" = 0 ] || refuse "$leases unexpired job lease(s); wait for them to finish"
 
-# Headroom on the data path: the owner's figure, never a default.
-free=$(MSYS_NO_PATHCONV=1 docker exec "$OM27_DB_CONTAINER_ID" df -B1 --output=avail /var/lib/postgresql/data | tail -n 1 | tr -d ' \r') \
-  || refuse "could not read free space on the data path"
-[[ "$free" =~ ^[0-9]+$ ]] || refuse "free space reading '$free' is not a number"
-[ "$free" -ge "$OM27_MIN_FREE_BYTES" ] || refuse "free $free bytes is below the required $OM27_MIN_FREE_BYTES"
+# Headroom on the host drive that holds the Docker data disk and the backups folder. Measured on the
+# host, never inside the guest: the guest filesystem reports the virtual disk size, not the space left
+# on C:. The owner's figure, never a default.
+[ -d "$OM27_HOST_FREE_PATH" ] || refuse "host free-space path '$OM27_HOST_FREE_PATH' is not a directory"
+free=$(df -B1 --output=avail "$OM27_HOST_FREE_PATH" | tail -n 1 | tr -d ' \r') \
+  || refuse "could not read free space on the host path"
+[[ "$free" =~ ^[0-9]+$ ]] || refuse "host free space reading '$free' is not a number"
+[ "$free" -ge "$OM27_MIN_FREE_BYTES" ] || refuse "host free $free bytes is below the required $OM27_MIN_FREE_BYTES"
 
 # One new evidence file, never overwritten. It holds identifiers and counts, never environment values.
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
@@ -271,7 +275,7 @@ set -C
     echo "app_containers=$(count_lines "$appall")"
   fi
   if [ -n "$app_summary" ]; then echo "$app_summary api=$OM27_API_BASE"; fi
-  echo "unexpired_leases=0 free_bytes=$free required_bytes=$OM27_MIN_FREE_BYTES"
+  echo "unexpired_leases=0 host_free_bytes=$free required_bytes=$OM27_MIN_FREE_BYTES host_path=$OM27_HOST_FREE_PATH"
 } > "$out" || refuse "cannot write the evidence file $out"
 set +C
 echo "TARGET GUARD PASS [$OM27_PHASE]: $OM27_COMPOSE_PROJECT / $OM27_DB_CONTAINER; evidence $out"
