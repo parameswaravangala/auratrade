@@ -1,0 +1,113 @@
+package com.auratrade.paperbroker;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.auratrade.marketdata.EodCandleJob;
+import com.auratrade.marketdata.TradingCalendar;
+import com.auratrade.paperbroker.PaperTradingService.SessionResult;
+import com.auratrade.platform.autonomy.AutonomySwitches;
+import com.auratrade.platform.jobs.JobRunRepository;
+import com.auratrade.platform.jobs.ScheduledJob.JobWindow;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Job-level tests for the paper-test scope (OM-27): plan() and execute() with the scope on and off.
+ * Every collaborator is a mock, so no database, provider or scheduler is touched.
+ */
+class PaperTradingJobScopeTest {
+
+  private static final LocalDate LATEST_EOD = LocalDate.of(2026, 1, 20);
+
+  private final PaperTradingService paper = mock(PaperTradingService.class);
+  private final TradingCalendar calendar = mock(TradingCalendar.class);
+  private final JobRunRepository runs = mock(JobRunRepository.class);
+  private final AutonomySwitches autonomy = mock(AutonomySwitches.class);
+
+  private PaperTradingJob job(PaperTestScope scope) {
+    when(runs.lastCompletedWindowEnd(EodCandleJob.NAME)).thenReturn(Optional.of(LATEST_EOD));
+    when(calendar.nextTradingDay(org.mockito.ArgumentMatchers.any()))
+        .thenAnswer(i -> ((LocalDate) i.getArgument(0)).plusDays(1));
+    when(calendar.tradingDaysBetween(
+            org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+        .thenAnswer(i -> daysBetween(i.getArgument(0), i.getArgument(1)));
+    return new PaperTradingJob(paper, calendar, runs, autonomy, scope);
+  }
+
+  private static List<LocalDate> daysBetween(LocalDate from, LocalDate to) {
+    var out = new java.util.ArrayList<LocalDate>();
+    for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) {
+      out.add(d);
+    }
+    return out;
+  }
+
+  private static PaperRepository.Account account(long id) {
+    var account = mock(PaperRepository.Account.class);
+    when(account.id()).thenReturn(id);
+    return account;
+  }
+
+  private static SessionResult result(long accountId, LocalDate d) {
+    return new SessionResult(accountId, d, 0, 0, 0, 0, 0, 0, BigDecimal.ZERO, null);
+  }
+
+  @Test
+  void scopeOff_keepsTheOwedHistoryCatchUp() {
+    // Regression guard: with the scope off the job still catches up owed history from any account.
+    when(paper.earliestOwed()).thenReturn(Optional.of(LocalDate.of(2026, 1, 2)));
+
+    var window = job(PaperTestScope.OFF).plan(Optional.of(LocalDate.of(2026, 1, 5))).orElseThrow();
+
+    assertThat(window.from()).isEqualTo(LocalDate.of(2026, 1, 2));
+    assertThat(window.to()).isEqualTo(LATEST_EOD);
+  }
+
+  @Test
+  void scopeOn_clampsTheWindowAndIgnoresOwedHistoryOutsideIt() {
+    // Owed history from long before the scope must not be caught up.
+    when(paper.earliestOwed()).thenReturn(Optional.of(LocalDate.of(2025, 12, 1)));
+    var scope = PaperTestScope.of(true, 5L, "2026-01-10", "2026-01-12");
+
+    var window = job(scope).plan(Optional.of(LocalDate.of(2026, 1, 5))).orElseThrow();
+
+    assertThat(window.from()).isEqualTo(LocalDate.of(2026, 1, 10));
+    assertThat(window.to()).isEqualTo(LocalDate.of(2026, 1, 12));
+  }
+
+  @Test
+  void scopeOn_planIsEmptyWhenTheScopeLiesAfterTheCompletedEod() {
+    var scope = PaperTestScope.of(true, 5L, "2026-02-01", "2026-02-10");
+
+    assertThat(job(scope).plan(Optional.of(LocalDate.of(2026, 1, 5)))).isEmpty();
+  }
+
+  @Test
+  void scopeOn_executeProcessesOnlyTheNamedAccountAndNeverAutoApproves() {
+    var scope = PaperTestScope.of(true, 5L, "2026-01-10", "2026-01-11");
+    var job = job(scope);
+    var named = account(5L);
+    var other = account(6L);
+    when(paper.due(org.mockito.ArgumentMatchers.any())).thenReturn(List.of(named, other));
+    when(paper.process(anyLong(), org.mockito.ArgumentMatchers.any()))
+        .thenAnswer(i -> result(i.getArgument(0), i.getArgument(1)));
+    // The owner's autonomy says autonomous for every account; the scope must still block it.
+    when(autonomy.isAutonomous(anyLong())).thenReturn(true);
+
+    job.execute(new JobWindow(LocalDate.of(2026, 1, 10), LocalDate.of(2026, 1, 11)));
+
+    verify(paper, never()).process(6L, LocalDate.of(2026, 1, 10));
+    verify(paper, never()).process(6L, LocalDate.of(2026, 1, 11));
+    verify(paper).process(5L, LocalDate.of(2026, 1, 10));
+    verify(paper).process(5L, LocalDate.of(2026, 1, 11));
+    verify(paper, never()).autoApprove(anyLong());
+  }
+}
