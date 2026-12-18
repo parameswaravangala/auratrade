@@ -26,7 +26,7 @@ only check. It needs docker compose and jq, and prints check names with PASS or 
 | --- | --- | --- |
 | Profile `restricted` | `docker-compose.restricted.yml` (env), `application-restricted.yml` | Preflight; guard |
 | No `.env` read | `env_file: !reset []` in the override | Preflight (no env_file; no UPSTOX_ keys) |
-| External fetch off | `AURATRADE_EXTERNAL_FETCH_ENABLED=false`, `application-restricted.yml` | Guard; `ExternalFetchGate` on every outbound call |
+| External fetch off | `AURATRADE_EXTERNAL_FETCH_ENABLED=false`, `application-restricted.yml` | Guard; `ExternalFetchGate` on the four reviewed outbound paths: exchange RSS collect, feed poll, Upstox news, MOSPI CPI |
 | Jobs off | `AURATRADE_JOBS_ENABLED=false` | Guard; `JobRunner` refuses every trigger |
 | Live feed off | `AURATRADE_MARKETDATA_UPSTOX_STREAM_ENABLED=false` | Guard |
 | Historical import off | `AURATRADE_MARKETDATA_HISTORICAL_IDENTITY_ENABLED=false` | Guard |
@@ -51,7 +51,7 @@ Signed-in owner unless stated. Owner-only means `ROLE_OWNER`.
 | `POST /api/v1/operations/intelligence/exchange-feeds/{feed}/collect` | 503 | Refused by `ExternalFetchGate` before any fetch or write. |
 | `GET /api/v1/operations/intelligence/instrument-news` | 503 | Refused before any Upstox call. |
 | `GET /api/v1/operations/intelligence/macro/india-cpi` | 503 | Refused before any MOSPI call. |
-| Every `/dev/**` endpoint, and the other dev-only controllers | 404 | No bean under restricted (they are `@Profile("dev")`). |
+| `/dev/**` endpoints and other `@Profile("dev")` controllers | 404 | No bean under restricted. Checked by source search: every `/dev` mapping is in a `@Profile("dev")` controller. |
 
 The 503 body is a problem detail whose detail says "external fetches are disabled"; no outside
 call is made and nothing is written.

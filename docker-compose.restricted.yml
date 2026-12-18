@@ -1,14 +1,11 @@
-# Restricted mode override (OM-27). Use only with the base file and the app profile:
-#
-#   docker compose -f docker-compose.yml -f docker-compose.restricted.yml --profile app config
-#   docker compose -f docker-compose.yml -f docker-compose.restricted.yml --profile app up -d
-#
+# Restricted mode override (OM-27). Use only with the base file and the app profile.
 # The app runs the restricted profile, reads no .env file (so no Upstox tokens reach it), and has
-# every outside fetch, job, live feed, historical import, shadow review and feed allowlist off.
-# Run scripts/security/restricted-preflight.sh on the resolved config before starting.
-# Runbook: docs/runbooks/restricted-mode.md. Do not start this without owner authorisation.
+# outside fetches, scheduled jobs, the live feed, historical import, shadow review and the feed
+# allowlist turned off. Start only as the runbook says: docs/runbooks/restricted-mode.md, after
+# scripts/security/restricted-preflight.sh prints PREFLIGHT PASS, and only with owner authorisation.
+# Do not print the resolved config: it shows secret values.
 # The app joins the database's network (auratrade_default, created by the main stack) so that
-# "db" resolves. Start with its own project name and --no-deps, so the main stack's containers
+# "db" resolves. It starts with its own project name and --no-deps, so the main stack's containers
 # are never recreated or removed:
 #   docker compose -p auratrade-restricted -f docker-compose.yml -f docker-compose.restricted.yml \
 #     --profile app up -d --no-deps app
