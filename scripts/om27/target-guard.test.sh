@@ -189,7 +189,10 @@ expect "flyway 79 when 78 expected refused" 1 base_pre STUB_SCHEMA=79
 expect "unexpired job lease refused" 1 base_pre STUB_LOCKS=1
 expect "host C: free space below the owner's figure refused" 1 base_pre STUB_HOST_DF=99
 expect "host C: free space at the owner's figure passes" 0 base_pre STUB_HOST_DF=100
-expect "guest free space is not the headroom check: low guest reading, ample host passes" 0 base_pre STUB_DF=1 STUB_HOST_DF=500
+expect "low guest reading refused even with ample host space" 1 base_pre STUB_DF=1 STUB_HOST_DF=500
+expect "guest at the threshold and host at the threshold passes" 0 base_pre STUB_DF=100 STUB_HOST_DF=100
+expect "guest free-space reading that is not a number refused" 1 base_pre STUB_DF=unknown
+expect "guest df failure refused" 1 base_pre STUB_DF=
 expect "ample guest reading does not rescue low host C: space" 1 base_pre STUB_DF=999999999999 STUB_HOST_DF=99
 expect "host free-space path that is not a directory refused" 1 base_pre OM27_HOST_FREE_PATH=/nonexistent/om27-host-path
 expect "missing host free-space path pin refused" 1 base_pre OM27_HOST_FREE_PATH=

@@ -57,7 +57,7 @@ export OM27_DB_VOLUME=auratrade_pgdata
 export OM27_DB_NAME=auratrade
 export OM27_DB_USER=aura
 export OM27_SYSTEM_ID=7712023237386952742
-export OM27_MIN_FREE_BYTES=5368709120      # 5 GiB, approved 2026-12-18 for the host drive below
+export OM27_MIN_FREE_BYTES=5368709120      # 5 GiB minimum, applied to both the host drive and the guest filesystem (the approval record goes into the window record)
 export OM27_HOST_FREE_PATH=/c                # the drive holding the Docker data disk and the backups folder (C:); measured on the host, never in the guest
 export OM27_WINDOW=1
 ```
@@ -110,7 +110,7 @@ om27_preflight PRE_START || exit 1
 
 **Do not stop by compose project.** The label `auratrade` is also carried on this host by `aura-s24-replay-auth-app` (running, its own data, not part of the target). A project-wide `docker compose stop` would stop it. Its disposition is an owner decision; the guard refuses until it is decided. The guard counts containers by these labels, so a stopped copy of that container also refuses.
 
-**What the guard proves.** `DB_IDENTITY` (read-only, may run while the backup still runs) proves the database: the single `db` container of the project and its pinned full id, its name and labels, its only data mount being the approved volume on the Postgres data path, the database name, login and cluster system identifier, the absence of the rehearsal sentinel, Flyway at 78, no unexpired job lease, and free space on the host drive at `OM27_HOST_FREE_PATH` (read with `df` on the host, never in the guest) at or above `OM27_MIN_FREE_BYTES`. `PRE_START` adds quiescence: every running container is the approved database, and no app container of the project exists in any state. Every Docker, psql and curl call is checked: a failed or partial enumeration refuses, and it is never read as "nothing running". Each guard run writes one new evidence file, `target-guard-<phase>-<stamp>-<pid>.txt`, and never overwrites. It records identifiers and counts, never environment values.
+**What the guard proves.** `DB_IDENTITY` (read-only, may run while the backup still runs) proves the database: the single `db` container of the project and its pinned full id, its name and labels, its only data mount being the approved volume on the Postgres data path, the database name, login and cluster system identifier, the absence of the rehearsal sentinel, Flyway at 78, no unexpired job lease, and free space at or above `OM27_MIN_FREE_BYTES` on both readings: the host drive at `OM27_HOST_FREE_PATH` (C:, read with `df` on the host) and the database container's own filesystem (the virtual disk, which can run out separately). `PRE_START` adds quiescence: every running container is the approved database, and no app container of the project exists in any state. Every Docker, psql and curl call is checked: a failed or partial enumeration refuses, and it is never read as "nothing running". Each guard run writes one new evidence file, `target-guard-<phase>-<stamp>-<pid>.txt`, and never overwrites. It records identifiers and counts, never environment values.
 
 The guard has four phases. Each write runs the phase that precedes it:
 
