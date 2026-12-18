@@ -5,21 +5,25 @@
 # named phase. Its only write is one new evidence file, never overwritten.
 #
 # Phases (OM27_PHASE). Flyway is bound to the phase, never to a caller value.
-#   PRE_START      before any app container exists. Only the approved database runs, at Flyway 78.
-#                  No app container of the project exists in any state.
-#   APP_STAGED     after `up --no-start` created the approved app, before it starts. The created
-#                  app is validated in full (id, image, revision, effective environment, network,
-#                  published port, configuration fingerprint). Only the approved database runs,
-#                  at Flyway 78.
-#   ACTIVE_IMPORT the approved app is running and is validated again in full. Its pinned API, at the
-#                  address its published port maps to, answers UP. Only the approved database and
-#                  app run, at Flyway 84. No unexpired job lease.
+#   DB_IDENTITY    read-only. The approved database, its volume, login, cluster identifier, sentinel
+#                  and Flyway version (78). Other containers may run (the backup may still be up).
+#                  Run before the backup is stopped.
+#   PRE_START      quiescence. DB_IDENTITY, plus: only the approved database runs, and no app
+#                  container of the project exists in any state. No unexpired job lease.
+#   APP_STAGED     after `up --no-start --no-deps` created the approved app, before it starts. The
+#                  created app is validated in full: id, image, revision label, effective environment
+#                  (names, values, and no override of the datasource, Flyway, config or JVM), network,
+#                  the database holding the `db` alias on that network, published port, fingerprint.
+#                  Only the approved database runs. Flyway 78.
+#   ACTIVE_IMPORT  the approved app is running and validated again in full. Its API, at the address
+#                  its published port maps to, answers UP. Only the approved database and app run.
+#                  Flyway 84. No unexpired job lease.
 #
 # Containers are enumerated by compose labels (project and service), so a replay container with the
 # same labels is counted. A failed or partial enumeration refuses; it is never read as "nothing".
 #
 # Environment (every value is required; none has a default):
-#   OM27_PHASE                 PRE_START | APP_STAGED | ACTIVE_IMPORT
+#   OM27_PHASE                 DB_IDENTITY | PRE_START | APP_STAGED | ACTIVE_IMPORT
 #   OM27_COMPOSE_PROJECT       expected compose project, e.g. auratrade
 #   OM27_DB_CONTAINER          expected database container name, e.g. auratrade-db-1
 #   OM27_DB_CONTAINER_ID       the database container id recorded at P1 (full 64-character id)
@@ -55,12 +59,16 @@ under() { case "$1/" in "$2/"*) return 0 ;; esac; return 1; }
 
 need OM27_PHASE
 case "$OM27_PHASE" in
-  PRE_START|APP_STAGED) SCHEMA=78 ;;
+  DB_IDENTITY|PRE_START|APP_STAGED) SCHEMA=78 ;;
   ACTIVE_IMPORT) SCHEMA=84 ;;
   *) refuse "unknown phase '$OM27_PHASE'" ;;
 esac
-APP_PHASE=0
-[ "$OM27_PHASE" = PRE_START ] || APP_PHASE=1
+# The app pins apply to the two phases in which the approved app exists.
+APP_PINS=0
+case "$OM27_PHASE" in APP_STAGED|ACTIVE_IMPORT) APP_PINS=1 ;; esac
+# Quiescence (running containers, app enumeration) applies to every phase but DB_IDENTITY.
+QUIESCE=1
+if [ "$OM27_PHASE" = DB_IDENTITY ]; then QUIESCE=0; fi
 
 for v in OM27_COMPOSE_PROJECT OM27_DB_CONTAINER OM27_DB_CONTAINER_ID OM27_DB_VOLUME OM27_DB_NAME \
          OM27_DB_USER OM27_SYSTEM_ID OM27_MIN_FREE_BYTES OM27_EVIDENCE_DIR OM27_COOKIE_JAR OM27_API_BASE; do
@@ -70,7 +78,7 @@ digits "$OM27_SYSTEM_ID" OM27_SYSTEM_ID
 digits "$OM27_MIN_FREE_BYTES" OM27_MIN_FREE_BYTES
 full_id "$OM27_DB_CONTAINER_ID" OM27_DB_CONTAINER_ID
 [[ "$OM27_API_BASE" =~ ^http://127\.0\.0\.1:[0-9]+$ ]] || refuse "OM27_API_BASE must be a loopback http address with a port"
-if [ "$APP_PHASE" = 1 ]; then
+if [ "$APP_PINS" = 1 ]; then
   for v in OM27_GIT_REVISION OM27_APP_CONTAINER_ID OM27_APP_IMAGE_ID OM27_APP_FINGERPRINT; do need "$v"; done
   revision "$OM27_GIT_REVISION" OM27_GIT_REVISION
   full_id "$OM27_APP_CONTAINER_ID" OM27_APP_CONTAINER_ID
@@ -114,32 +122,34 @@ dest_count=$(printf '%s\n' "$mounts" | grep -c '|/var/lib/postgresql/data$' || t
 printf '%s\n' "$mounts" | grep -Fxq "volume|$OM27_DB_VOLUME|/var/lib/postgresql/data" \
   || refuse "data mount is not the approved volume $OM27_DB_VOLUME"
 
-appall=$(docker ps -aq --no-trunc --filter "label=$proj_label" --filter "label=com.docker.compose.service=app") \
-  || refuse "docker ps failed; the app enumeration is unproven"
-appall=$(nonempty "$appall")
-if [ "$APP_PHASE" = 0 ]; then
-  [ -z "$appall" ] || refuse "an app container of project $OM27_COMPOSE_PROJECT exists ($(count_lines "$appall")); PRE_START must run before the app is created"
-else
-  [ "$appall" = "$OM27_APP_CONTAINER_ID" ] \
-    || refuse "app containers of project $OM27_COMPOSE_PROJECT are [$(echo $appall)]; expected only the approved app $OM27_APP_CONTAINER_ID"
-fi
+# Quiescence: every running container, and the app containers of the project. Not DB_IDENTITY.
+if [ "$QUIESCE" = 1 ]; then
+  appall=$(docker ps -aq --no-trunc --filter "label=$proj_label" --filter "label=com.docker.compose.service=app") \
+    || refuse "docker ps failed; the app enumeration is unproven"
+  appall=$(nonempty "$appall")
+  if [ "$OM27_PHASE" = PRE_START ]; then
+    [ -z "$appall" ] || refuse "an app container of project $OM27_COMPOSE_PROJECT exists ($(count_lines "$appall")); PRE_START must run before the app is created"
+  else
+    [ "$appall" = "$OM27_APP_CONTAINER_ID" ] \
+      || refuse "app containers of project $OM27_COMPOSE_PROJECT are [$(echo $appall)]; expected only the approved app $OM27_APP_CONTAINER_ID"
+  fi
 
-# Quiescence: every running container, not a filtered subset.
-running=$(docker ps -q --no-trunc) || refuse "docker ps failed; quiescence is unproven"
-running=$(nonempty "$running" | sort)
-if [ "$OM27_PHASE" = ACTIVE_IMPORT ]; then
-  expected=$(printf '%s\n%s\n' "$OM27_DB_CONTAINER_ID" "$OM27_APP_CONTAINER_ID" | sort)
-else
-  expected=$OM27_DB_CONTAINER_ID
+  running=$(docker ps -q --no-trunc) || refuse "docker ps failed; quiescence is unproven"
+  running=$(nonempty "$running" | sort)
+  if [ "$OM27_PHASE" = ACTIVE_IMPORT ]; then
+    expected=$(printf '%s\n%s\n' "$OM27_DB_CONTAINER_ID" "$OM27_APP_CONTAINER_ID" | sort)
+  else
+    expected=$OM27_DB_CONTAINER_ID
+  fi
+  [ "$running" = "$(nonempty "$expected" | sort)" ] \
+    || refuse "running containers are [$(echo $running)], expected [$(echo $expected)]"
 fi
-[ "$running" = "$(nonempty "$expected" | sort)" ] \
-  || refuse "running containers are [$(echo $running)], expected [$(echo $expected)]"
 
 # The app, validated in full. APP_STAGED: created and not started. ACTIVE_IMPORT: running.
 app_summary=""
-if [ "$APP_PHASE" = 1 ]; then
+if [ "$APP_PINS" = 1 ]; then
   want_state=created
-  [ "$OM27_PHASE" = ACTIVE_IMPORT ] && want_state=running
+  if [ "$OM27_PHASE" = ACTIVE_IMPORT ]; then want_state=running; fi
   astate=$(docker inspect -f '{{.State.Status}}' "$OM27_APP_CONTAINER_ID") || refuse "docker inspect failed for the app"
   [ "$astate" = "$want_state" ] || refuse "app container is '$astate', expected $want_state for $OM27_PHASE"
 
@@ -150,8 +160,8 @@ if [ "$APP_PHASE" = 1 ]; then
     || refuse "docker inspect failed for the app revision label"
   [ "$arev" = "$OM27_GIT_REVISION" ] || refuse "app image revision '$arev' differs from the approved head"
 
-  # The effective environment, with names checked: each value the approved configuration needs
-  # must appear exactly once, and no setting that could move the datasource or the config may appear.
+  # The effective environment, checked by name. Each required setting appears exactly once with the
+  # approved value. Nothing may override the datasource, Flyway, the config or the JVM.
   aenv=$(docker inspect -f '{{range .Config.Env}}{{.}}{{"\n"}}{{end}}' "$OM27_APP_CONTAINER_ID") \
     || refuse "docker inspect failed for the app environment"
   aenv=$(nonempty "$aenv")
@@ -173,19 +183,31 @@ if [ "$APP_PHASE" = 1 ]; then
     [ "$nuser" = 1 ] && printf '%s\n' "$aenv" | grep -Fxq -- "DB_USER=$OM27_DB_USER" \
       || refuse "effective DB_USER differs from the approved login"
   fi
-  bad=$(printf '%s\n' "$aenv" | grep -E '^(SPRING_DATASOURCE|SPRING_CONFIG|SPRING_APPLICATION_JSON|SPRING_PROFILES_INCLUDE|JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS)' || true)
-  [ -z "$bad" ] || refuse "effective environment sets overrides that can move the datasource or the config: $(printf '%s' "$bad" | cut -d= -f1 | tr '\n' ' ')"
+  # Prefixes that can move the datasource (including Flyway's own), the config, or the JVM. Names
+  # only are printed, never values: the environment can hold secrets.
+  bad=$(printf '%s\n' "$aenv" | grep -E '^(SPRING_DATASOURCE|SPRING_FLYWAY|FLYWAY_|SPRING_CONFIG|SPRING_APPLICATION_JSON|SPRING_PROFILES_INCLUDE|SPRING_PROFILES_GROUP|JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|_JAVA_OPTIONS|JAVA_OPTS|JAVA_OPTIONS)' || true)
+  [ -z "$bad" ] || refuse "effective environment sets overrides that can move the datasource, Flyway, the config or the JVM: $(printf '%s' "$bad" | cut -d= -f1 | tr '\n' ' ')"
 
-  # The network: the app is on the project network, and the approved database is on that network.
+  # The network: the app is on the project network only. The approved database is a member, and it
+  # is the only container that holds the `db` alias there, so the app's DB_URL resolves to it.
+  netname="${OM27_COMPOSE_PROJECT}_default"
   nets=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}' "$OM27_APP_CONTAINER_ID") \
     || refuse "docker inspect failed for the app networks"
   nets=$(nonempty "$nets")
-  [ "$nets" = "${OM27_COMPOSE_PROJECT}_default" ] \
-    || refuse "app networks are [$(echo $nets)], expected only ${OM27_COMPOSE_PROJECT}_default"
-  netmembers=$(docker network inspect -f '{{range $k, $v := .Containers}}{{$k}}{{"\n"}}{{end}}' "${OM27_COMPOSE_PROJECT}_default") \
-    || refuse "docker network inspect failed for ${OM27_COMPOSE_PROJECT}_default"
+  [ "$nets" = "$netname" ] || refuse "app networks are [$(echo $nets)], expected only $netname"
+  netmembers=$(docker network inspect -f '{{range $k, $v := .Containers}}{{$k}}{{"\n"}}{{end}}' "$netname") \
+    || refuse "docker network inspect failed for $netname"
+  netmembers=$(nonempty "$netmembers")
   printf '%s\n' "$netmembers" | grep -Fxq "$OM27_DB_CONTAINER_ID" \
     || refuse "the approved database is not on the app's network"
+  dbalias_owners=""
+  for m in $netmembers; do
+    al=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{if eq $k "'"$netname"'"}}{{range $v.Aliases}}{{.}}{{"\n"}}{{end}}{{end}}{{end}}' "$m") \
+      || refuse "docker inspect failed for a member of $netname"
+    if printf '%s\n' "$al" | grep -Fxq db; then dbalias_owners="$dbalias_owners $m"; fi
+  done
+  [ "$(echo $dbalias_owners)" = "$OM27_DB_CONTAINER_ID" ] \
+    || refuse "the db alias on $netname belongs to [$(echo $dbalias_owners)], expected only the approved database"
 
   # The published port: loopback 8080 only. The pinned API address is that mapping, and no other.
   ports=$(docker inspect -f '{{json .HostConfig.PortBindings}}' "$OM27_APP_CONTAINER_ID") \
@@ -195,14 +217,14 @@ if [ "$APP_PHASE" = 1 ]; then
   [ "$OM27_API_BASE" = "http://127.0.0.1:8080" ] \
     || refuse "OM27_API_BASE must be the app's mapped address http://127.0.0.1:8080"
 
-  # The configuration fingerprint: the same formula the owner approved (a change detector; the
-  # checks above are what establish safety).
+  # The configuration fingerprint the owner approved (a change detector; the checks above establish
+  # safety).
   afp=$(docker inspect -f '{{json .Config.Env}}|{{.HostConfig.NetworkMode}}|{{json .HostConfig.PortBindings}}' "$OM27_APP_CONTAINER_ID") \
     || refuse "docker inspect failed for the app configuration"
   afp_sum=$(printf '%s' "$afp" | sha256sum | cut -d' ' -f1)
   [ "$afp_sum" = "$OM27_APP_FINGERPRINT" ] || refuse "app configuration fingerprint differs from the approved one"
 
-  app_summary="app id=$OM27_APP_CONTAINER_ID state=$astate image=$aimg revision=$arev fingerprint=$afp_sum ports=loopback-8080 env=validated network=${OM27_COMPOSE_PROJECT}_default"
+  app_summary="app id=$OM27_APP_CONTAINER_ID state=$astate image=$aimg revision=$arev fingerprint=$afp_sum ports=loopback-8080 env=validated network=$netname db_alias=$OM27_DB_CONTAINER_ID"
 fi
 
 # The pinned API, reached at the address the app's port maps to, must answer UP (ACTIVE_IMPORT).
@@ -223,7 +245,7 @@ who=$(docker exec "$OM27_DB_CONTAINER_ID" psql -U "$OM27_DB_USER" -d "$OM27_DB_N
 [ "$who" = "$OM27_DB_NAME|$OM27_DB_USER|$OM27_SYSTEM_ID|true" ] \
   || refuse "database identity is '$who', expected '$OM27_DB_NAME|$OM27_DB_USER|$OM27_SYSTEM_ID|true'"
 
-# Quiescence: no unexpired job lease.
+# No unexpired job lease.
 leases=$(docker exec "$OM27_DB_CONTAINER_ID" psql -U "$OM27_DB_USER" -d "$OM27_DB_NAME" -v ON_ERROR_STOP=1 -At \
   -c "select count(*) from job_lock where locked_until > now()" | tr -d '\r') || refuse "lease query failed"
 [ "$leases" = 0 ] || refuse "$leases unexpired job lease(s); wait for them to finish"
@@ -244,9 +266,11 @@ set -C
   echo "db=$OM27_DB_CONTAINER id=$OM27_DB_CONTAINER_ID volume=$OM27_DB_VOLUME"
   echo "database=$OM27_DB_NAME user=$OM27_DB_USER system_identifier=$OM27_SYSTEM_ID sentinel=absent"
   echo "flyway_version=$schema"
-  echo "running=[$(echo $running)]"
-  echo "app_containers=$(count_lines "$appall")"
-  [ -z "$app_summary" ] || echo "$app_summary api=$OM27_API_BASE"
+  if [ "$QUIESCE" = 1 ]; then
+    echo "running=[$(echo $running)]"
+    echo "app_containers=$(count_lines "$appall")"
+  fi
+  if [ -n "$app_summary" ]; then echo "$app_summary api=$OM27_API_BASE"; fi
   echo "unexpired_leases=0 free_bytes=$free required_bytes=$OM27_MIN_FREE_BYTES"
 } > "$out" || refuse "cannot write the evidence file $out"
 set +C

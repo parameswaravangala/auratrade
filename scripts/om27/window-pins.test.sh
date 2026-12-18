@@ -72,5 +72,47 @@ base
 got=$(bash -c ". '$PINS' && om27_pins_check && om27_app_pins && printf '%s %s %s' \"\$OM27_GIT_REVISION\" \"\$OM27_APP_CONTAINER_ID\" \"\$OM27_APP_FINGERPRINT\"" 2>/dev/null)
 [ "$got" = "$REV $APP $FP" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: app pins not read from evidence: $got"; }
 
+# ---- Runbook blocks: a failed gate must stop the block before any write -------------------------
+RUNBOOK="$REPO/docs/runbooks/om27-historical-identity-migration.md"
+mkdir -p "$WORK/blocks"
+awk -v dir="$WORK/blocks" 'BEGIN{n=0} /^```bash$/{inb=1; n++; f=sprintf("%s/block-%02d.sh", dir, n); next} /^```/{inb=0; next} inb{print > f}' "$RUNBOOK"
+blocks=0; bad=0
+for b in "$WORK"/blocks/block-*.sh; do
+  grep -q 'window-pins.sh' "$b" || continue
+  blocks=$((blocks + 1))
+  # Every source and gate line ends with `|| exit 1`.
+  if grep -nE 'window-pins\.sh|om27_preflight' "$b" | grep -qvE '\|\| exit 1$'; then
+    bad=$((bad + 1)); echo "FAIL: a source or gate line without '|| exit 1' in $(basename "$b")"
+  fi
+  # No && list joins a pins helper (set -e would not stop on the failed operand).
+  if grep -nE '&&.*om27_|om27_[a-z_]+ .*&&' "$b" | grep -q .; then
+    bad=$((bad + 1)); echo "FAIL: a pins helper inside an && list in $(basename "$b")"
+  fi
+  # The first gate comes before the first mutating line.
+  gate=$(grep -nE 'om27_preflight|om27_pins_check' "$b" | head -1 | cut -d: -f1)
+  mut=$(grep -nE 'docker (stop|start|compose)|aura-curl\.sh (POST|signin)|createdb|dropdb|pg_restore|pg_dump|om27_db psql' "$b" | head -1 | cut -d: -f1)
+  if [ -n "$mut" ] && { [ -z "$gate" ] || [ "$gate" -gt "$mut" ]; }; then
+    bad=$((bad + 1)); echo "FAIL: a write before the gate in $(basename "$b") (gate line ${gate:-none}, write line $mut)"
+  fi
+done
+if [ "$blocks" -ge 8 ] && [ "$bad" = 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: runbook gate checks ($blocks blocks, $bad problems)"; fi
+
+# Functional: a failed gate stops the block; the write after it never runs.
+PATHSTUB="$WORK/pathstub"; mkdir -p "$PATHSTUB"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$PATHSTUB/docker"; chmod +x "$PATHSTUB/docker"
+marker="$WORK/wrote"
+block="set -euo pipefail
+. '$PINS' || exit 1
+om27_preflight PRE_START || exit 1
+touch '$marker'"
+rm -f "$marker"
+base
+PATH="$PATHSTUB:$PATH" bash -c "$block" >/dev/null 2>&1; rc=$?
+if [ "$rc" != 0 ] && [ ! -e "$marker" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: a refused guard did not stop the block (rc $rc)"; fi
+rm -f "$marker"
+unset OM27_DB_CONTAINER_ID
+PATH="$PATHSTUB:$PATH" bash -c "$block" >/dev/null 2>&1; rc=$?
+if [ "$rc" != 0 ] && [ ! -e "$marker" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: missing pins did not stop the block (rc $rc)"; fi
+
 echo "window-pins fixtures: $pass passed, $fail failed"
 [ "$fail" = 0 ]

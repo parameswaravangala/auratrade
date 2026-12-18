@@ -33,6 +33,12 @@ case "$1" in
       *opencontainers.image.revision*) printf '%s\n' "$STUB_APP_REVISION" ;;
       *Config.Labels*) printf '%s\n' "$STUB_DB_IDENT" ;;
       *"range .Config.Env"*) printf '%s\n' "$STUB_APP_ENV" ;;
+      *Aliases*)
+        id=${!#}
+        case " $STUB_ALIAS_DB_IDS " in
+          *" $id "*) printf 'db\n' ;;
+          *) printf 'other\n' ;;
+        esac ;;
       *NetworkSettings.Networks*) printf '%s\n' "$STUB_APP_NETS" ;;
       *NetworkMode*) printf '%s' "$STUB_APP_FP_SOURCE" ;;
       *PortBindings*) printf '%s' "$STUB_APP_PORTS" ;;
@@ -100,7 +106,7 @@ base_pre() {
     STUB_LOCKS=0 STUB_SCHEMA=78 STUB_DF=500 STUB_PS_RC=0 STUB_CURL_RC=0 STUB_HEALTH='{"status":"UP"}' \
     STUB_APP_STATE=created STUB_APP_IMAGE="$IMG" STUB_APP_REVISION="$REV" \
     STUB_APP_ENV="$ENV_OK" STUB_APP_FP_SOURCE="$FP_SRC_OK" STUB_APP_PORTS="$PORTS_OK" \
-    STUB_APP_NETS=auratrade_default STUB_NET_CONTAINERS="$DB"
+    STUB_APP_NETS=auratrade_default STUB_NET_CONTAINERS="$DB" STUB_ALIAS_DB_IDS="$DB"
 }
 
 # The approved app created (not started), validated as APP_STAGED.
@@ -135,6 +141,18 @@ expect() { # name, want exit, base function, [VAR=value ...]
 check() { # name, condition result (0 = held)
   if [ "$2" = 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL $1"; fi
 }
+
+# ---- DB_IDENTITY: read-only, before the backup is stopped; other containers may run -----------
+expect "DB_IDENTITY: approved database passes with the backup still running" 0 base_pre \
+  OM27_PHASE=DB_IDENTITY STUB_RUNNING="$DB"$'\n'"$BACKUP"
+expect "DB_IDENTITY: a replay app container does not block identity" 0 base_pre \
+  OM27_PHASE=DB_IDENTITY STUB_APP_ALL="$REPLAY" STUB_RUNNING="$DB"$'\n'"$REPLAY"
+expect "DB_IDENTITY: wrong cluster refused" 1 base_pre OM27_PHASE=DB_IDENTITY \
+  STUB_PSQL='auratrade|aura|7719763446305374246|true'
+expect "DB_IDENTITY: recorded id differs refused" 1 base_pre OM27_PHASE=DB_IDENTITY OM27_DB_CONTAINER_ID="$OTHER_DB"
+expect "DB_IDENTITY: second db container refused" 1 base_pre OM27_PHASE=DB_IDENTITY STUB_DB_ALL="$DB"$'\n'"$OTHER_DB"
+expect "DB_IDENTITY: flyway 79 refused" 1 base_pre OM27_PHASE=DB_IDENTITY STUB_SCHEMA=79
+expect "DB_IDENTITY: docker ps failure refused" 1 base_pre OM27_PHASE=DB_IDENTITY STUB_PS_RC=1
 
 # ---- PRE_START: database quiescence, no app container yet ---------------------------------------
 expect "PRE_START: approved target passes" 0 base_pre
@@ -233,6 +251,24 @@ expect "APP_STAGED: app published on all interfaces refused" 1 base_staged \
   OM27_APP_FINGERPRINT="$(fp_of "$(fp_src "$ENV_OK" "$PORTS_WIDE")")"
 expect "APP_STAGED: configuration changed after approval refused (fingerprint)" 1 base_staged \
   STUB_APP_FP_SOURCE="$FP_SRC_OK|changed"
+
+# Flyway and JVM overrides: each one is refused even with a fingerprint that matches it.
+ENV_FLYWAY="$ENV_OK"$'\nSPRING_FLYWAY_URL=jdbc:postgresql://10.0.0.5:5432/auratrade'
+ENV_FLYWAY_BARE="$ENV_OK"$'\nFLYWAY_URL=jdbc:postgresql://10.0.0.5:5432/auratrade'
+ENV_JVM="$ENV_OK"$'\nJAVA_TOOL_OPTIONS=-Dspring.datasource.url=jdbc:postgresql://10.0.0.5/auratrade'
+ENV_PROFILE_INCLUDE="$ENV_OK"$'\nSPRING_PROFILES_INCLUDE=unsafe'
+for pair in "SPRING_FLYWAY_URL:$ENV_FLYWAY" "FLYWAY_URL:$ENV_FLYWAY_BARE" "JAVA_TOOL_OPTIONS:$ENV_JVM" "SPRING_PROFILES_INCLUDE:$ENV_PROFILE_INCLUDE"; do
+  label=${pair%%:*}; envlines=${pair#*:}
+  expect "APP_STAGED: $label override with a matching fingerprint refused" 1 base_staged \
+    STUB_APP_ENV="$envlines" STUB_APP_FP_SOURCE="$(fp_src "$envlines" "$PORTS_OK")" \
+    OM27_APP_FINGERPRINT="$(fp_of "$(fp_src "$envlines" "$PORTS_OK")")"
+done
+
+# The db alias on the project network must belong to the approved database, and only to it.
+expect "APP_STAGED: another container also holds the db alias refused" 1 base_staged \
+  STUB_ALIAS_DB_IDS="$DB $OTHER_NET" STUB_NET_CONTAINERS="$DB"$'\n'"$OTHER_NET"
+expect "APP_STAGED: pinned database without the db alias refused" 1 base_staged \
+  STUB_ALIAS_DB_IDS="$OTHER_NET" STUB_NET_CONTAINERS="$DB"$'\n'"$OTHER_NET"
 
 # ---- ACTIVE_IMPORT: the approved app running, validated again, API UP at its mapped address -----
 expect "ACTIVE_IMPORT: approved app, pinned and UP, passes" 0 base_active

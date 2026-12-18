@@ -79,39 +79,44 @@ This exception applies to OM-27 development work only. It does not authorise a m
 - **Development path, explicit.** P3 (a restore into an alternate database) is not run on the development path. Its evidence is replaced by the existing partial-backup evidence and the accepted rehearsal oracle (`expected-keys.txt` and the restored-copy test), both already recorded. No provider restart is performed: Step 7 is not run, and the app stays stopped after Step 6 unless the owner decides otherwise and the ACTIVE_IMPORT guard passes with jobs and the feed off.
 - **No executable cutover or rollback on the development path.** Recovery below stops and preserves; no rename, drop or restore is run from this runbook.
 - Production backup and restore certification remains mandatory before any production use. This exception does not change that gate.
-- Before a master migration or import, the window request must state: the exact master target (the guard's PRE_START, APP_STAGED and ACTIVE_IMPORT output), quiescence (no writer running other than the approved app during the import), the existing partial backup and its availability, and operational free space for the migration, import and WAL. Free space is measured against that work, not against the roughly 170 GB a full restore would need. The request is submitted once, as a concise execution window, for explicit authorisation. It is submitted only after the guard and CI pass.
+- Before a master migration or import, the window request must state: the exact master target (the guard's DB_IDENTITY and PRE_START output before the backup stop, and APP_STAGED output before the app starts; ACTIVE_IMPORT runs after the migration as the next gate, so it is not a precondition of the request), quiescence (no writer running other than the approved app during the import), the existing partial backup and its availability, and operational free space for the migration, import and WAL. Free space is measured against that work, not against the roughly 170 GB a full restore would need. The request is submitted once, as a concise execution window, for explicit authorisation. It is submitted only after the guard and CI pass.
 
 ## Preconditions, in order
 
-**P1. Quiesce the writers, then prove the target.** Git Bash, from the repository root, with the pins above set in this session.
+**P1. Quiesce the writers, then prove the target.** Git Bash, from the repository root, with the pins above set in this session. This is the first write of the approved window: the backup stop. Everything before the stop is read-only.
 
 ```bash
 set -euo pipefail
-. scripts/om27/window-pins.sh
+. scripts/om27/window-pins.sh || exit 1
 # The database: exactly one container of this project and service, stopped or running. Its full id is pinned.
-DBS=$(docker ps -aq --no-trunc --filter "label=com.docker.compose.project=$OM27_COMPOSE_PROJECT" --filter "label=com.docker.compose.service=db")
+DBS=$(docker ps -aq --no-trunc --filter "label=com.docker.compose.project=$OM27_COMPOSE_PROJECT" --filter "label=com.docker.compose.service=db") || exit 1
 [ "$(printf '%s\n' "$DBS" | grep -c .)" = 1 ] || { echo "expected exactly one db container; nothing stopped" >&2; exit 1; }
-export OM27_DB_CONTAINER_ID="$DBS"
-om27_pins_check
-# The backup: exactly one, and its labels are checked before anything is stopped.
-BKS=$(docker ps -aq --no-trunc --filter "label=com.docker.compose.project=$OM27_COMPOSE_PROJECT" --filter "label=com.docker.compose.service=backup")
+OM27_DB_CONTAINER_ID=$DBS; export OM27_DB_CONTAINER_ID
+# Read-only identity of the database: name, labels, volume, login, cluster identifier, sentinel, Flyway 78.
+om27_preflight DB_IDENTITY || exit 1
+# The backup: exactly one. Its labels, its service and its connection to the approved database are checked before anything is stopped.
+BKS=$(docker ps -aq --no-trunc --filter "label=com.docker.compose.project=$OM27_COMPOSE_PROJECT" --filter "label=com.docker.compose.service=backup") || exit 1
 [ "$(printf '%s\n' "$BKS" | grep -c .)" = 1 ] || { echo "expected exactly one backup container; nothing stopped" >&2; exit 1; }
-BK_LABELS=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}|{{index .Config.Labels "com.docker.compose.service"}}' "$BKS")
+BK_LABELS=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}|{{index .Config.Labels "com.docker.compose.service"}}' "$BKS") || exit 1
 [ "$BK_LABELS" = "$OM27_COMPOSE_PROJECT|backup" ] || { echo "backup labels are '$BK_LABELS'; nothing stopped" >&2; exit 1; }
-docker stop "$BKS"
-# Prove the target and quiescence. Read-only; refuses on any mismatch, including a replay container.
-om27_guard PRE_START
+BK_ENV=$(docker inspect -f '{{range .Config.Env}}{{.}}{{"\n"}}{{end}}' "$BKS") || exit 1
+printf '%s\n' "$BK_ENV" | grep -Fxq "PGHOST=db" || { echo "the backup does not connect to the db service; nothing stopped" >&2; exit 1; }
+printf '%s\n' "$BK_ENV" | grep -Fxq "PGDATABASE=$OM27_DB_NAME" || { echo "the backup does not name the approved database; nothing stopped" >&2; exit 1; }
+docker stop "$BKS" || exit 1
+# Quiescence and the target, after the stop. Refuses on any mismatch, including a replay container.
+om27_preflight PRE_START || exit 1
 ```
 
 **Do not stop by compose project.** The label `auratrade` is also carried on this host by `aura-s24-replay-auth-app` (running, its own data, not part of the target). A project-wide `docker compose stop` would stop it. Its disposition is an owner decision; the guard refuses until it is decided. The guard counts containers by these labels, so a stopped copy of that container also refuses.
 
-**What the PRE_START guard proves** (`scripts/om27/target-guard.sh`). The database is the only container of the project's `db` service, stopped or running, and its full id equals the pinned id. Its name, project and service labels match. Its only data mount is the approved volume on the Postgres data path. The database name, login and cluster system identifier match, and the rehearsal sentinel is absent. Every running container is the approved database. No app container of the project exists yet. Flyway is at 78. No job lease is unexpired. Free space is at or above `OM27_MIN_FREE_BYTES`. Every Docker, psql and curl call is checked: a failed or partial enumeration refuses, and it is never read as "nothing running". The guard writes one new evidence file, `target-guard-<phase>-<stamp>-<pid>.txt`, and never overwrites. It records identifiers and counts, never environment values.
+**What the guard proves.** `DB_IDENTITY` (read-only, may run while the backup still runs) proves the database: the single `db` container of the project and its pinned full id, its name and labels, its only data mount being the approved volume on the Postgres data path, the database name, login and cluster system identifier, the absence of the rehearsal sentinel, Flyway at 78, no unexpired job lease, and free space at or above `OM27_MIN_FREE_BYTES`. `PRE_START` adds quiescence: every running container is the approved database, and no app container of the project exists in any state. Every Docker, psql and curl call is checked: a failed or partial enumeration refuses, and it is never read as "nothing running". Each guard run writes one new evidence file, `target-guard-<phase>-<stamp>-<pid>.txt`, and never overwrites. It records identifiers and counts, never environment values.
 
-The guard has three phases. Each write runs the phase that precedes it:
+The guard has four phases. Each write runs the phase that precedes it:
 
-- **PRE_START** (P1, before the app is created): the rules above.
-- **APP_STAGED** (Step 1c, after the app is created and before it starts): the app is the single created container of the project's `app` service, its full id is the pinned one, it is not running, its image id and its revision label equal the pins, and its effective environment is checked by name: each required setting appears exactly once with the approved value (`SPRING_PROFILES_ACTIVE`, `DB_URL` naming the pinned database, `AURATRADE_JOBS_ENABLED=false`, `AURATRADE_MARKETDATA_UPSTOX_STREAM_ENABLED=false`, `AURATRADE_MARKETDATA_HISTORICAL_IDENTITY_ENABLED=true`, the archive and ISIN paths), and no setting can override the datasource or the config. It sits on the project network with the approved database, publishes only `127.0.0.1:8080`, and its configuration fingerprint equals the owner-approved value. Flyway is at 78.
-- **ACTIVE_IMPORT** (after Step 1, before Step 2b, and before every write after it): the same app checks, with the app running; the only running containers are the approved database and app; its API answers `"status":"UP"` at the address its published port maps to; Flyway is at 84; no job lease is unexpired.
+- **DB_IDENTITY** (P1, before the backup stop): the database, read-only.
+- **PRE_START** (P1, after the backup stop, and again before P4 and the other reads that follow): the database and quiescence.
+- **APP_STAGED** (Step 1c, after the app is created and before it starts): the app is the single created container of the project's `app` service, its full id is the pinned one, it is not running, its image id and its revision label equal the pins, and its effective environment is checked by name: each required setting appears exactly once with the approved value (`SPRING_PROFILES_ACTIVE`, `DB_URL` naming the pinned database, `AURATRADE_JOBS_ENABLED=false`, `AURATRADE_MARKETDATA_UPSTOX_STREAM_ENABLED=false`, `AURATRADE_MARKETDATA_HISTORICAL_IDENTITY_ENABLED=true`, the archive and ISIN paths). No setting may override the datasource, Flyway, the config or the JVM. The app sits on the project network, and the approved database is the only container there that holds the `db` alias. The app publishes only `127.0.0.1:8080`, and its configuration fingerprint equals the owner-approved value. Flyway is at 78.
+- **ACTIVE_IMPORT** (after the migration, as the next gate, before Step 2): the same app checks, with the app running; the only running containers are the approved database and app; its API answers `"status":"UP"` at the address its published port maps to; Flyway is at 84; no job lease is unexpired.
 
 **The fingerprint is approved, not computed by the guard.** `om27_fingerprint` prints the sha256 of the app's environment, network mode and port bindings. The owner checks the printed value against the Step 1 review and records it in the window request; the operator saves that value to `app-fingerprint-approved.txt` in the evidence directory. The guard refuses any other value, so a changed configuration needs a new approval.
 
@@ -119,7 +124,8 @@ The guard has three phases. Each write runs the phase that precedes it:
 
 ```bash
 set -euo pipefail
-. scripts/om27/window-pins.sh && om27_pins_check && om27_guard PRE_START
+. scripts/om27/window-pins.sh || exit 1
+om27_preflight PRE_START || exit 1
 om27_db psql -v ON_ERROR_STOP=1 -U "$OM27_DB_USER" -d "$OM27_DB_NAME" -At < scripts/om27/excluded-data-size.sql > "$EV/excluded-data.txt"
 cat "$EV/excluded-data.txt"
 ```
@@ -130,7 +136,8 @@ The sizes are for the partitions `candle_m1_*` and `candle_quality`, the same se
 
 ```bash
 set -euo pipefail
-. scripts/om27/window-pins.sh && om27_pins_check && om27_guard PRE_START
+. scripts/om27/window-pins.sh || exit 1
+om27_preflight PRE_START || exit 1
 TS=$(date -u +%Y%m%dT%H%M%SZ)
 mkdir -p backups
 om27_db pg_dump -U "$OM27_DB_USER" -d "$OM27_DB_NAME" --format=custom --no-owner --no-privileges \
@@ -150,7 +157,8 @@ echo "$TS" > backups/om27-pre-latest.txt
 
 ```bash
 set -euo pipefail
-. scripts/om27/window-pins.sh && om27_pins_check && om27_guard PRE_START
+. scripts/om27/window-pins.sh || exit 1
+om27_preflight PRE_START || exit 1
 TS=$(cat backups/om27-pre-latest.txt)
 om27_db createdb -U "$OM27_DB_USER" "auratrade_restore_$TS"
 if ! om27_db sh -c "PGOPTIONS='-c max_parallel_maintenance_workers=0' pg_restore -U $OM27_DB_USER -d auratrade_restore_$TS --no-owner --exit-on-error" < "backups/om27-pre-$TS.dump"; then
@@ -169,7 +177,8 @@ Then run the digests on both databases and compare them (P4 shows the command). 
 
 ```bash
 set -euo pipefail
-. scripts/om27/window-pins.sh && om27_pins_check && om27_guard PRE_START
+. scripts/om27/window-pins.sh || exit 1
+om27_preflight PRE_START || exit 1
 om27_db psql -v ON_ERROR_STOP=1 -U "$OM27_DB_USER" -d "$OM27_DB_NAME" -At -c "select max(version::int) from flyway_schema_history where success" > "$EV/flyway-pre.txt"
 [ "$(tr -d '\r\n ' < "$EV/flyway-pre.txt")" = 78 ] || { echo "flyway is not 78; stop" >&2; exit 1; }
 om27_db psql -v ON_ERROR_STOP=1 -U "$OM27_DB_USER" -d "$OM27_DB_NAME" -At -c "select max(id) from instrument" > "$EV/max-id.txt"
@@ -191,6 +200,9 @@ $env:OM27_GIT_REVISION = $head
 $head | Set-Content -Encoding ascii "$env:OM27_EVIDENCE_DIR\head.txt"
 docker compose -p auratrade -f docker-compose.yml -f docker-compose.om27.yml --profile app build --no-cache app
 if ($LASTEXITCODE -ne 0) { throw "build failed" }
+# The image this build produced. Step 1a refuses any app created from another image.
+(docker image inspect --format '{{.Id}}' auratrade-app:latest).Trim() | Set-Content -Encoding ascii "$env:OM27_EVIDENCE_DIR\built-image-id.txt"
+if ($LASTEXITCODE -ne 0) { throw "the built image could not be read" }
 docker compose -p auratrade -f docker-compose.yml -f docker-compose.om27.yml --profile app config --format json |
   Select-String -Pattern "JOBS_ENABLED|UPSTOX_STREAM_ENABLED|HISTORICAL_IDENTITY|DB_URL|GIT_REVISION" |
   Set-Content -Encoding ascii "$env:OM27_EVIDENCE_DIR\config-effective.txt"
@@ -200,33 +212,33 @@ Expect `JOBS_ENABLED` and `UPSTOX_STREAM_ENABLED` to be `"false"`, `HISTORICAL_I
 
 ## The window
 
-Runs only after P1 to P5 pass. The app is created in Step 1a, validated in Step 1c, started in Step 1d and stays up through Step 4. Sign in once, when Step 2b asks.
+Runs only after P1 to P5 pass. The app is created in Step 1a, validated and started in Step 1c, checked in Step 1d, and stays up through Step 4. Sign in once, when Step 2b asks.
 
-**Step 1a. Create the app, do not start it.** PowerShell, with the same pins. Compose creates the one app container of the project; the enumeration must find exactly one, with the head's revision label, or nothing starts:
-
-```powershell
-$env:OM27_EVIDENCE_DIR = "<same as P1>"
-$env:OM27_ARCHIVE_ROOT = "C:\WorkSpace\auratrade\data\nse-historical\import-root"
-$env:OM27_ISIN_FILE = "C:\WorkSpace\auratrade\data\nse-historical\quarantine-unresolved-isin-2026-12-15.txt"
-$env:OM27_GIT_REVISION = (Get-Content "$env:OM27_EVIDENCE_DIR\head.txt").Trim()
-$compose = @("-p", "auratrade", "-f", "docker-compose.yml", "-f", "docker-compose.om27.yml", "--profile", "app")
-docker compose @compose up --no-start --no-build app
-if ($LASTEXITCODE -ne 0) { throw "create failed: nothing has started" }
-$ids = @(docker ps -aq --no-trunc --filter "label=com.docker.compose.project=auratrade" --filter "label=com.docker.compose.service=app")
-if ($ids.Count -ne 1) { throw "expected exactly one app container, found $($ids.Count): nothing has started" }
-$cid = $ids[0].Trim()
-$rev = (docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' $cid).Trim()
-if ($rev -ne $env:OM27_GIT_REVISION) { throw "the app image is revision $rev, not the head: nothing has started" }
-$cid | Set-Content -Encoding ascii "$env:OM27_EVIDENCE_DIR\app-id.txt"
-(docker inspect --format '{{.Image}}' $cid).Trim() | Set-Content -Encoding ascii "$env:OM27_EVIDENCE_DIR\image-id.txt"
-```
-
-**Step 1b. Print the app's fingerprint for the owner's approval.** Git Bash. Nothing starts here:
+**Step 1a. Create the app, do not start it.** Git Bash. The database is re-checked read-only immediately before creation. Compose creates the app with `--no-deps`, so it cannot create or recreate the database. The created app must be the one container of the project's `app` service, and it must use the built image recorded at P5:
 
 ```bash
 set -euo pipefail
-. scripts/om27/window-pins.sh && om27_pins_check
-om27_fingerprint "$(om27_read "$EV/app-id.txt")"
+. scripts/om27/window-pins.sh || exit 1
+om27_preflight DB_IDENTITY || exit 1
+OM27_GIT_REVISION=$(om27_read "$EV/head.txt") || exit 1; export OM27_GIT_REVISION
+docker compose -p auratrade -f docker-compose.yml -f docker-compose.om27.yml --profile app up --no-start --no-build --no-deps app || exit 1
+APPS=$(docker ps -aq --no-trunc --filter "label=com.docker.compose.project=$OM27_COMPOSE_PROJECT" --filter "label=com.docker.compose.service=app") || exit 1
+[ "$(printf '%s\n' "$APPS" | grep -c .)" = 1 ] || { echo "expected exactly one app container; nothing started" >&2; exit 1; }
+BUILT=$(om27_read "$EV/built-image-id.txt") || exit 1
+IMGID=$(docker inspect -f '{{.Image}}' "$APPS") || exit 1
+[ "$IMGID" = "$BUILT" ] || { echo "the created app uses image $IMGID, not the built image $BUILT; nothing started" >&2; exit 1; }
+printf '%s\n' "$APPS" > "$EV/app-id.txt"
+printf '%s\n' "$IMGID" > "$EV/image-id.txt"
+```
+
+**Step 1b. Print the app's fingerprint for the owner's approval.** Git Bash. Read-only; nothing starts here:
+
+```bash
+set -euo pipefail
+. scripts/om27/window-pins.sh || exit 1
+om27_pins_check || exit 1
+APP_ID=$(om27_read "$EV/app-id.txt") || exit 1
+om27_fingerprint "$APP_ID" || exit 1
 ```
 
 The owner approves the printed value. The operator then records it, once:
@@ -235,41 +247,35 @@ The owner approves the printed value. The operator then records it, once:
 printf '%s\n' '<the owner-approved fingerprint>' > "$EV/app-fingerprint-approved.txt"
 ```
 
-**Step 1c. Guard the created app before it starts.** Git Bash. A refusal stops the run before anything starts:
+**Step 1c. Guard the created app, then start it.** Git Bash. The start is the next command after the APP_STAGED gate, in the same block. A refusal stops the block before anything starts:
 
 ```bash
 set -euo pipefail
-. scripts/om27/window-pins.sh && om27_pins_check && om27_app_pins && om27_guard APP_STAGED
+. scripts/om27/window-pins.sh || exit 1
+om27_preflight APP_STAGED || exit 1
+docker start "$OM27_APP_CONTAINER_ID" || exit 1
+[ "$(docker inspect -f '{{.Image}}' "$OM27_APP_CONTAINER_ID")" = "$OM27_APP_IMAGE_ID" ] \
+  || { echo "the running app image is not the checked image" >&2; exit 1; }
 ```
 
-**Step 1d. Start the validated app.** PowerShell. The id is the one the guard just validated. The start checks the image before and after:
+Flyway runs when the app starts. Save the migration lines for the evidence, and expect `Successfully applied 6 migrations` and `Current version of schema "public": 84`. Any other result goes to Recovery.
 
-```powershell
-$cid = (Get-Content "$env:OM27_EVIDENCE_DIR\app-id.txt").Trim()
-$expectedImage = (Get-Content "$env:OM27_EVIDENCE_DIR\image-id.txt").Trim()
-if ((docker inspect --format '{{.Image}}' $cid).Trim() -ne $expectedImage) { throw "the app image changed since the guard: nothing started" }
-docker start $cid
-if ($LASTEXITCODE -ne 0) { throw "start failed" }
-if ((docker inspect --format '{{.Image}}' $cid).Trim() -ne $expectedImage) { throw "the running app image is not the checked image" }
-docker logs $cid 2>&1 | Select-String "Successfully applied|Current version"
-```
-
-Expect `Successfully applied 6 migrations` and `Current version of schema "public": 84`. Any failure goes to Recovery.
-
-**Step 1e. Guard the running app, before any write.** Wait until the health check reports `healthy` (the start period is 120 seconds): `docker inspect --format '{{.State.Health.Status}}' <app id>` in PowerShell, with the id from `app-id.txt`. If it reports `unhealthy`, go to Recovery. Then, Git Bash:
+**Step 1d. Guard the running app before any write.** Wait until the health check reports `healthy` (the start period is 120 seconds): `docker inspect --format '{{.State.Health.Status}}' <app id>`, with the id from `app-id.txt`. If it reports `unhealthy`, go to Recovery. Then, Git Bash. If the API is not UP yet, the guard refuses: wait for the health check and run this block again.
 
 ```bash
 set -euo pipefail
-. scripts/om27/window-pins.sh && om27_pins_check && om27_app_pins && om27_guard ACTIVE_IMPORT
+. scripts/om27/window-pins.sh || exit 1
+om27_preflight ACTIVE_IMPORT || exit 1
+docker logs "$OM27_APP_CONTAINER_ID" > "$EV/migration-log.txt" 2>&1 || exit 1
+grep -E 'Successfully applied|Current version' "$EV/migration-log.txt"
 ```
-
-A refusal stops the run. The guard runs again before every later step; each block below starts with it.
 
 **Step 2. Pre-existing rows and live readers after the migration.** Git Bash:
 
 ```bash
 set -euo pipefail
-. scripts/om27/window-pins.sh && om27_pins_check && om27_app_pins && om27_guard ACTIVE_IMPORT
+. scripts/om27/window-pins.sh || exit 1
+om27_preflight ACTIVE_IMPORT || exit 1
 MAX_ID=$(tr -d '\r\n ' < "$EV/max-id.txt")
 om27_db psql -v ON_ERROR_STOP=1 -U "$OM27_DB_USER" -d "$OM27_DB_NAME" -At -v max_id="$MAX_ID" -v run_start=infinity < scripts/om27/digests.sql > "$EV/post-migrate.txt"
 diff "$EV/pre.txt" "$EV/post-migrate.txt"
@@ -283,7 +289,8 @@ Then check the import tables start empty, because the Step 5 key checks assume i
 
 ```bash
 set -euo pipefail
-. scripts/om27/window-pins.sh && om27_pins_check && om27_app_pins && om27_guard ACTIVE_IMPORT
+. scripts/om27/window-pins.sh || exit 1
+om27_preflight ACTIVE_IMPORT || exit 1
 om27_db psql -v ON_ERROR_STOP=1 -U "$OM27_DB_USER" -d "$OM27_DB_NAME" -At -c "select (select count(*) from historical_identity_observation) || '|' || (select count(*) from historical_identity_extraction)" > "$EV/import-baseline.txt"
 [ "$(tr -d '\r\n ' < "$EV/import-baseline.txt")" = "0|0" ] || { echo "import tables are not empty; stop" >&2; exit 1; }
 ```
@@ -292,7 +299,8 @@ om27_db psql -v ON_ERROR_STOP=1 -U "$OM27_DB_USER" -d "$OM27_DB_NAME" -At -c "se
 
 ```bash
 set -euo pipefail
-. scripts/om27/window-pins.sh && om27_pins_check && om27_app_pins && om27_guard ACTIVE_IMPORT
+. scripts/om27/window-pins.sh || exit 1
+om27_preflight ACTIVE_IMPORT || exit 1
 scripts/dev/aura-curl.sh signin "<owner-username>"
 scripts/dev/aura-curl.sh GET /api/v1/auth/me
 ```
@@ -301,7 +309,8 @@ A successful sign-in prints `Signed in as <owner-username>.` and exits 0. A refu
 
 ```bash
 set -euo pipefail
-. scripts/om27/window-pins.sh && om27_pins_check && om27_app_pins && om27_guard ACTIVE_IMPORT
+. scripts/om27/window-pins.sh || exit 1
+om27_preflight ACTIVE_IMPORT || exit 1
 om27_db psql -v ON_ERROR_STOP=1 -U "$OM27_DB_USER" -d "$OM27_DB_NAME" -At -c "select count(*) from nse_bhavcopy_expected_hash" > "$EV/registrations-pre.txt"
 [ "$(tr -d '\r\n ' < "$EV/registrations-pre.txt")" = 0 ] || { echo "registrations already present; stop" >&2; exit 1; }
 : > "$EV/registrations.jsonl"
@@ -322,14 +331,15 @@ The endpoint refuses a different hash for a date already registered, and every r
 
 ```bash
 set -euo pipefail
-. scripts/om27/window-pins.sh && om27_pins_check && om27_app_pins && om27_guard ACTIVE_IMPORT
+. scripts/om27/window-pins.sh || exit 1
+om27_preflight ACTIVE_IMPORT || exit 1
 om27_db psql -v ON_ERROR_STOP=1 -U "$OM27_DB_USER" -d "$OM27_DB_NAME" -At -c "select clock_timestamp()::text" > "$EV/run-start.txt"
 scripts/dev/aura-curl.sh POST /dev/marketdata/historical-identities/provision '{"dryRun": true}' | tee "$EV/provision-dry-run.json" \
   | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8")); if (!(j.archives===1478 && j.report.isins===942 && j.report.liveRows===106 && j.report.newHistorical===836)) { console.error(JSON.stringify(j)); process.exit(1); }'
-. scripts/om27/window-pins.sh && om27_guard ACTIVE_IMPORT
+om27_preflight ACTIVE_IMPORT || exit 1
 scripts/dev/aura-curl.sh POST /dev/marketdata/historical-identities/provision '{"dryRun": false}' | tee "$EV/provision-write.json" \
   | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8")); if (!(j.report.newHistorical===836 && j.report.historicalAfter===836)) { console.error(JSON.stringify(j)); process.exit(1); }'
-. scripts/om27/window-pins.sh && om27_guard ACTIVE_IMPORT
+om27_preflight ACTIVE_IMPORT || exit 1
 scripts/dev/aura-curl.sh POST /dev/marketdata/historical-identities/provision '{"dryRun": false}' | tee "$EV/provision-replay.json" \
   | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8")); if (!(j.report.newHistorical===0 && j.report.alreadyHistorical===836)) { console.error(JSON.stringify(j)); process.exit(1); }'
 ```
@@ -338,7 +348,8 @@ scripts/dev/aura-curl.sh POST /dev/marketdata/historical-identities/provision '{
 
 ```bash
 set -euo pipefail
-. scripts/om27/window-pins.sh && om27_pins_check && om27_app_pins && om27_guard ACTIVE_IMPORT
+. scripts/om27/window-pins.sh || exit 1
+om27_preflight ACTIVE_IMPORT || exit 1
 scripts/dev/aura-curl.sh POST /dev/marketdata/historical-identities/import '{"confirm": true}' > "$EV/import.json"
 node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if (!(j.files===1478 && j.outcomes.EXTENDED===1478 && !j.outcomes.IMPORTED && j.inserted===778936 && j.alreadyPresent===0 && j.noEqObservations===613340)) { console.error(JSON.stringify(j)); process.exit(1); }' "$EV/import.json"
 ```
@@ -349,7 +360,8 @@ The importer's refusals ("historical identities are not all provisioned", "pinne
 
 ```bash
 set -euo pipefail
-. scripts/om27/window-pins.sh && om27_pins_check && om27_app_pins && om27_guard ACTIVE_IMPORT
+. scripts/om27/window-pins.sh || exit 1
+om27_preflight ACTIVE_IMPORT || exit 1
 RUN_START=$(tr -d '\r\n' < "$EV/run-start.txt")
 MAX_ID=$(tr -d '\r\n ' < "$EV/max-id.txt")
 {
@@ -372,10 +384,11 @@ Expected in `scoped-deltas.txt`: `scope_rows 942`, `scope_historical_only 836`, 
 
 ```bash
 set -euo pipefail
-. scripts/om27/window-pins.sh && om27_pins_check && om27_app_pins && om27_guard ACTIVE_IMPORT
+. scripts/om27/window-pins.sh || exit 1
+om27_preflight ACTIVE_IMPORT || exit 1
 scripts/dev/aura-curl.sh POST /dev/marketdata/historical-identities/import '{"confirm": true}' > "$EV/replay.json"
 node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if (!(j.files===1478 && j.outcomes.REPLAYED===1478 && j.inserted===0)) { console.error(JSON.stringify(j)); process.exit(1); }' "$EV/replay.json"
-. scripts/om27/window-pins.sh && om27_guard ACTIVE_IMPORT
+om27_preflight ACTIVE_IMPORT || exit 1
 scripts/dev/aura-curl.sh POST /dev/marketdata/historical-identities/provision '{"dryRun": false}' \
   | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8")); if (!(j.report.newHistorical===0 && j.report.alreadyHistorical===836)) { console.error(JSON.stringify(j)); process.exit(1); }'
 ```
@@ -386,7 +399,8 @@ Then repeat the Step 5 comparisons (the scoped deltas must be unchanged, the dig
 
 ```bash
 set -euo pipefail
-. scripts/om27/window-pins.sh && om27_pins_check && om27_app_pins && om27_guard ACTIVE_IMPORT
+. scripts/om27/window-pins.sh || exit 1
+om27_preflight ACTIVE_IMPORT || exit 1
 docker stop "$OM27_APP_CONTAINER_ID"
 ```
 
@@ -472,4 +486,4 @@ Use `-Dit.test=HistoricalIdentityRestoredCopyIT` with `OM27_RESTORED_REHEARSAL`.
 
 ## Evidence to keep
 
-Everything below is in the window's evidence directory (`$OM27_EVIDENCE_DIR`), outside the repository: the head (`head.txt`), the image revision label and image id checked before start (`image-id.txt`, and the Step 1a and 1c checks), the approved app fingerprint (`app-fingerprint-approved.txt`), the effective-configuration keys (`config-effective.txt`), every guard evidence file (`target-guard-<phase>-<stamp>-<pid>.txt`, one per guard run), `excluded-data.txt` (P1b), the P2 dump SHA-256 (`backup-sha256.txt`) and `pg_restore --list` output; the P3 comparison if it was run; `pre.txt`, `post-migrate.txt`, `live-pre.txt`, `import-baseline.txt`, `registrations-pre.txt`, `registrations.jsonl` (every response), `registrations-post.txt`, `scoped-deltas.txt` (with the key lines checked against `expected-keys.txt`), `post-run.txt`, `live-post-run.txt` and `post-replay.txt`; the JSON responses of Steps 3, 4 and 6 (`provision-*.json`, `import.json`, `replay.json`); the owner's acceptance of the backup scope; the rehearsal `summary-*.txt`, `expected-keys.txt` and per-file CSVs for each head. Keep them with the OM-27 execution report.
+Everything below is in the window's evidence directory (`$OM27_EVIDENCE_DIR`), outside the repository: the head (`head.txt`), the built image id (`built-image-id.txt`, P5), the image id of the created app (`image-id.txt`, Step 1a), the migration log (`migration-log.txt`, Step 1c), the approved app fingerprint (`app-fingerprint-approved.txt`), the effective-configuration keys (`config-effective.txt`), every guard evidence file (`target-guard-<phase>-<stamp>-<pid>.txt`, one per guard run), `excluded-data.txt` (P1b), the P2 dump SHA-256 (`backup-sha256.txt`) and `pg_restore --list` output; the P3 comparison if it was run; `pre.txt`, `post-migrate.txt`, `live-pre.txt`, `import-baseline.txt`, `registrations-pre.txt`, `registrations.jsonl` (every response), `registrations-post.txt`, `scoped-deltas.txt` (with the key lines checked against `expected-keys.txt`), `post-run.txt`, `live-post-run.txt` and `post-replay.txt`; the JSON responses of Steps 3, 4 and 6 (`provision-*.json`, `import.json`, `replay.json`); the owner's acceptance of the backup scope; the rehearsal `summary-*.txt`, `expected-keys.txt` and per-file CSVs for each head. Keep them with the OM-27 execution report.

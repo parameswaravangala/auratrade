@@ -28,13 +28,25 @@ om27_pins_check() {
 # The database container, by its pinned full id. The guard has proven it is the approved one.
 om27_db() { docker exec -i "$OM27_DB_CONTAINER_ID" "$@"; }
 
-# One guard phase: PRE_START, APP_STAGED or ACTIVE_IMPORT. A refusal exits non-zero.
+# One guard phase: DB_IDENTITY, PRE_START, APP_STAGED or ACTIVE_IMPORT. A refusal exits non-zero.
 om27_guard() { OM27_PHASE=$1 bash "$OM27_PINS_REPO/scripts/om27/target-guard.sh"; }
+
+# One checked gate: the pins, the app pins for the two app phases, then the guard phase. Every block
+# uses it as a standalone command, never inside an && list (set -e does not stop on a failed operand
+# of an && list), and follows it with `|| exit 1`:
+#   om27_preflight PRE_START || exit 1
+om27_preflight() {
+  om27_pins_check || return 1
+  case "$1" in APP_STAGED|ACTIVE_IMPORT) om27_app_pins || return 1 ;; esac
+  om27_guard "$1" || return 1
+}
 
 # The configuration fingerprint of a created or running app, in the guard's exact formula.
 om27_fingerprint() {
-  printf '%s' "$(docker inspect -f '{{json .Config.Env}}|{{.HostConfig.NetworkMode}}|{{json .HostConfig.PortBindings}}' "$1")" \
-    | sha256sum | cut -d' ' -f1
+  local f
+  f=$(docker inspect -f '{{json .Config.Env}}|{{.HostConfig.NetworkMode}}|{{json .HostConfig.PortBindings}}' "$1") \
+    || { om27_pins_fail "docker inspect failed for $1; no fingerprint"; return 1; }
+  printf '%s' "$f" | sha256sum | cut -d' ' -f1
 }
 
 # Reads one line from an evidence file, refusing when it is missing.
