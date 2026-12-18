@@ -79,6 +79,14 @@ public record PaperTestScope(boolean enabled, long accountId, LocalDate from, Lo
     return Optional.of(new LocalDate[] {start, end});
   }
 
+  /**
+   * True when the whole requested window lies inside the scope. The job refuses any other window
+   * before it touches the calendar or the database, rather than silently narrowing it.
+   */
+  public boolean covers(LocalDate requestedFrom, LocalDate requestedTo) {
+    return !enabled || (!requestedFrom.isBefore(from) && !requestedTo.isAfter(to));
+  }
+
   /** Auto-approval is never run while the scope is on (manual approval only). */
   public boolean allowsAutoApproval() {
     return !enabled;

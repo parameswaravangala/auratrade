@@ -1,6 +1,7 @@
 package com.auratrade.paperbroker;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -34,11 +35,19 @@ class PaperTradingJobScopeTest {
 
   private PaperTradingJob job(PaperTestScope scope) {
     when(runs.lastCompletedWindowEnd(EodCandleJob.NAME)).thenReturn(Optional.of(LATEST_EOD));
+    // Null-safe: re-stubbing a mock on a second job() call invokes the answer with null arguments.
     when(calendar.nextTradingDay(org.mockito.ArgumentMatchers.any()))
-        .thenAnswer(i -> ((LocalDate) i.getArgument(0)).plusDays(1));
+        .thenAnswer(i -> {
+          LocalDate d = i.getArgument(0);
+          return d == null ? null : d.plusDays(1);
+        });
     when(calendar.tradingDaysBetween(
             org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
-        .thenAnswer(i -> daysBetween(i.getArgument(0), i.getArgument(1)));
+        .thenAnswer(i -> {
+          LocalDate from = i.getArgument(0);
+          LocalDate to = i.getArgument(1);
+          return from == null || to == null ? List.of() : daysBetween(from, to);
+        });
     return new PaperTradingJob(paper, calendar, runs, autonomy, scope);
   }
 
@@ -88,6 +97,28 @@ class PaperTradingJobScopeTest {
     var scope = PaperTestScope.of(true, 5L, "2026-02-01", "2026-02-10");
 
     assertThat(job(scope).plan(Optional.of(LocalDate.of(2026, 1, 5)))).isEmpty();
+  }
+
+  @Test
+  void scopeOn_refusesAnOutOfScopeWindowBeforeAnyCalendarOrRepositoryWork() {
+    var scope = PaperTestScope.of(true, 5L, "2026-01-10", "2026-01-12");
+    var job = job(scope);
+
+    // A replayed window that starts before the scope must be refused, not silently narrowed.
+    assertThatThrownBy(
+            () -> job.execute(new JobWindow(LocalDate.of(2026, 1, 8), LocalDate.of(2026, 1, 11))))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("outside the scope");
+    verify(calendar, never())
+        .tradingDaysBetween(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    verify(paper, never()).due(org.mockito.ArgumentMatchers.any());
+  }
+
+  @Test
+  void scopeOn_runsUnderItsOwnNameSoTheNormalWatermarkIsUntouched() {
+    assertThat(job(PaperTestScope.of(true, 5L, "2026-01-10", "2026-01-12")).name())
+        .isEqualTo(PaperTradingJob.SCOPED_NAME);
+    assertThat(job(PaperTestScope.OFF).name()).isEqualTo(PaperTradingJob.NAME);
   }
 
   @Test

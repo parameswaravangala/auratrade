@@ -417,7 +417,8 @@ public class PaperRepository {
       Instant approvedAt,
       int slippageBps,
       boolean strategyManaged,
-      BigDecimal buyTrigger) {}
+      BigDecimal buyTrigger,
+      long accountId) {}
 
   List<SessionOrder> sessionOrders(LocalDate date, String provider) {
     return jdbc.sql(
@@ -429,7 +430,8 @@ public class PaperRepository {
                    o.decided_at, coalesce(settings.slippage_bps, a.slippage_bps),
                    plan.entry_order_id is not null,
                    case when evaluation.trade_plan #>> '{entry,type}' = 'BUY_STOP'
-                        then (evaluation.trade_plan #>> '{entry,trigger}')::numeric end
+                        then (evaluation.trade_plan #>> '{entry,trigger}')::numeric end,
+                   o.account_id
             from paper_order o
             join paper_account a on a.id = o.account_id
             left join paper_strategy_authorization plan on plan.entry_order_id = o.id
@@ -464,7 +466,8 @@ public class PaperRepository {
                 rs.getTimestamp(6).toInstant(),
                 rs.getInt(7),
                 rs.getBoolean(8),
-                rs.getBigDecimal(9)))
+                rs.getBigDecimal(9),
+                rs.getLong(10)))
         .list();
   }
 

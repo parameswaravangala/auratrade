@@ -490,7 +490,8 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     when(snapshots.maxKeysPerCall()).thenReturn(20);
     when(snapshots.latestSessionBars(List.of("ACME-test")))
         .thenReturn(Map.of("ACME-test", opening(n1)));
-    new PaperSessionFills(repo, paper, feed, calendar, Clock.fixed(now, ZoneOffset.UTC))
+    new PaperSessionFills(
+            repo, paper, feed, calendar, Clock.fixed(now, ZoneOffset.UTC), PaperTestScope.OFF)
         .fillApproved();
     var booked = repo.order(buy.id()).orElseThrow();
     assertThat(booked.status()).isEqualTo("FILLED");

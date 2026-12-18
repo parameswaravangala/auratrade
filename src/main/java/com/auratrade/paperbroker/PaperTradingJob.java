@@ -20,6 +20,9 @@ public class PaperTradingJob implements ScheduledJob {
 
   static final String NAME = "paper-trading";
 
+  /** The name used while the paper-test scope is on (OM-27). */
+  static final String SCOPED_NAME = "paper-trading-test";
+
   /** Schedule (IST), used by the @Scheduled trigger and the jobs dashboard (ADR 0080). */
   public static final String CRON = "${auratrade.jobs.paper-trading.cron:0 15,45 20-23 * * *}";
 
@@ -48,7 +51,9 @@ public class PaperTradingJob implements ScheduledJob {
 
   @Override
   public String name() {
-    return NAME;
+    // OM-27: a scoped run keeps its own run history and watermark, so it never moves the normal
+    // job's catch-up. While the scope is on, the normal job is not run.
+    return scope.enabled() ? SCOPED_NAME : NAME;
   }
 
   @Override
@@ -99,7 +104,13 @@ public class PaperTradingJob implements ScheduledJob {
 
   @Override
   public JobOutcome execute(JobWindow window) {
+    // OM-27: refuse an out-of-scope window before any calendar, repository or provider work.
+    if (!scope.covers(window.from(), window.to())) {
+      throw new IllegalStateException(
+          "paper-test window " + window.from() + ".." + window.to() + " is outside the scope");
+    }
     int ok = 0;
+    int waitingDays = 0;
     StringBuilder detail = new StringBuilder();
     java.util.Set<Long> waiting = new java.util.HashSet<>();
     List<LocalDate> days = calendar.tradingDaysBetween(window.from(), window.to());
@@ -115,6 +126,7 @@ public class PaperTradingJob implements ScheduledJob {
           // Sessions are processed in order: this account waits for the ranking (the
           // discovery-ranking job, 20:10 IST) and is processed on a later run of this job.
           waiting.add(account.id());
+          waitingDays++;
           detail.append(
               String.format(
                   "%s #%d: waiting for the Radar ranking of this session. ", d, account.id()));
@@ -143,7 +155,8 @@ public class PaperTradingJob implements ScheduledJob {
                 r.note() == null ? "" : " (" + r.note() + ")"));
       }
     }
+    // A session still waiting on the Radar ranking is not a clean success (OM-27 review).
     return new JobOutcome(
-        ok, 0, detail.isEmpty() ? "no active paper accounts" : detail.toString().trim());
+        ok, waitingDays, detail.isEmpty() ? "no active paper accounts" : detail.toString().trim());
   }
 }

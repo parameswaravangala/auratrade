@@ -37,6 +37,7 @@ final class PaperSessionFills {
   private final MarketDataProvider provider;
   private final TradingCalendar calendar;
   private final Clock clock;
+  private final PaperTestScope scope;
   private final Map<Long, LiveMarketTick> triggers = new ConcurrentHashMap<>();
   private final Map<Long, Instant> newest = new ConcurrentHashMap<>();
   private volatile Map<Long, List<SessionOrder>> limitOrders = Map.of();
@@ -57,12 +58,14 @@ final class PaperSessionFills {
       PaperTradingService paper,
       MarketDataProvider provider,
       TradingCalendar calendar,
-      Clock clock) {
+      Clock clock,
+      PaperTestScope scope) {
     this.orders = orders;
     this.paper = paper;
     this.provider = provider;
     this.calendar = calendar;
     this.clock = clock;
+    this.scope = scope;
   }
 
   @EventListener
@@ -146,7 +149,10 @@ final class PaperSessionFills {
   public void fillApproved() {
     Instant now = clock.instant();
     LocalDate today = now.atZone(MarketZones.IST).toLocalDate();
-    if (!(provider instanceof SessionBarProvider snapshots)
+    // OM-27: outside the scope's window the worker makes no provider calls and touches no order.
+    boolean inScope = !scope.enabled() || scope.restrict(today, today).isPresent();
+    if (!inScope
+        || !(provider instanceof SessionBarProvider snapshots)
         || !calendar.covers(today.getYear())
         || !calendar.isWithinSession(now)
         || calendar.isSpecialSession(today)) {
@@ -163,7 +169,11 @@ final class PaperSessionFills {
       openingDate = today;
       retryOpeningAt = Instant.MIN;
     }
-    List<SessionOrder> pending = orders.sessionOrders(today, provider.name());
+    // OM-27: only the scoped account's orders are ever watched or filled while the scope is on.
+    List<SessionOrder> pending =
+        orders.sessionOrders(today, provider.name()).stream()
+            .filter(order -> scope.includes(order.accountId()))
+            .toList();
     limitOrders =
         pending.stream()
             .filter(order ->
@@ -171,7 +181,10 @@ final class PaperSessionFills {
             .collect(Collectors.groupingBy(SessionOrder::instrumentId));
     newest.keySet().retainAll(limitOrders.keySet());
     triggers.keySet().retainAll(pending.stream().map(SessionOrder::id).collect(Collectors.toSet()));
-    List<WatchedPosition> positions = paper.watchedPlanPositions(today);
+    // OM-27: while the scope is on, plan positions are not watched at all (no strategy exits from
+    // this worker); the scoped job handles that account's exits on its own run.
+    List<WatchedPosition> positions =
+        scope.enabled() ? List.of() : paper.watchedPlanPositions(today);
     planPositions =
         positions.stream().collect(Collectors.groupingBy(WatchedPosition::instrumentId));
     newestExit.keySet().retainAll(planPositions.keySet());
