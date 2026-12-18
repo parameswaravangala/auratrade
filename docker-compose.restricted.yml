@@ -1,0 +1,20 @@
+# Restricted mode override (OM-27). Use only with the base file and the app profile:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.restricted.yml --profile app config
+#   docker compose -f docker-compose.yml -f docker-compose.restricted.yml --profile app up -d
+#
+# The app runs the restricted profile, reads no .env file (so no Upstox tokens reach it), and has
+# every outside fetch, job, live feed, historical import, shadow review and feed allowlist off.
+# Run scripts/security/restricted-preflight.sh on the resolved config before starting.
+# Runbook: docs/runbooks/restricted-mode.md. Do not start this without owner authorisation.
+services:
+  app:
+    env_file: !reset []
+    environment:
+      SPRING_PROFILES_ACTIVE: restricted
+      AURATRADE_EXTERNAL_FETCH_ENABLED: "false"
+      AURATRADE_JOBS_ENABLED: "false"
+      AURATRADE_MARKETDATA_UPSTOX_STREAM_ENABLED: "false"
+      AURATRADE_MARKETDATA_HISTORICAL_IDENTITY_ENABLED: "false"
+      AURATRADE_NEWS_SHADOW_REVIEW_ENABLED: "false"
+      AURATRADE_NEWS_FEED_MONITOR_ALLOWED_SOURCES: ""

@@ -31,7 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
  * request cancellation of an execution job.
  */
 @RestController
-@Profile("dev")
+@Profile({"dev", "restricted"})
 @RequestMapping("/api/v1/jobs")
 class JobsDashboardController {
 
