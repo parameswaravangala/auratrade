@@ -306,6 +306,9 @@ describe("Jobs dashboard on Data Health", () => {
     expect(await screen.findByText("SCHEDULES OFF")).toBeInTheDocument();
     expect(screen.getByText("schedules are off in this process")).toBeInTheDocument();
     expect(screen.getByText("no open request")).toBeInTheDocument();
+    // With job execution off, Run now is unavailable: the backend refuses it with 409.
+    const eod = screen.getByRole("row", { name: "Job eod-candles" });
+    expect(within(eod).getByRole("button", { name: "Run now" })).toBeDisabled();
     await user.click(screen.getByRole("tab", { name: /History backfill/ }));
     expect(screen.getByText(/Not measurable\. No open backfill request\./)).toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: /Long runs/ }));

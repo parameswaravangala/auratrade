@@ -14,9 +14,12 @@ public abstract class PostgresIntegrationTest {
 
   @Autowired private JdbcClient jdbc;
 
+  // Many cached Spring contexts each hold a connection pool; the default limit of 100 is exhausted
+  // in CI ("too many clients already"). Raised for this test container only.
   static final PostgreSQLContainer POSTGRES =
       new PostgreSQLContainer(
-          DockerImageName.parse("pgvector/pgvector:pg17").asCompatibleSubstituteFor("postgres"));
+              DockerImageName.parse("pgvector/pgvector:pg17").asCompatibleSubstituteFor("postgres"))
+          .withCommand("postgres", "-c", "max_connections=400");
 
   static {
     POSTGRES.start();

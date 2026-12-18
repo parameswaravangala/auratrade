@@ -2,6 +2,7 @@ package com.auratrade.news;
 
 import com.auratrade.news.MarketIntelligenceIngestionService.IngestResult;
 import com.auratrade.news.OfficialRssAdapter.Publisher;
+import com.auratrade.platform.externalfetch.ExternalFetchGate;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -25,22 +26,26 @@ public class OfficialRssCollector {
   private final IntelligencePublication publication;
   private final SpecialistValidationDispatch validation;
   private final Clock clock;
+  private final ExternalFetchGate gate;
 
   public OfficialRssCollector(
       MarketIntelligenceIngestionService ingestion,
       MarketIntelligenceAssessmentService assessments,
       IntelligencePublication publication,
       SpecialistValidationDispatch validation,
-      Clock clock) {
+      Clock clock,
+      ExternalFetchGate gate) {
     this.ingestion = ingestion;
     this.assessments = assessments;
     this.publication = publication;
     this.validation = validation;
     this.clock = clock;
+    this.gate = gate;
   }
 
   /** Stores a snapshot without treating the time of collection as source availability. */
   public List<IngestResult> collect(Publisher publisher) throws IOException {
+    gate.require("Official RSS collection");
     String endpoint =
         switch (publisher) {
           case RBI -> "https://www.rbi.org.in/pressreleases_rss.xml";

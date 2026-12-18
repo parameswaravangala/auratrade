@@ -1,5 +1,6 @@
 package com.auratrade.news;
 
+import com.auratrade.platform.externalfetch.ExternalFetchGate;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.URI;
@@ -37,13 +38,16 @@ public class MospiCpiSource {
       String sourceUrl) {}
 
   private final Clock clock;
+  private final ExternalFetchGate gate;
   private final HttpClient client = HttpClient.newBuilder().connectTimeout(TIMEOUT).build();
 
-  public MospiCpiSource(Clock clock) {
+  public MospiCpiSource(Clock clock, ExternalFetchGate gate) {
     this.clock = clock;
+    this.gate = gate;
   }
 
   public Observation read(YearMonth period) throws IOException, InterruptedException {
+    gate.require("MOSPI CPI");
     if (period.getYear() < 2024 || period.isAfter(YearMonth.now(clock))) {
       throw new IllegalArgumentException("Request a current-series month from 2024 through today");
     }

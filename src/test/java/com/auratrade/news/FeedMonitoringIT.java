@@ -19,7 +19,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.NONE,
-    properties = "auratrade.news.feed-monitor.allowed-sources=RBI")
+    // The collector is mocked, so no outside fetch happens; the gate is on only so runNow proceeds.
+    properties = {
+      "auratrade.news.feed-monitor.allowed-sources=RBI",
+      "auratrade.external-fetch.enabled=true"
+    })
 @Transactional
 class FeedMonitoringIT extends PostgresIntegrationTest {
   @Autowired FeedMonitoring feeds;

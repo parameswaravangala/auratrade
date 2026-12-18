@@ -269,7 +269,17 @@ function sortJobs(jobs: ScheduledJobView[]): ScheduledJobView[] {
   });
 }
 
-function JobRow({ job, open, onToggle }: { job: ScheduledJobView; open: boolean; onToggle: () => void }) {
+function JobRow({
+  job,
+  open,
+  onToggle,
+  executionOn,
+}: {
+  job: ScheduledJobView;
+  open: boolean;
+  onToggle: () => void;
+  executionOn: boolean;
+}) {
   const run = useRunJobNow();
   const last = job.lastRun;
   const failedBefore = !!lastErrorOf(job) || !!job.owed.error;
@@ -332,7 +342,12 @@ function JobRow({ job, open, onToggle }: { job: ScheduledJobView; open: boolean;
           <button
             type="button"
             className="jd-btn"
-            disabled={run.isPending || job.status === "RUNNING"}
+            disabled={run.isPending || job.status === "RUNNING" || !executionOn}
+            title={
+              executionOn
+                ? undefined
+                : "Job execution is disabled in this process (auratrade.jobs.enabled is false)"
+            }
             onClick={() => {
               run.mutate(job.name);
             }}
@@ -354,7 +369,7 @@ function JobRow({ job, open, onToggle }: { job: ScheduledJobView; open: boolean;
   );
 }
 
-function ScheduledJobs({ jobs }: { jobs: ScheduledJobView[] }) {
+function ScheduledJobs({ jobs, executionOn }: { jobs: ScheduledJobView[]; executionOn: boolean }) {
   const [openName, setOpenName] = useState<string | null>(null);
   return (
     <div className="jd-scroll">
@@ -375,6 +390,7 @@ function ScheduledJobs({ jobs }: { jobs: ScheduledJobView[] }) {
           {sortJobs(jobs).map((j) => (
             <JobRow
               key={j.name}
+              executionOn={executionOn}
               job={j}
               open={openName === j.name}
               onToggle={() => {
@@ -763,7 +779,7 @@ export function JobsDashboardPanel() {
             ))}
           </div>
           <div className="jd-card" role="tabpanel" aria-label={tabs.find((t) => t.id === tab)?.label}>
-            {tab === "scheduled" && <ScheduledJobs jobs={d.jobs} />}
+            {tab === "scheduled" && <ScheduledJobs jobs={d.jobs} executionOn={d.schedulesEnabled} />}
             {tab === "backfills" && <Backfills data={d.backfills} />}
             {tab === "executions" && <Executions items={d.executions} />}
           </div>

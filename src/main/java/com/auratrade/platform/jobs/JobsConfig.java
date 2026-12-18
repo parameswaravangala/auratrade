@@ -21,7 +21,10 @@ class JobsConfig {
 
   @Bean
   JobRunner jobRunner(
-      JobRunRepository runs, Clock clock, @Value("${auratrade.jobs.lease:PT10M}") Duration lease) {
-    return new JobRunner(runs, clock, lease);
+      JobRunRepository runs,
+      Clock clock,
+      @Value("${auratrade.jobs.lease:PT10M}") Duration lease,
+      @Value("${auratrade.jobs.enabled:false}") boolean executionEnabled) {
+    return new JobRunner(runs, clock, lease, executionEnabled);
   }
 }

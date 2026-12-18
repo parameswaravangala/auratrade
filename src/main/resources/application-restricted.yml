@@ -1,0 +1,21 @@
+# Restricted mode (OM-27): no outside fetches, no jobs or live feed, no historical import, no
+# shadow review, no feed allowlist. Activate with SPRING_PROFILES_ACTIVE=restricted only. Never
+# combine with dev, prod or simulation: RestrictedModeGuard refuses to start (before any bean) when
+# they are combined, or when any flag below is on. Dev-only endpoints are absent (404) in this
+# profile; see docs/runbooks/restricted-mode.md.
+auratrade:
+  external-fetch:
+    enabled: false
+  jobs:
+    enabled: false
+  marketdata:
+    upstox:
+      stream:
+        enabled: false
+    historical-identity:
+      enabled: false
+  news:
+    shadow-review:
+      enabled: false
+    feed-monitor:
+      allowed-sources: ""
