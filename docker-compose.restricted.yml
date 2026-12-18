@@ -7,8 +7,16 @@
 # every outside fetch, job, live feed, historical import, shadow review and feed allowlist off.
 # Run scripts/security/restricted-preflight.sh on the resolved config before starting.
 # Runbook: docs/runbooks/restricted-mode.md. Do not start this without owner authorisation.
+# The app joins the database's network (auratrade_default, created by the main stack) so that
+# "db" resolves. Start with its own project name and --no-deps, so the main stack's containers
+# are never recreated or removed:
+#   docker compose -p auratrade-restricted -f docker-compose.yml -f docker-compose.restricted.yml \
+#     --profile app up -d --no-deps app
 services:
   app:
+    networks:
+      - default
+      - auratrade_db
     env_file: !reset []
     environment:
       SPRING_PROFILES_ACTIVE: restricted
@@ -18,3 +26,8 @@ services:
       AURATRADE_MARKETDATA_HISTORICAL_IDENTITY_ENABLED: "false"
       AURATRADE_NEWS_SHADOW_REVIEW_ENABLED: "false"
       AURATRADE_NEWS_FEED_MONITOR_ALLOWED_SOURCES: ""
+
+networks:
+  auratrade_db:
+    external: true
+    name: auratrade_default
