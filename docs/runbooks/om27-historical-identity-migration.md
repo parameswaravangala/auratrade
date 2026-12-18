@@ -53,21 +53,44 @@ Compose stops and reports an error if either is missing. The override forces the
 
 All digests cover the **V78 columns only**. `identity_scope` and `instrument_live` do not exist at V78, so they are not used before the migration. Candles are read from `candle_day` and `candle_intraday`: `candle_m1_*` and `candle_quality` are left out of the backup, as the nightly backup does (ADR 0078). `scripts/om27/digests.sql` computes them; `run_start` excludes rows stamped at or after the run start.
 
+## Development-only recovery exception (comment 10976)
+
+This exception applies to OM-27 development work only. It does not authorise a master window. A window is requested separately, as described at the end of this section.
+
+- Not required for development: a full minute and quality backup, a full restore rehearsal, a search for another drive, or storage expansion. Their absence is recorded as residual risk.
+- Residual risk, recorded: about 166 GB of minute data, including indexes, and about 352 MB of `candle_quality` are excluded from the nightly dumps. No verified recoverable copy of them exists.
+- Preserve every existing partial backup and all data. Do not delete, relocate or buy storage.
+- No unsafe rollback, and no provider restart. The dev profile starts provider jobs, so the app is not restarted with it.
+- Production backup and restore certification remains mandatory before any production use.
+- Before a master migration or import, the window request must state: the exact master target (the guard's output), quiescence (guard PASS), the existing partial backup and its availability, and operational free space for the migration, import and WAL. Free space is measured against that work, not against the roughly 170 GB a full restore would need. The request is submitted once, as a concise execution window, for explicit authorisation.
+
 ## Preconditions, in order
 
-**P1. Quiesce the writers first.** Git Bash:
+**P1. Quiesce the writers, then prove the target.** Git Bash.
 
 ```bash
 set -o pipefail
 mkdir -p evidence
-docker compose stop app backup
-docker compose ps
-docker compose exec -T db psql -v ON_ERROR_STOP=1 -U aura -d auratrade -At -c "select * from job_lock"
-docker compose exec -T db psql -v ON_ERROR_STOP=1 -U aura -d auratrade -At -c "select current_database() || '|' || (select system_identifier::text from pg_control_system()) || '|' || (to_regclass('om27_rehearsal_sentinel') is null)" | tee evidence/target.txt
-test "$(cat evidence/target.txt)" = "auratrade|7712023237386952742|true"
+# Stop only the app and backup containers of the approved target, by name.
+# Do not stop by compose project: the label "auratrade" is also carried on this
+# host by aura-s24-replay-auth-app, which is not part of the target.
+docker stop auratrade-backup-1
+# Prove the target. The guard is read-only and refuses on any mismatch.
+export OM27_COMPOSE_PROJECT=auratrade OM27_DB_CONTAINER=auratrade-db-1 \
+       OM27_DB_VOLUME=auratrade_pgdata OM27_DB_NAME=auratrade OM27_DB_USER=aura \
+       OM27_SYSTEM_ID=7712023237386952742
+export OM27_MIN_FREE_BYTES=<owner's figure, in bytes>
+export OM27_EVIDENCE_DIR=<existing evidence directory, outside the repository>
+export OM27_COOKIE_JAR=<cookie jar path, outside OM27_EVIDENCE_DIR>
+export OM27_EXPECT_CONTAINER_ID=<id recorded at the first run; leave empty on the first run>
+bash scripts/om27/target-guard.sh
 ```
 
-Stop unless `app` and `backup` are stopped and `job_lock` holds no unexpired lease. The target guard stops the run unless the database is `auratrade`, the cluster's system identifier is the master's recorded identifier (`7712023237386952742`, read from the master on 18 Dec 2026), and the database holds no scratch sentinel. A rehearsal cluster is refused even when its database is also named `auratrade`, because a separate cluster has its own system identifier. If the master volume is ever re-initialised, the identifier changes and the guard fails closed; confirm the new identifier from the master before updating this line. `evidence/` is created here, before any file is written to it.
+The guard (`scripts/om27/target-guard.sh`, fixture tests in `scripts/om27/target-guard.test.sh`) refuses unless every value matches exactly: the compose project and database container with their identity labels, exactly one mount of the approved volume on the Postgres data path, the database name and login, the cluster system identifier (`7712023237386952742`, read from the master on 18 Dec 2026), the absence of the rehearsal sentinel, no running `app` or `backup` container in the project, no unexpired `job_lock` lease, and free space at or above `OM27_MIN_FREE_BYTES`. It writes one new file, `evidence/target-guard-<stamp>-<pid>.txt`, and never overwrites. A refusal names the failed check. The `om27op` disposable stack would have passed the old database-name check; the project and system identifier checks refuse it.
+
+Run the guard again immediately before each write or start (the migration, the import, and the Step 1 start), with `OM27_EXPECT_CONTAINER_ID` set to the id recorded at P1. A changed container id is a stale target, and the run stops.
+
+`evidence/` is created here, before any file is written to it.
 
 **P1b. Measure the data the backup leaves out (read-only).** Git Bash. `scripts/om27/excluded-data-size.sql` reads catalogue sizes and planner estimates only, so it scans no minute data. It writes `evidence/excluded-data.txt`, which records what the backup scope (below) leaves out of the dump:
 
