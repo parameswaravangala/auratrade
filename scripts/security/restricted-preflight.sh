@@ -12,7 +12,7 @@ cd "$(dirname "$0")/../.." || exit 2
 tmp="$(mktemp)"
 trap 'rm -f "$tmp"' EXIT
 
-if ! docker compose -f docker-compose.yml -f docker-compose.restricted.yml --profile app config --format json >"$tmp" 2>/dev/null; then
+if ! docker compose -p auratrade-restricted -f docker-compose.yml -f docker-compose.restricted.yml --profile app config --format json >"$tmp" 2>/dev/null; then
   echo "FAIL compose config did not resolve (no values shown)"
   exit 1
 fi
@@ -28,6 +28,7 @@ check() { # name, jq boolean expression over the resolved file
 }
 
 check "app profile is restricted" '.services.app.environment.SPRING_PROFILES_ACTIVE == "restricted"'
+check "app joins only the database network and the default network" '((.services.app.networks | keys | sort) == ["auratrade_db","default"]) and (.networks.auratrade_db.name == "auratrade_default")'
 check "app reads no env_file (.env not loaded)" '((.services.app.env_file // []) | length) == 0'
 check "no Upstox variable reaches the app (presence only)" '([.services.app.environment | keys[] | select(startswith("UPSTOX_"))] | length) == 0'
 check "external fetch off" '.services.app.environment.AURATRADE_EXTERNAL_FETCH_ENABLED == "false"'

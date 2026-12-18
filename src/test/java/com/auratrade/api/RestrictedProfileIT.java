@@ -85,6 +85,14 @@ class RestrictedProfileIT extends PostgresIntegrationTest {
 
   @Test
   @WithMockUser(roles = "OWNER")
+  void manualFeedPollIsRefusedBeforeAnyFetch() throws Exception {
+    mvc.perform(localPost("/api/v1/operations/intelligence/feeds/NSE_ACTIONS/poll"))
+        .andExpect(status().isServiceUnavailable())
+        .andExpect(content().string(containsString("external fetches are disabled")));
+  }
+
+  @Test
+  @WithMockUser(roles = "OWNER")
   void instrumentNewsIsRefusedBeforeAnyCall() throws Exception {
     mvc.perform(localGet("/api/v1/operations/intelligence/instrument-news"))
         .andExpect(status().isServiceUnavailable())

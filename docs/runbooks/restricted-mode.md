@@ -9,13 +9,16 @@ restart while the OM-27 review is open. It does not change scientific gates or o
 Only with owner authorisation. Use the override in the repository root and the app profile:
 
 ```
-docker compose -f docker-compose.yml -f docker-compose.restricted.yml --profile app config
 bash scripts/security/restricted-preflight.sh
-docker compose -f docker-compose.yml -f docker-compose.restricted.yml --profile app up -d
+docker compose -p auratrade-restricted -f docker-compose.yml -f docker-compose.restricted.yml --profile app up -d --no-deps app
 ```
 
-Run the preflight before `up`. It reads the resolved config and prints check names with PASS or
-FAIL only. It needs docker compose and jq. It never prints values.
+Run the preflight first; it must print `PREFLIGHT PASS`. The start command uses its own project
+name and `--no-deps`, so it creates only the restricted app and never recreates or removes the
+main stack's containers. Never run `up` without `-p auratrade-restricted` and `--no-deps`.
+
+Do not print the resolved config: `docker compose config` shows secret values. The preflight is the
+only check. It needs docker compose and jq, and prints check names with PASS or FAIL only.
 
 ## What is enforced, and where
 
