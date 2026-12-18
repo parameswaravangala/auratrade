@@ -31,16 +31,19 @@ public class PaperTradingJob implements ScheduledJob {
   private final TradingCalendar calendar;
   private final JobRunRepository runs;
   private final AutonomySwitches autonomy;
+  private final PaperTestScope scope;
 
   PaperTradingJob(
       PaperTradingService paper,
       TradingCalendar calendar,
       JobRunRepository runs,
-      AutonomySwitches autonomy) {
+      AutonomySwitches autonomy,
+      PaperTestScope scope) {
     this.paper = paper;
     this.calendar = calendar;
     this.runs = runs;
     this.autonomy = autonomy;
+    this.scope = scope;
   }
 
   @Override
@@ -71,6 +74,18 @@ public class PaperTradingJob implements ScheduledJob {
     }
     LocalDate latest = eodDone.get();
     LocalDate from = lastCompleted.map(calendar::nextTradingDay).orElse(latest);
+    if (scope.enabled()) {
+      // Scoped test (OM-27): no owed-history catch-up for any account; only the scope's window.
+      var bounded = scope.restrict(from, latest);
+      if (bounded.isEmpty()) {
+        return Optional.empty();
+      }
+      LocalDate[] w = bounded.get();
+      if (w[0].isAfter(w[1])) {
+        return Optional.empty();
+      }
+      return Optional.of(new JobWindow(w[0], w[1]));
+    }
     // An account that waited for the Radar ranking is still owed its session (healed on rerun).
     Optional<LocalDate> owed = paper.earliestOwed();
     if (owed.isPresent() && owed.get().isBefore(from)) {
@@ -90,6 +105,9 @@ public class PaperTradingJob implements ScheduledJob {
     List<LocalDate> days = calendar.tradingDaysBetween(window.from(), window.to());
     for (LocalDate d : days) {
       for (var account : paper.due(d)) {
+        if (!scope.includes(account.id())) {
+          continue; // OM-27: outside the opted-in scope, never processed
+        }
         if (waiting.contains(account.id())) {
           continue;
         }
@@ -105,7 +123,9 @@ public class PaperTradingJob implements ScheduledJob {
         var r = paper.process(account.id(), d);
         // ADR 0076: an autonomous account approves its own proposals, inside the usual window.
         int autoApproved =
-            autonomy.isAutonomous(account.id()) ? paper.autoApprove(account.id()) : -1;
+            scope.allowsAutoApproval() && autonomy.isAutonomous(account.id())
+                ? paper.autoApprove(account.id())
+                : -1;
         ok++;
         detail.append(
             String.format(

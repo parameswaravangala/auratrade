@@ -14,6 +14,7 @@ import com.auratrade.screener.ScreenerService;
 import com.auratrade.selection.DiscoveryRankingRepository;
 import com.auratrade.selection.OpportunityDiscoveryService;
 import java.time.Clock;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -173,13 +174,27 @@ class PaperTradingConfig {
     return new DecisionBriefService(repo, reader, candleProvider, CostModel.zerodhaDelivery());
   }
 
+  /**
+   * The opt-in paper-test scope (OM-27). Off unless enabled; an enabled but incomplete scope fails
+   * startup rather than widening the job.
+   */
+  @Bean
+  PaperTestScope paperTestScope(
+      @Value("${auratrade.paper-test.enabled:false}") boolean enabled,
+      @Value("${auratrade.paper-test.account-id:0}") long accountId,
+      @Value("${auratrade.paper-test.from:}") String from,
+      @Value("${auratrade.paper-test.to:}") String to) {
+    return PaperTestScope.of(enabled, accountId, from, to);
+  }
+
   @Bean
   PaperTradingJob paperTradingJob(
       PaperTradingService paper,
       TradingCalendar calendar,
       com.auratrade.platform.jobs.JobRunRepository runs,
-      com.auratrade.platform.autonomy.AutonomySwitches autonomy) {
-    return new PaperTradingJob(paper, calendar, runs, autonomy);
+      com.auratrade.platform.autonomy.AutonomySwitches autonomy,
+      PaperTestScope scope) {
+    return new PaperTradingJob(paper, calendar, runs, autonomy, scope);
   }
 
   /**
