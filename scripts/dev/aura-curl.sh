@@ -10,9 +10,27 @@
 #   OM27_API_BASE      if set, the backend used; refused if AURATRADE_API is set to anything else
 #   OM27_COOKIE_JAR    if set, the cookie jar used; its directory must exist, the jar must not be a
 #                      symbolic link, and it must not be in OM27_EVIDENCE_DIR (separate paths)
-# With neither set, the defaults above are used unchanged.
+#   OM27_WINDOW=1      an OM-27 window: OM27_API_BASE, OM27_COOKIE_JAR and OM27_EVIDENCE_DIR must
+#                      all be set (no fallback to the defaults), the evidence directory and the jar
+#                      must lie outside the repository, and the jar must not be the default jar
+# With none of these set, the defaults above are used unchanged.
 set -euo pipefail
 refuse() { echo "aura-curl REFUSED: $*" >&2; exit 2; }
+here=$(cd "$(dirname "$0")" && pwd -P)
+
+if [ "${OM27_WINDOW:-}" = 1 ]; then
+  for v in OM27_API_BASE OM27_COOKIE_JAR OM27_EVIDENCE_DIR; do
+    [ -n "${!v:-}" ] || refuse "OM27_WINDOW needs $v: all OM-27 pins together, no fallback"
+  done
+  repo=$(cd "$here/../.." && pwd -P)
+  ev_real=$(cd "$OM27_EVIDENCE_DIR" 2>/dev/null && pwd -P) || refuse "the evidence directory does not exist"
+  case "$ev_real/" in "$repo/"*) refuse "the evidence directory is inside the repository" ;; esac
+  jar_dir_real=$(cd "$(dirname "$OM27_COOKIE_JAR")" 2>/dev/null && pwd -P) || refuse "the cookie jar directory does not exist"
+  case "$jar_dir_real/" in "$repo/"*) refuse "the cookie jar is inside the repository" ;; esac
+  home_real=$(cd "$HOME" 2>/dev/null && pwd -P) || refuse "HOME is not a directory"
+  [ "$jar_dir_real/$(basename "$OM27_COOKIE_JAR")" != "$home_real/.auratrade/cookies.txt" ] \
+    || refuse "the default cookie jar is not allowed in an OM-27 window"
+fi
 
 api=${AURATRADE_API:-http://127.0.0.1:8080}
 if [ -n "${OM27_API_BASE:-}" ]; then

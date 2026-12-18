@@ -123,8 +123,37 @@ run_pinned OM27_COOKIE_JAR="$home/missing/dir/jar.txt" AURATRADE_API="$api"
 [ "$rc" = 2 ] || fail "missing jar directory exit $rc, expected 2: $out"
 [ ! -d "$home/missing" ] || fail "a missing jar directory was created"
 
+# 11. An OM-27 window needs every pin: a missing cookie jar is refused, with no fallback.
+rm -f "$home/.auratrade/cookies.txt"
+run_pinned OM27_WINDOW=1 OM27_API_BASE="$api" OM27_EVIDENCE_DIR="$home/evidence" AURATRADE_API="$api"
+[ "$rc" = 2 ] || fail "window without a jar pin exit $rc, expected 2: $out"
+case "$out" in *"OM27_WINDOW needs OM27_COOKIE_JAR"*) ;; *) fail "missing-pin message absent: $out" ;; esac
+[ ! -e "$home/.auratrade/cookies.txt" ] || fail "window fell back to the default jar"
+
+# 12. A complete window, with evidence and jar outside the repository, signs in at the pinned jar.
+mkdir -p "$home/window" "$home/window-evidence"
+run_pinned OM27_WINDOW=1 OM27_API_BASE="$api" OM27_EVIDENCE_DIR="$home/window-evidence" \
+  OM27_COOKIE_JAR="$home/window/jar.txt" AURATRADE_API="$api"
+[ "$rc" = 0 ] || fail "complete window sign-in exit $rc: $out"
+[ -f "$home/window/jar.txt" ] || fail "window jar not created at the pinned path"
+
+# 13. The default jar is refused in a window, even when every other pin is set.
+mkdir -p "$home/.auratrade"
+run_pinned OM27_WINDOW=1 OM27_API_BASE="$api" OM27_EVIDENCE_DIR="$home/window" \
+  OM27_COOKIE_JAR="$home/.auratrade/cookies.txt" AURATRADE_API="$api"
+[ "$rc" = 2 ] || fail "default jar in a window exit $rc, expected 2: $out"
+case "$out" in *"default cookie jar"*) ;; *) fail "default-jar message absent: $out" ;; esac
+
+# 14. A cookie jar inside the repository is refused in a window.
+repo=$(cd "$here/../.." && pwd -P)
+run_pinned OM27_WINDOW=1 OM27_API_BASE="$api" OM27_EVIDENCE_DIR="$home/window" \
+  OM27_COOKIE_JAR="$repo/docs/aura-curl-test-jar.txt" AURATRADE_API="$api"
+[ "$rc" = 2 ] || fail "jar inside the repository exit $rc, expected 2: $out"
+case "$out" in *"inside the repository"*) ;; *) fail "repository message absent: $out" ;; esac
+[ ! -e "$repo/docs/aura-curl-test-jar.txt" ] || fail "a jar was written inside the repository"
+
 if [ "$symlink_checked" = 1 ]; then
-  echo "aura-curl: 10 of 10 checks passed (sign-in, refusal, unreachable, defaults, pinned jar and API, path overlap, symlink, missing directory)"
+  echo "aura-curl: 14 of 14 checks passed (sign-in, refusal, unreachable, defaults, pinned jar and API, path overlap, symlink, missing directory, window pins, default jar and repository refusals)"
 else
-  echo "aura-curl: 9 of 10 checks passed; symlink case NOT EXECUTED here (no symbolic links in this environment); CI runs it"
+  echo "aura-curl: 13 of 14 checks passed; symlink case NOT EXECUTED here (no symbolic links in this environment); CI runs it"
 fi

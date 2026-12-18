@@ -100,6 +100,7 @@ jobs:
       - name: OM-27 target guard and operator fixtures (stub docker and curl; no Docker needed)
         run: |
           bash scripts/om27/target-guard.test.sh
+          bash scripts/om27/window-pins.test.sh
           bash scripts/dev/aura-curl.test.sh
 
   dependency-review:
