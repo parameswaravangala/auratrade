@@ -173,6 +173,11 @@ final class PaperSessionFills {
     List<SessionOrder> pending =
         orders.sessionOrders(today, provider.name()).stream()
             .filter(order -> scope.includes(order.accountId()))
+            // OM-27: an order approved by the autonomy switch is never filled under the scope; only
+            // a
+            // human decision made for the test is.
+            .filter(order ->
+                !scope.enabled() || !PaperTradingService.AUTONOMOUS.equals(order.decidedBy()))
             .toList();
     limitOrders =
         pending.stream()

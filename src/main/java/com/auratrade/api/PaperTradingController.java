@@ -105,6 +105,7 @@ class PaperTradingController {
   @PostMapping("/accounts")
   @ResponseStatus(HttpStatus.CREATED)
   Account open(@RequestBody OpenAccount r) {
+    scopeGuard.refuseWhileScoped("opening an account");
     return paper.open(
         new Account(
             0,

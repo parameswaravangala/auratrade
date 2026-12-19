@@ -1,5 +1,9 @@
 # Observation mode (OM-27 Phase A)
 
+Phase A is an **offline rehearsal**, not live observation. The observation profile turns on nothing
+outside the database, so it cannot observe the market. Live observation (a provider, a feed or a
+provider window) is a separate phase that needs its own release, entitlement and owner authorisation.
+
 Observation mode is a separate, deployable configuration for the app that turns on nothing outside
 the database: no provider, no live feed, no scheduled job, no news or feed poll, no historical
 import, no paper activity and no paper-test scope. It is **not started by this change**. Starting
@@ -14,7 +18,8 @@ It does not replace restricted mode. The restricted instance (`docker-compose.re
 | Item | Where |
 | --- | --- |
 | Profile `observation` | `src/main/resources/application-observation.yml` |
-| Compose override | `docker-compose.observation.yml` (with the base file, `--profile app`) |
+| Compose override | `docker-compose.observation.yml` (with the base file, `--profile app`): no restart policy, no published host port |
+| Startup guard | `ObservationModeGuard` (initializer, before any bean): refuses any outside switch on, the paper-test scope, a job allowlist, or another profile |
 | Preflight | `scripts/security/observation-preflight.sh` (resolves the config and prints PASS or FAIL per check; no values) |
 | Evidence test | `ObservationProfileIT` (boots the profile; asserts zero scheduled tasks and the paper-test scope off) |
 

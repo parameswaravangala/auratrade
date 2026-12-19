@@ -11,6 +11,9 @@
 #     --profile app up -d --no-deps app
 services:
   app:
+    # No restart after a stop or reboot, and no host port: the observation app is not published.
+    restart: "no"
+    ports: !reset []
     networks:
       - default
       - auratrade_db

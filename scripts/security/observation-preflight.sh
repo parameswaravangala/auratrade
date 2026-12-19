@@ -37,6 +37,8 @@ check "live feed off" '.services.app.environment.AURATRADE_MARKETDATA_UPSTOX_STR
 check "historical import off" '.services.app.environment.AURATRADE_MARKETDATA_HISTORICAL_IDENTITY_ENABLED == "false"'
 check "shadow review off" '.services.app.environment.AURATRADE_NEWS_SHADOW_REVIEW_ENABLED == "false"'
 check "feed allowlist empty" '(.services.app.environment.AURATRADE_NEWS_FEED_MONITOR_ALLOWED_SOURCES // "") == ""'
+check "no restart policy (stops and does not come back)" '.services.app.restart == "no"'
+check "no host port published" '((.services.app.ports // []) | length) == 0'
 check "paper-test scope off" '.services.app.environment.AURATRADE_PAPER_TEST_ENABLED == "false"'
 
 if [ "$failures" -eq 0 ]; then

@@ -1,0 +1,51 @@
+package com.auratrade.paperbroker;
+
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.env.MockEnvironment;
+
+/** Pre-bean validation of the paper-test scope settings (OM-27). */
+class PaperTestScopeGuardTest {
+
+  @Test
+  void theDefaultEnvironmentPasses() {
+    assertThatCode(() -> PaperTestScopeGuard.check(new MockEnvironment()))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
+  void anEnabledScopeWithoutAnAccountIsRefused() {
+    var env = new MockEnvironment();
+    env.setProperty("auratrade.paper-test.enabled", "true");
+    env.setProperty("auratrade.paper-test.from", "2026-11-01");
+    env.setProperty("auratrade.paper-test.to", "2026-11-30");
+    assertThatThrownBy(() -> PaperTestScopeGuard.check(env)).hasMessageContaining("account-id");
+  }
+
+  @Test
+  void aCompleteEnabledScopePasses() {
+    var env = new MockEnvironment();
+    env.setProperty("auratrade.paper-test.enabled", "true");
+    env.setProperty("auratrade.paper-test.account-id", "5");
+    env.setProperty("auratrade.paper-test.from", "2026-11-01");
+    env.setProperty("auratrade.paper-test.to", "2026-11-30");
+    env.setProperty("auratrade.jobs.allowlist", "paper-trading-test");
+    assertThatCode(() -> PaperTestScopeGuard.check(env)).doesNotThrowAnyException();
+  }
+
+  @Test
+  void anEnabledScopeWithoutTheJobAllowlistIsRefused() {
+    var env = new MockEnvironment();
+    env.setProperty("auratrade.paper-test.enabled", "true");
+    env.setProperty("auratrade.paper-test.account-id", "5");
+    env.setProperty("auratrade.paper-test.from", "2026-11-01");
+    env.setProperty("auratrade.paper-test.to", "2026-11-30");
+    assertThatThrownBy(() -> PaperTestScopeGuard.check(env))
+        .hasMessageContaining("auratrade.jobs.allowlist=paper-trading-test");
+    env.setProperty("auratrade.jobs.allowlist", "paper-trading-test,eod-candles");
+    assertThatThrownBy(() -> PaperTestScopeGuard.check(env))
+        .hasMessageContaining("and no other job");
+  }
+}

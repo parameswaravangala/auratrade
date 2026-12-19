@@ -56,6 +56,12 @@ public class PaperTradingJob implements ScheduledJob {
     return scope.enabled() ? SCOPED_NAME : NAME;
   }
 
+  /** Shares the ordinary job's lease, so the scoped run and the ordinary run exclude each other. */
+  @Override
+  public String lockKey() {
+    return NAME;
+  }
+
   @Override
   public String purpose() {
     return "Fills approved paper orders at the open, then proposes exits and new entries, for each session the EOD job completed.";
