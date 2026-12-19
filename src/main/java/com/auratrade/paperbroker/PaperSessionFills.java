@@ -148,7 +148,6 @@ final class PaperSessionFills {
     return tick.eventTime();
   }
 
-  @Scheduled(fixedDelayString = "${auratrade.jobs.paper-trading.live-delay-ms:2000}")
   /**
    * Test support: forgets the worker's in-memory state (opening bars, retry timers, watched orders
    * and positions). The worker is a singleton, so one test's retry timer would otherwise hold back
@@ -167,6 +166,7 @@ final class PaperSessionFills {
     retryOpeningAt = Instant.MIN;
   }
 
+  @Scheduled(fixedDelayString = "${auratrade.jobs.paper-trading.live-delay-ms:2000}")
   public void fillApproved() {
     Instant now = clock.instant();
     LocalDate today = now.atZone(MarketZones.IST).toLocalDate();
@@ -250,11 +250,12 @@ final class PaperSessionFills {
       LiveMarketTick tick = triggers.remove(order.id());
       try {
         if (order.strategyManaged()) {
-          if (!paper.fillDuringSession(order.id(), today, open, null) && tick != null) {
-            paper.fillDuringSession(order.id(), today, open, tick);
+          if (!paper.fillDuringSession(order.id(), today, order.providerKey(), open, null)
+              && tick != null) {
+            paper.fillDuringSession(order.id(), today, order.providerKey(), open, tick);
           }
         } else if (order.limit() == null || tick != null) {
-          paper.fillDuringSession(order.id(), today, open, tick);
+          paper.fillDuringSession(order.id(), today, order.providerKey(), open, tick);
         }
       } catch (RuntimeException error) {
         log.warn("Could not record paper fill for order {}", order.id(), error);

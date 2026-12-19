@@ -119,7 +119,7 @@ class PaperSessionFillsScopeTest {
     worker.fillApproved();
 
     verify(provider, times(1)).latestSessionBars(any());
-    verify(paper, never()).fillDuringSession(anyLong(), any(), any(), any());
+    verify(paper, never()).fillDuringSession(anyLong(), any(), any(), any(), any());
   }
 
   @Test
@@ -137,6 +137,6 @@ class PaperSessionFillsScopeTest {
     worker.fillApproved();
 
     verify(provider, times(1)).latestSessionBars(any());
-    verify(paper, never()).fillDuringSession(anyLong(), any(), any(), any());
+    verify(paper, never()).fillDuringSession(anyLong(), any(), any(), any(), any());
   }
 }

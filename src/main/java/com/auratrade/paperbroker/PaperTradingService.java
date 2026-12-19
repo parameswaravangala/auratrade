@@ -989,6 +989,12 @@ public class PaperTradingService {
 
   /** Books a provider opening snapshot or live limit with the same ledger as the EOD run. */
   boolean fillDuringSession(long orderId, LocalDate d, Candle open, LiveMarketTick tick) {
+    return fillDuringSession(orderId, d, null, open, tick);
+  }
+
+  /** OM-27: observedKey is the provider key the opening or quote was read under. */
+  boolean fillDuringSession(
+      long orderId, LocalDate d, String observedKey, Candle open, LiveMarketTick tick) {
     Instant now = clock.instant();
     // OM-27: under the scope, a fill is refused outside the window and for an autonomous approval.
     var scoped = repo.order(orderId).orElse(null);
@@ -1019,7 +1025,7 @@ public class PaperTradingService {
       // OM-27: re-check under the account lock; an autonomous approval is never filled while
       // scoped.
       markers.requireLocked(o.accountId(), d);
-      if (!mappedForScope(o.accountId(), o.instrumentId())) {
+      if (!mappedForScope(o.accountId(), o.instrumentId(), observedKey)) {
         log.warn(
             "account {}: order {} not filled in session, no current provider mapping",
             o.accountId(),
@@ -1220,7 +1226,7 @@ public class PaperTradingService {
         return;
       }
       // OM-27: the provider mapping is checked under the same account lock, after the marker.
-      if (!mappedForScope(entry.accountId(), entry.instrumentId())) {
+      if (!mappedForScope(entry.accountId(), entry.instrumentId(), providerKey)) {
         log.warn(
             "account {}: strategy exit for order {} not filled, no current provider mapping",
             entry.accountId(),
@@ -2265,6 +2271,24 @@ public class PaperTradingService {
       return true;
     }
     return repo.hasProviderMapping(instrumentId, provider.name());
+  }
+
+  /**
+   * OM-27: a fill is made only with the key the price was observed under, and only while that key
+   * is still the share's current key. A replacement during the provider fetch, a blank key, or no
+   * observed key at all fails closed for a scoped, eligible account. The check runs under the
+   * account lock and the mapping's row lock (see PaperRepository.currentProviderKey).
+   */
+  private boolean mappedForScope(long accountId, long instrumentId, String observedKey) {
+    if (!scopeGuard.scoped() || !repo.paperTestEligible(accountId)) {
+      return true;
+    }
+    if (observedKey == null || observedKey.isBlank()) {
+      return false;
+    }
+    return repo.currentProviderKey(instrumentId, provider.name())
+        .filter(observedKey::equals)
+        .isPresent();
   }
 
   private boolean holdsHistoricalExposure(long accountId) {

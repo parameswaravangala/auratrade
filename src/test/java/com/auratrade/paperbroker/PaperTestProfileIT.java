@@ -35,9 +35,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.scheduling.config.ScheduledTask;
+import org.springframework.scheduling.config.ScheduledTaskHolder;
 import org.springframework.test.context.ActiveProfiles;
 
 /**
@@ -82,6 +86,7 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
   @Autowired PaperTradingService paperService;
   @Autowired PaperRepository repo;
   @Autowired PaperSessionFills fills;
+  @Autowired ApplicationContext context;
   @Autowired PaperActivityJournal journal;
   @Autowired TradingCalendar calendar;
   @Autowired CandleRepository candleRepository;
@@ -528,7 +533,7 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
     CLOCK.set(ist(FILL, 10, 0));
     assertThat(
             paperService.fillDuringSession(
-                orderId, FILL, bar(FILL, "105", "107", "104", "106", 300_000), null))
+                orderId, FILL, providerKey, bar(FILL, "105", "107", "104", "106", 300_000), null))
         .as("the direct fill is refused without a current mapping")
         .isFalse();
     assertThat(statusOf(orderId)).isEqualTo("APPROVED");
@@ -570,6 +575,136 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
         .param("id", accountId)
         .query(BigDecimal.class)
         .single();
+  }
+
+  /** The scheduler's registered task names, as the scheduler holds them. */
+  private List<String> scheduledTaskNames() {
+    return context.getBeansOfType(ScheduledTaskHolder.class).values().stream()
+        .flatMap(holder -> holder.getScheduledTasks().stream())
+        .map(task -> task.getTask().toString())
+        .toList();
+  }
+
+  /** The runnable the scheduler calls for the fill worker's registered task. */
+  private Runnable scheduledFillRunnable(String methodName) {
+    return context.getBeansOfType(ScheduledTaskHolder.class).values().stream()
+        .flatMap(holder -> holder.getScheduledTasks().stream())
+        .map(ScheduledTask::getTask)
+        .filter(task -> task.toString().endsWith("PaperSessionFills." + methodName))
+        .map(task -> task.getRunnable())
+        .findFirst()
+        .orElseThrow(() ->
+            new AssertionError(
+                "no scheduled task for " + methodName + ": " + scheduledTaskNames()));
+  }
+
+  /**
+   * The scheduler registers the fill worker's entry point, and not the test-only reset. A missing
+   * or moved annotation would silently stop the production fill schedule, so this is asserted
+   * directly.
+   */
+  @Test
+  void theSchedulerRegistersTheFillWorkerAndNotItsTestReset() throws Exception {
+    assertThat(scheduledTaskNames())
+        .as("the fill worker is a registered scheduled task")
+        .anyMatch(name -> name.endsWith("PaperSessionFills.fillApproved"));
+    assertThat(scheduledTaskNames())
+        .as("the test reset is never a scheduled task")
+        .noneMatch(name -> name.endsWith("PaperSessionFills.resetSessionState"));
+    assertThat(PaperSessionFills.class.getMethod("fillApproved").getAnnotation(Scheduled.class))
+        .as("fillApproved carries the production schedule")
+        .isNotNull();
+    assertThat(
+            PaperSessionFills.class
+                .getDeclaredMethod("resetSessionState")
+                .isAnnotationPresent(Scheduled.class))
+        .as("the test reset is not annotated")
+        .isFalse();
+  }
+
+  /**
+   * An approved order is filled by the registered scheduled task, with no direct call to the worker
+   * from the test. The scheduler calls this same runnable; the test only triggers it once.
+   */
+  @Test
+  void theRegisteredFillTaskFillsAnApprovedOrderWithoutADirectCall() throws Exception {
+    completedEodThrough(BREAKOUT);
+    grantEligibility("profile: scheduler-driven fill");
+    assertThat(runPaperJobAt(ist(BREAKOUT, 20, 15)))
+        .as("the breakout session is owed and processed")
+        .isEqualTo(JobRunner.Result.RAN);
+    long orderId = repo.orders(ACCOUNT, "PROPOSED", 50).get(0).id();
+    CLOCK.set(ist(FILL, 8, 30));
+    paperService.decide(orderId, true, owner, "approve for the scheduled fill");
+    assertThat(statusOf(orderId)).isEqualTo("APPROVED");
+
+    CLOCK.set(ist(FILL, 10, 0));
+    scheduledFillRunnable("fillApproved").run();
+    assertThat(statusOf(orderId)).as("filled by the registered task").isEqualTo("FILLED");
+  }
+
+  /**
+   * The share's key is replaced while the provider is being read. The worker read the price under
+   * the old key, so the fill is refused. The order stays APPROVED, and nothing is booked.
+   */
+  @Test
+  void aKeyReplacedDuringTheFetchIsNotFilled() throws Exception {
+    long orderId = approvedOrderWithKeyReplacedDuringFetch("UPSTOX|REPLACED-" + System.nanoTime());
+    assertThat(statusOf(orderId))
+        .as("the price was read under a key that is no longer current")
+        .isEqualTo("APPROVED");
+    assertThat(repo.positions(ACCOUNT)).as("no position opened").isEmpty();
+    assertThat(cashOf(ACCOUNT)).as("cash unchanged").isEqualByComparingTo("1000000");
+  }
+
+  /** A key replaced by a blank value during the fetch is refused, not treated as mapped. */
+  @Test
+  void aBlankKeyReplacedDuringTheFetchIsNotFilled() throws Exception {
+    long orderId = approvedOrderWithKeyReplacedDuringFetch("   ");
+    assertThat(statusOf(orderId)).as("a blank key is no mapping").isEqualTo("APPROVED");
+    assertThat(repo.positions(ACCOUNT)).as("no position opened").isEmpty();
+  }
+
+  /** Positive control: the same key written again during the fetch is still the current key. */
+  @Test
+  void aKeyRewrittenWithTheSameValueDuringTheFetchIsStillFilled() throws Exception {
+    long orderId = approvedOrderWithKeyReplacedDuringFetch(providerKey);
+    assertThat(statusOf(orderId)).as("the observed key is still current").isEqualTo("FILLED");
+  }
+
+  /**
+   * Approves the proposal, then runs the fill worker while the provider call writes the replacement
+   * key. Returns the order id.
+   */
+  private long approvedOrderWithKeyReplacedDuringFetch(String replacement) throws Exception {
+    completedEodThrough(BREAKOUT);
+    grantEligibility("profile: key replaced during fetch");
+    assertThat(runPaperJobAt(ist(BREAKOUT, 20, 15)))
+        .as("the breakout session is owed and processed")
+        .isEqualTo(JobRunner.Result.RAN);
+    long orderId = repo.orders(ACCOUNT, "PROPOSED", 50).get(0).id();
+    CLOCK.set(ist(FILL, 8, 30));
+    paperService.decide(orderId, true, owner, "approve before the replacement");
+    assertThat(statusOf(orderId)).isEqualTo("APPROVED");
+
+    CLOCK.set(ist(FILL, 10, 0));
+    SYNTHETIC.beforeEachCall = () -> replaceKey(replacement);
+    try {
+      fills.fillApproved();
+    } finally {
+      SYNTHETIC.beforeEachCall = () -> {};
+    }
+    return orderId;
+  }
+
+  private void replaceKey(String replacement) {
+    jdbc.sql(
+            "UPDATE instrument_provider_key SET provider_key = :k"
+                + " WHERE instrument_id = :id AND provider = :p")
+        .param("k", replacement)
+        .param("id", instrumentId)
+        .param("p", provider.name())
+        .update();
   }
 
   private void grantEligibility(String note) throws Exception {

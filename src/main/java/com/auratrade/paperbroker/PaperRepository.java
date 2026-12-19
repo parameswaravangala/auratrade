@@ -115,26 +115,35 @@ public class PaperRepository {
    * the latest grant. A revocation is also the abort of the paper-test scope.
    */
   /**
-   * OM-27: a share has a current provider mapping for this provider when it is in the live master
-   * and the key the fill query would use (the latest by last_seen_on) is present and non-blank.
+   * OM-27: the provider key a share is traded under now, or empty when it has none, is not in the
+   * live master, or its latest key is blank. The row lock ({@code for share}) holds until the
+   * caller's transaction ends, so a mapping change cannot land between this check and a fill.
    */
-  public boolean hasProviderMapping(long instrumentId, String provider) {
-    return jdbc.sql(
-            """
-            select exists (
-              select 1 from instrument_live il
-              join lateral (
+  public Optional<String> currentProviderKey(long instrumentId, String provider) {
+    if (!isLive(instrumentId)) {
+      return Optional.empty();
+    }
+    List<String> keys =
+        jdbc.sql(
+                """
                 select provider_key from instrument_provider_key
-                where instrument_id = il.id and provider = :p
-                order by last_seen_on desc, provider_key limit 1
-              ) k on true
-              where il.id = :i and k.provider_key is not null and k.provider_key <> ''
-            )
-            """)
-        .param("i", instrumentId)
-        .param("p", provider)
-        .query(Boolean.class)
-        .single();
+                where instrument_id = :i and provider = :p
+                order by last_seen_on desc, provider_key
+                for share
+                """)
+            .param("i", instrumentId)
+            .param("p", provider)
+            .query(String.class)
+            .list();
+    if (keys.isEmpty() || keys.get(0) == null || keys.get(0).isBlank()) {
+      return Optional.empty();
+    }
+    return Optional.of(keys.get(0));
+  }
+
+  /** OM-27: the share has a current, non-blank provider key for this provider. */
+  public boolean hasProviderMapping(long instrumentId, String provider) {
+    return currentProviderKey(instrumentId, provider).isPresent();
   }
 
   public boolean paperTestEligible(long accountId) {
