@@ -339,6 +339,15 @@ class PaperScopedLifecycleIT extends PostgresIntegrationTest {
   static final class SessionProvider implements MarketDataProvider, SessionBarProvider {
     final Map<String, Candle> sessionBars = new ConcurrentHashMap<>();
 
+    /** Keys per call; tests that need several batches lower it. */
+    volatile int batchSize = 500;
+
+    /** The key count of each call, in order: what the worker actually requested. */
+    final List<Integer> callSizes = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    /** Runs before each call's reply is returned (a test may change the scope here). */
+    volatile Runnable beforeEachCall = () -> {};
+
     @Override
     public String name() {
       return "UPSTOX";
@@ -357,11 +366,13 @@ class PaperScopedLifecycleIT extends PostgresIntegrationTest {
 
     @Override
     public int maxKeysPerCall() {
-      return 500;
+      return batchSize;
     }
 
     @Override
     public Map<String, Candle> latestSessionBars(List<String> providerKeys) {
+      callSizes.add(providerKeys.size());
+      beforeEachCall.run();
       Map<String, Candle> out = new java.util.HashMap<>();
       for (String key : providerKeys) {
         Candle bar = sessionBars.get(key);
