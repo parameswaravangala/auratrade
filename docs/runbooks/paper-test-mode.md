@@ -35,7 +35,7 @@ added spend.
 ## Preflight
 
 ```
-export PAPER_TEST_ACCOUNT_ID=<id> PAPER_TEST_FROM=<yyyy-MM-dd> PAPER_TEST_TO=<yyyy-MM-dd>
+export PAPER_TEST_ACCOUNT_ID=<id> PAPER_TEST_STARTS_AT=<yyyy-MM-ddTHH:mm:ss+05:30> PAPER_TEST_ENDS_AT=<yyyy-MM-ddTHH:mm:ss+05:30>
 bash scripts/security/paper-test-preflight.sh
 ```
 
@@ -52,7 +52,7 @@ docker compose -p auratrade-paper-test -f docker-compose.yml -f docker-compose.p
 
 ## Bounded run, stop and rollback
 
-* Window: `PAPER_TEST_FROM` to `PAPER_TEST_TO`, both inclusive, in IST. The window must sit inside
+* Window: `PAPER_TEST_STARTS_AT` to `PAPER_TEST_ENDS_AT`, exact instants with an offset (IST is +05:30). A date-only value is refused; the app derives the session dates from the instants. The window must sit inside
   calendar-covered years. After the last day, every run is refused.
 * Stop: `docker compose -p auratrade-paper-test -f docker-compose.yml -f docker-compose.paper-test.yml stop app`
 * Rollback: stop as above, then `rm -f app` with the same project name. The restricted instance,
@@ -71,7 +71,7 @@ after the written authorisation above. Every step is a loopback request through
    app refuses an uncovered calendar, but it does not refuse stale data: a session with no
    completed bars simply proposes nothing. For a radar account, the paper job waits until the
    ranking for that session is stored, so an account that never proposes may be waiting on data.
-2. **Sign in as the owner**: `scripts/dev/aura-curl.sh signin <owner>`.
+2. **Sign in as the owner**: `AURATRADE_API=http://127.0.0.1:8090 scripts/dev/aura-curl.sh signin <owner>` (set `AURATRADE_API` to the published port, every time).
 3. **Grant** the marker, with the reason and the authorisation reference in the note:
 
    ```
@@ -95,8 +95,12 @@ after the written authorisation above. Every step is a loopback request through
    founder confirms this rule; it is the current design).
 
 The owner routes refuse, before sign-in, a Host that is not loopback and a cross-origin `Origin`
-(403). A write without the `X-XSRF-TOKEN` header is refused (403). The compose file publishes no
-port, so the operator works from the same machine as the app. The tests `PaperTestGrantRouteIT`
+(403). A write without the `X-XSRF-TOKEN` header is refused (403). The app is published on loopback only, at `127.0.0.1:8090` (`PAPER_TEST_HTTP_PORT` changes the
+port; 8080 is the dev stack and is refused by preflight). Nothing else is published. The operator works
+from the same machine and sets `AURATRADE_API=http://127.0.0.1:8090` before each `aura-curl.sh` call,
+so the helper cannot reach the dev stack. Before the first grant, check the target: `GET /api/v1/auth/me`
+must answer for the operator account, and `docker compose ... ps` must show the app bound to
+`127.0.0.1:8090->8080`. The tests `PaperTestGrantRouteIT`
 (these refusals, and the loopback hosts reaching the route) and `PaperTestTraceIT` (grant, propose,
 approve, fill, revoke, refusal, and the audit order) cover this path.
 

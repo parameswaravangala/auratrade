@@ -20,8 +20,8 @@ class PaperTestScopeGuardTest {
     var env = new MockEnvironment();
     env.setActiveProfiles("paper-test");
     env.setProperty("auratrade.paper-test.enabled", "true");
-    env.setProperty("auratrade.paper-test.from", "2026-11-01");
-    env.setProperty("auratrade.paper-test.to", "2026-11-30");
+    env.setProperty("auratrade.paper-test.starts-at", "2026-11-01T09:15:00+05:30");
+    env.setProperty("auratrade.paper-test.ends-at", "2026-11-30T15:30:00+05:30");
     assertThatThrownBy(() -> PaperTestScopeGuard.check(env)).hasMessageContaining("account-id");
   }
 
@@ -32,8 +32,8 @@ class PaperTestScopeGuardTest {
       env.setActiveProfiles("paper-test");
       env.setProperty("auratrade.paper-test.enabled", "true");
       env.setProperty("auratrade.paper-test.account-id", "5");
-      env.setProperty("auratrade.paper-test.from", "2026-11-01");
-      env.setProperty("auratrade.paper-test.to", "2026-11-30");
+      env.setProperty("auratrade.paper-test.starts-at", "2026-11-01T09:15:00+05:30");
+      env.setProperty("auratrade.paper-test.ends-at", "2026-11-30T15:30:00+05:30");
       env.setProperty("auratrade.jobs.allowlist", "paper-trading-test");
       env.setProperty(worker, "true");
       assertThatThrownBy(() -> PaperTestScopeGuard.check(env))
@@ -48,8 +48,8 @@ class PaperTestScopeGuardTest {
     env.setActiveProfiles("paper-test");
     env.setProperty("auratrade.paper-test.enabled", "true");
     env.setProperty("auratrade.paper-test.account-id", "5");
-    env.setProperty("auratrade.paper-test.from", "2026-11-01");
-    env.setProperty("auratrade.paper-test.to", "2026-11-30");
+    env.setProperty("auratrade.paper-test.starts-at", "2026-11-01T09:15:00+05:30");
+    env.setProperty("auratrade.paper-test.ends-at", "2026-11-30T15:30:00+05:30");
     env.setProperty("auratrade.jobs.allowlist", "paper-trading-test");
     assertThatCode(() -> PaperTestScopeGuard.check(env)).doesNotThrowAnyException();
   }
@@ -60,8 +60,8 @@ class PaperTestScopeGuardTest {
     env.setActiveProfiles("paper-test");
     env.setProperty("auratrade.paper-test.enabled", "true");
     env.setProperty("auratrade.paper-test.account-id", "5");
-    env.setProperty("auratrade.paper-test.from", "2026-11-01");
-    env.setProperty("auratrade.paper-test.to", "2026-11-30");
+    env.setProperty("auratrade.paper-test.starts-at", "2026-11-01T09:15:00+05:30");
+    env.setProperty("auratrade.paper-test.ends-at", "2026-11-30T15:30:00+05:30");
     assertThatThrownBy(() -> PaperTestScopeGuard.check(env))
         .hasMessageContaining("auratrade.jobs.allowlist=paper-trading-test");
     env.setProperty("auratrade.jobs.allowlist", "paper-trading-test,eod-candles");
@@ -74,8 +74,8 @@ class PaperTestScopeGuardTest {
     env.setActiveProfiles("paper-test");
     env.setProperty("auratrade.paper-test.enabled", "true");
     env.setProperty("auratrade.paper-test.account-id", "5");
-    env.setProperty("auratrade.paper-test.from", "2026-11-01");
-    env.setProperty("auratrade.paper-test.to", "2026-11-30");
+    env.setProperty("auratrade.paper-test.starts-at", "2026-11-01T09:15:00+05:30");
+    env.setProperty("auratrade.paper-test.ends-at", "2026-11-30T15:30:00+05:30");
     env.setProperty("auratrade.jobs.allowlist", "paper-trading-test");
     return env;
   }

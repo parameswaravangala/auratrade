@@ -63,19 +63,32 @@ class PaperLockedWritesIT extends PostgresIntegrationTest {
   @Autowired JdbcClient jdbc;
 
   private PaperActivityJournal journal() {
-    // The eligibility check reads only the account, the marker and the window; the feed and the
-    // job history are not needed, so they are left out.
+    return journalAt(Clock.fixed(SESSION, java.time.ZoneOffset.UTC));
+  }
+
+  /**
+   * The eligibility check reads only the account, the marker and the window; the feed and the job
+   * history are not needed, so they are left out.
+   */
+  private PaperActivityJournal journalAt(Clock clock) {
     return new PaperActivityJournal(
         calendar,
         repo,
         null,
         null,
         jdbc,
-        new com.auratrade.platform.audit.AuditLog(
-            jdbc, Clock.fixed(SESSION, java.time.ZoneOffset.UTC)),
+        new com.auratrade.platform.audit.AuditLog(jdbc, clock),
         transactions,
-        Clock.fixed(SESSION, java.time.ZoneOffset.UTC),
+        clock,
         guard);
+  }
+
+  @Test
+  void theJournalReadsTheWindowUnderTheLockNotFromWhenItStarted() {
+    // The clock is past the window's end by the time the write takes the lock.
+    var late = Clock.fixed(Instant.parse("2100-01-01T00:00:00Z"), java.time.ZoneOffset.UTC);
+
+    assertThat(journalAt(late).writable(ACCOUNT)).isFalse();
   }
 
   long instrument;
@@ -319,14 +332,14 @@ class PaperLockedWritesIT extends PostgresIntegrationTest {
 
   @Test
   void theActivityJournalWritesNothingForAnAccountRevokedBehindItsLock() throws Exception {
-    Boolean writable = raceAgainstRevocation(() -> journal().writable(ACCOUNT, SESSION));
+    Boolean writable = raceAgainstRevocation(() -> journal().writable(ACCOUNT));
 
     assertThat(writable).isFalse();
   }
 
   @Test
   void theActivityJournalWritesForAnEligibleAccountInsideTheWindow() {
-    assertThat(journal().writable(ACCOUNT, SESSION)).isTrue();
+    assertThat(journal().writable(ACCOUNT)).isTrue();
   }
 
   /** A 10-digit ISIN with a valid check digit, from the tag. */

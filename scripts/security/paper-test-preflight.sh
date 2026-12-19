@@ -31,7 +31,23 @@ check() { # name, jq boolean expression over the resolved file
 check "app profile is paper-test" '.services.app.environment.SPRING_PROFILES_ACTIVE == "paper-test"'
 check "jobs on, allowlist names only the scoped job" '(.services.app.environment.AURATRADE_JOBS_ENABLED == "true") and (.services.app.environment.AURATRADE_JOBS_ALLOWLIST == "paper-trading-test")'
 check "scope on with an account id" '(.services.app.environment.AURATRADE_PAPER_TEST_ENABLED == "true") and ((.services.app.environment.AURATRADE_PAPER_TEST_ACCOUNT_ID // "0") | tonumber > 0)'
-check "scope window is ordered (ISO dates)" '((.services.app.environment.AURATRADE_PAPER_TEST_FROM // "") | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")) and ((.services.app.environment.AURATRADE_PAPER_TEST_TO // "") | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")) and (.services.app.environment.AURATRADE_PAPER_TEST_FROM <= .services.app.environment.AURATRADE_PAPER_TEST_TO)'
+# OM-27: the window is two exact instants with an offset. No date variable may be set, so a
+# date-only window cannot reach the app.
+instant_re='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$'
+check "scope window is two exact instants (with offset), no date variables" "((.services.app.environment.AURATRADE_PAPER_TEST_STARTS_AT // \"\") | test(\"$instant_re\")) and ((.services.app.environment.AURATRADE_PAPER_TEST_ENDS_AT // \"\") | test(\"$instant_re\")) and ((.services.app.environment.AURATRADE_PAPER_TEST_FROM // \"\") == \"\") and ((.services.app.environment.AURATRADE_PAPER_TEST_TO // \"\") == \"\")"
+# The start must come before the end, compared as instants (the values are not printed).
+window_ordered=0
+starts=$(jq -r '.services.app.environment.AURATRADE_PAPER_TEST_STARTS_AT // ""' "$tmp")
+ends=$(jq -r '.services.app.environment.AURATRADE_PAPER_TEST_ENDS_AT // ""' "$tmp")
+s_epoch=$(date -u -d "$starts" +%s 2>/dev/null || echo "")
+e_epoch=$(date -u -d "$ends" +%s 2>/dev/null || echo "")
+if [ -n "$s_epoch" ] && [ -n "$e_epoch" ] && [ "$s_epoch" -lt "$e_epoch" ]; then window_ordered=1; fi
+if [ "$window_ordered" -eq 1 ]; then
+  echo "PASS scope window start is before its end"
+else
+  echo "FAIL scope window start is before its end"
+  failures=$((failures + 1))
+fi
 check "app reads no env_file (.env not loaded)" '((.services.app.env_file // []) | length) == 0'
 check "no Upstox variable reaches the app (presence only)" '([.services.app.environment | keys[] | select(startswith("UPSTOX_"))] | length) == 0'
 check "external fetch off" '.services.app.environment.AURATRADE_EXTERNAL_FETCH_ENABLED == "false"'
@@ -40,7 +56,9 @@ check "historical import off" '.services.app.environment.AURATRADE_MARKETDATA_HI
 check "shadow review off" '.services.app.environment.AURATRADE_NEWS_SHADOW_REVIEW_ENABLED == "false"'
 check "standalone news and intelligence timers off" '([.services.app.environment.AURATRADE_NEWS_UPSTOX_POLLING_ENABLED, .services.app.environment.AURATRADE_NEWS_EXCHANGE_POLL_ENABLED, .services.app.environment.AURATRADE_INTELLIGENCE_INTRADAY_ENABLED, .services.app.environment.AURATRADE_INTELLIGENCE_RECOMMENDATION_ALERTS_ENABLED, .services.app.environment.AURATRADE_INTELLIGENCE_SWING_ENABLED] | all(. == "false"))'
 check "no restart policy" '.services.app.restart == "no"'
-check "no host port published" '((.services.app.ports // []) | length) == 0'
+# OM-27: the operator reaches the app on loopback only, through exactly one published port, and that
+# port is not the dev stack's (8080) or another local service's (PostgreSQL 5433, Ollama 11434).
+check "app published on loopback only, one port, not the dev stack's" '((.services.app.ports // []) | length) == 1 and ((.services.app.ports[0].host_ip // "") == "127.0.0.1") and ((.services.app.ports[0].target // 0) == 8080) and ((.services.app.ports[0].published // "") as $p | ($p != "8080") and ($p != "5433") and ($p != "11434") and ($p != ""))'
 
 if [ "$failures" -eq 0 ]; then
   echo "PREFLIGHT PASS"

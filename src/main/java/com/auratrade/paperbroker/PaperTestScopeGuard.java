@@ -46,6 +46,26 @@ public final class PaperTestScopeGuard
     String startsAt = environment.getProperty("auratrade.paper-test.starts-at", "");
     String endsAt = environment.getProperty("auratrade.paper-test.ends-at", "");
     PaperTestScope.of(enabled, accountId, from, to, startsAt, endsAt);
+    // OM-27: the deployable profile takes exact instants only. A date-only window is refused, and
+    // dates given beside the instants must agree with them (no conflicting inputs).
+    if (enabled
+        && java.util.Arrays.asList(environment.getActiveProfiles()).contains("paper-test")) {
+      if (startsAt.isBlank() || endsAt.isBlank()) {
+        throw new IllegalStateException(
+            "the paper-test profile needs auratrade.paper-test.starts-at and .ends-at (exact"
+                + " instants with an offset); a date-only window is refused");
+      }
+      PaperTestScope derived = PaperTestScope.of(enabled, accountId, from, to, startsAt, endsAt);
+      if ((!from.isBlank() && !from.equals(derived.from().toString()))
+          || (!to.isBlank() && !to.equals(derived.to().toString()))) {
+        throw new IllegalStateException(
+            "auratrade.paper-test.from and .to conflict with starts-at and ends-at (IST "
+                + derived.from()
+                + " to "
+                + derived.to()
+                + ")");
+      }
+    }
     // OM-27: the dedicated profile alone, with the scope off, is refused too (no half-configured
     // run).
     if (!enabled
