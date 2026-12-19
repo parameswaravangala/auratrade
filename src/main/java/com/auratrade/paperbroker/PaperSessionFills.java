@@ -113,6 +113,7 @@ final class PaperSessionFills {
                   order.id(),
                   (key, existing) ->
                       existing == null
+                              || !existing.providerKey().equals(tick.providerKey())
                               || !PaperTradingService.freshPaperTick(existing, clock.instant())
                           ? tick
                           : existing);
@@ -248,6 +249,10 @@ final class PaperSessionFills {
         continue;
       }
       LiveMarketTick tick = triggers.remove(order.id());
+      // OM-27: a trigger captured under an earlier key is discarded, never filled under this one.
+      if (tick != null && !order.providerKey().equals(tick.providerKey())) {
+        tick = null;
+      }
       try {
         if (order.strategyManaged()) {
           if (!paper.fillDuringSession(order.id(), today, order.providerKey(), open, null)

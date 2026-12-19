@@ -491,11 +491,13 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
   }
 
   /**
-   * Mapping lost after approval, end-of-day path: the approved buy is not filled at the session's
-   * end-of-day run. No trade, no position, and the cash is unchanged.
+   * Mapping lost after approval, window bounds (OM-27 review). Without the fill session's
+   * end-of-day run completed, nothing is processed on Monday at 15:15. After the window ends
+   * (Monday 15:30), the 20:15 run is refused even with the end-of-day run completed. The end-of-day
+   * fill with a lost mapping is tested in PaperScopedLiveTickIT, where the timestamps run in order.
    */
   @Test
-  void aMappingLostAfterApprovalIsNotFilledAtEndOfDay() throws Exception {
+  void aMappingLostAfterApprovalIsNotProcessedWithoutEndOfDayOrAfterExpiry() throws Exception {
     completedEodThrough(BREAKOUT);
     grantEligibility("profile: mapping lost, end of day");
     assertThat(runPaperJobAt(ist(BREAKOUT, 20, 15)))
@@ -507,14 +509,19 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
     assertThat(statusOf(orderId)).isEqualTo("APPROVED");
 
     deleteMapping();
-    // The real window ends Monday 15:30 IST, so the fill session's end-of-day run is taken inside
-    // it
-    // (15:15), not at the production 20:15, which falls after the window.
+    // Without the fill session's end-of-day run completed, nothing is processed on Monday at 15:15.
+    // The run may re-check the breakout session, but it cannot process the fill session.
+    runPaperJobAt(ist(FILL, 15, 15));
+    assertThat(equityRows(ACCOUNT, FILL)).as("no equity for the fill session").isZero();
+    assertThat(statusOf(orderId)).as("still approved, not filled").isEqualTo("APPROVED");
+
+    // After the window ends (Monday 15:30), the 20:15 run is refused even with the run completed.
     completedEodThrough(FILL);
-    assertThat(runPaperJobAt(ist(FILL, 15, 15)))
-        .as("the fill session is owed and processed")
-        .isEqualTo(JobRunner.Result.RAN);
-    assertThat(statusOf(orderId)).as("no current mapping: not filled").isNotEqualTo("FILLED");
+    assertThat(runPaperJobAt(ist(FILL, 20, 15)))
+        .as("refused: Monday 20:15 is after the window end")
+        .isNotEqualTo(JobRunner.Result.RAN);
+    assertThat(equityRows(ACCOUNT, FILL)).as("expired: no equity for the fill session").isZero();
+    assertThat(statusOf(orderId)).as("expired window: not filled").isEqualTo("APPROVED");
     assertThat(repo.positions(ACCOUNT)).as("no position opened").isEmpty();
     assertThat(cashOf(ACCOUNT)).as("cash unchanged").isEqualByComparingTo("1000000");
   }

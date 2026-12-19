@@ -98,6 +98,8 @@ class PaperScopedLiveTickIT extends PostgresIntegrationTest {
     jdbc.sql("DELETE FROM job_run WHERE job_name = :job").param("job", "eod-candles").update();
     jdbc.sql("update job_lock set locked_until = timestamptz '2000-01-01 00:00:00+00'").update();
     SYNTHETIC.sessionBars.clear();
+    fills
+        .resetSessionState(); // the worker keeps session state across tests (openings, retry times)
 
     String tag = Long.toString(System.nanoTime() % 1_000_000_000L);
     String symbol = "LT" + tag.substring(0, Math.min(6, tag.length()));
@@ -169,6 +171,116 @@ class PaperScopedLiveTickIT extends PostgresIntegrationTest {
                 .query(BigDecimal.class)
                 .single())
         .as("control: cash unchanged")
+        .isEqualByComparingTo(CASH);
+  }
+
+  /**
+   * OM-27 review: a tick captured under the share's old key must not fill the order once the key is
+   * replaced. The tick is still fresh when the refetch runs at 10:00:15, so only the key check can
+   * refuse it. A tick under the current key then fills the order (positive control).
+   */
+  @Test
+  void aTickCapturedUnderAnEarlierKeyIsNotUsedAfterRemapping() {
+    CLOCK.set(ist(fillDate, 8, 30));
+    assertThat(jobRunner.run(paperJob, JobRunRepository.Trigger.MANUAL))
+        .isEqualTo(JobRunner.Result.RAN);
+    long orderId = repo.orders(SCOPED, "PROPOSED", 50).get(0).id();
+    CLOCK.set(ist(fillDate, 8, 31));
+    paper.decide(
+        orderId, true, "owner", "limit approval for the remap test", null, new BigDecimal("106"));
+    assertThat(statusOf(orderId)).isEqualTo("APPROVED");
+
+    Instant t0 = ist(fillDate, 10, 0);
+    CLOCK.set(t0);
+    fills.fillApproved(); // reads the opening under the old key; the next refetch is at 10:00:15
+    CLOCK.set(t0.plusSeconds(14));
+    fills.onTick(tick(t0.plusSeconds(14), 105.5)); // captured under the old key, below the limit
+
+    String newKey = provider.name() + "|REMAPPED-" + System.nanoTime();
+    SYNTHETIC.sessionBars.put(newKey, SYNTHETIC.sessionBars.get(providerKey));
+    try {
+      jdbc.sql(
+              "UPDATE instrument_provider_key SET provider_key = :k"
+                  + " WHERE instrument_id = :id AND provider = :p")
+          .param("k", newKey)
+          .param("id", instrumentId)
+          .param("p", provider.name())
+          .update();
+
+      CLOCK.set(t0.plusSeconds(15));
+      fills.fillApproved(); // refetches under the new key; the old-key tick is still fresh
+      assertThat(statusOf(orderId))
+          .as("a tick read under the old key does not fill the order under the new one")
+          .isEqualTo("APPROVED");
+
+      // Control: a tick under the current key fills the order.
+      Instant t15 = t0.plusSeconds(15);
+      fills.onTick(new LiveMarketTick(instrumentId, newKey, t15, t15, t15, 105.5, 1_000L));
+      CLOCK.set(t0.plusSeconds(16));
+      fills.fillApproved();
+      assertThat(statusOf(orderId))
+          .as("filled by a tick under the current key")
+          .isEqualTo("FILLED");
+    } finally {
+      // The share's key is restored for the other tests in this class.
+      jdbc.sql(
+              "UPDATE instrument_provider_key SET provider_key = :k"
+                  + " WHERE instrument_id = :id AND provider = :p")
+          .param("k", providerKey)
+          .param("id", instrumentId)
+          .param("p", provider.name())
+          .update();
+    }
+  }
+
+  /**
+   * OM-27 review: the end-of-day run fills nothing for an approved order whose mapping was lost.
+   * The fill session's end-of-day run is recorded at 19:30 on the session, and the job runs at
+   * 20:15, in chronological order.
+   */
+  @Test
+  void aMappingLostAfterApprovalIsNotFilledAtEndOfDay() {
+    CLOCK.set(ist(fillDate, 8, 30));
+    assertThat(jobRunner.run(paperJob, JobRunRepository.Trigger.MANUAL))
+        .isEqualTo(JobRunner.Result.RAN);
+    long orderId = repo.orders(SCOPED, "PROPOSED", 50).get(0).id();
+    CLOCK.set(ist(fillDate, 8, 31));
+    paper.decide(
+        orderId, true, "owner", "approval before the mapping is lost", null, new BigDecimal("106"));
+    assertThat(statusOf(orderId)).isEqualTo("APPROVED");
+
+    jdbc.sql("DELETE FROM instrument_provider_key WHERE instrument_id = :id")
+        .param("id", instrumentId)
+        .update();
+    jdbc.sql(
+            """
+            INSERT INTO job_run (job_name, trigger_type, window_from, window_to, status, items_ok,
+                items_failed, started_at, finished_at)
+            VALUES ('eod-candles', 'SCHEDULE', :from, :to, 'SUCCEEDED', 1, 0, :at, :at)
+            """)
+        .param("from", fillDate)
+        .param("to", fillDate)
+        .param("at", Timestamp.from(ist(fillDate, 19, 30)))
+        .update();
+    CLOCK.set(ist(fillDate, 20, 15));
+    assertThat(jobRunner.run(paperJob, JobRunRepository.Trigger.MANUAL))
+        .isEqualTo(JobRunner.Result.RAN);
+    assertThat(statusOf(orderId))
+        .as("no current mapping at the end of day: not filled")
+        .isNotEqualTo("FILLED");
+    assertThat(
+            jdbc.sql("SELECT count(*) FROM paper_position WHERE account_id = :id")
+                .param("id", SCOPED)
+                .query(Long.class)
+                .single())
+        .as("no position opened")
+        .isZero();
+    assertThat(
+            jdbc.sql("SELECT cash FROM paper_account WHERE id = :id")
+                .param("id", SCOPED)
+                .query(BigDecimal.class)
+                .single())
+        .as("cash unchanged")
         .isEqualByComparingTo(CASH);
   }
 

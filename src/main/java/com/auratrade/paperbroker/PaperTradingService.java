@@ -1032,6 +1032,11 @@ public class PaperTradingService {
             o.id());
         return false;
       }
+      // OM-27: a tick read under another key than the one the fill is for is never used; the
+      // order waits for a tick under its current key.
+      if (tick != null && observedKey != null && !observedKey.equals(tick.providerKey())) {
+        return false;
+      }
       if (scopeGuard.scoped() && AUTONOMOUS.equals(o.decidedBy())) {
         return false;
       }
