@@ -183,6 +183,7 @@ class PaperTradingJobScopeTest {
     var scope = PaperTestScope.of(true, 5L, "2026-01-10", "2026-01-12");
     var job = job(scope);
     when(paper.accountExists(5L)).thenReturn(true);
+    when(paper.paperTestEligible(5L)).thenReturn(true);
     when(calendar.covers(2026)).thenReturn(true);
 
     assertThat(job.refusal(java.time.Instant.parse("2026-01-12T09:00:00Z"))).isEmpty();
@@ -199,6 +200,7 @@ class PaperTradingJobScopeTest {
     var job = job(PaperTestScope.of(true, 5L, "2026-01-10", "2026-01-12"));
     when(calendar.covers(2026)).thenReturn(true);
     when(paper.accountExists(5L)).thenReturn(true);
+    when(paper.paperTestEligible(5L)).thenReturn(true);
     assertThat(job.refusal(java.time.Instant.parse("2026-01-09T09:00:00Z")))
         .hasValueSatisfying(reason -> assertThat(reason).contains("starts"));
     when(paper.accountExists(5L)).thenReturn(false);
