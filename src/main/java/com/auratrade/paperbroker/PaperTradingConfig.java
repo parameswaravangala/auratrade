@@ -72,6 +72,7 @@ class PaperTradingConfig {
   /** Versioned trading settings (ADR 0079 slice 5). */
   @Bean
   AccountSettingsService accountSettingsService(
+      PaperTestMarkers markers,
       PaperRepository repo,
       ScreenerService screener,
       TradingCalendar calendar,
@@ -79,7 +80,7 @@ class PaperTradingConfig {
       PlatformTransactionManager transactions,
       Clock clock) {
     return new AccountSettingsService(
-        repo, screener, calendar, audit, new TransactionTemplate(transactions), clock);
+        repo, screener, calendar, audit, new TransactionTemplate(transactions), clock, markers);
   }
 
   /** Pause, resume and close (ADR 0079 slice 4). */
@@ -91,9 +92,17 @@ class PaperTradingConfig {
       Notifications notifications,
       AuditLog audit,
       PlatformTransactionManager transactions,
-      Clock clock) {
+      Clock clock,
+      PaperTestMarkers markers) {
     return new AccountLifecycle(
-        repo, access, switches, notifications, audit, new TransactionTemplate(transactions), clock);
+        repo,
+        access,
+        switches,
+        notifications,
+        audit,
+        new TransactionTemplate(transactions),
+        clock,
+        markers);
   }
 
   @Bean
@@ -193,6 +202,20 @@ class PaperTradingConfig {
   @Bean
   PaperScopeGuard paperScopeGuard(PaperTestScope scope) {
     return new PaperScopeGuard(scope);
+  }
+
+  /**
+   * Grants, revocations and the in-lock scope re-check for settings, status and watchlist (OM-27).
+   */
+  @Bean
+  PaperTestMarkers paperTestMarkers(
+      PaperRepository repo,
+      PaperScopeGuard scopeGuard,
+      PlatformTransactionManager transactions,
+      AuditLog audit,
+      Clock clock) {
+    return new PaperTestMarkers(
+        repo, scopeGuard, new TransactionTemplate(transactions), audit, clock);
   }
 
   @Bean

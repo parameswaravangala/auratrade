@@ -53,6 +53,7 @@ public class AccountLifecycle {
   private final AuditLog audit;
   private final TransactionTemplate tx;
   private final Clock clock;
+  private final PaperTestMarkers markers;
 
   public AccountLifecycle(
       PaperRepository repo,
@@ -61,7 +62,9 @@ public class AccountLifecycle {
       Notifications notifications,
       AuditLog audit,
       TransactionTemplate tx,
-      Clock clock) {
+      Clock clock,
+      PaperTestMarkers markers) {
+    this.markers = markers;
     this.repo = repo;
     this.access = access;
     this.switches = switches;
@@ -91,6 +94,11 @@ public class AccountLifecycle {
               repo.lockStatus(accountId)
                   .orElseThrow(
                       () -> new IllegalArgumentException("no paper account " + accountId)));
+      // OM-27: pausing is the safety action and needs no marker; any other change re-checks it
+      // under the account lock.
+      if (target != Status.PAUSED) {
+        markers.requireLocked(accountId, null);
+      }
       if (from == target) {
         throw new IllegalStateException("The account is already " + from + ".");
       }

@@ -39,6 +39,7 @@ class WatchlistServiceIT extends PostgresIntegrationTest {
   @Autowired OpportunityDiscoveryService discovery;
   @Autowired DiscoveryRankingService rankings;
   @Autowired JdbcClient jdbc;
+  @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
 
   private LiveQuoteCache quotes;
   private WatchlistService watchlists;
@@ -70,7 +71,14 @@ class WatchlistServiceIT extends PostgresIntegrationTest {
             discovery,
             rankings,
             quotes,
-            Clock.fixed(NOW, ZoneOffset.UTC));
+            Clock.fixed(NOW, ZoneOffset.UTC),
+            new com.auratrade.paperbroker.PaperTestMarkers(
+                accounts,
+                new com.auratrade.paperbroker.PaperScopeGuard(
+                    com.auratrade.paperbroker.PaperTestScope.OFF),
+                new org.springframework.transaction.support.TransactionTemplate(transactions),
+                new com.auratrade.platform.audit.AuditLog(jdbc, Clock.fixed(NOW, ZoneOffset.UTC)),
+                Clock.fixed(NOW, ZoneOffset.UTC)));
   }
 
   @Test

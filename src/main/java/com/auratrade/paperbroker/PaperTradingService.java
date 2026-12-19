@@ -89,6 +89,7 @@ public class PaperTradingService {
   private final RadarEntries radar;
   private final PaperPlanSelection plans;
   private final PaperScopeGuard scopeGuard;
+  private final PaperTestMarkers markers;
 
   PaperTradingService(
       PaperRepository repo,
@@ -170,6 +171,7 @@ public class PaperTradingService {
     this.jdbc = jdbc;
     this.clock = clock;
     this.costs = costs;
+    this.markers = new PaperTestMarkers(repo, scopeGuard, tx, audit, clock);
   }
 
   // ---- accounts
@@ -277,6 +279,9 @@ public class PaperTradingService {
       // The master fence precedes the account row lock, as it does in setAccount(true).
       boolean masterEnabled = !automatic || AutonomySwitches.lockMasterForDecision(jdbc);
       String accountStatus = repo.lockStatus(o.accountId()).orElse("CLOSED");
+      // OM-27: re-check under the account lock, so a revocation that committed first refuses this.
+      markers.requireLocked(o.accountId(), o.fillDate());
+      scopeGuard.checkDecision(o.accountId(), by, clock.instant());
       if (accountStatus.equals("CLOSED")) {
         throw new IllegalStateException("the account is closed; its orders are read-only");
       }
@@ -999,6 +1004,12 @@ public class PaperTradingService {
       if (o == null || !"APPROVED".equals(o.status()) || o.decidedAt() == null) {
         return false;
       }
+      // OM-27: re-check under the account lock; an autonomous approval is never filled while
+      // scoped.
+      markers.requireLocked(o.accountId(), d);
+      if (scopeGuard.scoped() && AUTONOMOUS.equals(o.decidedBy())) {
+        return false;
+      }
       var authorization = plans.authorization(o.id()).orElse(null);
       if (authorization == null ? !d.equals(o.fillDate()) : !authorization.permits(d)) {
         return false;
@@ -1603,6 +1614,8 @@ public class PaperTradingService {
   private SessionResult processInTx(long accountId, LocalDate d) {
     boolean masterEnabled = AutonomySwitches.lockMasterForDecision(jdbc);
     repo.lockStatus(accountId).orElseThrow();
+    // OM-27: re-check the marker and window under the account lock before any effect.
+    markers.requireLocked(accountId, d);
     Account stored = repo.account(accountId).orElseThrow();
     // ADR 0079 slice 5: the settings version effective on this session, not the latest edit.
     Account a =

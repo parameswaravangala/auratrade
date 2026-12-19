@@ -103,6 +103,11 @@ public final class PaperScopeGuard {
     return scope.enabled();
   }
 
+  /** The configured scope (OM-27): the grant path checks the account against it. */
+  public PaperTestScope scope() {
+    return scope;
+  }
+
   /** True when the account may be processed by the scoped job (or the scope is off). */
   public boolean includes(long accountId) {
     return scope.includes(accountId);

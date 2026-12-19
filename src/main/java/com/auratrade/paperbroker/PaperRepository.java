@@ -131,6 +131,28 @@ public class PaperRepository {
         .update();
   }
 
+  /** OM-27: whether the marker was ever revoked for this account (a revoked scope is terminal). */
+  public boolean paperTestRevoked(long accountId) {
+    return jdbc.sql(
+            "SELECT EXISTS (SELECT 1 FROM paper_test_eligibility_revocation WHERE account_id = :id)")
+        .param("id", accountId)
+        .query(Boolean.class)
+        .single();
+  }
+
+  /** OM-27: orders still awaiting a decision or a fill, plus open positions (grant admission). */
+  public long unsettledWork(long accountId) {
+    return jdbc.sql(
+            """
+            SELECT (SELECT count(*) FROM paper_order
+                     WHERE account_id = :id AND status IN ('PROPOSED', 'APPROVED'))
+                 + (SELECT count(*) FROM paper_position WHERE account_id = :id)
+            """)
+        .param("id", accountId)
+        .query(Long.class)
+        .single();
+  }
+
   /** OM-27: the owner revokes the marker, which also aborts the scope for this account (V86). */
   public void revokePaperTest(long accountId, String by, String note) {
     jdbc.sql(

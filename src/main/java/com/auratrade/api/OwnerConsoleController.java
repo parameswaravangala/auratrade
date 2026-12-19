@@ -43,6 +43,7 @@ class OwnerConsoleController {
   private final com.auratrade.shadow.ShadowRepository shadows;
   private final com.auratrade.paperbroker.AccountReset resets;
   private final com.auratrade.paperbroker.PaperScopeGuard scopeGuard;
+  private final com.auratrade.paperbroker.PaperTestMarkers markers;
 
   OwnerConsoleController(
       PaperRepository paper,
@@ -53,7 +54,9 @@ class OwnerConsoleController {
       AuditLog auditLog,
       com.auratrade.shadow.ShadowRepository shadows,
       com.auratrade.paperbroker.AccountReset resets,
-      com.auratrade.paperbroker.PaperScopeGuard scopeGuard) {
+      com.auratrade.paperbroker.PaperScopeGuard scopeGuard,
+      com.auratrade.paperbroker.PaperTestMarkers markers) {
+    this.markers = markers;
     this.scopeGuard = scopeGuard;
     this.resets = resets;
     this.auditLog = auditLog;
@@ -269,17 +272,9 @@ class OwnerConsoleController {
   java.util.Map<String, Object> grantPaperTest(
       @PathVariable long id, @RequestBody PaperTestNote body) {
     String note = requiredNote(body);
-    if (paper.account(id).isEmpty()) {
-      throw new IllegalArgumentException("no paper account " + id);
-    }
-    paper.grantPaperTest(id, CurrentUser.username(), note);
-    auditLog.record(
-        CurrentUser.username(),
-        "PAPER_TEST_GRANTED",
-        "paper_account",
-        id,
-        id,
-        java.util.Map.of("note", note));
+    // One transaction: admission checks, the marker and its audit row commit together or not at
+    // all.
+    markers.grant(id, CurrentUser.username(), note);
     return java.util.Map.of("accountId", id, "eligible", paper.paperTestEligible(id));
   }
 
@@ -291,14 +286,7 @@ class OwnerConsoleController {
   java.util.Map<String, Object> revokePaperTest(
       @PathVariable long id, @RequestBody PaperTestNote body) {
     String note = requiredNote(body);
-    paper.revokePaperTest(id, CurrentUser.username(), note);
-    auditLog.record(
-        CurrentUser.username(),
-        "PAPER_TEST_REVOKED",
-        "paper_account",
-        id,
-        id,
-        java.util.Map.of("note", note));
+    markers.revoke(id, CurrentUser.username(), note);
     return java.util.Map.of("accountId", id, "eligible", paper.paperTestEligible(id));
   }
 

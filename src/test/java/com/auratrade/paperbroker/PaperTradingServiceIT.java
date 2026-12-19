@@ -1352,7 +1352,8 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
         new com.auratrade.platform.notifications.Notifications(jdbc, clock),
         new com.auratrade.platform.audit.AuditLog(jdbc, clock),
         new TransactionTemplate(transactions),
-        clock);
+        clock,
+        markers(clock));
   }
 
   @Test
@@ -1447,6 +1448,16 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
         calendar,
         new com.auratrade.platform.audit.AuditLog(jdbc, clock),
         new TransactionTemplate(transactions),
+        clock,
+        markers(clock));
+  }
+
+  private PaperTestMarkers markers(Clock clock) {
+    return new PaperTestMarkers(
+        repo,
+        new PaperScopeGuard(PaperTestScope.OFF),
+        new TransactionTemplate(transactions),
+        new com.auratrade.platform.audit.AuditLog(jdbc, clock),
         clock);
   }
 
