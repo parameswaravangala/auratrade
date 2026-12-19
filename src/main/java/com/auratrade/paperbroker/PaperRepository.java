@@ -493,6 +493,15 @@ public class PaperRepository {
         .update();
   }
 
+  /** Lock after the account, before sampling the decision clock. */
+  String lockOrderStatus(long id) {
+    return jdbc.sql("select status from paper_order where id = :id for update")
+        .param("id", id)
+        .query(String.class)
+        .optional()
+        .orElseThrow(() -> new IllegalArgumentException("no order " + id));
+  }
+
   /** Changes status only if the order is still in {@code expected}; returns whether it did. */
   boolean decide(long id, String expected, String status, Instant at, String by, String note) {
     return decide(id, expected, status, at, by, note, null, null);

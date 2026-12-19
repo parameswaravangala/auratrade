@@ -205,17 +205,7 @@ public class PaperTradingService {
     }
     Order o =
         repo.order(orderId).orElseThrow(() -> new IllegalArgumentException("no order " + orderId));
-    Instant now = clock.instant();
-    boolean approvingLiveLimit =
-        approve
-            && limitPrice != null
-            && o.fillDate().equals(now.atZone(MarketZones.IST).toLocalDate())
-            && calendar.isWithinSession(now)
-            && !calendar.isSpecialSession(o.fillDate());
-    if (!now.isBefore(o.decideBy()) && !approvingLiveLimit) {
-      throw new IllegalStateException(
-          "decision window closed at " + o.fillDate() + " 09:15 IST; the order will expire");
-    }
+    decisionTime(o, approve, by, limitPrice);
     if (by == null || by.isBlank()) {
       throw new IllegalArgumentException("say who decided");
     }
@@ -256,7 +246,8 @@ public class PaperTradingService {
         throw new IllegalStateException(
             "automatic approval is disabled by account policy or switches");
       }
-      var selection = strategyRunId == null ? null : requireSelectablePlan(o, strategyRunId, now);
+      var selection =
+          strategyRunId == null ? null : requireSelectablePlan(o, strategyRunId, clock.instant());
       Long approvedQuantity = quantity;
       if (selection != null) {
         long max = PaperPlanSelection.maxShares(o, selection.plan());
@@ -266,6 +257,12 @@ public class PaperTradingService {
         }
         approvedQuantity = quantity == null ? max : quantity;
       }
+      // The account and the order can each block past the decision deadline.
+      String current = repo.lockOrderStatus(orderId);
+      if (!"PROPOSED".equals(current)) {
+        throw new IllegalStateException("order " + orderId + " is " + current + ", not PROPOSED");
+      }
+      Instant now = decisionTime(o, approve, by, limitPrice);
       if (!repo.decide(
           orderId,
           "PROPOSED",
@@ -322,6 +319,22 @@ public class PaperTradingService {
               note));
       return repo.order(orderId).orElseThrow();
     });
+  }
+
+  private Instant decisionTime(Order o, boolean approve, String by, BigDecimal limitPrice) {
+    Instant now = clock.instant();
+    boolean approvingLiveLimit =
+        approve
+            && !AUTONOMOUS.equals(by)
+            && limitPrice != null
+            && o.fillDate().equals(now.atZone(MarketZones.IST).toLocalDate())
+            && calendar.isWithinSession(now)
+            && !calendar.isSpecialSession(o.fillDate());
+    if (!now.isBefore(o.decideBy()) && !approvingLiveLimit) {
+      throw new IllegalStateException(
+          "decision window closed at " + o.fillDate() + " 09:15 IST; the order will expire");
+    }
+    return now;
   }
 
   public record PlanChoice(
