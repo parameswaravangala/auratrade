@@ -71,8 +71,9 @@ final class PaperSessionFills {
   @EventListener
   public void onTick(LiveMarketTick tick) {
     Instant now = clock.instant();
-    // OM-27: a tick outside the window triggers nothing, whatever state is still held.
-    if (!scope.containsInstant(now)
+    // OM-27: a tick outside the window, or for a scoped account that is no longer eligible,
+    // triggers nothing, whatever state is still held.
+    if (!admitted()
         || !PaperTradingService.freshPaperTick(tick, now)
         || !calendar.covers(tick.eventTime().atZone(MarketZones.IST).getYear())
         || !calendar.isWithinSession(tick.eventTime())) {
@@ -213,15 +214,15 @@ final class PaperSessionFills {
               positions.stream().map(WatchedPosition::providerKey)));
     }
     for (WatchedPosition position : positions) {
-      // OM-27: the window is checked before each exit, as before each fill.
-      if (!scope.containsInstant(clock.instant())) {
+      // OM-27: the window and eligibility are checked before each exit, as before each fill.
+      if (!admitted()) {
         break;
       }
       fillExits(position, today);
     }
     for (SessionOrder order : pending) {
-      // OM-27: the window is checked before each fill, not once per run.
-      if (!scope.containsInstant(clock.instant())) {
+      // OM-27: the window and eligibility are checked before each fill, not once per run.
+      if (!admitted()) {
         break;
       }
       Candle open = openings.get(order.providerKey());
@@ -263,20 +264,33 @@ final class PaperSessionFills {
     }
   }
 
+  /**
+   * OM-27: the window and, while the scope is on, the account's eligibility marker, checked now.
+   * Used before each provider call, after each reply and before each fill, so a revoke that commits
+   * during a fetch stops the next call and discards the reply. The marker read is a database read,
+   * not a provider call.
+   */
+  private boolean admitted() {
+    if (!scope.containsInstant(clock.instant())) {
+      return false;
+    }
+    return !scope.enabled() || paper.paperTestEligible(scope.accountId());
+  }
+
   private void fetchOpenings(SessionBarProvider snapshots, LocalDate today, Stream<String> keys) {
     List<String> missing = keys.filter(key -> !openings.containsKey(key)).distinct().toList();
     int size = snapshots.maxKeysPerCall();
     for (int from = 0; from < missing.size(); from += size) {
-      // OM-27: each batch is a new provider call, so the window is checked again before it.
-      if (!scope.containsInstant(clock.instant())) {
+      // OM-27: each batch is a new provider call, so the window and eligibility are checked again.
+      if (!admitted()) {
         return;
       }
       try {
         var fetched =
             snapshots.latestSessionBars(
                 missing.subList(from, Math.min(from + size, missing.size())));
-        // OM-27: a reply that arrives after the window has closed is discarded, not stored.
-        if (!scope.containsInstant(clock.instant())) {
+        // OM-27: a reply that arrives after the window has closed, or after a revoke, is discarded.
+        if (!admitted()) {
           return;
         }
         fetched.forEach((key, bar) -> {
