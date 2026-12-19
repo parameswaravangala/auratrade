@@ -5,8 +5,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.auratrade.PostgresIntegrationTest;
 import com.auratrade.backtest.CostModel;
+import com.auratrade.marketdata.Candle;
+import com.auratrade.marketdata.CandleIngestionService;
+import com.auratrade.marketdata.CandleRepository;
 import com.auratrade.marketdata.CandleSeriesReader;
+import com.auratrade.marketdata.CandleValidator;
+import com.auratrade.marketdata.Interval;
 import com.auratrade.marketdata.MarketDataProvider;
+import com.auratrade.marketdata.QualityRules;
 import com.auratrade.marketdata.TradingCalendar;
 import com.auratrade.platform.audit.AuditLog;
 import com.auratrade.platform.security.AppUserRepository;
@@ -20,7 +26,10 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,8 +53,8 @@ import org.springframework.transaction.support.TransactionTemplate;
     properties = {
       "auratrade.paper-test.enabled=true",
       "auratrade.paper-test.account-id=" + PaperTestTraceIT.ACCOUNT,
-      "auratrade.paper-test.from=2020-01-01",
-      "auratrade.paper-test.to=2099-12-31"
+      "auratrade.paper-test.starts-at=2020-01-01T00:00:00+05:30",
+      "auratrade.paper-test.ends-at=2099-12-31T23:59:59+05:30"
     })
 class PaperTestTraceIT extends PostgresIntegrationTest {
 
@@ -58,6 +67,7 @@ class PaperTestTraceIT extends PostgresIntegrationTest {
   @Autowired PaperRepository repo;
   @Autowired PaperScopeGuard guard;
   @Autowired CandleSeriesReader reader;
+  @Autowired CandleRepository candleRepository;
   @Autowired ScreenerService screener;
   @Autowired TradingCalendar calendar;
   @Autowired MarketDataProvider provider;
@@ -69,6 +79,7 @@ class PaperTestTraceIT extends PostgresIntegrationTest {
   private LocalDate n1; // entry fill
   private LocalDate n2; // stop breached
   private long instrument;
+  private String symbol;
 
   @BeforeEach
   void setUp() {
@@ -93,6 +104,7 @@ class PaperTestTraceIT extends PostgresIntegrationTest {
       jdbc.sql(sql).param("id", ACCOUNT).update();
     }
     String tag = Long.toString(System.nanoTime() % 1_000_000_000L);
+    symbol = "TR" + tag.substring(0, Math.min(6, tag.length()));
     instrument =
         jdbc.sql(
                 """
@@ -101,7 +113,7 @@ class PaperTestTraceIT extends PostgresIntegrationTest {
                 VALUES ('NSE', 'EQ', :s, 'EQ', 'EQ', :s, :isin, 0.05, 1, '2020-01-02', '2020-01-02')
                 RETURNING id
                 """)
-            .param("s", "TR" + tag.substring(0, Math.min(6, tag.length())))
+            .param("s", symbol)
             .param("isin", PaperLockedWritesIT.isin(tag))
             .query(Long.class)
             .single();
@@ -117,19 +129,85 @@ class PaperTestTraceIT extends PostgresIntegrationTest {
             """)
         .param("id", instrument)
         .update();
+    // The provider's own key for the share, so the ingestion path can resolve it by symbol.
+    jdbc.sql(
+            """
+            INSERT INTO instrument_provider_key (provider, provider_key, instrument_id,
+                first_seen_on, last_seen_on)
+            VALUES (:p, :k, :id, '2020-01-02', '2020-01-02')
+            """)
+        .param("p", provider.name())
+        .param("k", provider.name() + "|" + symbol)
+        .param("id", instrument)
+        .update();
     List<LocalDate> days =
         calendar.tradingDaysBetween(LocalDate.parse("2024-01-01"), LocalDate.parse("2025-03-31"));
     // 252 flat sessions (high 101, low 99, close 100, 200,000 shares), then the trace's four days.
     int start = days.size() - 257;
+    List<Candle> bars = new ArrayList<>();
     for (int i = start; i < start + 252; i++) {
-      candle(days.get(i), "100", "101", "99", "100", 200_000);
+      bars.add(bar(days.get(i), "100", "101", "99", "100", 200_000));
     }
     d = days.get(start + 252);
     n1 = days.get(start + 253);
     n2 = days.get(start + 254);
-    candle(d, "104", "106", "103", "105", 600_000); // breakout on 3x volume
-    candle(n1, "105", "107", "104", "106", 300_000); // entry fills at this open
-    candle(n2, "104", "104", "90", "92", 400_000); // low 90 breaches the stop
+    bars.add(bar(d, "104", "106", "103", "105", 600_000)); // breakout on 3x volume
+    bars.add(bar(n1, "105", "107", "104", "106", 300_000)); // entry fills at this open
+    bars.add(bar(n2, "104", "104", "90", "92", 400_000)); // low 90 breaches the stop
+    // Stored through the real ingestion path (validation, then storage), not raw SQL.
+    var result = ingestion(bars).ingest(symbol, Interval.DAY, days.get(start), n2);
+    assertThat(result.hasErrors()).isFalse();
+    assertThat(result.stored()).isEqualTo(bars.size());
+  }
+
+  /** The synthetic feed: it answers for the live provider's name, with the trace's bars only. */
+  private CandleIngestionService ingestion(List<Candle> bars) {
+    var feed =
+        new MarketDataProvider() {
+          @Override
+          public String name() {
+            return provider.name();
+          }
+
+          @Override
+          public Set<Interval> supportedIntervals() {
+            return EnumSet.of(Interval.DAY);
+          }
+
+          @Override
+          public List<Candle> candles(
+              String providerKey, Interval interval, LocalDate from, LocalDate to) {
+            return bars;
+          }
+        };
+    return new CandleIngestionService(
+        feed,
+        candleRepository,
+        new CandleValidator(calendar, QualityRules.defaults()),
+        Clock.fixed(Instant.parse("2025-04-15T00:00:00Z"), MarketZones.IST));
+  }
+
+  /**
+   * Fail closed: a bar with a hard ERROR (high below low) is refused by ingestion, and nothing is
+   * stored for the share. Runs on its own fixture so it cannot affect the trace.
+   */
+  @Test
+  void aBarWithAHardErrorIsRefusedAndNothingIsStored() {
+    List<LocalDate> days =
+        calendar.tradingDaysBetween(LocalDate.parse("2024-01-01"), LocalDate.parse("2024-01-31"));
+    var bad = List.of(bar(days.get(0), "100", "90", "110", "100", 1000)); // high < low
+    var result = ingestion(bad).ingest(symbol, Interval.DAY, days.get(0), days.get(0));
+
+    assertThat(result.hasErrors()).isTrue();
+    assertThat(result.stored()).isZero();
+    assertThat(
+            jdbc.sql("select count(*) from candle where instrument_id = :id and ts = :ts")
+                .param("id", instrument)
+                .param("ts", Timestamp.from(days.get(0).atStartOfDay(MarketZones.IST).toInstant()))
+                .query(Long.class)
+                .single())
+        .as("the refused bar is not stored")
+        .isZero();
   }
 
   @Test
@@ -207,23 +285,9 @@ class PaperTestTraceIT extends PostgresIntegrationTest {
         new PaperScopeGuard(scope));
   }
 
-  private void candle(LocalDate date, String o, String h, String l, String c, long v) {
-    jdbc.sql(
-            """
-            insert into candle (instrument_id, bar_interval, source, ts, open, high, low, close,
-                                volume, ingested_at)
-            values (:id, 'DAY', :source, :ts, :o, :h, :l, :c, :v, :now)
-            """)
-        .param("id", instrument)
-        .param("source", provider.name())
-        .param("ts", Timestamp.from(date.atStartOfDay(MarketZones.IST).toInstant()))
-        .param("o", new BigDecimal(o))
-        .param("h", new BigDecimal(h))
-        .param("l", new BigDecimal(l))
-        .param("c", new BigDecimal(c))
-        .param("v", v)
-        .param("now", Timestamp.from(Instant.parse("2026-01-01T00:00:00Z")))
-        .update();
+  private static Candle bar(LocalDate date, String o, String h, String l, String c, long v) {
+    return Candle.daily(
+        date, new BigDecimal(o), new BigDecimal(h), new BigDecimal(l), new BigDecimal(c), v);
   }
 
   private static Instant ist(LocalDate date, int hour, int minute) {
