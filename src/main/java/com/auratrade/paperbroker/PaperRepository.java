@@ -114,6 +114,20 @@ public class PaperRepository {
    * OM-27: the marker is in force when a grant (V85) exists and no revocation (V86) is newer than
    * the latest grant. A revocation is also the abort of the paper-test scope.
    */
+  /**
+   * OM-27: the share has a provider key for this provider and is in the live master (as fills
+   * need).
+   */
+  public boolean hasProviderMapping(long instrumentId, String provider) {
+    return jdbc.sql(
+            "select exists (select 1 from instrument_provider_key k where k.instrument_id = :i"
+                + " and k.provider = :p and exists (select 1 from instrument_live il where il.id = :i))")
+        .param("i", instrumentId)
+        .param("p", provider)
+        .query(Boolean.class)
+        .single();
+  }
+
   public boolean paperTestEligible(long accountId) {
     if (scopeIdentity == null) {
       return false;

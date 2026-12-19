@@ -411,6 +411,11 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     var acc = account(at(ist(d, 20, 0)));
     var scope = PaperTestScope.of(true, acc.id(), d.toString(), n3.toString());
     bindScope(acc.id(), scope);
+    // OM-27: a scoped account proposes only shares with a current provider mapping.
+    storeProviderKey(
+        jdbc.sql("select id from instrument where trading_symbol = 'ACME'")
+            .query(Long.class)
+            .single());
 
     var proposed = scopedAt(ist(d, 20, 15), scope).process(acc.id(), d);
     assertThat(proposed.entriesProposed()).isEqualTo(1);

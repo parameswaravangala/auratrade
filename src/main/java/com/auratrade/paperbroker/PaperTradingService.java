@@ -292,6 +292,9 @@ public class PaperTradingService {
       if (approve && o.side().equals("BUY") && holdsHistoricalExposure(o.accountId())) {
         throw new IllegalStateException(EXPOSURE_BLOCK);
       }
+      if (approve && !mappedForScope(o.accountId(), o.instrumentId())) {
+        throw new IllegalStateException(MAPPING_BLOCK);
+      }
       if (automatic
           && (!automaticAllowed(o.accountId(), accountStatus, masterEnabled)
               || ("BUY".equals(o.side())
@@ -652,6 +655,9 @@ public class PaperTradingService {
             "quantity must be 1 to " + p.suggestedQuantity() + " (the account's sizing rules)");
       }
       long instrumentId = activeShareId(p.symbol()).orElseThrow();
+      if (!mappedForScope(accountId, instrumentId)) {
+        throw new IllegalStateException(MAPPING_BLOCK);
+      }
       long id =
           repo.insertOrder(
               accountId,
@@ -1810,7 +1816,9 @@ public class PaperTradingService {
       } else if (closing) {
         reason = "CLOSE";
       }
-      if (reason != null && !repo.hasOpenOrder(accountId, p.instrumentId(), next)) {
+      if (reason != null
+          && mappedForScope(accountId, p.instrumentId())
+          && !repo.hasOpenOrder(accountId, p.instrumentId(), next)) {
         long exitOrderId =
             repo.insertOrder(
                 accountId,
@@ -1932,6 +1940,10 @@ public class PaperTradingService {
                 ? null
                 : benchmark.candles().size() - 1;
         for (EntryCandidate h : picks) {
+          if (!mappedForScope(accountId, h.instrumentId())) {
+            candidateDecisions.add(candidateDecision(h, "NO_PROVIDER_MAPPING", null));
+            continue;
+          }
           if (slots <= 0) {
             candidateDecisions.add(candidateDecision(h, "NO_POSITION_SLOT", null));
             continue;
@@ -2216,6 +2228,17 @@ public class PaperTradingService {
   }
 
   /** Open positions or orders outside the live master; the one predicate every buy path uses. */
+  /** OM-27: the share the scoped account would act on must have a current provider mapping. */
+  static final String MAPPING_BLOCK =
+      "share has no current provider mapping; the scoped account cannot act on it";
+
+  private boolean mappedForScope(long accountId, long instrumentId) {
+    if (!scopeGuard.scoped() || !repo.paperTestEligible(accountId)) {
+      return true;
+    }
+    return repo.hasProviderMapping(instrumentId, provider.name());
+  }
+
   private boolean holdsHistoricalExposure(long accountId) {
     return !repo.historicalExposure(accountId).isEmpty();
   }

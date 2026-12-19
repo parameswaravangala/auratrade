@@ -411,6 +411,77 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
     assertThat(repo.orders(ACCOUNT, "PROPOSED", 50)).as("no proposal after the window").isEmpty();
   }
 
+  /**
+   * Provider mapping: a share with no provider key is not proposed for the scoped account, even
+   * when the session is owed and its bars are present. The positive control is the chain test,
+   * where the same share, with its key, is proposed.
+   */
+  @Test
+  void aShareWithoutAProviderKeyIsNotProposed() throws Exception {
+    completedEodThrough(BREAKOUT);
+    deleteMapping();
+    grantEligibility("profile: no provider key");
+
+    assertThat(runPaperJobAt(ist(BREAKOUT, 20, 15)))
+        .as("the breakout session is owed and processed")
+        .isEqualTo(JobRunner.Result.RAN);
+    assertThat(proposalsFor(instrumentId))
+        .as("a share with no provider key is not proposed for the scoped account")
+        .isZero();
+  }
+
+  /**
+   * Provider mapping lost after a proposal: approval of that proposal is refused, and the order
+   * stays PROPOSED.
+   */
+  @Test
+  void aMappingLostAfterProposalBlocksItsApproval() throws Exception {
+    completedEodThrough(BREAKOUT);
+    grantEligibility("profile: mapping lost before approval");
+    assertThat(runPaperJobAt(ist(BREAKOUT, 20, 15)))
+        .as("the breakout session is owed and processed")
+        .isEqualTo(JobRunner.Result.RAN);
+    long orderId = repo.orders(ACCOUNT, "PROPOSED", 50).get(0).id();
+
+    deleteMapping();
+    CLOCK.set(ist(FILL, 8, 30));
+    assertThatThrownBy(() -> paperService.decide(orderId, true, owner, "approve without mapping"))
+        .hasMessageContaining(PaperTradingService.MAPPING_BLOCK);
+    assertThat(statusOf(orderId))
+        .as("refused approval leaves the order proposed")
+        .isEqualTo("PROPOSED");
+  }
+
+  /**
+   * Provider mapping lost after approval: the session fill worker does not fill the approved order,
+   * so it stays APPROVED. The approval itself was allowed while the mapping existed.
+   */
+  @Test
+  void aMappingLostAfterApprovalStopsItsFill() throws Exception {
+    completedEodThrough(BREAKOUT);
+    grantEligibility("profile: mapping lost before fill");
+    assertThat(runPaperJobAt(ist(BREAKOUT, 20, 15)))
+        .as("the breakout session is owed and processed")
+        .isEqualTo(JobRunner.Result.RAN);
+    long orderId = repo.orders(ACCOUNT, "PROPOSED", 50).get(0).id();
+    CLOCK.set(ist(FILL, 8, 30));
+    paperService.decide(orderId, true, owner, "approve with mapping");
+    assertThat(statusOf(orderId)).isEqualTo("APPROVED");
+
+    deleteMapping();
+    CLOCK.set(ist(FILL, 10, 0));
+    fills.fillApproved();
+    assertThat(statusOf(orderId))
+        .as("without a current mapping the approved order is not filled")
+        .isEqualTo("APPROVED");
+  }
+
+  private void deleteMapping() {
+    jdbc.sql("DELETE FROM instrument_provider_key WHERE instrument_id = :id")
+        .param("id", instrumentId)
+        .update();
+  }
+
   private void grantEligibility(String note) throws Exception {
     var browser = new TestSessions.Browser(port);
     assertThat(browser.signIn(owner, PASSWORD).statusCode()).isEqualTo(204);
