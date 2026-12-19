@@ -30,7 +30,7 @@ added spend.
 | No autonomous fills under the scope | Fill worker; `processInTx` | Every fill |
 | Standalone news and intelligence timers off | `PaperTestScopeGuard` (startup refusal) and Compose | Start |
 | No outside fetch, live feed, import or shadow review | Compose; `application-paper-test.yml` | Start |
-| No `.env`, no host port, no restart policy | Compose | Start |
+| No `.env`; one loopback-only host port `127.0.0.1:8090 -> 8080` (never 8080, the dev stack's); no restart policy | Compose; preflight; `paper-test-target-check.sh` before each operator session | Start |
 
 ## Preflight
 
@@ -71,7 +71,8 @@ after the written authorisation above. Every step is a loopback request through
    app refuses an uncovered calendar, but it does not refuse stale data: a session with no
    completed bars simply proposes nothing. For a radar account, the paper job waits until the
    ranking for that session is stored, so an account that never proposes may be waiting on data.
-2. **Sign in as the owner**: `AURATRADE_API=http://127.0.0.1:8090 scripts/dev/aura-curl.sh signin <owner>` (set `AURATRADE_API` to the published port, every time).
+2. **Confirm the target**: `scripts/security/paper-test-target-check.sh 8090` must print `PAPER-TEST TARGET CONFIRMED`. It checks that the port belongs to the paper-test app container (compose project and service, profile, job allowlist, the only published port `127.0.0.1:8090 -> 8080`) and that health answers `UP` there. It refuses 8080. Run it again before every session, and before every sign-in.
+3. **Sign in as the owner**: `AURATRADE_API=http://127.0.0.1:8090 scripts/dev/aura-curl.sh signin <owner>`. Every call pins `AURATRADE_API` to the confirmed port; the helper does not check the target itself.
 3. **Grant** the marker, with the reason and the authorisation reference in the note:
 
    ```
