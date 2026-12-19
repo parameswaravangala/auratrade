@@ -16,6 +16,14 @@ public final class PaperTestScopeGuard
    * Standalone timers that run outside the job runner (their own @Scheduled, gated by their own
    * switch). None of them is part of the paper test, so the scope refuses to start while any is on.
    */
+  /** Outside switches that must be off while the scope is on (no provider, feed or import). */
+  static final java.util.List<String> OUTSIDE_FLAGS =
+      java.util.List.of(
+          "auratrade.external-fetch.enabled",
+          "auratrade.marketdata.upstox.stream.enabled",
+          "auratrade.marketdata.historical-identity.enabled",
+          "auratrade.news.shadow-review.enabled");
+
   static final java.util.List<String> STANDALONE_WORKERS =
       java.util.List.of(
           "auratrade.news.upstox.polling-enabled",
@@ -49,6 +57,25 @@ public final class PaperTestScopeGuard
         if (environment.getProperty(worker, Boolean.class, false)) {
           throw new IllegalStateException(
               "auratrade.paper-test.enabled=true needs " + worker + "=false");
+        }
+      }
+      // Profile exclusivity and outside switches are enforced here, not only by the compose file.
+      java.util.List<String> active = java.util.Arrays.asList(environment.getActiveProfiles());
+      if (!active.contains("paper-test")) {
+        throw new IllegalStateException(
+            "auratrade.paper-test.enabled=true needs the paper-test profile");
+      }
+      for (String other :
+          java.util.List.of("dev", "prod", "simulation", "restricted", "observation")) {
+        if (active.contains(other)) {
+          throw new IllegalStateException(
+              "The paper-test profile cannot be combined with '" + other + "'");
+        }
+      }
+      for (String flag : OUTSIDE_FLAGS) {
+        if (environment.getProperty(flag, Boolean.class, false)) {
+          throw new IllegalStateException(
+              "auratrade.paper-test.enabled=true needs " + flag + "=false");
         }
       }
     }

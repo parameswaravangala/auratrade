@@ -18,6 +18,7 @@ class PaperTestScopeGuardTest {
   @Test
   void anEnabledScopeWithoutAnAccountIsRefused() {
     var env = new MockEnvironment();
+    env.setActiveProfiles("paper-test");
     env.setProperty("auratrade.paper-test.enabled", "true");
     env.setProperty("auratrade.paper-test.from", "2026-11-01");
     env.setProperty("auratrade.paper-test.to", "2026-11-30");
@@ -28,6 +29,7 @@ class PaperTestScopeGuardTest {
   void aStandaloneTimerOnWhileScopedIsRefused() {
     for (String worker : PaperTestScopeGuard.STANDALONE_WORKERS) {
       var env = new MockEnvironment();
+      env.setActiveProfiles("paper-test");
       env.setProperty("auratrade.paper-test.enabled", "true");
       env.setProperty("auratrade.paper-test.account-id", "5");
       env.setProperty("auratrade.paper-test.from", "2026-11-01");
@@ -43,6 +45,7 @@ class PaperTestScopeGuardTest {
   @Test
   void aCompleteEnabledScopePasses() {
     var env = new MockEnvironment();
+    env.setActiveProfiles("paper-test");
     env.setProperty("auratrade.paper-test.enabled", "true");
     env.setProperty("auratrade.paper-test.account-id", "5");
     env.setProperty("auratrade.paper-test.from", "2026-11-01");
@@ -54,6 +57,7 @@ class PaperTestScopeGuardTest {
   @Test
   void anEnabledScopeWithoutTheJobAllowlistIsRefused() {
     var env = new MockEnvironment();
+    env.setActiveProfiles("paper-test");
     env.setProperty("auratrade.paper-test.enabled", "true");
     env.setProperty("auratrade.paper-test.account-id", "5");
     env.setProperty("auratrade.paper-test.from", "2026-11-01");
@@ -63,5 +67,41 @@ class PaperTestScopeGuardTest {
     env.setProperty("auratrade.jobs.allowlist", "paper-trading-test,eod-candles");
     assertThatThrownBy(() -> PaperTestScopeGuard.check(env))
         .hasMessageContaining("and no other job");
+  }
+
+  private static MockEnvironment enabled() {
+    var env = new MockEnvironment();
+    env.setActiveProfiles("paper-test");
+    env.setProperty("auratrade.paper-test.enabled", "true");
+    env.setProperty("auratrade.paper-test.account-id", "5");
+    env.setProperty("auratrade.paper-test.from", "2026-11-01");
+    env.setProperty("auratrade.paper-test.to", "2026-11-30");
+    env.setProperty("auratrade.jobs.allowlist", "paper-trading-test");
+    return env;
+  }
+
+  @Test
+  void theScopeNeedsTheDedicatedProfile() {
+    var env = enabled();
+    env.setActiveProfiles("dev");
+    assertThatThrownBy(() -> PaperTestScopeGuard.check(env))
+        .hasMessageContaining("needs the paper-test profile");
+  }
+
+  @Test
+  void theScopeRefusesToBeCombinedWithAnotherProfile() {
+    var env = enabled();
+    env.setActiveProfiles("paper-test", "observation");
+    assertThatThrownBy(() -> PaperTestScopeGuard.check(env))
+        .hasMessageContaining("cannot be combined with 'observation'");
+  }
+
+  @Test
+  void anOutsideSwitchOnWhileScopedIsRefused() {
+    for (String flag : PaperTestScopeGuard.OUTSIDE_FLAGS) {
+      var env = enabled();
+      env.setProperty(flag, "true");
+      assertThatThrownBy(() -> PaperTestScopeGuard.check(env)).hasMessageContaining(flag);
+    }
   }
 }

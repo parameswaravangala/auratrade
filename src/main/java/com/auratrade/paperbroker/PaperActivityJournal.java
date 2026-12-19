@@ -55,6 +55,9 @@ final class PaperActivityJournal {
   @Scheduled(fixedDelayString = "${auratrade.jobs.paper-trading.activity-delay-ms:15000}")
   public void observe() {
     Instant now = clock.instant();
+    if (!scopeGuard.inWindow(now)) {
+      return; // OM-27: nothing is written outside the paper-test window
+    }
     LocalDate day = now.atZone(MarketZones.IST).toLocalDate();
     if (!calendar.covers(day.getYear())
         || !calendar.isWithinSession(now)

@@ -296,6 +296,35 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
   }
 
   @Test
+  void theScopeStopsAutonomyAndOutOfWindowDecisionsAtTheServiceBoundary() {
+    // OM-27: direct service calls are checked too, not only the HTTP layer.
+    var acc = account(at(ist(d, 20, 0)));
+    at(ist(d, 20, 15)).process(acc.id(), d);
+    var buy = repo.orders(acc.id(), "PROPOSED", 10).get(0);
+    var scope = PaperTestScope.of(true, acc.id(), n1.toString(), n3.toString());
+
+    // Before the window opens: no decision, no processing, no approval.
+    assertThatThrownBy(
+            () -> scopedAt(ist(d, 20, 16), scope).decide(buy.id(), true, "param", "early"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("has not started");
+    assertThatThrownBy(() -> scopedAt(ist(d, 20, 16), scope).process(acc.id(), d))
+        .isInstanceOf(IllegalStateException.class);
+
+    // Inside the window: autonomy never approves, and the autonomous path is a no-op.
+    var sw = switches(ist(n1, 8, 0));
+    sw.setMaster(true, "owner", null);
+    sw.setAccount(acc.id(), true, "owner", null);
+    assertThat(scopedAt(ist(n1, 8, 0), scope).autoApprove(acc.id())).isZero();
+    assertThatThrownBy(() ->
+            scopedAt(ist(n1, 8, 30), scope)
+                .decide(buy.id(), true, PaperTradingService.AUTONOMOUS, "auto"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("autonomous decision");
+    assertThat(repo.order(buy.id()).orElseThrow().status()).isEqualTo("PROPOSED");
+  }
+
+  @Test
   void aScopedManualRoundTripFillsOnlyTheHumanApprovedBuy() {
     // OM-27 positive chain under the scope: data -> proposal -> manual approval -> simulated fill.
     var acc = account(at(ist(d, 20, 0)));

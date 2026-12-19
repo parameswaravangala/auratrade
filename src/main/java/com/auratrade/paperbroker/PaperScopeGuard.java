@@ -41,13 +41,44 @@ public final class PaperScopeGuard {
       return;
     }
     refuseOutsideScope(accountId, "paper work");
-    java.time.LocalDate today = now.atZone(IST).toLocalDate();
-    if (today.isAfter(scope.to())) {
-      throw new PaperScopeRefusedException("the paper-test window has ended (OM-27)");
-    }
+    checkWindow(now);
     if (session != null && (session.isBefore(scope.from()) || session.isAfter(scope.to()))) {
       throw new PaperScopeRefusedException(
           "session " + session + " is outside the paper-test window (OM-27)");
+    }
+  }
+
+  /**
+   * Refuses a decision under the scope (OM-27): the window must be open, the account must be the
+   * scoped one, and an autonomous decision is never allowed while the scope is on.
+   */
+  public void checkDecision(long accountId, String actor, java.time.Instant now) {
+    if (!scope.enabled()) {
+      return;
+    }
+    checkSession(accountId, null, now);
+    if ("autonomous".equals(actor)) {
+      throw new PaperScopeRefusedException(
+          "an autonomous decision is not allowed while the paper-test scope is on (OM-27)");
+    }
+  }
+
+  /** True when the scope is off, or {@code now} falls inside the window (IST, inclusive). */
+  public boolean inWindow(java.time.Instant now) {
+    if (!scope.enabled()) {
+      return true;
+    }
+    java.time.LocalDate today = now.atZone(IST).toLocalDate();
+    return !today.isBefore(scope.from()) && !today.isAfter(scope.to());
+  }
+
+  private void checkWindow(java.time.Instant now) {
+    java.time.LocalDate today = now.atZone(IST).toLocalDate();
+    if (today.isBefore(scope.from())) {
+      throw new PaperScopeRefusedException("the paper-test window has not started (OM-27)");
+    }
+    if (today.isAfter(scope.to())) {
+      throw new PaperScopeRefusedException("the paper-test window has ended (OM-27)");
     }
   }
 

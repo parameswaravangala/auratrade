@@ -22,7 +22,9 @@ added spend.
 | Profile `paper-test` | `docker-compose.paper-test.yml` (env), `application-paper-test.yml` | Start |
 | Scope: one account, one window (all three values required) | Compose `${VAR:?}`; `PaperTestScopeGuard` | Before any bean (initializer) |
 | Job allowlist = `paper-trading-test` only | `auratrade.jobs.allowlist`; `PaperTestScopeGuard`; `JobRunner` | Before any lease |
-| Window and calendar admission | `PaperTradingJob.refusal` | Before any lease (`JobRunner`) |
+| Window, calendar coverage and account existence | `PaperTradingJob.refusal` | Before any lease, on every run (`JobRunner`) |
+| Profile exclusivity (`paper-test` only) and outside switches off | `PaperTestScopeGuard` | Before any bean (initializer) |
+| Autonomy never approves; autonomous fills refused | `PaperTradingService.decide`, `autoApprove`, `fillDuringSession` | Every call |
 | Plan and execute limited to the window; no owed catch-up | `PaperTradingJob` | Plan and execute |
 | Account and session checks at the service boundary | `PaperScopeGuard.checkSession` in `PaperTradingService.process` and `decide` | Every call |
 | No autonomous fills under the scope | Fill worker; `processInTx` | Every fill |
@@ -37,8 +39,9 @@ export PAPER_TEST_ACCOUNT_ID=<id> PAPER_TEST_FROM=<yyyy-MM-dd> PAPER_TEST_TO=<yy
 bash scripts/security/paper-test-preflight.sh
 ```
 
-It must print `PREFLIGHT PASS`. It cannot check the account or the calendar; the app checks both at
-start and refuses otherwise. Do not print the resolved config: it shows secret values. Set the three
+It must print `PREFLIGHT PASS`. It cannot check the account, the calendar or the session data; the
+app checks the account and the calendar before each run and refuses otherwise. Session data
+(completed end-of-day bars, radar ranking) is not checked yet, so a run can simply find nothing to do. Do not print the resolved config: it shows secret values. Set the three
 variables in the shell only, never in a committed file.
 
 ## Start (not to be run without written authorisation)
@@ -58,6 +61,9 @@ docker compose -p auratrade-paper-test -f docker-compose.yml -f docker-compose.p
   `paper-trading-test` in the logs; any order not decided by a human; any outside call.
 
 ## Not covered here
+
+* A controlled path to fresh market data. The job waits for completed end-of-day data and, for radar accounts, a stored ranking; neither is provided by this configuration.
+* Live-observation workflow and operator access (UI or manual approval over the network). The compose file publishes no port, so there is no operator route; approvals must go through a separately approved channel.
 
 * The live provider and the feed. Phase B needs the candle prerequisite, so it depends on entitlement.
 * The owner's master switch and account autonomy. This runbook sets neither.

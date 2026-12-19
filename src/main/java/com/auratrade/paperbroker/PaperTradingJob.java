@@ -66,8 +66,14 @@ public class PaperTradingJob implements ScheduledJob {
     if (!scope.enabled()) {
       return Optional.empty();
     }
+    if (now.atZone(MarketZones.IST).toLocalDate().isBefore(scope.from())) {
+      return Optional.of("paper-test window starts on " + scope.from());
+    }
     if (now.atZone(MarketZones.IST).toLocalDate().isAfter(scope.to())) {
       return Optional.of("paper-test window ended on " + scope.to());
+    }
+    if (!paper.accountExists(scope.accountId())) {
+      return Optional.of("the scoped paper account does not exist");
     }
     if (!calendar.covers(scope.from().getYear()) || !calendar.covers(scope.to().getYear())) {
       return Optional.of("the trading calendar does not cover the paper-test window");

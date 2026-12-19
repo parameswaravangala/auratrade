@@ -237,7 +237,7 @@ public class PaperTradingService {
     Order o =
         repo.order(orderId).orElseThrow(() -> new IllegalArgumentException("no order " + orderId));
     Instant now = clock.instant();
-    scopeGuard.checkSession(o.accountId(), null, now);
+    scopeGuard.checkDecision(o.accountId(), by, now);
     boolean approvingLiveLimit =
         approve
             && limitPrice != null
@@ -723,6 +723,10 @@ public class PaperTradingService {
    * @return how many orders were approved
    */
   public int autoApprove(long accountId) {
+    // OM-27: no autonomous approval runs while the paper-test scope is on, not even as a no-op.
+    if (scopeGuard.scoped()) {
+      return 0;
+    }
     boolean legacy = AccountExecutionPolicy.legacyEntries(jdbc, accountId);
     List<Long> ids =
         repo.orders(accountId, "PROPOSED", 500).stream()
@@ -961,6 +965,14 @@ public class PaperTradingService {
   /** Books a provider opening snapshot or live limit with the same ledger as the EOD run. */
   boolean fillDuringSession(long orderId, LocalDate d, Candle open, LiveMarketTick tick) {
     Instant now = clock.instant();
+    // OM-27: under the scope, a fill is refused outside the window and for an autonomous approval.
+    var scoped = repo.order(orderId).orElse(null);
+    if (scoped != null) {
+      scopeGuard.checkSession(scoped.accountId(), d, now);
+      if (scopeGuard.scoped() && AUTONOMOUS.equals(scoped.decidedBy())) {
+        return false;
+      }
+    }
     if (!d.equals(now.atZone(MarketZones.IST).toLocalDate())
         || !calendar.isWithinSession(now)
         || calendar.isSpecialSession(d)
@@ -2043,6 +2055,11 @@ public class PaperTradingService {
         && RadarEntries.isRadar(a.screen())
         && a.acceptsEntries()
         && radar.top(d, 1).isEmpty();
+  }
+
+  /** Whether the account exists (runtime eligibility for the paper-test scope, OM-27). */
+  public boolean accountExists(long accountId) {
+    return repo.account(accountId).isPresent();
   }
 
   /** The first session some active account has not processed yet, if any. */
