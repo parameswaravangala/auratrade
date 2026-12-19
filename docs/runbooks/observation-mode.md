@@ -35,7 +35,7 @@ It does not replace restricted mode. The restricted instance (`docker-compose.re
 | `AURATRADE_NEWS_FEED_MONITOR_ALLOWED_SOURCES` | empty | No feed allowlisted | Preflight |
 | `AURATRADE_PAPER_TEST_ENABLED` | false | Paper-test scope off (OM-27) | Preflight; `PaperTestScopeDefaultIT` |
 | `env_file` | reset | `.env` is not read, so no Upstox token reaches the container | Preflight |
-| Network | `default` and `auratrade_db` only | Reaches the database and nothing else | Preflight |
+| Network | `default` and `observation_db` only (internal) | Reaches its own disposable database and nothing else; never the master database | Preflight |
 
 The profile name is `observation`, so `dev`, `prod` and `simulation` are never active, and the
 restricted guard is unchanged.
@@ -62,20 +62,20 @@ is recorded here rather than changed.
 ## Feed persistence
 
 Under Phase A the live feed is off, so observation writes nothing from a feed: no ticks, quotes or
-candles arrive. Apart from sign-in and audit rows written by user actions, observation writes nothing to the
-database. Turning the feed on in a later phase changes this and needs its own
+candles arrive. Apart from sign-in and audit rows written by user actions, observation writes nothing to any database except its own disposable copy, where Flyway creates the
+schema. Turning the feed on in a later phase changes this and needs its own
 release, which is why it is out of this change.
 
 ## Start (not to be run without owner authorisation)
 
 ```
 bash scripts/security/observation-preflight.sh
-docker compose -p auratrade-observation -f docker-compose.yml -f docker-compose.observation.yml --profile app up -d --no-deps app
+docker compose -p auratrade-observation -f docker-compose.yml -f docker-compose.observation.yml --profile app up -d app
 ```
 
 Run the preflight first. It must print `PREFLIGHT PASS`. The start command uses its own project
-name and `--no-deps`, so it never recreates or removes the main stack's containers. Never run `up`
-without `-p auratrade-observation` and `--no-deps`.
+name. The app waits for `observation-db` to report healthy; the command never starts the master `db`. Never run `up`
+without `-p auratrade-observation` and the observation overlay pair (`-f docker-compose.yml -f docker-compose.observation.yml`). Set `OBSERVATION_DB_PASSWORD` in the shell first.
 
 ## Bounded run, stop and rollback
 

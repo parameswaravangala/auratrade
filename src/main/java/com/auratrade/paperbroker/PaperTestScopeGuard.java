@@ -13,9 +13,14 @@ public final class PaperTestScopeGuard
     implements ApplicationContextInitializer<ConfigurableApplicationContext> {
 
   /**
-   * Standalone timers that run outside the job runner (their own @Scheduled, gated by their own
-   * switch). None of them is part of the paper test, so the scope refuses to start while any is on.
+   * The only datasource the paper-test profile accepts: the disposable database service
+   * (docker-compose.paper-test.yml, service paper-test-db). Exact match, no options, no other host,
+   * port or database name. The master (host db, database auratrade) and the dev default are
+   * refused.
    */
+  public static final String PAPER_TEST_DATABASE_URL =
+      "jdbc:postgresql://paper-test-db:5432/auratrade_paper_test";
+
   /** Outside switches that must be off while the scope is on (no provider, feed or import). */
   static final java.util.List<String> OUTSIDE_FLAGS =
       java.util.List.of(
@@ -24,6 +29,10 @@ public final class PaperTestScopeGuard
           "auratrade.marketdata.historical-identity.enabled",
           "auratrade.news.shadow-review.enabled");
 
+  /**
+   * Standalone timers that run outside the job runner (their own @Scheduled, gated by their own
+   * switch). None of them is part of the paper test, so the scope refuses to start while any is on.
+   */
   static final java.util.List<String> STANDALONE_WORKERS =
       java.util.List.of(
           "auratrade.news.upstox.polling-enabled",
@@ -71,7 +80,8 @@ public final class PaperTestScopeGuard
     if (!enabled
         && java.util.Arrays.asList(environment.getActiveProfiles()).contains("paper-test")) {
       throw new IllegalStateException(
-          "the paper-test profile needs auratrade.paper-test.enabled=true (scope off is not allowed in that profile)");
+          "the paper-test profile needs auratrade.paper-test.enabled=true (scope off is not allowed"
+              + " in that profile)");
     }
     if (enabled) {
       // OM-27: the scoped run is the only job that may run, and nothing else may be allowlisted.
@@ -107,30 +117,16 @@ public final class PaperTestScopeGuard
               "auratrade.paper-test.enabled=true needs " + flag + "=false");
         }
       }
-      // OM-27 (review P0): the paper-test app never runs on the master database identity (host
-      // "db",
-      // database "auratrade", the dev and restricted stack's). Checked only when a datasource URL
-      // is
-      // present; the application always has one (application.yml supplies a default).
+      // OM-27 (review P0): the datasource must be the disposable database, exactly. An absent or
+      // empty URL is refused too: the application's own default is the master identity.
       String url = environment.getProperty("spring.datasource.url", "");
-      if (!url.isEmpty() && isMasterOrUnverifiable(url)) {
+      if (!PAPER_TEST_DATABASE_URL.equals(url)) {
         throw new IllegalStateException(
-            "The paper-test profile refuses the master database identity (host 'db' or database"
-                + " 'auratrade', or a URL it cannot read). Point DB_URL at the disposable"
-                + " paper-test database.");
+            "auratrade.paper-test.enabled=true needs spring.datasource.url="
+                + PAPER_TEST_DATABASE_URL
+                + " (the disposable paper-test database); any other URL, the master or none is"
+                + " refused");
       }
     }
-  }
-
-  private static final java.util.regex.Pattern PG_URL =
-      java.util.regex.Pattern.compile("^jdbc:postgresql://([^/:?]+)(?::\\d+)?/([^/?]+)");
-
-  /** True for the master identity, and for any URL this check cannot read (fail closed). */
-  static boolean isMasterOrUnverifiable(String url) {
-    java.util.regex.Matcher m = PG_URL.matcher(url);
-    if (!m.find()) {
-      return true;
-    }
-    return "db".equals(m.group(1)) || "auratrade".equals(m.group(2));
   }
 }

@@ -47,8 +47,10 @@ variables in the shell only, never in a committed file.
 ## Start (not to be run without written authorisation)
 
 ```
-docker compose -p auratrade-paper-test -f docker-compose.yml -f docker-compose.paper-test.yml --profile app up -d --no-deps paper-test-db app
+docker compose -p auratrade-paper-test -f docker-compose.yml -f docker-compose.paper-test.yml --profile app up -d app
 ```
+
+The app waits for `paper-test-db` to report healthy before it starts. The command does not use `--no-deps`, and `depends_on` names only `paper-test-db`, so the master `db` service is never started by it. Stop with `stop app` and never with `down -v`: the disposable database's volume is the evidence and is kept.
 
 Database isolation (OM-27 review P0): the app uses its own disposable PostgreSQL, `paper-test-db`, on an internal network (`paper_test_db`). It never joins `auratrade_default` and never reaches the master database (host `db`, database `auratrade`). The app refuses to start on the master identity, and preflight checks the resolved wiring. Set `PAPER_TEST_DB_PASSWORD` in the shell before the start (required; never a committed value). The first start applies every migration to the empty database; the master schema is not touched. The app keeps the default network so the loopback publish works; outside fetches and the provider stay off by the flags.
 
@@ -57,7 +59,7 @@ Database isolation (OM-27 review P0): the app uses its own disposable PostgreSQL
 * Window: `PAPER_TEST_STARTS_AT` to `PAPER_TEST_ENDS_AT`, exact instants with an offset (IST is +05:30). A date-only value is refused; the app derives the session dates from the instants. The window must sit inside
   calendar-covered years. After the last day, every run is refused.
 * Stop: `docker compose -p auratrade-paper-test -f docker-compose.yml -f docker-compose.paper-test.yml stop app`
-* Rollback: stop as above, then `rm -f app` with the same project name. The restricted instance,
+* Rollback: stop as above, then `stop paper-test-db`, then `rm -f app paper-test-db` with the same project name. Containers only: never `-v`, so the disposable database's volume (the evidence) is kept. The restricted instance,
   the observation container and the main stack are not touched.
 * Abort (stop, then report): any refusal that should not happen; any job other than
   `paper-trading-test` in the logs; any order not decided by a human; any outside call.

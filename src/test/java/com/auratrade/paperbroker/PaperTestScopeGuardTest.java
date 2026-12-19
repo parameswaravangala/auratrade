@@ -51,6 +51,7 @@ class PaperTestScopeGuardTest {
     env.setProperty("auratrade.paper-test.starts-at", "2026-11-01T09:15:00+05:30");
     env.setProperty("auratrade.paper-test.ends-at", "2026-11-30T15:30:00+05:30");
     env.setProperty("auratrade.jobs.allowlist", "paper-trading-test");
+    env.setProperty("spring.datasource.url", PaperTestScopeGuard.PAPER_TEST_DATABASE_URL);
     assertThatCode(() -> PaperTestScopeGuard.check(env)).doesNotThrowAnyException();
   }
 
@@ -69,37 +70,43 @@ class PaperTestScopeGuardTest {
         .hasMessageContaining("and no other job");
   }
 
+  /**
+   * Only the exact disposable URL passes; the master, the dev default and near-misses are refused.
+   */
   @Test
-  void theMasterDatabaseIdentityIsRefused() {
+  void onlyTheExactDisposableDatabaseIsAccepted() {
     for (String url :
         new String[] {
           "jdbc:postgresql://db:5432/auratrade", // the base compose file's master service
           "jdbc:postgresql://localhost:5433/auratrade", // the dev default
-          "jdbc:postgresql://paper-test-db:5432/auratrade" // the master database name on another
-          // host
+          "jdbc:postgresql://paper-test-db:5432/auratrade", // master name on the disposable host
+          "jdbc:postgresql://paper-test-db:5432/auratrade_paper_test_copy", // near miss
+          "jdbc:postgresql://other-host:5432/auratrade_paper_test", // right name, other host
+          "jdbc:postgresql://paper-test-db:5433/auratrade_paper_test", // other port
+          "jdbc:postgresql://paper-test-db:5432/auratrade_paper_test?ssl=false", // extra options
+          "not-a-jdbc-url"
         }) {
       var env = enabled();
       env.setProperty("spring.datasource.url", url);
       assertThatThrownBy(() -> PaperTestScopeGuard.check(env))
           .as(url)
-          .hasMessageContaining("refuses the master database identity");
+          .hasMessageContaining("needs spring.datasource.url");
     }
   }
 
   @Test
-  void aDisposableDatabaseIdentityPasses() {
+  void theDisposableDatabaseIsTheOnlyAcceptedIdentity() {
     var env = enabled();
-    env.setProperty(
-        "spring.datasource.url", "jdbc:postgresql://paper-test-db:5432/auratrade_paper_test");
+    env.setProperty("spring.datasource.url", PaperTestScopeGuard.PAPER_TEST_DATABASE_URL);
     assertThatCode(() -> PaperTestScopeGuard.check(env)).doesNotThrowAnyException();
   }
 
   @Test
-  void anUnreadableDatasourceUrlIsRefused() {
+  void anEmptyDatasourceUrlIsRefusedWhenTheScopeIsOn() {
     var env = enabled();
-    env.setProperty("spring.datasource.url", "not-a-jdbc-url");
+    env.setProperty("spring.datasource.url", "");
     assertThatThrownBy(() -> PaperTestScopeGuard.check(env))
-        .hasMessageContaining("refuses the master database identity");
+        .hasMessageContaining("needs spring.datasource.url");
   }
 
   private static MockEnvironment enabled() {
@@ -110,6 +117,7 @@ class PaperTestScopeGuardTest {
     env.setProperty("auratrade.paper-test.starts-at", "2026-11-01T09:15:00+05:30");
     env.setProperty("auratrade.paper-test.ends-at", "2026-11-30T15:30:00+05:30");
     env.setProperty("auratrade.jobs.allowlist", "paper-trading-test");
+    env.setProperty("spring.datasource.url", PaperTestScopeGuard.PAPER_TEST_DATABASE_URL);
     return env;
   }
 

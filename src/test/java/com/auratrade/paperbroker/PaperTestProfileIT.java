@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -140,6 +141,16 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
     TestSessions.createUser(users, owner, PASSWORD, Role.OWNER, false);
   }
 
+  /**
+   * The breakout session (2025-03-24) is also the trace test's session. Leftover high-volume bars
+   * from this suite crowd the trace's share out of the screen's ten-name shortlist, so this suite
+   * removes its own candles afterwards.
+   */
+  @AfterEach
+  void removeThisSuitesCandles() {
+    jdbc.sql("DELETE FROM candle WHERE instrument_id = :id").param("id", instrumentId).update();
+  }
+
   /** The completed end-of-day run the paper job plans from: the breakout session is complete. */
   private void completedEodThrough(LocalDate to) {
     jdbc.sql(
@@ -165,8 +176,9 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
     assertThat(browser.postJson(grantPath(), "{\"note\":\"profile: missing EOD\"}").statusCode())
         .isEqualTo(200);
 
-    runPaperJobAt(ist(BREAKOUT, 20, 15));
-
+    assertThat(runPaperJobAt(ist(BREAKOUT, 20, 15)))
+        .as("no completed EOD run: the runner has nothing owed")
+        .isEqualTo(JobRunner.Result.NOTHING_DUE);
     assertThat(repo.orders(ACCOUNT, "PROPOSED", 50)).as("no EOD run, no proposal").isEmpty();
   }
 
@@ -183,8 +195,9 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
     assertThat(browser.postJson(grantPath(), "{\"note\":\"profile: stale EOD\"}").statusCode())
         .isEqualTo(200);
 
-    runPaperJobAt(ist(BREAKOUT, 20, 15));
-
+    assertThat(runPaperJobAt(ist(BREAKOUT, 20, 15)))
+        .as("the last completed run ends before the window: nothing owed")
+        .isEqualTo(JobRunner.Result.NOTHING_DUE);
     assertThat(repo.orders(ACCOUNT, "PROPOSED", 50)).as("stale run, no proposal").isEmpty();
   }
 
@@ -205,7 +218,9 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
     assertThat(repo.paperTestEligible(ACCOUNT)).isTrue();
 
     // Proposal after the breakout's close; the decision is for the next session's open.
-    runPaperJobAt(ist(BREAKOUT, 20, 15));
+    assertThat(runPaperJobAt(ist(BREAKOUT, 20, 15)))
+        .as("the breakout session is owed and processed")
+        .isEqualTo(JobRunner.Result.RAN);
     var proposals = repo.orders(ACCOUNT, "PROPOSED", 50);
     assertThat(proposals).as("the breakout proposal").isNotEmpty();
     long orderId = proposals.get(0).id();
@@ -240,11 +255,21 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
     assertThat(repo.paperTestEligible(ACCOUNT)).isFalse();
 
     // After the revocation: the job makes no new proposal for the account on the next session.
+    // A genuinely due session: the completed run now reaches AFTER, so the only thing refusing the
+    // account is the revocation. (The positive control for this is aDueSessionIsProcessed...)
+    completedEodThrough(AFTER);
     int before = repo.orders(ACCOUNT, "PROPOSED", 50).size();
-    runPaperJobAt(ist(AFTER, 20, 15));
+    long runsBefore = jobRunCount();
+    assertThat(runPaperJobAt(ist(AFTER, 20, 15)))
+        .as("refused by the marker check before any lease or plan")
+        .isEqualTo(JobRunner.Result.DISABLED);
+    assertThat(jobRunCount()).as("a refused run writes no job_run row").isEqualTo(runsBefore);
     assertThat(repo.orders(ACCOUNT, "PROPOSED", 50))
         .as("no new proposal after revocation")
         .hasSize(before);
+    assertThat(equityRows(ACCOUNT, AFTER))
+        .as("the refused session was not processed: no equity for it")
+        .isZero();
 
     // The control account: no orders, cash unchanged.
     assertThat(countOrders(OTHER)).as("control: no orders").isZero();
@@ -257,7 +282,50 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
         .isEqualByComparingTo(new BigDecimal("1000000"));
   }
 
-  private void runPaperJobAt(Instant at) {
+  /**
+   * Positive control for the after-revoke case: with the grant in place and the same completed run
+   * through the next session, the runner processes the job and the scoped account gets proposals.
+   * Without this, the refusal in the chain test could pass for an unrelated reason.
+   */
+  @Test
+  void aDueSessionIsProcessedWhileTheGrantHolds() throws Exception {
+    completedEodThrough(AFTER);
+    var browser = new TestSessions.Browser(port);
+    assertThat(browser.signIn(owner, PASSWORD).statusCode()).isEqualTo(204);
+    CLOCK.set(ist(BREAKOUT, 9, 0));
+    assertThat(browser.postJson(grantPath(), "{\"note\":\"profile: control\"}").statusCode())
+        .isEqualTo(200);
+
+    assertThat(runPaperJobAt(ist(AFTER, 20, 15)))
+        .as("the grant holds, so the due session is processed")
+        .isEqualTo(JobRunner.Result.RAN);
+    // The session was processed: the account's equity is recorded for it. (AFTER has no breakout
+    // signal, so no order is expected; the record shows the session was worked, not skipped.)
+    assertThat(equityRows(ACCOUNT, AFTER))
+        .as("the due session is processed: equity is recorded for it")
+        .isEqualTo(1L);
+  }
+
+  private long equityRows(long accountId, LocalDate session) {
+    return jdbc.sql("SELECT count(*) FROM paper_equity WHERE account_id = :a AND session_date = :d")
+        .param("a", accountId)
+        .param("d", session)
+        .query(Long.class)
+        .single();
+  }
+
+  private long jobRunCount() {
+    return jdbc.sql("SELECT count(*) FROM job_run WHERE job_name = 'paper-trading-test'")
+        .query(Long.class)
+        .single();
+  }
+
+  /**
+   * Runs the paper job through the real runner and returns what the runner reports. A LOCKED result
+   * is retried briefly (a startup catch-up may hold the lease); anything else is the answer, and
+   * every test asserts it, so a refusal or a failure cannot pass as "nothing to do".
+   */
+  private JobRunner.Result runPaperJobAt(Instant at) {
     CLOCK.set(at);
     JobRunner.Result result = JobRunner.Result.LOCKED;
     for (int attempt = 0; attempt < 40 && result == JobRunner.Result.LOCKED; attempt++) {
@@ -271,6 +339,7 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
         }
       }
     }
+    return result;
   }
 
   private String grantPath() {

@@ -8,9 +8,11 @@
 # Outside fetches, the live feed, historical import, shadow review and the standalone news and
 # intelligence timers are off. No broker route exists anywhere in the code base; paper only.
 # The app reads no .env file, so no Upstox token reaches the container. It starts with its own
-# project name and --no-deps, so the main stack's containers are never recreated or removed:
+# project name, so the main stack's containers are never recreated or removed:
 #   docker compose -p auratrade-paper-test -f docker-compose.yml -f docker-compose.paper-test.yml \
-#     --profile app up -d --no-deps paper-test-db app
+#     --profile app up -d app
+# No --no-deps: the app waits for paper-test-db to report healthy (depends_on below), and depends_on
+# names only paper-test-db, so the master "db" service is never started or recreated by this command.
 #
 # Database isolation (OM-27 review P0): the app uses its OWN disposable PostgreSQL, paper-test-db,
 # on the internal network paper_test_db. It never joins the master database's network, and

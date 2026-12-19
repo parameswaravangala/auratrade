@@ -5,21 +5,31 @@
 # The app runs the observation profile, reads no .env file (so no Upstox tokens reach it), and has
 # outside fetches, scheduled jobs, the live feed, historical import, shadow review, the feed
 # allowlist and the paper-test scope turned off. Do not print the resolved config: it shows secrets.
-# The app joins the database's network (auratrade_default) so that "db" resolves, and starts with
-# its own project name and --no-deps, so the main stack's containers are never recreated or removed:
+#
+# Database isolation (OM-27 review P0): the app uses its OWN disposable, empty PostgreSQL,
+# observation-db, on the internal network observation_db. It does not join the master database's
+# network and it never reads or migrates the master schema. Observation of the live master database
+# is a separate operational decision and is not configured here.
 #   docker compose -p auratrade-observation -f docker-compose.yml -f docker-compose.observation.yml \
-#     --profile app up -d --no-deps app
+#     --profile app up -d app
+# No --no-deps: the app waits for observation-db to report healthy; depends_on names only it.
 services:
   app:
     # No restart after a stop or reboot, and no host port: the observation app is not published.
     restart: "no"
+    depends_on: !override
+      observation-db:
+        condition: service_healthy
     ports: !reset []
     networks:
       - default
-      - auratrade_db
+      - observation_db
     env_file: !reset []
     environment:
       SPRING_PROFILES_ACTIVE: observation
+      DB_URL: jdbc:postgresql://observation-db:5432/auratrade_observation
+      DB_USER: observation
+      DB_PASSWORD: ${OBSERVATION_DB_PASSWORD:?set OBSERVATION_DB_PASSWORD to the disposable observation database password}
       AURATRADE_EXTERNAL_FETCH_ENABLED: "false"
       AURATRADE_JOBS_ENABLED: "false"
       AURATRADE_MARKETDATA_UPSTOX_STREAM_ENABLED: "false"
@@ -28,7 +38,30 @@ services:
       AURATRADE_NEWS_FEED_MONITOR_ALLOWED_SOURCES: ""
       AURATRADE_PAPER_TEST_ENABLED: "false"
 
+  # The disposable observation database: its own volume and password, no published port, reachable only
+  # from the app on the internal network below. Empty on first start.
+  observation-db:
+    image: pgvector/pgvector:pg17
+    profiles: ["app"]
+    restart: "no"
+    environment:
+      POSTGRES_DB: auratrade_observation
+      POSTGRES_USER: observation
+      POSTGRES_PASSWORD: ${OBSERVATION_DB_PASSWORD:?set OBSERVATION_DB_PASSWORD to the disposable observation database password}
+    volumes:
+      - observation_pgdata:/var/lib/postgresql/data
+    networks:
+      - observation_db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U observation -d auratrade_observation"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
 networks:
-  auratrade_db:
-    external: true
-    name: auratrade_default
+  # Internal: no route out of the network.
+  observation_db:
+    internal: true
+
+volumes:
+  observation_pgdata:

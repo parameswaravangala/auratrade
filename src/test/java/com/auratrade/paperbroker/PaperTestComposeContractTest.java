@@ -52,6 +52,14 @@ class PaperTestComposeContractTest {
         .contains("PAPER_TEST_DB_PASSWORD:?");
   }
 
+  /** The app waits for the disposable database to be healthy; depends_on names nothing else. */
+  @Test
+  void theAppWaitsForTheDisposableDatabaseAndNothingElse() throws IOException {
+    assertThat(compose())
+        .contains(
+            "depends_on: !override\n      paper-test-db:\n        condition: service_healthy");
+  }
+
   @Test
   void theDisposableDatabaseHasNoPublishedPort() throws IOException {
     String text = compose();

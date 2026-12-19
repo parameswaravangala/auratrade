@@ -28,7 +28,11 @@ check() { # name, jq boolean expression over the resolved file
 }
 
 check "app profile is observation" '.services.app.environment.SPRING_PROFILES_ACTIVE == "observation"'
-check "app joins only the database network and the default network" '((.services.app.networks | keys | sort) == ["auratrade_db","default"]) and (.networks.auratrade_db.name == "auratrade_default")'
+# OM-27 review P0: observation uses its own disposable, empty database on an internal network. It
+# never joins the master database's network and never reads or migrates the master schema.
+check "app joins no master network (default and observation_db only)" '((.services.app.networks | keys | sort) == ["default","observation_db"]) and (.networks.observation_db.internal == true)'
+check "app datasource is the disposable observation database, healthy before start" '(.services.app.environment.DB_URL == "jdbc:postgresql://observation-db:5432/auratrade_observation") and ((.services.app.depends_on // {}) | keys == ["observation-db"]) and (.services.app.depends_on["observation-db"].condition == "service_healthy")'
+check "observation database publishes no port and joins only the internal network" '((.services["observation-db"].ports // []) | length) == 0 and ((.services["observation-db"].networks | keys) == ["observation_db"])'
 check "app reads no env_file (.env not loaded)" '((.services.app.env_file // []) | length) == 0'
 check "no Upstox variable reaches the app (presence only)" '([.services.app.environment | keys[] | select(startswith("UPSTOX_"))] | length) == 0'
 check "external fetch off" '.services.app.environment.AURATRADE_EXTERNAL_FETCH_ENABLED == "false"'

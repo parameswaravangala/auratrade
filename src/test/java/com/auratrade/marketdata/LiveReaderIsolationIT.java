@@ -10,6 +10,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -30,6 +31,16 @@ class LiveReaderIsolationIT extends PostgresIntegrationTest {
   @Autowired JdbcClient jdbc;
   @Autowired InstrumentRepository instruments;
   @Autowired CandleSeriesReader candles;
+
+  /**
+   * Other suites leave committed index snapshots (NIFTY500) in the shared database, and the
+   * constituent assertion counts them. This class is transactional, so the delete is rolled back
+   * with each test and never removes another suite's committed rows.
+   */
+  @BeforeEach
+  void noCommittedConstituentsFromOtherSuites() {
+    jdbc.sql("delete from index_constituent").update();
+  }
 
   private void insertLive() {
     jdbc.sql(

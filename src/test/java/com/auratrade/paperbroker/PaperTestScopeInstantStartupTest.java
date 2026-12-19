@@ -24,6 +24,7 @@ class PaperTestScopeInstantStartupTest {
     env.setProperty("auratrade.jobs.allowlist", PaperTradingJob.SCOPED_NAME);
     env.setProperty("auratrade.paper-test.starts-at", STARTS);
     env.setProperty("auratrade.paper-test.ends-at", ENDS);
+    env.setProperty("spring.datasource.url", PaperTestScopeGuard.PAPER_TEST_DATABASE_URL);
     return env;
   }
 
