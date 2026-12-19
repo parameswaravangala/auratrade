@@ -87,6 +87,7 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
   @Autowired PaperRepository repo;
   @Autowired PaperSessionFills fills;
   @Autowired ApplicationContext context;
+  @Autowired SignalReference signalReference;
   @Autowired PaperActivityJournal journal;
   @Autowired TradingCalendar calendar;
   @Autowired CandleRepository candleRepository;
@@ -705,6 +706,89 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
         .param("id", instrumentId)
         .param("p", provider.name())
         .update();
+  }
+
+  /**
+   * Runs the registered scheduled task whose name ends with {@code suffix}, as the scheduler does.
+   */
+  private void runScheduled(String suffix) {
+    context.getBeansOfType(ScheduledTaskHolder.class).values().stream()
+        .flatMap(holder -> holder.getScheduledTasks().stream())
+        .map(ScheduledTask::getTask)
+        .filter(task -> task.toString().endsWith(suffix))
+        .findFirst()
+        .orElseThrow(() -> new AssertionError("no scheduled task " + suffix))
+        .getRunnable()
+        .run();
+  }
+
+  private long countRows(String table) {
+    return jdbc.sql("select count(*) from " + table).query(Long.class).single();
+  }
+
+  /**
+   * End to end on the scheduler's own tasks, on synthetic data with no provider call. The stored
+   * signal is read by the read-only reference first, which writes nothing. The registered paper job
+   * then proposes at its evening time, the owner approves over HTTP before the open, and the
+   * registered fill task fills at the open. The test calls neither the job nor the worker directly.
+   */
+  @Test
+  void theScheduledPaperWorkflowRunsFromEndOfDayToFillOnItsOwnTasks() throws Exception {
+    completedEodThrough(BREAKOUT);
+    var browser = new TestSessions.Browser(port);
+    assertThat(browser.signIn(owner, PASSWORD).statusCode()).isEqualTo(204);
+    CLOCK.set(ist(BREAKOUT, 9, 0));
+    assertThat(
+            browser
+                .postJson(grantPath(), "{\"note\":\"profile: scheduled workflow\"}")
+                .statusCode())
+        .isEqualTo(200);
+
+    // Friday-style reference: the stored signal for the breakout session, read without any write.
+    storeRanking(BREAKOUT, 75);
+    long ordersBefore = countRows("paper_order");
+    long equityBefore = countRows("paper_equity");
+    var reference = signalReference.of("52w-high-breakout", BREAKOUT);
+    assertThat(reference.processed()).as("the reference never reports processing").isFalse();
+    assertThat(reference.executionSession()).isEqualTo(FILL);
+    assertThat(countRows("paper_order"))
+        .as("the reference writes no orders")
+        .isEqualTo(ordersBefore);
+    assertThat(countRows("paper_equity"))
+        .as("the reference writes no equity")
+        .isEqualTo(equityBefore);
+
+    // The evening job (its registered task) proposes the breakout entry after the close.
+    CLOCK.set(ist(BREAKOUT, 20, 15));
+    runScheduled("PaperTradingConfig$Trigger_.paperTrading");
+    // Other suites' shares can also qualify on the shared database; this test's share is the
+    // subject.
+    assertThat(proposalsFor(instrumentId))
+        .as("the scheduled job proposed this share once")
+        .isEqualTo(1);
+    long orderId =
+        repo.orders(ACCOUNT, "PROPOSED", 500).stream()
+            .filter(o -> o.instrumentId() == instrumentId)
+            .findFirst()
+            .orElseThrow()
+            .id();
+
+    // The owner approves before the open, over HTTP. The decision is human.
+    CLOCK.set(ist(FILL, 8, 30));
+    var approve =
+        browser.postJson(
+            "/api/v1/paper/orders/" + orderId + "/approve",
+            "{\"note\":\"approved before the open\"}");
+    assertThat(approve.statusCode()).as(approve.body()).isEqualTo(200);
+
+    // The registered fill task fills it at the open.
+    CLOCK.set(ist(FILL, 10, 0));
+    runScheduled("PaperSessionFills.fillApproved");
+    assertThat(statusOf(orderId)).as("filled by the scheduled fill task").isEqualTo("FILLED");
+    assertThat(
+            repo.positions(ACCOUNT).stream().filter(p -> p.instrumentId() == instrumentId).count())
+        .as("one position opened in this share")
+        .isEqualTo(1);
   }
 
   private void grantEligibility(String note) throws Exception {

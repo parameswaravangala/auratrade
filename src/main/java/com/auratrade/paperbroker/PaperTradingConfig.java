@@ -140,6 +140,18 @@ class PaperTradingConfig {
         scopeGuard);
   }
 
+  /**
+   * OM-27: a read-only signal reference; built without the paper repository, so it cannot write.
+   */
+  @Bean
+  SignalReference signalReference(
+      ScreenerService screener,
+      DiscoveryRankingRepository rankings,
+      TradingCalendar calendar,
+      MarketDataProvider candleProvider) {
+    return new SignalReference(screener, rankings, calendar, candleProvider.name());
+  }
+
   /** The stored discovery ranking (ADR 0071) as an entry source: only the session asked for. */
   static RadarEntries radarEntries(DiscoveryRankingRepository rankings, String source) {
     return (d, limit) -> {
