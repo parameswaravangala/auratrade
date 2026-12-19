@@ -23,8 +23,13 @@ SCRIPTS_DIR="$AURA_DIR/scripts/dev/omega-e2e"
 SUF=$($PY -c "import secrets;print(secrets.token_hex(4))")
 WORK="$EVID/.work-$SUF"  # cookies and generated secrets: removed on exit (a /tmp path breaks Windows curl)
 mkdir -p "$WORK"
-API=http://127.0.0.1:8080
-API_OFF=http://127.0.0.1:8081
+# MSYS_NO_PATHCONV=1 above stops Git Bash from converting /c/... paths, and Windows curl cannot write to
+# them ("client returned ERROR on write"). A mixed path (C:/...) works for curl, awk and bash alike.
+if command -v cygpath >/dev/null 2>&1; then WORK=$(cygpath -m "$WORK"); fi
+API_PORT=${OMEGA_E2E_PORT:-8080}   # loopback port for the demo app; another local app may hold 8080
+API_OFF_PORT=${OMEGA_E2E_OFF_PORT:-8081}
+API=http://127.0.0.1:$API_PORT
+API_OFF=http://127.0.0.1:$API_OFF_PORT
 JAR_COOKIES="$WORK/owner.jar"
 ACCOUNT_COOKIES="$WORK/account.jar"
 OFF_COOKIES="$WORK/off.jar"
@@ -118,9 +123,23 @@ start_aura() { # name host-port handoff(yes|no)
     -e AURATRADE_MARKETDATA_UPSTOX_STREAM_ENABLED=false \
     eclipse-temurin:25-jre java -jar /app/app.jar >/dev/null
 }
-start_aura "$(ctr aura)" 8080 yes
-for _ in $(seq 1 90); do curl -fsS "$API/actuator/health" -o "$WORK/discard" 2>&1 && break; sleep 3; done
-curl -fsS "$API/actuator/health" -o "$WORK/discard" || fail "AuraTrade did not start"
+start_aura "$(ctr aura)" "$API_PORT" yes
+# Diagnostics: the host-side probe and an in-container probe are logged separately, so a failure to
+# reach the published port can be told apart from an app that does not answer.
+in_container_health() {
+  docker exec "$(ctr aura)" bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf "GET /actuator/health HTTP/1.0\r\nHost: localhost\r\n\r\n" >&3 && cat <&3' 2>/dev/null | tr -d '\r' | grep -o '"status":"[A-Z]*"' || echo "no reply"
+}
+healthy=no
+for i in $(seq 1 90); do
+  if curl -fsS "$API/actuator/health" -o "$WORK/discard" 2>/dev/null; then healthy=yes; log "host health ok after $i tries"; break; fi
+  if [ $((i % 10)) -eq 0 ]; then log "try $i: host probe failed; in-container probe: $(in_container_health)"; fi
+  sleep 3
+done
+if [ "$healthy" != yes ]; then
+  log "container log (last 80 lines):"
+  docker logs --tail 80 "$(ctr aura)" 2>&1 | tee -a "$EVID_FILE" >/dev/null || true
+  fail "AuraTrade did not start"
+fi
 log "AuraTrade: up (container user 10020:10010)"
 
 # --- research runner and trusted release adapter ----------------------------------------------------------
@@ -246,7 +265,7 @@ docker start "$(ctr release)" >/dev/null || fail "restart adapter"
 log "forged file blocks run B: the adapter cannot overwrite it (create-only); run B stays INVALID until its deadline"
 
 # --- default-off instance: same database, no handoff settings ------------------------------------------
-start_aura "$(ctr aura-off)" 8081 no
+start_aura "$(ctr aura-off)" "$API_OFF_PORT" no
 for _ in $(seq 1 60); do curl -fsS "$API_OFF/actuator/health" -o "$WORK/discard" 2>/dev/null && break; sleep 3; done
 [ "$(sign_in "$OFF_COOKIES" "$OWNER_USER" "$OWNERPW" "$API_OFF")" = 204 ] || fail "default-off sign-in"
 OFF_HEALTH=$(curl -s -b "$OFF_COOKIES" -c "$OFF_COOKIES" "$API_OFF/api/v1/owner/omega/health")

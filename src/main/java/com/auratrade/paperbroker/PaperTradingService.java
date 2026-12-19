@@ -88,6 +88,8 @@ public class PaperTradingService {
   private final AuditLog audit;
   private final RadarEntries radar;
   private final PaperPlanSelection plans;
+  private final PaperScopeGuard scopeGuard;
+  private final PaperTestMarkers markers;
 
   PaperTradingService(
       PaperRepository repo,
@@ -111,7 +113,8 @@ public class PaperTradingService {
         clock,
         costs,
         audit,
-        RadarEntries.NONE);
+        RadarEntries.NONE,
+        new PaperScopeGuard(PaperTestScope.OFF));
   }
 
   PaperTradingService(
@@ -126,6 +129,35 @@ public class PaperTradingService {
       CostModel costs,
       AuditLog audit,
       RadarEntries radar) {
+    this(
+        repo,
+        reader,
+        provider,
+        screener,
+        calendar,
+        tx,
+        jdbc,
+        clock,
+        costs,
+        audit,
+        radar,
+        new PaperScopeGuard(PaperTestScope.OFF));
+  }
+
+  PaperTradingService(
+      PaperRepository repo,
+      CandleSeriesReader reader,
+      MarketDataProvider provider,
+      ScreenerService screener,
+      TradingCalendar calendar,
+      TransactionTemplate tx,
+      JdbcClient jdbc,
+      Clock clock,
+      CostModel costs,
+      AuditLog audit,
+      RadarEntries radar,
+      PaperScopeGuard scopeGuard) {
+    this.scopeGuard = scopeGuard;
     this.radar = radar;
     this.plans =
         new PaperPlanSelection(jdbc, tools.jackson.databind.json.JsonMapper.builder().build());
@@ -139,6 +171,7 @@ public class PaperTradingService {
     this.jdbc = jdbc;
     this.clock = clock;
     this.costs = costs;
+    this.markers = new PaperTestMarkers(repo, scopeGuard, tx, audit, clock);
   }
 
   // ---- accounts
@@ -147,6 +180,11 @@ public class PaperTradingService {
    * Opens an account. The go-live criteria must be written now, before the run starts (ADR 0005).
    */
   public Account open(Account a) {
+    // OM-27: no new account is opened while the paper-test scope is on, at any boundary.
+    if (scopeGuard.scoped()) {
+      throw new PaperScopeGuard.PaperScopeRefusedException(
+          "opening accounts is not allowed while the paper-test scope is on (OM-27)");
+    }
     if (a.goLiveCriteria() == null || a.goLiveCriteria().isBlank()) {
       throw new IllegalArgumentException(
           "write the criteria for ever going live before the paper run starts (ADR 0005)");
@@ -206,6 +244,8 @@ public class PaperTradingService {
     Order o =
         repo.order(orderId).orElseThrow(() -> new IllegalArgumentException("no order " + orderId));
     Instant now = clock.instant();
+    scopeCheck(o.accountId(), null, now);
+    scopeGuard.checkDecision(o.accountId(), by, now);
     boolean approvingLiveLimit =
         approve
             && limitPrice != null
@@ -239,6 +279,9 @@ public class PaperTradingService {
       // The master fence precedes the account row lock, as it does in setAccount(true).
       boolean masterEnabled = !automatic || AutonomySwitches.lockMasterForDecision(jdbc);
       String accountStatus = repo.lockStatus(o.accountId()).orElse("CLOSED");
+      // OM-27: re-check under the account lock, so a revocation that committed first refuses this.
+      markers.requireLocked(o.accountId(), o.fillDate());
+      scopeGuard.checkDecision(o.accountId(), by, clock.instant());
       if (accountStatus.equals("CLOSED")) {
         throw new IllegalStateException("the account is closed; its orders are read-only");
       }
@@ -691,6 +734,10 @@ public class PaperTradingService {
    * @return how many orders were approved
    */
   public int autoApprove(long accountId) {
+    // OM-27: no autonomous approval runs while the paper-test scope is on, not even as a no-op.
+    if (scopeGuard.scoped()) {
+      return 0;
+    }
     boolean legacy = AccountExecutionPolicy.legacyEntries(jdbc, accountId);
     List<Long> ids =
         repo.orders(accountId, "PROPOSED", 500).stream()
@@ -730,6 +777,14 @@ public class PaperTradingService {
       throw new IllegalArgumentException("say who reconciled it");
     }
     return tx.execute(status -> {
+      var found =
+          repo.review(reviewId)
+              .orElseThrow(() -> new IllegalArgumentException("no review " + reviewId));
+      // OM-27: take the account lock first, then re-check the marker and window under it, then
+      // read the review again, so a revocation that committed first is seen.
+      repo.lockStatus(found.accountId())
+          .orElseThrow(() -> new IllegalArgumentException("no paper account " + found.accountId()));
+      markers.requireLocked(found.accountId(), null);
       var r =
           repo.review(reviewId)
               .orElseThrow(() -> new IllegalArgumentException("no review " + reviewId));
@@ -929,6 +984,14 @@ public class PaperTradingService {
   /** Books a provider opening snapshot or live limit with the same ledger as the EOD run. */
   boolean fillDuringSession(long orderId, LocalDate d, Candle open, LiveMarketTick tick) {
     Instant now = clock.instant();
+    // OM-27: under the scope, a fill is refused outside the window and for an autonomous approval.
+    var scoped = repo.order(orderId).orElse(null);
+    if (scoped != null) {
+      scopeCheck(scoped.accountId(), d, now);
+      if (scopeGuard.scoped() && AUTONOMOUS.equals(scoped.decidedBy())) {
+        return false;
+      }
+    }
     if (!d.equals(now.atZone(MarketZones.IST).toLocalDate())
         || !calendar.isWithinSession(now)
         || calendar.isSpecialSession(d)
@@ -945,6 +1008,12 @@ public class PaperTradingService {
       }
       Order o = repo.order(orderId).orElse(null);
       if (o == null || !"APPROVED".equals(o.status()) || o.decidedAt() == null) {
+        return false;
+      }
+      // OM-27: re-check under the account lock; an autonomous approval is never filled while
+      // scoped.
+      markers.requireLocked(o.accountId(), d);
+      if (scopeGuard.scoped() && AUTONOMOUS.equals(o.decidedBy())) {
         return false;
       }
       var authorization = plans.authorization(o.id()).orElse(null);
@@ -1127,8 +1196,14 @@ public class PaperTradingService {
     }
     tx.executeWithoutResult(status -> {
       boolean masterEnabled = AutonomySwitches.lockMasterForDecision(jdbc);
+      Order first = repo.order(entryOrderId).orElse(null);
+      if (first == null || repo.lockStatus(first.accountId()).isEmpty()) {
+        return;
+      }
+      // OM-27: under the account lock, re-check the marker and window, then re-read the entry.
+      markers.requireLocked(first.accountId(), d);
       Order entry = repo.order(entryOrderId).orElse(null);
-      if (entry == null || repo.lockStatus(entry.accountId()).isEmpty()) {
+      if (entry == null || entry.accountId() != first.accountId()) {
         return;
       }
       Account stored = repo.account(entry.accountId()).orElseThrow();
@@ -1539,12 +1614,15 @@ public class PaperTradingService {
 
   /** Processes session {@code d} for one account, in one transaction. */
   public SessionResult process(long accountId, LocalDate d) {
+    scopeCheck(accountId, d, clock.instant());
     return tx.execute(status -> processInTx(accountId, d));
   }
 
   private SessionResult processInTx(long accountId, LocalDate d) {
     boolean masterEnabled = AutonomySwitches.lockMasterForDecision(jdbc);
     repo.lockStatus(accountId).orElseThrow();
+    // OM-27: re-check the marker and window under the account lock before any effect.
+    markers.requireLocked(accountId, d);
     Account stored = repo.account(accountId).orElseThrow();
     // ADR 0079 slice 5: the settings version effective on this session, not the latest edit.
     Account a =
@@ -1592,6 +1670,10 @@ public class PaperTradingService {
 
     // 2. Approved orders for today fill at today's open (sells first).
     List<Order> approved = repo.ordersToFill(accountId, d, "APPROVED");
+    if (scopeGuard.scoped()) {
+      // OM-27: under the scope an autonomous approval is never filled; a human decision is needed.
+      approved = approved.stream().filter(o -> !AUTONOMOUS.equals(o.decidedBy())).toList();
+    }
     Map<Long, Position> held = new HashMap<>();
     repo.positions(accountId).forEach(p -> held.put(p.instrumentId(), p));
     Set<Long> ids = new HashSet<>(held.keySet());
@@ -2006,6 +2088,25 @@ public class PaperTradingService {
         && RadarEntries.isRadar(a.screen())
         && a.acceptsEntries()
         && radar.top(d, 1).isEmpty();
+  }
+
+  /** Whether the account exists (runtime eligibility for the paper-test scope, OM-27). */
+  public boolean accountExists(long accountId) {
+    return repo.account(accountId).isPresent();
+  }
+
+  /** Whether the account carries the dedicated paper-test marker (OM-27). */
+  public boolean paperTestEligible(long accountId) {
+    return repo.paperTestEligible(accountId);
+  }
+
+  /** OM-27: the scope check plus the dedicated-account marker, at every scoped mutation. */
+  private void scopeCheck(long accountId, LocalDate session, Instant now) {
+    scopeGuard.checkSession(accountId, session, now);
+    if (scopeGuard.scoped() && !repo.paperTestEligible(accountId)) {
+      throw new PaperScopeGuard.PaperScopeRefusedException(
+          "account " + accountId + " has no paper-test eligibility marker (OM-27)");
+    }
   }
 
   /** The first session some active account has not processed yet, if any. */

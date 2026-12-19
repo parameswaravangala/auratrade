@@ -82,6 +82,7 @@ public class WatchlistService {
   private final DiscoveryRankingService rankings;
   private final LiveQuoteCache quotes;
   private final Clock clock;
+  private final com.auratrade.paperbroker.PaperTestMarkers markers;
 
   public WatchlistService(
       WatchlistRepository repo,
@@ -91,7 +92,9 @@ public class WatchlistService {
       OpportunityDiscoveryService discovery,
       DiscoveryRankingService rankings,
       LiveQuoteCache quotes,
-      Clock clock) {
+      Clock clock,
+      com.auratrade.paperbroker.PaperTestMarkers markers) {
+    this.markers = markers;
     this.repo = repo;
     this.accounts = accounts;
     this.reader = reader;
@@ -110,12 +113,12 @@ public class WatchlistService {
    * @throws Full when the list has {@link #MAX_ITEMS} shares
    */
   public WatchlistView.Row add(long accountId, String symbol, Source from, String note) {
-    return add(accountId, symbol, from, note, "OWNER");
+    return markers.guarded(accountId, () -> add(accountId, symbol, from, note, "OWNER"));
   }
 
   /** As {@link #add(long, String, Source, String)}, recorded as added by the account itself. */
   WatchlistView.Row addAutomatically(long accountId, String symbol, String note) {
-    return add(accountId, symbol, Source.RADAR, note, "AUTO");
+    return markers.guarded(accountId, () -> add(accountId, symbol, Source.RADAR, note, "AUTO"));
   }
 
   private WatchlistView.Row add(
@@ -163,7 +166,7 @@ public class WatchlistService {
 
   /** False when the share was not on the list. */
   public boolean remove(long accountId, long instrumentId) {
-    return repo.remove(list(accountId).id(), instrumentId);
+    return markers.guarded(accountId, () -> repo.remove(list(accountId).id(), instrumentId));
   }
 
   public View view(long accountId) {

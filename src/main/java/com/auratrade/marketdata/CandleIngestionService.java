@@ -91,7 +91,7 @@ public class CandleIngestionService {
   private final CandleValidator validator;
   private final Clock clock;
 
-  CandleIngestionService(
+  public CandleIngestionService(
       MarketDataProvider provider,
       CandleRepository candles,
       CandleValidator validator,

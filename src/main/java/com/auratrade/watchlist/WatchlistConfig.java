@@ -5,6 +5,7 @@ import com.auratrade.marketdata.LiveQuoteCache;
 import com.auratrade.marketdata.StartupCatchUpCompleted;
 import com.auratrade.marketdata.TradingCalendar;
 import com.auratrade.paperbroker.PaperRepository;
+import com.auratrade.paperbroker.PaperTestMarkers;
 import com.auratrade.platform.autonomy.AutonomySwitches;
 import com.auratrade.platform.jobs.JobRunRepository;
 import com.auratrade.platform.jobs.JobRunRepository.Trigger;
@@ -38,9 +39,10 @@ class WatchlistConfig {
       OpportunityDiscoveryService discovery,
       DiscoveryRankingService rankings,
       LiveQuoteCache quotes,
-      Clock clock) {
+      Clock clock,
+      PaperTestMarkers markers) {
     return new WatchlistService(
-        repo, accounts, reader, screener, discovery, rankings, quotes, clock);
+        repo, accounts, reader, screener, discovery, rankings, quotes, clock, markers);
   }
 
   @Bean
@@ -59,8 +61,11 @@ class WatchlistConfig {
 
   @Bean
   WatchlistAutoUpdateJob watchlistAutoUpdateJob(
-      WatchlistAutoUpdate updates, TradingCalendar calendar, JobRunRepository runs) {
-    return new WatchlistAutoUpdateJob(updates, calendar, runs);
+      WatchlistAutoUpdate updates,
+      TradingCalendar calendar,
+      JobRunRepository runs,
+      com.auratrade.paperbroker.PaperScopeGuard scopeGuard) {
+    return new WatchlistAutoUpdateJob(updates, calendar, runs, scopeGuard);
   }
 
   /**

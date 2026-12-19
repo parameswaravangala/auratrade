@@ -37,6 +37,7 @@ final class PaperSessionFills {
   private final MarketDataProvider provider;
   private final TradingCalendar calendar;
   private final Clock clock;
+  private final PaperTestScope scope;
   private final Map<Long, LiveMarketTick> triggers = new ConcurrentHashMap<>();
   private final Map<Long, Instant> newest = new ConcurrentHashMap<>();
   private volatile Map<Long, List<SessionOrder>> limitOrders = Map.of();
@@ -57,18 +58,23 @@ final class PaperSessionFills {
       PaperTradingService paper,
       MarketDataProvider provider,
       TradingCalendar calendar,
-      Clock clock) {
+      Clock clock,
+      PaperTestScope scope) {
     this.orders = orders;
     this.paper = paper;
     this.provider = provider;
     this.calendar = calendar;
     this.clock = clock;
+    this.scope = scope;
   }
 
   @EventListener
   public void onTick(LiveMarketTick tick) {
     Instant now = clock.instant();
-    if (!PaperTradingService.freshPaperTick(tick, now)
+    // OM-27: a tick outside the window, or for a scoped account that is no longer eligible,
+    // triggers nothing, whatever state is still held.
+    if (!admitted()
+        || !PaperTradingService.freshPaperTick(tick, now)
         || !calendar.covers(tick.eventTime().atZone(MarketZones.IST).getYear())
         || !calendar.isWithinSession(tick.eventTime())) {
       return;
@@ -146,7 +152,15 @@ final class PaperSessionFills {
   public void fillApproved() {
     Instant now = clock.instant();
     LocalDate today = now.atZone(MarketZones.IST).toLocalDate();
-    if (!(provider instanceof SessionBarProvider snapshots)
+    // OM-27: outside the scope's window (exact instants) the worker makes no provider call and
+    // touches no order. Checked here, before the first provider call of the run.
+    boolean inScope = scope.containsInstant(now);
+    // OM-27: no provider call for a scoped account that lacks the eligibility marker.
+    if (inScope && scope.enabled() && !paper.paperTestEligible(scope.accountId())) {
+      inScope = false;
+    }
+    if (!inScope
+        || !(provider instanceof SessionBarProvider snapshots)
         || !calendar.covers(today.getYear())
         || !calendar.isWithinSession(now)
         || calendar.isSpecialSession(today)) {
@@ -163,7 +177,16 @@ final class PaperSessionFills {
       openingDate = today;
       retryOpeningAt = Instant.MIN;
     }
-    List<SessionOrder> pending = orders.sessionOrders(today, provider.name());
+    // OM-27: only the scoped account's orders are ever watched or filled while the scope is on.
+    List<SessionOrder> pending =
+        orders.sessionOrders(today, provider.name()).stream()
+            .filter(order -> scope.includes(order.accountId()))
+            // OM-27: an order approved by the autonomy switch is never filled under the scope; only
+            // a
+            // human decision made for the test is.
+            .filter(order ->
+                !scope.enabled() || !PaperTradingService.AUTONOMOUS.equals(order.decidedBy()))
+            .toList();
     limitOrders =
         pending.stream()
             .filter(order ->
@@ -171,7 +194,10 @@ final class PaperSessionFills {
             .collect(Collectors.groupingBy(SessionOrder::instrumentId));
     newest.keySet().retainAll(limitOrders.keySet());
     triggers.keySet().retainAll(pending.stream().map(SessionOrder::id).collect(Collectors.toSet()));
-    List<WatchedPosition> positions = paper.watchedPlanPositions(today);
+    // OM-27: while the scope is on, plan positions are not watched at all (no strategy exits from
+    // this worker); the scoped job handles that account's exits on its own run.
+    List<WatchedPosition> positions =
+        scope.enabled() ? List.of() : paper.watchedPlanPositions(today);
     planPositions =
         positions.stream().collect(Collectors.groupingBy(WatchedPosition::instrumentId));
     newestExit.keySet().retainAll(planPositions.keySet());
@@ -188,9 +214,17 @@ final class PaperSessionFills {
               positions.stream().map(WatchedPosition::providerKey)));
     }
     for (WatchedPosition position : positions) {
+      // OM-27: the window and eligibility are checked before each exit, as before each fill.
+      if (!admitted()) {
+        break;
+      }
       fillExits(position, today);
     }
     for (SessionOrder order : pending) {
+      // OM-27: the window and eligibility are checked before each fill, not once per run.
+      if (!admitted()) {
+        break;
+      }
       Candle open = openings.get(order.providerKey());
       if (open == null) {
         continue;
@@ -230,18 +264,40 @@ final class PaperSessionFills {
     }
   }
 
+  /**
+   * OM-27: the window and, while the scope is on, the account's eligibility marker, checked now.
+   * Used before each provider call, after each reply and before each fill, so a revoke that commits
+   * during a fetch stops the next call and discards the reply. The marker read is a database read,
+   * not a provider call.
+   */
+  private boolean admitted() {
+    if (!scope.containsInstant(clock.instant())) {
+      return false;
+    }
+    return !scope.enabled() || paper.paperTestEligible(scope.accountId());
+  }
+
   private void fetchOpenings(SessionBarProvider snapshots, LocalDate today, Stream<String> keys) {
     List<String> missing = keys.filter(key -> !openings.containsKey(key)).distinct().toList();
     int size = snapshots.maxKeysPerCall();
     for (int from = 0; from < missing.size(); from += size) {
+      // OM-27: each batch is a new provider call, so the window and eligibility are checked again.
+      if (!admitted()) {
+        return;
+      }
       try {
-        snapshots
-            .latestSessionBars(missing.subList(from, Math.min(from + size, missing.size())))
-            .forEach((key, bar) -> {
-              if (bar.tradingDate().equals(today) && bar.open().signum() > 0 && bar.volume() > 0) {
-                openings.put(key, bar);
-              }
-            });
+        var fetched =
+            snapshots.latestSessionBars(
+                missing.subList(from, Math.min(from + size, missing.size())));
+        // OM-27: a reply that arrives after the window has closed, or after a revoke, is discarded.
+        if (!admitted()) {
+          return;
+        }
+        fetched.forEach((key, bar) -> {
+          if (bar.tradingDate().equals(today) && bar.open().signum() > 0 && bar.volume() > 0) {
+            openings.put(key, bar);
+          }
+        });
       } catch (RuntimeException error) {
         log.warn("Could not obtain paper opening prices for {}", today, error);
         return;

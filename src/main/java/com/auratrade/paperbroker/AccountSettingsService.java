@@ -39,6 +39,7 @@ public class AccountSettingsService {
   private final AuditLog audit;
   private final TransactionTemplate tx;
   private final Clock clock;
+  private final PaperTestMarkers markers;
 
   public AccountSettingsService(
       PaperRepository repo,
@@ -46,7 +47,9 @@ public class AccountSettingsService {
       TradingCalendar calendar,
       AuditLog audit,
       TransactionTemplate tx,
-      Clock clock) {
+      Clock clock,
+      PaperTestMarkers markers) {
+    this.markers = markers;
     this.repo = repo;
     this.screener = screener;
     this.calendar = calendar;
@@ -95,6 +98,8 @@ public class AccountSettingsService {
     }
     LocalDate effective = from;
     return tx.execute(s -> {
+      // OM-27: re-check the marker under the account lock before the version is written.
+      markers.requireLocked(accountId, null);
       int version =
           repo.insertSettingsVersion(accountId, next, effective, reason, by, clock.instant());
       audit.record(

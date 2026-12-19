@@ -25,8 +25,16 @@ class WatchlistController {
 
   private final WatchlistService watchlists;
   private final AccountAccess access;
+  private final com.auratrade.paperbroker.PaperScopeGuard scopeGuard;
+  private final com.auratrade.paperbroker.PaperTradingService paper;
 
-  WatchlistController(WatchlistService watchlists, AccountAccess access) {
+  WatchlistController(
+      WatchlistService watchlists,
+      AccountAccess access,
+      com.auratrade.paperbroker.PaperScopeGuard scopeGuard,
+      com.auratrade.paperbroker.PaperTradingService paper) {
+    this.scopeGuard = scopeGuard;
+    this.paper = paper;
     this.watchlists = watchlists;
     this.access = access;
   }
@@ -43,6 +51,8 @@ class WatchlistController {
   @ResponseStatus(HttpStatus.CREATED)
   WatchlistView.Row add(@PathVariable long accountId, @RequestBody AddItem body) {
     access.require(accountId, AccountAccess.Action.EDIT);
+    scopeGuard.refuseOutsideScope(
+        accountId, () -> paper.paperTestEligible(accountId), "watchlist add");
     return watchlists.add(accountId, body.symbol(), body.from(), body.note());
   }
 
@@ -50,6 +60,8 @@ class WatchlistController {
   @ResponseStatus(HttpStatus.NO_CONTENT)
   void remove(@PathVariable long accountId, @PathVariable long instrumentId) {
     access.require(accountId, AccountAccess.Action.EDIT);
+    scopeGuard.refuseOutsideScope(
+        accountId, () -> paper.paperTestEligible(accountId), "watchlist remove");
     if (!watchlists.remove(accountId, instrumentId)) {
       throw new NotListed();
     }
@@ -73,6 +85,12 @@ class WatchlistController {
 
   @ExceptionHandler({WatchlistService.AlreadyListed.class, WatchlistService.Full.class})
   ProblemDetail conflict(IllegalStateException e) {
+    return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
+  }
+
+  /** OM-27: a watchlist add outside the paper-test scope is a conflict, not a server error. */
+  @ExceptionHandler(com.auratrade.paperbroker.PaperScopeGuard.PaperScopeRefusedException.class)
+  ProblemDetail scopeRefused(RuntimeException e) {
     return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
   }
 

@@ -1,0 +1,90 @@
+# Paper-test mode (OM-27 Phase B). Deployable but NOT started by this change. Use only with the base
+# file and the app profile, and only after the founder operational release and the owner's written
+# authorisation (docs/runbooks/paper-test-mode.md). Run the preflight first:
+# scripts/security/paper-test-preflight.sh must print PREFLIGHT PASS.
+# Every scope value is required (the ${VAR:?} form stops Compose when one is missing), and the window
+# is two exact instants with an offset, not dates. The scope is
+# one paper account and one bounded session window; the job allowlist names only the scoped job.
+# Outside fetches, the live feed, historical import, shadow review and the standalone news and
+# intelligence timers are off. No broker route exists anywhere in the code base; paper only.
+# The app reads no .env file, so no Upstox token reaches the container. It starts with its own
+# project name, so the main stack's containers are never recreated or removed:
+#   docker compose -p auratrade-paper-test -f docker-compose.yml -f docker-compose.paper-test.yml \
+#     --profile app up -d app
+# No --no-deps: the app waits for paper-test-db to report healthy (depends_on below), and depends_on
+# names only paper-test-db, so the master "db" service is never started or recreated by this command.
+#
+# Database isolation (OM-27 review P0): the app uses its OWN disposable PostgreSQL, paper-test-db,
+# on the internal network paper_test_db. It never joins the master database's network, and
+# it never reaches the master database (service "db", database "auratrade"). The app refuses to start
+# if its datasource names the master identity (PaperTestScopeGuard), and the preflight checks the
+# resolved wiring. The database has no published port. The app keeps the project's default network only so the
+# loopback publish works; outside fetches and the provider are off by the flags below.
+services:
+  app:
+    # No restart after a stop or reboot. The app is published on loopback only, on its own port:
+    # 8080 belongs to the dev stack, so the operator's target is never the dev app. Preflight checks
+    # this binding and refuses any other host address or port.
+    restart: "no"
+    depends_on: !override
+      paper-test-db:
+        condition: service_healthy
+    ports: !override
+      - "127.0.0.1:${PAPER_TEST_HTTP_PORT:-8090}:8080"
+    networks:
+      - default
+      - paper_test_db
+    env_file: !reset []
+    environment:
+      SPRING_PROFILES_ACTIVE: paper-test
+      # The disposable database. Never the base file's "db" service or database "auratrade".
+      DB_URL: jdbc:postgresql://paper-test-db:5432/auratrade_paper_test
+      DB_USER: paper_test
+      DB_PASSWORD: ${PAPER_TEST_DB_PASSWORD:?set PAPER_TEST_DB_PASSWORD to the disposable paper-test database password}
+      AURATRADE_JOBS_ENABLED: "true"
+      AURATRADE_JOBS_ALLOWLIST: paper-trading-test
+      AURATRADE_PAPER_TEST_ENABLED: "true"
+      AURATRADE_PAPER_TEST_ACCOUNT_ID: ${PAPER_TEST_ACCOUNT_ID:?set PAPER_TEST_ACCOUNT_ID to the one scoped paper account id}
+      # Exact instants with an offset (IST, +05:30). The app derives the session dates from them and
+      # refuses a date-only window; no date variable is passed.
+      AURATRADE_PAPER_TEST_STARTS_AT: ${PAPER_TEST_STARTS_AT:?set PAPER_TEST_STARTS_AT to the exact start, for example 2026-12-21T09:15:00+05:30}
+      AURATRADE_PAPER_TEST_ENDS_AT: ${PAPER_TEST_ENDS_AT:?set PAPER_TEST_ENDS_AT to the exact end, for example 2026-12-21T15:30:00+05:30}
+      AURATRADE_EXTERNAL_FETCH_ENABLED: "false"
+      AURATRADE_MARKETDATA_UPSTOX_STREAM_ENABLED: "false"
+      AURATRADE_MARKETDATA_HISTORICAL_IDENTITY_ENABLED: "false"
+      AURATRADE_NEWS_SHADOW_REVIEW_ENABLED: "false"
+      AURATRADE_NEWS_FEED_MONITOR_ALLOWED_SOURCES: ""
+      AURATRADE_NEWS_UPSTOX_POLLING_ENABLED: "false"
+      AURATRADE_NEWS_EXCHANGE_POLL_ENABLED: "false"
+      AURATRADE_INTELLIGENCE_INTRADAY_ENABLED: "false"
+      AURATRADE_INTELLIGENCE_RECOMMENDATION_ALERTS_ENABLED: "false"
+      AURATRADE_INTELLIGENCE_SWING_ENABLED: "false"
+
+  # The disposable database for the paper test. Its own volume, its own password (required above), no
+  # published port, reachable only from the app on the internal network. Fresh on first start: Flyway
+  # applies every migration to this empty database, and the master database is never touched.
+  paper-test-db:
+    image: pgvector/pgvector:pg17
+    profiles: ["app"]
+    restart: "no"
+    environment:
+      POSTGRES_DB: auratrade_paper_test
+      POSTGRES_USER: paper_test
+      POSTGRES_PASSWORD: ${PAPER_TEST_DB_PASSWORD:?set PAPER_TEST_DB_PASSWORD to the disposable paper-test database password}
+    volumes:
+      - paper_test_pgdata:/var/lib/postgresql/data
+    networks:
+      - paper_test_db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U paper_test -d auratrade_paper_test"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+networks:
+  # Internal: no route out of the network. The database cannot reach the internet or the master network.
+  paper_test_db:
+    internal: true
+
+volumes:
+  paper_test_pgdata:

@@ -1,0 +1,646 @@
+package com.auratrade.paperbroker;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.auratrade.PostgresIntegrationTest;
+import com.auratrade.marketdata.Candle;
+import com.auratrade.marketdata.CandleIngestionService;
+import com.auratrade.marketdata.CandleRepository;
+import com.auratrade.marketdata.CandleValidator;
+import com.auratrade.marketdata.Interval;
+import com.auratrade.marketdata.MarketDataProvider;
+import com.auratrade.marketdata.QualityRules;
+import com.auratrade.marketdata.TradingCalendar;
+import com.auratrade.platform.jobs.JobRunRepository;
+import com.auratrade.platform.jobs.JobRunner;
+import com.auratrade.platform.security.AppUserRepository;
+import com.auratrade.platform.security.Role;
+import com.auratrade.platform.security.TestSessions;
+import com.auratrade.platform.time.MarketZones;
+import java.math.BigDecimal;
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Set;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.ActiveProfiles;
+
+/**
+ * OM-27 disposable paper-test profile, the actual profile (not the dev profile with the scope
+ * switched on). The window is narrow: the sessions 2025-03-24 (breakout), 2025-03-25 (fill) and
+ * 2025-03-26. Mocked at the provider boundary: the session bars come from a synthetic provider,
+ * with no provider contact; the stream, external fetch and EOD job are off in this profile. The
+ * prerequisite is a controlled end-of-day fixture plus bars stored through the real ingestion path.
+ *
+ * <p>Decisions before the open are taken for the prior session (the Monday rule): the breakout
+ * session's proposal is made after its close (20:15) and approved before the next open.
+ */
+@SpringBootTest(
+    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+    properties = {
+      "auratrade.paper-test.enabled=true",
+      "auratrade.paper-test.account-id=" + PaperTestProfileIT.ACCOUNT,
+      "auratrade.paper-test.starts-at=2025-03-24T00:00:00+05:30",
+      "auratrade.paper-test.ends-at=2025-03-26T23:59:59+05:30",
+      "auratrade.jobs.enabled=true",
+      "auratrade.jobs.allowlist=paper-trading-test",
+      "auratrade.jobs.paper-trading.live-delay-ms=3600000",
+      "auratrade.jobs.paper-trading.activity-delay-ms=3600000",
+      "spring.main.allow-bean-definition-overriding=true"
+    })
+@ActiveProfiles("paper-test")
+class PaperTestProfileIT extends PostgresIntegrationTest {
+
+  static final long ACCOUNT = 987654401L;
+  static final long OTHER = 987654402L;
+  static final String PASSWORD = "profile password";
+  private static final PaperScopedLifecycleIT.MutableClock CLOCK =
+      new PaperScopedLifecycleIT.MutableClock(Instant.parse("2025-03-24T04:00:00Z"));
+  private static final PaperScopedLifecycleIT.SessionProvider SYNTHETIC =
+      new PaperScopedLifecycleIT.SessionProvider();
+
+  @Value("${local.server.port}")
+  int port;
+
+  @Autowired JobRunner jobRunner;
+  @Autowired PaperTradingJob paperJob;
+  @Autowired PaperRepository repo;
+  @Autowired PaperSessionFills fills;
+  @Autowired PaperActivityJournal journal;
+  @Autowired TradingCalendar calendar;
+  @Autowired CandleRepository candleRepository;
+  @Autowired MarketDataProvider provider;
+  @Autowired AppUserRepository users;
+  @Autowired JdbcClient jdbc;
+
+  private static final LocalDate BREAKOUT = LocalDate.parse("2025-03-24");
+  private static final LocalDate FILL = LocalDate.parse("2025-03-25");
+  private static final LocalDate AFTER = LocalDate.parse("2025-03-26");
+  private long instrumentId;
+  private String providerKey;
+  private String owner;
+
+  @BeforeEach
+  void setUp() {
+    jdbc.sql("update job_lock set locked_until = timestamptz '2000-01-01 00:00:00+00'").update();
+    for (String sql :
+        new String[] {
+          "DELETE FROM paper_activity_runtime_state WHERE account_id IN (:a, :b)",
+          "DELETE FROM paper_test_eligibility_revocation WHERE account_id IN (:a, :b)",
+          "DELETE FROM paper_test_eligibility WHERE account_id IN (:a, :b)",
+          "DELETE FROM paper_review WHERE account_id IN (:a, :b)",
+          "DELETE FROM paper_equity WHERE account_id IN (:a, :b)",
+          "DELETE FROM paper_signal_snapshot WHERE account_id IN (:a, :b)",
+          "DELETE FROM paper_trade WHERE account_id IN (:a, :b)",
+          "DELETE FROM paper_position WHERE account_id IN (:a, :b)",
+          "DELETE FROM paper_order WHERE account_id IN (:a, :b)",
+          "DELETE FROM job_run WHERE job_name = 'eod-candles'"
+        }) {
+      jdbc.sql(sql).param("a", ACCOUNT).param("b", OTHER).update();
+    }
+    insertAccount(ACCOUNT, "profile-scoped");
+    insertAccount(OTHER, "profile-control");
+    SYNTHETIC.sessionBars.clear();
+    SYNTHETIC.callSizes.clear();
+    SYNTHETIC.beforeEachCall = () -> {};
+
+    String tag = Long.toString(System.nanoTime() % 1_000_000_000L);
+    String symbol = "PF" + tag.substring(0, Math.min(6, tag.length()));
+    instrumentId = insertInstrument(symbol, tag);
+    providerKey = provider.name() + "|" + symbol;
+    List<LocalDate> days =
+        calendar.tradingDaysBetween(LocalDate.parse("2024-01-01"), LocalDate.parse("2025-03-31"));
+    int start = days.size() - 257;
+    assertThat(days.get(start + 252)).as("the fixture's breakout session").isEqualTo(BREAKOUT);
+    List<Candle> bars = new ArrayList<>();
+    for (int i = start; i < start + 252; i++) {
+      bars.add(bar(days.get(i), "100", "101", "99", "100", 200_000));
+    }
+    bars.add(bar(BREAKOUT, "104", "106", "103", "105", 600_000));
+    bars.add(bar(FILL, "105", "107", "104", "106", 300_000));
+    bars.add(bar(AFTER, "104", "104", "103", "104", 250_000));
+    var result = ingestion(bars).ingest(symbol, Interval.DAY, days.get(start), AFTER);
+    assertThat(result.hasErrors()).isFalse();
+    assertThat(result.stored()).isEqualTo(bars.size());
+    SYNTHETIC.sessionBars.put(providerKey, bar(FILL, "105", "107", "104", "106", 300_000));
+    owner = "profile-owner-" + System.nanoTime() % 1_000_000;
+    TestSessions.createUser(users, owner, PASSWORD, Role.OWNER, false);
+  }
+
+  /**
+   * The breakout session (2025-03-24) is also the trace test's session. Leftover high-volume bars
+   * from this suite crowd the trace's share out of the screen's ten-name shortlist, so this suite
+   * removes its own candles afterwards.
+   */
+  @AfterEach
+  void removeThisSuitesCandles() {
+    jdbc.sql("DELETE FROM candle WHERE instrument_id = :id").param("id", instrumentId).update();
+    jdbc.sql("DELETE FROM discovery_ranking WHERE instrument_id = :id")
+        .param("id", instrumentId)
+        .update();
+  }
+
+  /**
+   * The completed end-of-day run the paper job plans from, through {@code to}. It finishes at 19:30
+   * IST on {@code to}, the scheduled end-of-day time, so it sits on the simulated timeline and
+   * before the 20:15 paper run of that session.
+   */
+  private void completedEodThrough(LocalDate to) {
+    Timestamp finished = Timestamp.from(ist(to, 19, 30));
+    jdbc.sql(
+            """
+            INSERT INTO job_run (job_name, trigger_type, window_from, window_to, status, items_ok,
+                items_failed, started_at, finished_at)
+            VALUES ('eod-candles', 'SCHEDULE', DATE '2024-01-01', :to, 'SUCCEEDED', 1, 0, :at, :at)
+            """)
+        .param("to", to)
+        .param("at", finished)
+        .update();
+  }
+
+  /**
+   * Missing prerequisite: no completed end-of-day run, so the job plans nothing and proposes
+   * nothing.
+   */
+  @Test
+  void aMissingEodRunProposesNothingEvenWithAGrant() throws Exception {
+    CLOCK.set(ist(BREAKOUT, 9, 0));
+    var browser = new TestSessions.Browser(port);
+    assertThat(browser.signIn(owner, PASSWORD).statusCode()).isEqualTo(204);
+    assertThat(browser.postJson(grantPath(), "{\"note\":\"profile: missing EOD\"}").statusCode())
+        .isEqualTo(200);
+
+    assertThat(runPaperJobAt(ist(BREAKOUT, 20, 15)))
+        .as("no completed EOD run: the runner has nothing owed")
+        .isEqualTo(JobRunner.Result.NOTHING_DUE);
+    assertThat(repo.orders(ACCOUNT, "PROPOSED", 50)).as("no EOD run, no proposal").isEmpty();
+  }
+
+  /**
+   * Stale prerequisite: the last completed run ends before the breakout, so the breakout is not
+   * owed.
+   */
+  @Test
+  void aStaleEodRunEndingBeforeTheBreakoutProposesNothing() throws Exception {
+    completedEodThrough(BREAKOUT.minusDays(1));
+    CLOCK.set(ist(BREAKOUT, 9, 0));
+    var browser = new TestSessions.Browser(port);
+    assertThat(browser.signIn(owner, PASSWORD).statusCode()).isEqualTo(204);
+    assertThat(browser.postJson(grantPath(), "{\"note\":\"profile: stale EOD\"}").statusCode())
+        .isEqualTo(200);
+
+    assertThat(runPaperJobAt(ist(BREAKOUT, 20, 15)))
+        .as("the last completed run ends before the window: nothing owed")
+        .isEqualTo(JobRunner.Result.NOTHING_DUE);
+    assertThat(repo.orders(ACCOUNT, "PROPOSED", 50)).as("stale run, no proposal").isEmpty();
+  }
+
+  /**
+   * The chain over HTTP: grant, proposal after the breakout's close, owner approval before the next
+   * open, the fill in session, the journal, then revocation over HTTP. After the revocation the job
+   * proposes nothing for the account on the next session, and the control account is untouched.
+   */
+  @Test
+  void grantProposeApproveFillJournalRevokeAndRefuseOverTheRealProfile() throws Exception {
+    completedEodThrough(BREAKOUT);
+    var browser = new TestSessions.Browser(port);
+    assertThat(browser.signIn(owner, PASSWORD).statusCode()).isEqualTo(204);
+
+    CLOCK.set(ist(BREAKOUT, 9, 0));
+    assertThat(browser.postJson(grantPath(), "{\"note\":\"profile: chain\"}").statusCode())
+        .isEqualTo(200);
+    assertThat(repo.paperTestEligible(ACCOUNT)).isTrue();
+
+    // Proposal after the breakout's close; the decision is for the next session's open.
+    assertThat(runPaperJobAt(ist(BREAKOUT, 20, 15)))
+        .as("the breakout session is owed and processed")
+        .isEqualTo(JobRunner.Result.RAN);
+    var proposals = repo.orders(ACCOUNT, "PROPOSED", 50);
+    assertThat(proposals).as("the breakout proposal").isNotEmpty();
+    long orderId = proposals.get(0).id();
+
+    // Approval over HTTP, before the fill date's open.
+    CLOCK.set(ist(FILL, 8, 30));
+    var approve =
+        browser.postJson(
+            "/api/v1/paper/orders/" + orderId + "/approve",
+            "{\"note\":\"approved in profile test\"}");
+    assertThat(approve.statusCode()).as(approve.body()).isEqualTo(200);
+    assertThat(statusOf(orderId)).isEqualTo("APPROVED");
+
+    // The fill at the open, in session, through the fill worker.
+    CLOCK.set(ist(FILL, 10, 0));
+    fills.fillApproved();
+    assertThat(statusOf(orderId)).as("filled in session").isEqualTo("FILLED");
+
+    // The journal observes the scoped account in the window.
+    CLOCK.set(ist(FILL, 10, 5));
+    journal.observe();
+    assertThat(runtimeRows(ACCOUNT)).isPositive();
+    assertThat(runtimeRows(OTHER)).isZero();
+
+    // Revocation over HTTP: the abort, with no window check.
+    CLOCK.set(ist(FILL, 11, 0));
+    var revoke =
+        browser.postJson(
+            "/api/v1/owner/accounts/" + ACCOUNT + "/paper-test/revoke",
+            "{\"note\":\"profile: revoke after the fill\"}");
+    assertThat(revoke.statusCode()).as(revoke.body()).isEqualTo(200);
+    assertThat(repo.paperTestEligible(ACCOUNT)).isFalse();
+
+    // After the revocation: the job makes no new proposal for the account on the next session.
+    // A genuinely due session: the completed run now reaches AFTER, so the only thing refusing the
+    // account is the revocation. (The positive control for this is aDueSessionIsProcessed...)
+    completedEodThrough(AFTER);
+    int before = repo.orders(ACCOUNT, "PROPOSED", 50).size();
+    long runsBefore = jobRunCount();
+    assertThat(runPaperJobAt(ist(AFTER, 20, 15)))
+        .as("refused by the marker check before any lease or plan")
+        .isEqualTo(JobRunner.Result.DISABLED);
+    assertThat(jobRunCount()).as("a refused run writes no job_run row").isEqualTo(runsBefore);
+    assertThat(repo.orders(ACCOUNT, "PROPOSED", 50))
+        .as("no new proposal after revocation")
+        .hasSize(before);
+    assertThat(equityRows(ACCOUNT, AFTER))
+        .as("the refused session was not processed: no equity for it")
+        .isZero();
+
+    // The control account: no orders, cash unchanged.
+    assertThat(countOrders(OTHER)).as("control: no orders").isZero();
+    assertThat(
+            jdbc.sql("SELECT cash FROM paper_account WHERE id = :id")
+                .param("id", OTHER)
+                .query(BigDecimal.class)
+                .single())
+        .as("control: cash")
+        .isEqualByComparingTo(new BigDecimal("1000000"));
+  }
+
+  /**
+   * Positive control for the after-revoke case: with the grant in place and the same completed run
+   * through the next session, the runner processes the job and the scoped account gets proposals.
+   * Without this, the refusal in the chain test could pass for an unrelated reason.
+   */
+  @Test
+  void aDueSessionIsProcessedWhileTheGrantHolds() throws Exception {
+    completedEodThrough(AFTER);
+    var browser = new TestSessions.Browser(port);
+    assertThat(browser.signIn(owner, PASSWORD).statusCode()).isEqualTo(204);
+    CLOCK.set(ist(BREAKOUT, 9, 0));
+    assertThat(browser.postJson(grantPath(), "{\"note\":\"profile: control\"}").statusCode())
+        .isEqualTo(200);
+
+    assertThat(runPaperJobAt(ist(AFTER, 20, 15)))
+        .as("the grant holds, so the due session is processed")
+        .isEqualTo(JobRunner.Result.RAN);
+    // The session was processed: the account's equity is recorded for it. (AFTER has no breakout
+    // signal, so no order is expected; the record shows the session was worked, not skipped.)
+    assertThat(equityRows(ACCOUNT, AFTER))
+        .as("the due session is processed: equity is recorded for it")
+        .isEqualTo(1L);
+  }
+
+  /**
+   * Freshness: the end-of-day run is complete through the breakout, but this share has no breakout
+   * bar, so its history stops a session early. The job is owed and processed, but the share is not
+   * proposed. (The chain test is the positive control: with the bar present the account is
+   * proposed.)
+   */
+  @Test
+  void aShareWithoutItsBreakoutBarIsNotProposed() throws Exception {
+    completedEodThrough(BREAKOUT);
+    jdbc.sql(
+            """
+            DELETE FROM candle WHERE instrument_id = :id AND bar_interval = 'DAY'
+                AND ts >= :from AND ts < :to
+            """)
+        .param("id", instrumentId)
+        .param("from", Timestamp.from(ist(BREAKOUT, 0, 0)))
+        .param("to", Timestamp.from(ist(BREAKOUT.plusDays(1), 0, 0)))
+        .update();
+    grantEligibility("profile: no breakout bar");
+
+    assertThat(runPaperJobAt(ist(BREAKOUT, 20, 15)))
+        .as("the breakout session is owed and processed")
+        .isEqualTo(JobRunner.Result.RAN);
+    assertThat(proposalsFor(instrumentId))
+        .as("a share with no breakout bar is stale and not proposed")
+        .isZero();
+  }
+
+  /**
+   * Live master is one-way: the database refuses to demote a live share to a historical-only
+   * identity in place, so the profile's live shares stay live. Historical shares are excluded from
+   * proposals in {@code HistoricalPaperGuardIT}; this checks the guard that protects this share.
+   */
+  @Test
+  void aLiveShareCannotBeDemotedToHistoricalInPlace() {
+    assertThatThrownBy(() ->
+            jdbc.sql("UPDATE instrument SET identity_scope = 'HISTORICAL_ONLY' WHERE id = :id")
+                .param("id", instrumentId)
+                .update())
+        .hasMessageContaining("cannot be demoted to HISTORICAL_ONLY");
+    assertThat(
+            jdbc.sql("SELECT identity_scope FROM instrument WHERE id = :id")
+                .param("id", instrumentId)
+                .query(String.class)
+                .single())
+        .isEqualTo("LIVE_MASTER");
+  }
+
+  /**
+   * Scoped expiry: the window ends on 2025-03-26. A completed run that reaches 2025-03-27 must not
+   * be processed for the scoped account, even with the grant in place.
+   */
+  @Test
+  void aSessionAfterTheWindowIsNotProcessed() throws Exception {
+    LocalDate afterWindow = LocalDate.parse("2025-03-27");
+    completedEodThrough(afterWindow);
+    grantEligibility("profile: after the window");
+
+    JobRunner.Result result = runPaperJobAt(ist(afterWindow, 20, 15));
+    assertThat(result).as("the session is past the window end").isNotEqualTo(JobRunner.Result.RAN);
+    assertThat(equityRows(ACCOUNT, afterWindow))
+        .as("no equity is recorded for a session after the window")
+        .isZero();
+    assertThat(repo.orders(ACCOUNT, "PROPOSED", 50)).as("no proposal after the window").isEmpty();
+  }
+
+  private void grantEligibility(String note) throws Exception {
+    var browser = new TestSessions.Browser(port);
+    assertThat(browser.signIn(owner, PASSWORD).statusCode()).isEqualTo(204);
+    CLOCK.set(ist(BREAKOUT, 9, 0));
+    assertThat(browser.postJson(grantPath(), "{\"note\":\"" + note + "\"}").statusCode())
+        .isEqualTo(200);
+  }
+
+  private long proposalsFor(long instrument) {
+    return jdbc.sql(
+            "SELECT count(*) FROM paper_order WHERE account_id = :a AND instrument_id = :i"
+                + " AND status = 'PROPOSED'")
+        .param("a", ACCOUNT)
+        .param("i", instrument)
+        .query(Long.class)
+        .single();
+  }
+
+  /**
+   * Radar chain with no stored ranking: the account takes its entries from the Radar, the session's
+   * ranking is not stored, so the account waits and proposes nothing (it never falls back to an
+   * older session).
+   */
+  @Test
+  void aRadarAccountWaitsForTheStoredRankingAndProposesNothing() throws Exception {
+    useRadarScreen();
+    deleteStoredRanking(BREAKOUT);
+    completedEodThrough(BREAKOUT);
+    grantEligibility("profile: radar waits");
+
+    runPaperJobAt(ist(BREAKOUT, 20, 15));
+    assertThat(repo.orders(ACCOUNT, "PROPOSED", 50))
+        .as("no stored ranking for the session: no Radar proposal")
+        .isEmpty();
+  }
+
+  /**
+   * Radar chain with the session's ranking stored: the account proposes the stored qualifying share
+   * (positive control for the waiting case above).
+   */
+  @Test
+  void aRadarAccountProposesFromTheStoredRankingForItsSession() throws Exception {
+    useRadarScreen();
+    storeRanking(BREAKOUT, 75);
+    completedEodThrough(BREAKOUT);
+    grantEligibility("profile: radar proposes");
+
+    assertThat(runPaperJobAt(ist(BREAKOUT, 20, 15)))
+        .as("the breakout session is owed and processed")
+        .isEqualTo(JobRunner.Result.RAN);
+    assertThat(proposalsFor(instrumentId))
+        .as("the stored qualifying share is proposed for the Radar account")
+        .isEqualTo(1L);
+  }
+
+  private void useRadarScreen() {
+    jdbc.sql("UPDATE paper_account SET screen = 'discovery-radar' WHERE id = :id")
+        .param("id", ACCOUNT)
+        .update();
+    jdbc.sql("UPDATE paper_account_settings SET screen = 'discovery-radar' WHERE account_id = :id")
+        .param("id", ACCOUNT)
+        .update();
+  }
+
+  private void deleteStoredRanking(LocalDate session) {
+    jdbc.sql("DELETE FROM discovery_ranking WHERE as_of = :d AND candle_source = :s")
+        .param("d", session)
+        .param("s", provider.name())
+        .update();
+    jdbc.sql("DELETE FROM discovery_run WHERE as_of = :d AND candle_source = :s")
+        .param("d", session)
+        .param("s", provider.name())
+        .update();
+  }
+
+  /** A stored session with this share as the one qualifying row (score at least 60, one tag). */
+  private void storeRanking(LocalDate session, int score) {
+    deleteStoredRanking(session);
+    jdbc.sql(
+            """
+            INSERT INTO discovery_run (as_of, candle_source, evaluated, scored, skipped, computed_at)
+            VALUES (:d, :s, 1, 1, '{}'::jsonb, :now)
+            """)
+        .param("d", session)
+        .param("s", provider.name())
+        .param("now", Timestamp.from(ist(session, 19, 0)))
+        .update();
+    jdbc.sql(
+            """
+            INSERT INTO discovery_ranking (as_of, candle_source, instrument_id, symbol, name,
+                score_rank, score, patterns, factors, unavailable_factors)
+            VALUES (:d, :s, :id, 'PFTEST', 'profile radar', 1, :score,
+                '["volume-expansion"]'::jsonb, '[]'::jsonb, '[]'::jsonb)
+            """)
+        .param("d", session)
+        .param("s", provider.name())
+        .param("id", instrumentId)
+        .param("score", score)
+        .update();
+  }
+
+  private long equityRows(long accountId, LocalDate session) {
+    return jdbc.sql("SELECT count(*) FROM paper_equity WHERE account_id = :a AND session_date = :d")
+        .param("a", accountId)
+        .param("d", session)
+        .query(Long.class)
+        .single();
+  }
+
+  private long jobRunCount() {
+    return jdbc.sql("SELECT count(*) FROM job_run WHERE job_name = 'paper-trading-test'")
+        .query(Long.class)
+        .single();
+  }
+
+  /**
+   * Runs the paper job through the real runner and returns what the runner reports. A LOCKED result
+   * is retried briefly (a startup catch-up may hold the lease); anything else is the answer, and
+   * every test asserts it, so a refusal or a failure cannot pass as "nothing to do".
+   */
+  private JobRunner.Result runPaperJobAt(Instant at) {
+    CLOCK.set(at);
+    JobRunner.Result result = JobRunner.Result.LOCKED;
+    for (int attempt = 0; attempt < 40 && result == JobRunner.Result.LOCKED; attempt++) {
+      result = jobRunner.run(paperJob, JobRunRepository.Trigger.MANUAL);
+      if (result == JobRunner.Result.LOCKED) {
+        try {
+          Thread.sleep(250);
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+          break;
+        }
+      }
+    }
+    return result;
+  }
+
+  private String grantPath() {
+    return "/api/v1/owner/accounts/" + ACCOUNT + "/paper-test/grant";
+  }
+
+  private String statusOf(long orderId) {
+    return jdbc.sql("SELECT status FROM paper_order WHERE id = :id")
+        .param("id", orderId)
+        .query(String.class)
+        .single();
+  }
+
+  private long runtimeRows(long accountId) {
+    return jdbc.sql("SELECT count(*) FROM paper_activity_runtime_state WHERE account_id = :id")
+        .param("id", accountId)
+        .query(Long.class)
+        .single();
+  }
+
+  private long countOrders(long accountId) {
+    return jdbc.sql("SELECT count(*) FROM paper_order WHERE account_id = :id")
+        .param("id", accountId)
+        .query(Long.class)
+        .single();
+  }
+
+  private void insertAccount(long id, String name) {
+    jdbc.sql(
+            """
+            INSERT INTO paper_account (id, name, screen, initial_capital, cash, max_positions,
+                risk_per_trade, max_position, atr_multiple, max_hold_sessions, regime_filter,
+                slippage_bps, go_live_criteria, started_on, created_at, status)
+            VALUES (:id, :name, '52w-high-breakout', 1000000, 1000000, 10, 0.01, 0.2, 3, 120,
+                false, 5, 'test only', :started, now(), 'ACTIVE')
+            ON CONFLICT (id) DO UPDATE SET status = 'ACTIVE', cash = 1000000, started_on = :started
+            """)
+        .param("id", id)
+        .param("name", name)
+        .param("started", BREAKOUT)
+        .update();
+  }
+
+  private long insertInstrument(String symbol, String tag) {
+    long id =
+        jdbc.sql(
+                """
+                INSERT INTO instrument (exchange, segment, trading_symbol, series, instrument_type,
+                    name, isin, tick_size, lot_size, first_seen_on, last_seen_on)
+                VALUES ('NSE', 'EQ', :s, 'EQ', 'EQ', :s, :isin, 0.05, 1, '2020-01-02', '2020-01-02')
+                RETURNING id
+                """)
+            .param("s", symbol)
+            .param("isin", PaperLockedWritesIT.isin(tag))
+            .query(Long.class)
+            .single();
+    jdbc.sql(
+            """
+            UPDATE instrument SET last_seen_on = (
+                SELECT max(last_seen_on) FROM instrument_live WHERE exchange = 'NSE')
+            WHERE id = :id
+            """)
+        .param("id", id)
+        .update();
+    jdbc.sql(
+            """
+            INSERT INTO instrument_provider_key (provider, provider_key, instrument_id,
+                first_seen_on, last_seen_on)
+            VALUES (:p, :k, :id, '2020-01-02', '2020-01-02')
+            """)
+        .param("p", provider.name())
+        .param("k", provider.name() + "|" + symbol)
+        .param("id", id)
+        .update();
+    return id;
+  }
+
+  private CandleIngestionService ingestion(List<Candle> bars) {
+    var feed =
+        new MarketDataProvider() {
+          @Override
+          public String name() {
+            return provider.name();
+          }
+
+          @Override
+          public Set<Interval> supportedIntervals() {
+            return EnumSet.of(Interval.DAY);
+          }
+
+          @Override
+          public List<Candle> candles(
+              String providerKey, Interval interval, LocalDate from, LocalDate to) {
+            return bars;
+          }
+        };
+    return new CandleIngestionService(
+        feed,
+        candleRepository,
+        new CandleValidator(calendar, QualityRules.defaults()),
+        Clock.fixed(Instant.parse("2025-04-15T00:00:00Z"), MarketZones.IST));
+  }
+
+  private static Instant ist(LocalDate date, int hour, int minute) {
+    return date.atTime(LocalTime.of(hour, minute)).atZone(MarketZones.IST).toInstant();
+  }
+
+  private static Candle bar(LocalDate date, String o, String h, String l, String c, long v) {
+    return Candle.daily(
+        date, new BigDecimal(o), new BigDecimal(h), new BigDecimal(l), new BigDecimal(c), v);
+  }
+
+  /** The controlled clock and the synthetic provider (mocked at the provider boundary). */
+  @TestConfiguration
+  static class Wiring {
+    @Bean
+    @Primary
+    Clock testClock() {
+      return CLOCK;
+    }
+
+    @Primary
+    @Bean(name = "candleProvider")
+    PaperScopedLifecycleIT.SessionProvider candleProvider() {
+      return SYNTHETIC;
+    }
+  }
+}

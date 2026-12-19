@@ -81,7 +81,14 @@ class AutonomyAndAutoWatchlistIT extends PostgresIntegrationTest {
             discovery,
             rankingService,
             new LiveQuoteCache(clock),
-            clock);
+            clock,
+            new com.auratrade.paperbroker.PaperTestMarkers(
+                accounts,
+                new com.auratrade.paperbroker.PaperScopeGuard(
+                    com.auratrade.paperbroker.PaperTestScope.OFF),
+                new org.springframework.transaction.support.TransactionTemplate(transactions),
+                new com.auratrade.platform.audit.AuditLog(jdbc, clock),
+                clock));
     updates =
         new WatchlistAutoUpdate(
             watchlists, repo, accounts, switches, rankings, discovery, calendar, clock);

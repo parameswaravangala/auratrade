@@ -29,6 +29,7 @@ final class PaperActivityJournal {
   private final AuditLog audit;
   private final TransactionTemplate tx;
   private final Clock clock;
+  private final PaperScopeGuard scopeGuard;
 
   PaperActivityJournal(
       TradingCalendar calendar,
@@ -38,7 +39,9 @@ final class PaperActivityJournal {
       JdbcClient jdbc,
       AuditLog audit,
       PlatformTransactionManager transactions,
-      Clock clock) {
+      Clock clock,
+      PaperScopeGuard scopeGuard) {
+    this.scopeGuard = scopeGuard;
     this.calendar = calendar;
     this.accounts = accounts;
     this.feed = feed;
@@ -52,6 +55,9 @@ final class PaperActivityJournal {
   @Scheduled(fixedDelayString = "${auratrade.jobs.paper-trading.activity-delay-ms:15000}")
   public void observe() {
     Instant now = clock.instant();
+    if (!scopeGuard.inWindow(now)) {
+      return; // OM-27: nothing is written outside the paper-test window
+    }
     LocalDate day = now.atZone(MarketZones.IST).toLocalDate();
     if (!calendar.covers(day.getYear())
         || !calendar.isWithinSession(now)
@@ -64,10 +70,18 @@ final class PaperActivityJournal {
     var eligible =
         accounts.accounts().stream()
             .filter(account ->
-                account.active() && Set.of("ACTIVE", "CLOSING").contains(account.status()))
+                account.active()
+                    && Set.of("ACTIVE", "CLOSING").contains(account.status())
+                    && scopeGuard.includes(account.id()) // OM-27: only the scoped account
+                    && (!scopeGuard.scoped() || accounts.paperTestEligible(account.id())))
             .toList();
     for (var account : eligible) {
       tx.executeWithoutResult(ignored -> {
+        // OM-27: re-read under the account lock; a revocation that committed first stops this
+        // write.
+        if (!writable(account.id())) {
+          return;
+        }
         if (changed(account.id(), day, "QUOTE_FEED", quoteFeed.state(), now, true)) {
           audit.record(
               "paper-monitor",
@@ -146,5 +160,25 @@ final class PaperActivityJournal {
 
   private static String iso(Instant now) {
     return now == null ? null : now.toString();
+  }
+
+  /**
+   * OM-27: under the account lock, the account is still ACTIVE or CLOSING and, while the scope is
+   * on, is the scoped account, holds the marker, and it is inside the window. The window is read
+   * from the clock after the lock is taken, not from the instant the observation started: a wait
+   * for the lock can run past the window's end, and the write must not happen then.
+   */
+  boolean writable(long accountId) {
+    var status = accounts.lockStatus(accountId).orElse(null);
+    if (status == null || !Set.of("ACTIVE", "CLOSING").contains(status)) {
+      return false;
+    }
+    if (!scopeGuard.scoped()) {
+      return true;
+    }
+    Instant underLock = clock.instant();
+    return scopeGuard.includes(accountId)
+        && scopeGuard.inWindow(underLock)
+        && accounts.paperTestEligible(accountId);
   }
 }

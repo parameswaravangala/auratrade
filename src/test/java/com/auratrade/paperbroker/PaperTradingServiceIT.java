@@ -99,7 +99,7 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
   void setUp() {
     jdbc.sql("update autonomy_master set enabled=false").update();
     jdbc.sql(
-            "truncate simulation_plan_alert, simulation_research_plan, discovery_ranking, discovery_run, price_adjustment, strategy_lifecycle_event, strategy_lifecycle, specialist_validated_release, specialist_independent_verification, specialist_verification_reference, specialist_operator_review, market_intelligence_shadow_review, market_intelligence_assessment, market_intelligence_duplicate_delivery, market_intelligence_event, market_intelligence_source_document, intraday_opportunity_transition, intraday_opportunity, paper_review, "
+            "truncate paper_test_eligibility_revocation, paper_test_eligibility, simulation_plan_alert, simulation_research_plan, discovery_ranking, discovery_run, price_adjustment, strategy_lifecycle_event, strategy_lifecycle, specialist_validated_release, specialist_independent_verification, specialist_verification_reference, specialist_operator_review, market_intelligence_shadow_review, market_intelligence_assessment, market_intelligence_duplicate_delivery, market_intelligence_event, market_intelligence_source_document, intraday_opportunity_transition, intraday_opportunity, paper_review, "
                 + "paper_strategy_exit, paper_strategy_authorization, paper_equity, paper_signal_snapshot, paper_trade, paper_position, paper_order, "
                 + "paper_account_settings, paper_account_event, paper_account_execution_policy, paper_activity_runtime_state, paper_account, candle_quality, historical_identity_extraction, historical_identity_observation, nse_bhavcopy_absence, nse_bhavcopy_import_selection, nse_bhavcopy_archive, candle, backfill_item, backfill_request, "
                 + "autonomy_switch_event, paper_account_autonomy, watchlist_item, watchlist, instrument_alias, instrument_provider_key, nse_pit_evidence, instrument restart identity")
@@ -133,10 +133,23 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
   }
 
   private PaperRepository.Account account(PaperTradingService paper) {
+    return named(paper, "test");
+  }
+
+  private PaperRepository.Account named(PaperTradingService paper, String name) {
+    var created = open(paper, name);
+    jdbc.sql(
+            "insert into paper_test_eligibility (account_id, purpose, granted_by, note) values (:id, 'PAPER_TEST', 'test', 'test fixture')")
+        .param("id", created.id())
+        .update();
+    return created;
+  }
+
+  private PaperRepository.Account open(PaperTradingService paper, String name) {
     return paper.open(
         new PaperRepository.Account(
             0,
-            "test",
+            name,
             "52w-high-breakout",
             new BigDecimal("1000000"),
             new BigDecimal("1000000"),
@@ -222,6 +235,254 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     assertThat(approved.status()).isEqualTo("APPROVED");
     assertThat(approved.decidedBy()).isEqualTo(PaperTradingService.AUTONOMOUS);
     assertThat(at(ist(d, 20, 17)).autoApprove(acc.id())).isZero();
+  }
+
+  @Test
+  void aProcessedSessionIsRecordedPerAccountSoTheOtherAccountStaysDue() {
+    // OM-27: the per-account lastProcessed is the ledger the scoped job relies on. Processing one
+    // account must not mark the other account's session as done.
+    var first = account(at(ist(d, 20, 0)));
+    var second = named(at(ist(d, 20, 0)), "second");
+
+    at(ist(d, 20, 15)).process(first.id(), d);
+
+    assertThat(at(ist(d, 20, 16)).due(d))
+        .extracting(PaperRepository.Account::id)
+        .containsExactly(second.id());
+    assertThat(repo.lastProcessed(first.id())).contains(d);
+    assertThat(repo.lastProcessed(second.id())).isEmpty();
+  }
+
+  private PaperTradingService scopedAt(Instant now, PaperTestScope scope) {
+    return new PaperTradingService(
+        new PaperRepository(jdbc, scope),
+        reader,
+        provider,
+        screener,
+        calendar,
+        new TransactionTemplate(transactions),
+        jdbc,
+        Clock.fixed(now, ZoneOffset.UTC),
+        CostModel.zerodhaDelivery(),
+        new com.auratrade.platform.audit.AuditLog(jdbc, Clock.fixed(now, ZoneOffset.UTC)),
+        com.auratrade.paperbroker.RadarEntries.NONE,
+        new PaperScopeGuard(scope));
+  }
+
+  @Test
+  void theServiceRefusesSessionsOutsideTheWindowAndAfterItExpires() {
+    // OM-27: the checks sit at the service boundary, so a direct call is refused too.
+    var scoped = account(at(ist(d, 20, 0)));
+    var scope = PaperTestScope.of(true, scoped.id(), d.toString(), n1.toString());
+    bindScope(scoped.id(), scope);
+
+    assertThatThrownBy(() -> scopedAt(ist(n1, 20, 15), scope).process(scoped.id(), n2))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("outside the paper-test window");
+    assertThatThrownBy(() -> scopedAt(ist(n2, 10, 0), scope).process(scoped.id(), n1))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("window has ended");
+    assertThat(repo.lastProcessed(scoped.id())).isEmpty();
+  }
+
+  @Test
+  void anAutonomousApprovalIsNotFilledUnderTheScope() {
+    // An order the autonomy switch approved before the scope started must not fill under it.
+    var acc = account(at(ist(d, 20, 0)));
+    at(ist(d, 20, 15)).process(acc.id(), d);
+    var buy = repo.orders(acc.id(), "PROPOSED", 10).get(0);
+    var sw = switches(ist(d, 20, 16));
+    sw.setMaster(true, "owner", null);
+    sw.setAccount(acc.id(), true, "owner", null);
+    assertThat(at(ist(d, 20, 16)).autoApprove(acc.id())).isEqualTo(1);
+    assertThat(repo.order(buy.id()).orElseThrow().decidedBy())
+        .isEqualTo(PaperTradingService.AUTONOMOUS);
+
+    var scope = PaperTestScope.of(true, acc.id(), d.toString(), n3.toString());
+    bindScope(acc.id(), scope);
+    scopedAt(ist(n1, 20, 15), scope).process(acc.id(), n1);
+
+    assertThat(repo.order(buy.id()).orElseThrow().status()).isEqualTo("APPROVED");
+    assertThat(repo.positions(acc.id())).isEmpty();
+  }
+
+  @Test
+  void theScopeStopsAutonomyAndOutOfWindowDecisionsAtTheServiceBoundary() {
+    // OM-27: direct service calls are checked too, not only the HTTP layer.
+    var acc = account(at(ist(d, 20, 0)));
+    at(ist(d, 20, 15)).process(acc.id(), d);
+    var buy = repo.orders(acc.id(), "PROPOSED", 10).get(0);
+    var scope = PaperTestScope.of(true, acc.id(), n1.toString(), n3.toString());
+    bindScope(acc.id(), scope);
+
+    // Before the window opens: no decision, no processing, no approval.
+    assertThatThrownBy(
+            () -> scopedAt(ist(d, 20, 16), scope).decide(buy.id(), true, "param", "early"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("has not started");
+    assertThatThrownBy(() -> scopedAt(ist(d, 20, 16), scope).process(acc.id(), d))
+        .isInstanceOf(IllegalStateException.class);
+
+    // Inside the window: autonomy never approves, and the autonomous path is a no-op.
+    var sw = switches(ist(n1, 8, 0));
+    sw.setMaster(true, "owner", null);
+    sw.setAccount(acc.id(), true, "owner", null);
+    assertThat(scopedAt(ist(n1, 8, 0), scope).autoApprove(acc.id())).isZero();
+    assertThatThrownBy(() ->
+            scopedAt(ist(n1, 8, 30), scope)
+                .decide(buy.id(), true, PaperTradingService.AUTONOMOUS, "auto"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("autonomous decision");
+    assertThat(repo.order(buy.id()).orElseThrow().status()).isEqualTo("PROPOSED");
+  }
+
+  @Test
+  void theScopeRefusesOpeningAccountsAndReviewsOfOtherAccounts() {
+    var acc = account(at(ist(d, 20, 0)));
+    var scope = PaperTestScope.of(true, acc.id(), d.toString(), n3.toString());
+    bindScope(acc.id(), scope);
+    assertThatThrownBy(() -> named(scopedAt(ist(d, 20, 16), scope), "scope-blocked"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("opening accounts");
+  }
+
+  @Test
+  void aScopedAccountWithoutTheEligibilityMarkerIsRefusedEverywhere() {
+    // OM-27: an account that is not a dedicated paper-test account is refused, even when it exists.
+    var unmarked = open(at(ist(d, 20, 0)), "unmarked");
+    jdbc.sql("delete from paper_test_eligibility where account_id = :id")
+        .param("id", unmarked.id())
+        .update();
+    var scope = PaperTestScope.of(true, unmarked.id(), d.toString(), n3.toString());
+    assertThatThrownBy(() -> scopedAt(ist(d, 20, 15), scope).process(unmarked.id(), d))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("eligibility marker");
+    assertThatThrownBy(() ->
+            scopedAt(ist(d, 20, 15), scope)
+                .resolveReview(999L, "NO_CORPORATE_ACTION", null, "p", "x"))
+        .isInstanceOf(
+            IllegalArgumentException
+                .class); // not found: the eligibility check passes only for real accounts
+    assertThat(at(ist(d, 20, 15)).paperTestEligible(unmarked.id())).isFalse();
+  }
+
+  @Test
+  void revokingTheMarkerAbortsTheScopeAtOnceAndARevokedMarkerIsNotRegranted() {
+    // OM-27: revocation is the abort, and it is terminal: admission refuses a new grant.
+    var acc = account(at(ist(d, 20, 0)));
+    var scope = PaperTestScope.of(true, acc.id(), d.toString(), n3.toString());
+    bindScope(acc.id(), scope);
+    var scopedRepo = new PaperRepository(jdbc, scope);
+    var clock = Clock.fixed(ist(d, 20, 15), ZoneOffset.UTC);
+    var markers =
+        new com.auratrade.paperbroker.PaperTestMarkers(
+            scopedRepo,
+            new PaperScopeGuard(scope),
+            new TransactionTemplate(transactions),
+            new com.auratrade.platform.audit.AuditLog(jdbc, clock),
+            clock);
+    markers.revoke(acc.id(), "owner", "abort rehearsal");
+    assertThat(scopedRepo.paperTestEligible(acc.id())).isFalse();
+    assertThatThrownBy(() -> scopedAt(ist(d, 20, 15), scope).process(acc.id(), d))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("eligibility marker");
+    assertThatThrownBy(() -> markers.grant(acc.id(), "owner", "re-grant after rehearsal"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("was revoked for this account");
+  }
+
+  private void bindScope(long accountId, PaperTestScope scope) {
+    new PaperRepository(jdbc, scope).grantPaperTest(accountId, "test", "scope fixture");
+  }
+
+  @Test
+  void theEligibilityMarkerCannotBeUpdated() {
+    var acc = account(at(ist(d, 20, 0)));
+    assertThatThrownBy(() ->
+            jdbc.sql("update paper_test_eligibility set note = 'changed' where account_id = :id")
+                .param("id", acc.id())
+                .update())
+        .hasMessageContaining("cannot be updated");
+  }
+
+  @Test
+  void aScopedManualRoundTripFillsOnlyTheHumanApprovedBuy() {
+    // OM-27 positive chain under the scope: data -> proposal -> manual approval -> simulated fill.
+    var acc = account(at(ist(d, 20, 0)));
+    var scope = PaperTestScope.of(true, acc.id(), d.toString(), n3.toString());
+    bindScope(acc.id(), scope);
+
+    var proposed = scopedAt(ist(d, 20, 15), scope).process(acc.id(), d);
+    assertThat(proposed.entriesProposed()).isEqualTo(1);
+    var buy = repo.orders(acc.id(), "PROPOSED", 10).get(0);
+
+    scopedAt(ist(n1, 8, 30), scope).decide(buy.id(), true, "param", "manual approval");
+    assertThat(repo.order(buy.id()).orElseThrow().decidedBy()).isEqualTo("param");
+
+    var filled = scopedAt(ist(n1, 20, 15), scope).process(acc.id(), n1);
+    assertThat(filled.filled()).isEqualTo(1);
+    assertThat(repo.positions(acc.id())).hasSize(1);
+    assertThat(repo.order(buy.id()).orElseThrow().status()).isEqualTo("FILLED");
+  }
+
+  @Test
+  void aScopedRestartResumesFromItsLedgerAndNeverTouchesTheOtherAccount() {
+    // OM-27: a restart (a new job instance) must pick up the scoped account's unprocessed sessions
+    // from its own lastProcessed, even when the scoped watermark has moved past them, and must
+    // never
+    // process the other account.
+    var scoped = account(at(ist(d, 20, 0)));
+    var other = named(at(ist(d, 20, 0)), "other");
+    var scope = PaperTestScope.of(true, scoped.id(), d.toString(), n3.toString());
+    bindScope(scoped.id(), scope);
+    var runs = new com.auratrade.platform.jobs.JobRunRepository(jdbc);
+    var trigger = com.auratrade.platform.jobs.JobRunRepository.Trigger.SCHEDULE;
+    // The EOD job has completed every session up to n3.
+    runs.finish(
+        runs.start(com.auratrade.marketdata.EodCandleJob.NAME, trigger, d, n3, ist(n3, 19, 0)),
+        com.auratrade.platform.jobs.JobRunRepository.Status.SUCCEEDED,
+        1,
+        0,
+        null,
+        ist(n3, 19, 30));
+
+    // Run 1 processes only session d, then the process stops (the "crash").
+    var first = job(ist(d, 20, 15), scope, runs);
+    var firstWindow = new com.auratrade.platform.jobs.ScheduledJob.JobWindow(d, d);
+    first.execute(firstWindow);
+    runs.finish(
+        runs.start(PaperTradingJob.SCOPED_NAME, trigger, d, d, ist(d, 20, 15)),
+        com.auratrade.platform.jobs.JobRunRepository.Status.PARTIAL,
+        1,
+        0,
+        null,
+        ist(d, 20, 16));
+    // The watermark has moved past sessions n1 and n2 (a run that recorded them as done).
+    runs.finish(
+        runs.start(PaperTradingJob.SCOPED_NAME, trigger, n1, n3, ist(n1, 20, 15)),
+        com.auratrade.platform.jobs.JobRunRepository.Status.PARTIAL,
+        1,
+        0,
+        null,
+        ist(n1, 20, 16));
+    assertThat(repo.lastProcessed(scoped.id())).contains(d);
+
+    // Restart: a new job instance plans from the scope's start, ignoring the watermark.
+    var restarted = job(ist(n3, 20, 15), scope, runs);
+    var window = restarted.plan(runs.lastCompletedWindowEnd(PaperTradingJob.SCOPED_NAME));
+    assertThat(window).isPresent();
+    assertThat(window.get().from()).isEqualTo(d);
+    assertThat(window.get().to()).isEqualTo(n3);
+    restarted.execute(window.get());
+
+    assertThat(repo.lastProcessed(scoped.id())).contains(n3);
+    assertThat(repo.lastProcessed(other.id())).isEmpty();
+    assertThat(repo.orders(other.id(), null, 10)).isEmpty();
+  }
+
+  private PaperTradingJob job(
+      Instant now, PaperTestScope scope, com.auratrade.platform.jobs.JobRunRepository runs) {
+    return new PaperTradingJob(at(now), calendar, runs, switches(now), scope);
   }
 
   @Test
@@ -490,7 +751,8 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     when(snapshots.maxKeysPerCall()).thenReturn(20);
     when(snapshots.latestSessionBars(List.of("ACME-test")))
         .thenReturn(Map.of("ACME-test", opening(n1)));
-    new PaperSessionFills(repo, paper, feed, calendar, Clock.fixed(now, ZoneOffset.UTC))
+    new PaperSessionFills(
+            repo, paper, feed, calendar, Clock.fixed(now, ZoneOffset.UTC), PaperTestScope.OFF)
         .fillApproved();
     var booked = repo.order(buy.id()).orElseThrow();
     assertThat(booked.status()).isEqualTo("FILLED");
@@ -767,7 +1029,16 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     var audit = new com.auratrade.platform.audit.AuditLog(jdbc, clock1);
     var runs = new com.auratrade.platform.jobs.JobRunRepository(jdbc);
     var journal =
-        new PaperActivityJournal(calendar, repo, feed, runs, jdbc, audit, transactions, clock1);
+        new PaperActivityJournal(
+            calendar,
+            repo,
+            feed,
+            runs,
+            jdbc,
+            audit,
+            transactions,
+            clock1,
+            new PaperScopeGuard(PaperTestScope.OFF));
     journal.observe();
     journal.observe();
 
@@ -777,7 +1048,15 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     var laterAudit = new com.auratrade.platform.audit.AuditLog(jdbc, clock2);
     var afterRestart =
         new PaperActivityJournal(
-            calendar, repo, feed, runs, jdbc, laterAudit, transactions, clock2);
+            calendar,
+            repo,
+            feed,
+            runs,
+            jdbc,
+            laterAudit,
+            transactions,
+            clock2,
+            new PaperScopeGuard(PaperTestScope.OFF));
     afterRestart.observe();
     afterRestart.observe();
 
@@ -959,6 +1238,29 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
   }
 
   @Test
+  void theScopeRefusesReviewsOfOtherAccountsAndOutsideTheWindow() {
+    var p = held();
+    replace(n2, "53", "54", "52", "53");
+    at(ist(n2, 20, 15)).process(p.accountId(), n2);
+    var review = repo.reviews(p.accountId(), "OPEN").get(0);
+    var otherAccount = PaperTestScope.of(true, p.accountId() + 1000, n1.toString(), n3.toString());
+    // Another account's review, even inside the window: refused, and nothing is resolved.
+    assertThatThrownBy(() ->
+            scopedAt(ist(n3, 8, 0), otherAccount)
+                .resolveReview(review.id(), "NO_CORPORATE_ACTION", null, "param", "x"))
+        .isInstanceOf(IllegalStateException.class);
+    assertThat(repo.review(review.id()).orElseThrow().status()).isEqualTo("OPEN");
+    // The scoped account, but before its window opens: refused.
+    var later = PaperTestScope.of(true, p.accountId(), n3.toString(), n3.toString());
+    assertThatThrownBy(() ->
+            scopedAt(ist(n2, 8, 0), later)
+                .resolveReview(review.id(), "NO_CORPORATE_ACTION", null, "param", "x"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("has not started");
+    assertThat(repo.review(review.id()).orElseThrow().status()).isEqualTo("OPEN");
+  }
+
+  @Test
   void aFactorGivingFractionalSharesIsRefusedAndNothingChanges() {
     var p = held();
     replace(n2, "53", "54", "52", "53");
@@ -1068,7 +1370,8 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
         new com.auratrade.platform.notifications.Notifications(jdbc, clock),
         new com.auratrade.platform.audit.AuditLog(jdbc, clock),
         new TransactionTemplate(transactions),
-        clock);
+        clock,
+        markers(clock));
   }
 
   @Test
@@ -1163,6 +1466,16 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
         calendar,
         new com.auratrade.platform.audit.AuditLog(jdbc, clock),
         new TransactionTemplate(transactions),
+        clock,
+        markers(clock));
+  }
+
+  private PaperTestMarkers markers(Clock clock) {
+    return new PaperTestMarkers(
+        repo,
+        new PaperScopeGuard(PaperTestScope.OFF),
+        new TransactionTemplate(transactions),
+        new com.auratrade.platform.audit.AuditLog(jdbc, clock),
         clock);
   }
 

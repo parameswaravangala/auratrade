@@ -98,8 +98,103 @@ public class PaperRepository {
 
   private final JdbcClient jdbc;
 
+  private final String scopeIdentity;
+
   public PaperRepository(JdbcClient jdbc) {
+    this(jdbc, PaperTestScope.OFF);
+  }
+
+  /** OM-27: the marker is checked against this scope's identity (null when the scope is off). */
+  public PaperRepository(JdbcClient jdbc, PaperTestScope scope) {
     this.jdbc = jdbc;
+    this.scopeIdentity = scope.identity().orElse(null);
+  }
+
+  /**
+   * OM-27: the marker is in force when a grant (V85) exists and no revocation (V86) is newer than
+   * the latest grant. A revocation is also the abort of the paper-test scope.
+   */
+  public boolean paperTestEligible(long accountId) {
+    if (scopeIdentity == null) {
+      return false;
+    }
+    return jdbc.sql(
+            """
+            SELECT EXISTS (
+              SELECT 1 FROM paper_test_eligibility g
+               WHERE g.account_id = :id AND g.purpose = 'PAPER_TEST'
+                 AND g.scope_identity = :scope
+                 AND NOT EXISTS (
+                   SELECT 1 FROM paper_test_eligibility_revocation r
+                    WHERE r.account_id = g.account_id AND r.revoked_at >= g.granted_at))
+            """)
+        .param("id", accountId)
+        .param("scope", scopeIdentity)
+        .query(Boolean.class)
+        .single();
+  }
+
+  /** OM-27: a grant for any scope is still in force (not revoked), for admission and revocation. */
+  public boolean paperTestGrantInForceAnyScope(long accountId) {
+    return jdbc.sql(
+            """
+            SELECT EXISTS (
+              SELECT 1 FROM paper_test_eligibility g
+               WHERE g.account_id = :id AND g.purpose = 'PAPER_TEST'
+                 AND NOT EXISTS (
+                   SELECT 1 FROM paper_test_eligibility_revocation r
+                    WHERE r.account_id = g.account_id AND r.revoked_at >= g.granted_at))
+            """)
+        .param("id", accountId)
+        .query(Boolean.class)
+        .single();
+  }
+
+  /** OM-27: the owner grants the dedicated paper-test marker (append-only, V85). */
+  public void grantPaperTest(long accountId, String by, String note) {
+    if (scopeIdentity == null) {
+      throw new IllegalStateException(
+          "no paper-test scope is configured; nothing to bind the grant to");
+    }
+    jdbc.sql(
+            "INSERT INTO paper_test_eligibility (account_id, purpose, granted_by, note, scope_identity) VALUES (:id, 'PAPER_TEST', :by, :note, :scope)")
+        .param("id", accountId)
+        .param("by", by)
+        .param("note", note)
+        .param("scope", scopeIdentity)
+        .update();
+  }
+
+  /** OM-27: whether the marker was ever revoked for this account (a revoked scope is terminal). */
+  public boolean paperTestRevoked(long accountId) {
+    return jdbc.sql(
+            "SELECT EXISTS (SELECT 1 FROM paper_test_eligibility_revocation WHERE account_id = :id)")
+        .param("id", accountId)
+        .query(Boolean.class)
+        .single();
+  }
+
+  /** OM-27: orders still awaiting a decision or a fill, plus open positions (grant admission). */
+  public long unsettledWork(long accountId) {
+    return jdbc.sql(
+            """
+            SELECT (SELECT count(*) FROM paper_order
+                     WHERE account_id = :id AND status IN ('PROPOSED', 'APPROVED'))
+                 + (SELECT count(*) FROM paper_position WHERE account_id = :id)
+            """)
+        .param("id", accountId)
+        .query(Long.class)
+        .single();
+  }
+
+  /** OM-27: the owner revokes the marker, which also aborts the scope for this account (V86). */
+  public void revokePaperTest(long accountId, String by, String note) {
+    jdbc.sql(
+            "INSERT INTO paper_test_eligibility_revocation (account_id, revoked_by, note) VALUES (:id, :by, :note)")
+        .param("id", accountId)
+        .param("by", by)
+        .param("note", note)
+        .update();
   }
 
   // ---- accounts
@@ -417,7 +512,9 @@ public class PaperRepository {
       Instant approvedAt,
       int slippageBps,
       boolean strategyManaged,
-      BigDecimal buyTrigger) {}
+      BigDecimal buyTrigger,
+      long accountId,
+      String decidedBy) {}
 
   List<SessionOrder> sessionOrders(LocalDate date, String provider) {
     return jdbc.sql(
@@ -429,7 +526,8 @@ public class PaperRepository {
                    o.decided_at, coalesce(settings.slippage_bps, a.slippage_bps),
                    plan.entry_order_id is not null,
                    case when evaluation.trade_plan #>> '{entry,type}' = 'BUY_STOP'
-                        then (evaluation.trade_plan #>> '{entry,trigger}')::numeric end
+                        then (evaluation.trade_plan #>> '{entry,trigger}')::numeric end,
+                   o.account_id, o.decided_by
             from paper_order o
             join paper_account a on a.id = o.account_id
             left join paper_strategy_authorization plan on plan.entry_order_id = o.id
@@ -464,7 +562,9 @@ public class PaperRepository {
                 rs.getTimestamp(6).toInstant(),
                 rs.getInt(7),
                 rs.getBoolean(8),
-                rs.getBigDecimal(9)))
+                rs.getBigDecimal(9),
+                rs.getLong(10),
+                rs.getString(11)))
         .list();
   }
 
