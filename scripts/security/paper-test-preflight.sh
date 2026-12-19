@@ -31,6 +31,7 @@ check() { # name, jq boolean expression over the resolved file
 check "app profile is paper-test" '.services.app.environment.SPRING_PROFILES_ACTIVE == "paper-test"'
 check "jobs on, allowlist names only the scoped job" '(.services.app.environment.AURATRADE_JOBS_ENABLED == "true") and (.services.app.environment.AURATRADE_JOBS_ALLOWLIST == "paper-trading-test")'
 check "scope on with an account id" '(.services.app.environment.AURATRADE_PAPER_TEST_ENABLED == "true") and ((.services.app.environment.AURATRADE_PAPER_TEST_ACCOUNT_ID // "0") | tonumber > 0)'
+check "identity marker is a UUID (set by the disposable bootstrap; the value is not printed)" '((.services.app.environment.AURATRADE_PAPER_TEST_DB_MARKER // "") | test("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"))'
 # OM-27: the window is two exact instants with an offset. No date variable may be set, so a
 # date-only window cannot reach the app.
 instant_re='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$'

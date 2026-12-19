@@ -32,10 +32,24 @@ added spend.
 | No outside fetch, live feed, import or shadow review | Compose; `application-paper-test.yml` | Start |
 | No `.env`; one loopback-only host port `127.0.0.1:8090 -> 8080` (never 8080, the dev stack's); no restart policy | Compose; preflight; `paper-test-target-check.sh` before each operator session | Start |
 
+## Identity marker (once per disposable database)
+
+The disposable database carries an identity marker: one row in `paper_test_identity.marker`, created
+by the bootstrap and never by Flyway. The app reads it over a real connection before Flyway and
+refuses to start on a wrong, absent or immutable-violating marker (`PaperTestIdentityGuard`).
+
+```
+bash scripts/security/paper-test-identity-bootstrap.sh
+```
+
+It refuses when the marker already exists (a marker is never replaced) and when the container is not
+the paper-test database. It prints `PAPER_TEST_DB_MARKER=<uuid>`; set that value in the environment
+for compose, and keep it with the disposable configuration. The marker is an identifier, not a secret.
+
 ## Preflight
 
 ```
-export PAPER_TEST_ACCOUNT_ID=<id> PAPER_TEST_STARTS_AT=<yyyy-MM-ddTHH:mm:ss+05:30> PAPER_TEST_ENDS_AT=<yyyy-MM-ddTHH:mm:ss+05:30> PAPER_TEST_DB_PASSWORD=<disposable-db-password>
+export PAPER_TEST_ACCOUNT_ID=<id> PAPER_TEST_STARTS_AT=<yyyy-MM-ddTHH:mm:ss+05:30> PAPER_TEST_ENDS_AT=<yyyy-MM-ddTHH:mm:ss+05:30> PAPER_TEST_DB_PASSWORD=<disposable-db-password> PAPER_TEST_DB_MARKER=<uuid from the identity bootstrap>
 bash scripts/security/paper-test-preflight.sh
 ```
 

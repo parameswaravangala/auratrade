@@ -45,6 +45,9 @@ services:
       AURATRADE_JOBS_ALLOWLIST: paper-trading-test
       AURATRADE_PAPER_TEST_ENABLED: "true"
       AURATRADE_PAPER_TEST_ACCOUNT_ID: ${PAPER_TEST_ACCOUNT_ID:?set PAPER_TEST_ACCOUNT_ID to the one scoped paper account id}
+      # OM-27 identity marker: the UUID the disposable bootstrap printed. The app checks it on a real
+      # connection before Flyway (PaperTestIdentityGuard); a wrong or absent marker stops startup.
+      AURATRADE_PAPER_TEST_DB_MARKER: ${PAPER_TEST_DB_MARKER:?set PAPER_TEST_DB_MARKER to the marker printed by scripts/security/paper-test-identity-bootstrap.sh}
       # Exact instants with an offset (IST, +05:30). The app derives the session dates from them and
       # refuses a date-only window; no date variable is passed.
       AURATRADE_PAPER_TEST_STARTS_AT: ${PAPER_TEST_STARTS_AT:?set PAPER_TEST_STARTS_AT to the exact start, for example 2026-12-21T09:15:00+05:30}
