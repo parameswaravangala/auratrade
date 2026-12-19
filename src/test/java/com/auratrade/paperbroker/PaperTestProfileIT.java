@@ -150,6 +150,9 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
   @AfterEach
   void removeThisSuitesCandles() {
     jdbc.sql("DELETE FROM candle WHERE instrument_id = :id").param("id", instrumentId).update();
+    jdbc.sql("DELETE FROM discovery_ranking WHERE instrument_id = :id")
+        .param("id", instrumentId)
+        .update();
   }
 
   /**
@@ -394,6 +397,89 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
         .param("i", instrument)
         .query(Long.class)
         .single();
+  }
+
+  /**
+   * Radar chain with no stored ranking: the account takes its entries from the Radar, the session's
+   * ranking is not stored, so the account waits and proposes nothing (it never falls back to an
+   * older session).
+   */
+  @Test
+  void aRadarAccountWaitsForTheStoredRankingAndProposesNothing() throws Exception {
+    useRadarScreen();
+    deleteStoredRanking(BREAKOUT);
+    completedEodThrough(BREAKOUT);
+    grantEligibility("profile: radar waits");
+
+    runPaperJobAt(ist(BREAKOUT, 20, 15));
+    assertThat(repo.orders(ACCOUNT, "PROPOSED", 50))
+        .as("no stored ranking for the session: no Radar proposal")
+        .isEmpty();
+  }
+
+  /**
+   * Radar chain with the session's ranking stored: the account proposes the stored qualifying share
+   * (positive control for the waiting case above).
+   */
+  @Test
+  void aRadarAccountProposesFromTheStoredRankingForItsSession() throws Exception {
+    useRadarScreen();
+    storeRanking(BREAKOUT, 75);
+    completedEodThrough(BREAKOUT);
+    grantEligibility("profile: radar proposes");
+
+    assertThat(runPaperJobAt(ist(BREAKOUT, 20, 15)))
+        .as("the breakout session is owed and processed")
+        .isEqualTo(JobRunner.Result.RAN);
+    assertThat(proposalsFor(instrumentId))
+        .as("the stored qualifying share is proposed for the Radar account")
+        .isEqualTo(1L);
+  }
+
+  private void useRadarScreen() {
+    jdbc.sql("UPDATE paper_account SET screen = 'discovery-radar' WHERE id = :id")
+        .param("id", ACCOUNT)
+        .update();
+    jdbc.sql("UPDATE paper_account_settings SET screen = 'discovery-radar' WHERE account_id = :id")
+        .param("id", ACCOUNT)
+        .update();
+  }
+
+  private void deleteStoredRanking(LocalDate session) {
+    jdbc.sql("DELETE FROM discovery_ranking WHERE as_of = :d AND candle_source = :s")
+        .param("d", session)
+        .param("s", provider.name())
+        .update();
+    jdbc.sql("DELETE FROM discovery_run WHERE as_of = :d AND candle_source = :s")
+        .param("d", session)
+        .param("s", provider.name())
+        .update();
+  }
+
+  /** A stored session with this share as the one qualifying row (score at least 60, one tag). */
+  private void storeRanking(LocalDate session, int score) {
+    deleteStoredRanking(session);
+    jdbc.sql(
+            """
+            INSERT INTO discovery_run (as_of, candle_source, evaluated, scored, skipped, computed_at)
+            VALUES (:d, :s, 1, 1, '{}'::jsonb, :now)
+            """)
+        .param("d", session)
+        .param("s", provider.name())
+        .param("now", Timestamp.from(ist(session, 19, 0)))
+        .update();
+    jdbc.sql(
+            """
+            INSERT INTO discovery_ranking (as_of, candle_source, instrument_id, symbol, name,
+                score_rank, score, patterns, factors, unavailable_factors)
+            VALUES (:d, :s, :id, 'PFTEST', 'profile radar', 1, :score,
+                '["volume-expansion"]'::jsonb, '[]'::jsonb, '[]'::jsonb)
+            """)
+        .param("d", session)
+        .param("s", provider.name())
+        .param("id", instrumentId)
+        .param("score", score)
+        .update();
   }
 
   private long equityRows(long accountId, LocalDate session) {
