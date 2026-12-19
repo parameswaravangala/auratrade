@@ -71,7 +71,9 @@ final class PaperSessionFills {
   @EventListener
   public void onTick(LiveMarketTick tick) {
     Instant now = clock.instant();
-    if (!PaperTradingService.freshPaperTick(tick, now)
+    // OM-27: a tick outside the window triggers nothing, whatever state is still held.
+    if (!scope.containsInstant(now)
+        || !PaperTradingService.freshPaperTick(tick, now)
         || !calendar.covers(tick.eventTime().atZone(MarketZones.IST).getYear())
         || !calendar.isWithinSession(tick.eventTime())) {
       return;
@@ -149,8 +151,9 @@ final class PaperSessionFills {
   public void fillApproved() {
     Instant now = clock.instant();
     LocalDate today = now.atZone(MarketZones.IST).toLocalDate();
-    // OM-27: outside the scope's window the worker makes no provider calls and touches no order.
-    boolean inScope = !scope.enabled() || scope.restrict(today, today).isPresent();
+    // OM-27: outside the scope's window (exact instants) the worker makes no provider call and
+    // touches no order. Checked here, before the first provider call of the run.
+    boolean inScope = scope.containsInstant(now);
     // OM-27: no provider call for a scoped account that lacks the eligibility marker.
     if (inScope && scope.enabled() && !paper.paperTestEligible(scope.accountId())) {
       inScope = false;
@@ -210,9 +213,17 @@ final class PaperSessionFills {
               positions.stream().map(WatchedPosition::providerKey)));
     }
     for (WatchedPosition position : positions) {
+      // OM-27: the window is checked before each exit, as before each fill.
+      if (!scope.containsInstant(clock.instant())) {
+        break;
+      }
       fillExits(position, today);
     }
     for (SessionOrder order : pending) {
+      // OM-27: the window is checked before each fill, not once per run.
+      if (!scope.containsInstant(clock.instant())) {
+        break;
+      }
       Candle open = openings.get(order.providerKey());
       if (open == null) {
         continue;
@@ -256,14 +267,23 @@ final class PaperSessionFills {
     List<String> missing = keys.filter(key -> !openings.containsKey(key)).distinct().toList();
     int size = snapshots.maxKeysPerCall();
     for (int from = 0; from < missing.size(); from += size) {
+      // OM-27: each batch is a new provider call, so the window is checked again before it.
+      if (!scope.containsInstant(clock.instant())) {
+        return;
+      }
       try {
-        snapshots
-            .latestSessionBars(missing.subList(from, Math.min(from + size, missing.size())))
-            .forEach((key, bar) -> {
-              if (bar.tradingDate().equals(today) && bar.open().signum() > 0 && bar.volume() > 0) {
-                openings.put(key, bar);
-              }
-            });
+        var fetched =
+            snapshots.latestSessionBars(
+                missing.subList(from, Math.min(from + size, missing.size())));
+        // OM-27: a reply that arrives after the window has closed is discarded, not stored.
+        if (!scope.containsInstant(clock.instant())) {
+          return;
+        }
+        fetched.forEach((key, bar) -> {
+          if (bar.tradingDate().equals(today) && bar.open().signum() > 0 && bar.volume() > 0) {
+            openings.put(key, bar);
+          }
+        });
       } catch (RuntimeException error) {
         log.warn("Could not obtain paper opening prices for {}", today, error);
         return;

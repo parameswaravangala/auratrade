@@ -5,7 +5,6 @@ import com.auratrade.marketdata.TradingCalendar;
 import com.auratrade.platform.autonomy.AutonomySwitches;
 import com.auratrade.platform.jobs.JobRunRepository;
 import com.auratrade.platform.jobs.ScheduledJob;
-import com.auratrade.platform.time.MarketZones;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -58,19 +57,21 @@ public class PaperTradingJob implements ScheduledJob {
   }
 
   /**
-   * OM-27 Phase B, before any lease: while the scope is on, refuse after the window's last IST day
-   * and when the trading calendar does not cover the window's years (it must never guess).
+   * OM-27 Phase B, before any lease: while the scope is on, refuse any instant outside the window
+   * (exact start and end), and when the trading calendar does not cover the window's years (it must
+   * never guess).
    */
   @Override
   public Optional<String> refusal(java.time.Instant now) {
     if (!scope.enabled()) {
       return Optional.empty();
     }
-    if (now.atZone(MarketZones.IST).toLocalDate().isBefore(scope.from())) {
-      return Optional.of("paper-test window starts on " + scope.from());
-    }
-    if (now.atZone(MarketZones.IST).toLocalDate().isAfter(scope.to())) {
-      return Optional.of("paper-test window ended on " + scope.to());
+    // OM-27: at instant precision, so a run on the first or last day is refused outside the hours.
+    if (!scope.containsInstant(now)) {
+      return Optional.of(
+          now.isBefore(scope.startsAt())
+              ? "paper-test window starts at " + scope.startsAt()
+              : "paper-test window ended at " + scope.endsAt());
     }
     if (!paper.accountExists(scope.accountId())) {
       return Optional.of("the scoped paper account does not exist");

@@ -59,6 +59,33 @@ class PaperTradingJobScopeTest {
     return out;
   }
 
+  /** OM-27: admission is at instant precision, so the first and last day are not whole days. */
+  @Test
+  void theJobRefusesOutsideTheExactHoursOfTheFirstAndLastDay() {
+    var scope =
+        PaperTestScope.of(
+            true,
+            5L,
+            "2026-01-10",
+            "2026-01-12",
+            "2026-01-10T09:15:00+05:30",
+            "2026-01-12T15:30:00+05:30");
+    var job = job(scope);
+    when(paper.accountExists(5L)).thenReturn(true);
+    when(paper.paperTestEligible(5L)).thenReturn(true);
+    when(calendar.covers(org.mockito.ArgumentMatchers.anyInt())).thenReturn(true);
+
+    // The last IST day, after the hours close: refused, though the date is still inside the window.
+    assertThat(job.refusal(java.time.Instant.parse("2026-01-12T10:00:00.001Z")))
+        .hasValueSatisfying(reason -> assertThat(reason).contains("ended at"));
+    // The first IST day, before the hours open.
+    assertThat(job.refusal(java.time.Instant.parse("2026-01-10T03:44:59Z")))
+        .hasValueSatisfying(reason -> assertThat(reason).contains("starts at"));
+    // Both ends are inclusive.
+    assertThat(job.refusal(java.time.Instant.parse("2026-01-10T03:45:00Z"))).isEmpty();
+    assertThat(job.refusal(java.time.Instant.parse("2026-01-12T10:00:00Z"))).isEmpty();
+  }
+
   private static PaperRepository.Account account(long id) {
     var account = mock(PaperRepository.Account.class);
     when(account.id()).thenReturn(id);
