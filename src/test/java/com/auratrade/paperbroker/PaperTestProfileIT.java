@@ -1,6 +1,7 @@
 package com.auratrade.paperbroker;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.auratrade.PostgresIntegrationTest;
 import com.auratrade.marketdata.Candle;
@@ -151,16 +152,21 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
     jdbc.sql("DELETE FROM candle WHERE instrument_id = :id").param("id", instrumentId).update();
   }
 
-  /** The completed end-of-day run the paper job plans from: the breakout session is complete. */
+  /**
+   * The completed end-of-day run the paper job plans from, through {@code to}. It finishes at 19:30
+   * IST on {@code to}, the scheduled end-of-day time, so it sits on the simulated timeline and
+   * before the 20:15 paper run of that session.
+   */
   private void completedEodThrough(LocalDate to) {
+    Timestamp finished = Timestamp.from(ist(to, 19, 30));
     jdbc.sql(
             """
             INSERT INTO job_run (job_name, trigger_type, window_from, window_to, status, items_ok,
                 items_failed, started_at, finished_at)
-            VALUES ('eod-candles', 'SCHEDULE', DATE '2024-01-01', :to, 'SUCCEEDED', 1, 0, :now, :now)
+            VALUES ('eod-candles', 'SCHEDULE', DATE '2024-01-01', :to, 'SUCCEEDED', 1, 0, :at, :at)
             """)
         .param("to", to)
-        .param("now", Timestamp.from(Instant.parse("2026-12-18T12:00:00Z")))
+        .param("at", finished)
         .update();
   }
 
@@ -304,6 +310,90 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
     assertThat(equityRows(ACCOUNT, AFTER))
         .as("the due session is processed: equity is recorded for it")
         .isEqualTo(1L);
+  }
+
+  /**
+   * Freshness: the end-of-day run is complete through the breakout, but this share has no breakout
+   * bar, so its history stops a session early. The job is owed and processed, but the share is not
+   * proposed. (The chain test is the positive control: with the bar present the account is
+   * proposed.)
+   */
+  @Test
+  void aShareWithoutItsBreakoutBarIsNotProposed() throws Exception {
+    completedEodThrough(BREAKOUT);
+    jdbc.sql(
+            """
+            DELETE FROM candle WHERE instrument_id = :id AND bar_interval = 'DAY'
+                AND ts >= :from AND ts < :to
+            """)
+        .param("id", instrumentId)
+        .param("from", Timestamp.from(ist(BREAKOUT, 0, 0)))
+        .param("to", Timestamp.from(ist(BREAKOUT.plusDays(1), 0, 0)))
+        .update();
+    grantEligibility("profile: no breakout bar");
+
+    assertThat(runPaperJobAt(ist(BREAKOUT, 20, 15)))
+        .as("the breakout session is owed and processed")
+        .isEqualTo(JobRunner.Result.RAN);
+    assertThat(proposalsFor(instrumentId))
+        .as("a share with no breakout bar is stale and not proposed")
+        .isZero();
+  }
+
+  /**
+   * Live master is one-way: the database refuses to demote a live share to a historical-only
+   * identity in place, so the profile's live shares stay live. Historical shares are excluded from
+   * proposals in {@code HistoricalPaperGuardIT}; this checks the guard that protects this share.
+   */
+  @Test
+  void aLiveShareCannotBeDemotedToHistoricalInPlace() {
+    assertThatThrownBy(() ->
+            jdbc.sql("UPDATE instrument SET identity_scope = 'HISTORICAL_ONLY' WHERE id = :id")
+                .param("id", instrumentId)
+                .update())
+        .hasMessageContaining("cannot be demoted to HISTORICAL_ONLY");
+    assertThat(
+            jdbc.sql("SELECT identity_scope FROM instrument WHERE id = :id")
+                .param("id", instrumentId)
+                .query(String.class)
+                .single())
+        .isEqualTo("LIVE_MASTER");
+  }
+
+  /**
+   * Scoped expiry: the window ends on 2025-03-26. A completed run that reaches 2025-03-27 must not
+   * be processed for the scoped account, even with the grant in place.
+   */
+  @Test
+  void aSessionAfterTheWindowIsNotProcessed() throws Exception {
+    LocalDate afterWindow = LocalDate.parse("2025-03-27");
+    completedEodThrough(afterWindow);
+    grantEligibility("profile: after the window");
+
+    JobRunner.Result result = runPaperJobAt(ist(afterWindow, 20, 15));
+    assertThat(result).as("the session is past the window end").isNotEqualTo(JobRunner.Result.RAN);
+    assertThat(equityRows(ACCOUNT, afterWindow))
+        .as("no equity is recorded for a session after the window")
+        .isZero();
+    assertThat(repo.orders(ACCOUNT, "PROPOSED", 50)).as("no proposal after the window").isEmpty();
+  }
+
+  private void grantEligibility(String note) throws Exception {
+    var browser = new TestSessions.Browser(port);
+    assertThat(browser.signIn(owner, PASSWORD).statusCode()).isEqualTo(204);
+    CLOCK.set(ist(BREAKOUT, 9, 0));
+    assertThat(browser.postJson(grantPath(), "{\"note\":\"" + note + "\"}").statusCode())
+        .isEqualTo(200);
+  }
+
+  private long proposalsFor(long instrument) {
+    return jdbc.sql(
+            "SELECT count(*) FROM paper_order WHERE account_id = :a AND instrument_id = :i"
+                + " AND status = 'PROPOSED'")
+        .param("a", ACCOUNT)
+        .param("i", instrument)
+        .query(Long.class)
+        .single();
   }
 
   private long equityRows(long accountId, LocalDate session) {
