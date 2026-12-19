@@ -1,0 +1,31 @@
+# Observation mode (OM-27 Phase A). Deployable but NOT started: nothing here turns on a provider,
+# the live feed, a job, a strategy run or paper activity. Use only with the base file and the app
+# profile, and only with owner authorisation (docs/runbooks/observation-mode.md). Run the preflight
+# first: scripts/security/observation-preflight.sh must print PREFLIGHT PASS.
+# The app runs the observation profile, reads no .env file (so no Upstox tokens reach it), and has
+# outside fetches, scheduled jobs, the live feed, historical import, shadow review, the feed
+# allowlist and the paper-test scope turned off. Do not print the resolved config: it shows secrets.
+# The app joins the database's network (auratrade_default) so that "db" resolves, and starts with
+# its own project name and --no-deps, so the main stack's containers are never recreated or removed:
+#   docker compose -p auratrade-observation -f docker-compose.yml -f docker-compose.observation.yml \
+#     --profile app up -d --no-deps app
+services:
+  app:
+    networks:
+      - default
+      - auratrade_db
+    env_file: !reset []
+    environment:
+      SPRING_PROFILES_ACTIVE: observation
+      AURATRADE_EXTERNAL_FETCH_ENABLED: "false"
+      AURATRADE_JOBS_ENABLED: "false"
+      AURATRADE_MARKETDATA_UPSTOX_STREAM_ENABLED: "false"
+      AURATRADE_MARKETDATA_HISTORICAL_IDENTITY_ENABLED: "false"
+      AURATRADE_NEWS_SHADOW_REVIEW_ENABLED: "false"
+      AURATRADE_NEWS_FEED_MONITOR_ALLOWED_SOURCES: ""
+      AURATRADE_PAPER_TEST_ENABLED: "false"
+
+networks:
+  auratrade_db:
+    external: true
+    name: auratrade_default
