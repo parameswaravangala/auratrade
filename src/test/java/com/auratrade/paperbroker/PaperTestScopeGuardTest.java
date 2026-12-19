@@ -25,6 +25,22 @@ class PaperTestScopeGuardTest {
   }
 
   @Test
+  void aStandaloneTimerOnWhileScopedIsRefused() {
+    for (String worker : PaperTestScopeGuard.STANDALONE_WORKERS) {
+      var env = new MockEnvironment();
+      env.setProperty("auratrade.paper-test.enabled", "true");
+      env.setProperty("auratrade.paper-test.account-id", "5");
+      env.setProperty("auratrade.paper-test.from", "2026-11-01");
+      env.setProperty("auratrade.paper-test.to", "2026-11-30");
+      env.setProperty("auratrade.jobs.allowlist", "paper-trading-test");
+      env.setProperty(worker, "true");
+      assertThatThrownBy(() -> PaperTestScopeGuard.check(env))
+          .as(worker)
+          .hasMessageContaining(worker + "=false");
+    }
+  }
+
+  @Test
   void aCompleteEnabledScopePasses() {
     var env = new MockEnvironment();
     env.setProperty("auratrade.paper-test.enabled", "true");

@@ -12,6 +12,18 @@ import org.springframework.core.env.Environment;
 public final class PaperTestScopeGuard
     implements ApplicationContextInitializer<ConfigurableApplicationContext> {
 
+  /**
+   * Standalone timers that run outside the job runner (their own @Scheduled, gated by their own
+   * switch). None of them is part of the paper test, so the scope refuses to start while any is on.
+   */
+  static final java.util.List<String> STANDALONE_WORKERS =
+      java.util.List.of(
+          "auratrade.news.upstox.polling-enabled",
+          "auratrade.news.exchange-poll.enabled",
+          "auratrade.intelligence.intraday.enabled",
+          "auratrade.intelligence.recommendation-alerts.enabled",
+          "auratrade.intelligence.swing.enabled");
+
   @Override
   public void initialize(ConfigurableApplicationContext context) {
     check(context.getEnvironment());
@@ -32,6 +44,12 @@ public final class PaperTestScopeGuard
             "auratrade.paper-test.enabled=true needs auratrade.jobs.allowlist="
                 + PaperTradingJob.SCOPED_NAME
                 + " and no other job");
+      }
+      for (String worker : STANDALONE_WORKERS) {
+        if (environment.getProperty(worker, Boolean.class, false)) {
+          throw new IllegalStateException(
+              "auratrade.paper-test.enabled=true needs " + worker + "=false");
+        }
       }
     }
   }
