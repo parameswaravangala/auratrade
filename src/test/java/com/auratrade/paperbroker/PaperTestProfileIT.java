@@ -79,6 +79,7 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
 
   @Autowired JobRunner jobRunner;
   @Autowired PaperTradingJob paperJob;
+  @Autowired PaperTradingService paperService;
   @Autowired PaperRepository repo;
   @Autowired PaperSessionFills fills;
   @Autowired PaperActivityJournal journal;
@@ -115,6 +116,7 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
     }
     insertAccount(ACCOUNT, "profile-scoped");
     insertAccount(OTHER, "profile-control");
+    resetRadarFixtures();
     SYNTHETIC.sessionBars.clear();
     SYNTHETIC.callSizes.clear();
     SYNTHETIC.beforeEachCall = () -> {};
@@ -153,6 +155,26 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
     jdbc.sql("DELETE FROM discovery_ranking WHERE instrument_id = :id")
         .param("id", instrumentId)
         .update();
+    resetRadarFixtures();
+  }
+
+  /**
+   * Each test starts and ends with the accounts on their screen and no stored Radar session for the
+   * breakout. The accounts are shared across tests, so a Radar test must not leak its screen or its
+   * ranking into the next one.
+   */
+  private void resetRadarFixtures() {
+    jdbc.sql("UPDATE paper_account SET screen = '52w-high-breakout' WHERE id IN (:a, :b)")
+        .param("a", ACCOUNT)
+        .param("b", OTHER)
+        .update();
+    jdbc.sql(
+            "UPDATE paper_account_settings SET screen = '52w-high-breakout'"
+                + " WHERE account_id IN (:a, :b)")
+        .param("a", ACCOUNT)
+        .param("b", OTHER)
+        .update();
+    deleteStoredRanking(BREAKOUT);
   }
 
   /**
@@ -161,14 +183,19 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
    * before the 20:15 paper run of that session.
    */
   private void completedEodThrough(LocalDate to) {
+    completedEodThrough(to, "SUCCEEDED");
+  }
+
+  private void completedEodThrough(LocalDate to, String status) {
     Timestamp finished = Timestamp.from(ist(to, 19, 30));
     jdbc.sql(
             """
             INSERT INTO job_run (job_name, trigger_type, window_from, window_to, status, items_ok,
                 items_failed, started_at, finished_at)
-            VALUES ('eod-candles', 'SCHEDULE', DATE '2024-01-01', :to, 'SUCCEEDED', 1, 0, :at, :at)
+            VALUES ('eod-candles', 'SCHEDULE', DATE '2024-01-01', :to, :status, 1, 0, :at, :at)
             """)
         .param("to", to)
+        .param("status", status)
         .param("at", finished)
         .update();
   }
@@ -373,8 +400,11 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
     completedEodThrough(afterWindow);
     grantEligibility("profile: after the window");
 
-    JobRunner.Result result = runPaperJobAt(ist(afterWindow, 20, 15));
-    assertThat(result).as("the session is past the window end").isNotEqualTo(JobRunner.Result.RAN);
+    long runsBefore = jobRunCount();
+    assertThat(runPaperJobAt(ist(afterWindow, 20, 15)))
+        .as("refused: the session is past the window end")
+        .isEqualTo(JobRunner.Result.DISABLED);
+    assertThat(jobRunCount()).as("a refused run writes no job_run row").isEqualTo(runsBefore);
     assertThat(equityRows(ACCOUNT, afterWindow))
         .as("no equity is recorded for a session after the window")
         .isZero();
@@ -400,40 +430,63 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
   }
 
   /**
-   * Radar chain with no stored ranking: the account takes its entries from the Radar, the session's
-   * ranking is not stored, so the account waits and proposes nothing (it never falls back to an
-   * older session).
+   * Radar chain while the session's ranking is not stored: the account is owed the session but
+   * waits for its ranking. It proposes nothing and writes no equity row for the session. When the
+   * ranking is stored, the same session is retried and the stored share is proposed.
    */
   @Test
-  void aRadarAccountWaitsForTheStoredRankingAndProposesNothing() throws Exception {
+  void aRadarAccountWaitsForItsRankingThenProposesFromTheSameSession() throws Exception {
     useRadarScreen();
-    deleteStoredRanking(BREAKOUT);
     completedEodThrough(BREAKOUT);
-    grantEligibility("profile: radar waits");
+    grantEligibility("profile: radar waits then proposes");
 
-    runPaperJobAt(ist(BREAKOUT, 20, 15));
-    assertThat(repo.orders(ACCOUNT, "PROPOSED", 50))
-        .as("no stored ranking for the session: no Radar proposal")
-        .isEmpty();
-  }
-
-  /**
-   * Radar chain with the session's ranking stored: the account proposes the stored qualifying share
-   * (positive control for the waiting case above).
-   */
-  @Test
-  void aRadarAccountProposesFromTheStoredRankingForItsSession() throws Exception {
-    useRadarScreen();
-    storeRanking(BREAKOUT, 75);
-    completedEodThrough(BREAKOUT);
-    grantEligibility("profile: radar proposes");
-
+    assertThat(paperService.waitingForRadar(ACCOUNT, BREAKOUT))
+        .as("no stored ranking for the session: the account waits")
+        .isTrue();
     assertThat(runPaperJobAt(ist(BREAKOUT, 20, 15)))
-        .as("the breakout session is owed and processed")
+        .as("the breakout session is owed; the account waits for its ranking")
+        .isEqualTo(JobRunner.Result.RAN);
+    assertThat(repo.orders(ACCOUNT, "PROPOSED", 50)).as("waiting: no Radar proposal").isEmpty();
+    assertThat(equityRows(ACCOUNT, BREAKOUT))
+        .as("waiting writes no equity row for the session")
+        .isZero();
+
+    storeRanking(BREAKOUT, 75);
+    assertThat(paperService.waitingForRadar(ACCOUNT, BREAKOUT))
+        .as("the ranking is stored: the account no longer waits")
+        .isFalse();
+    assertThat(runPaperJobAt(ist(BREAKOUT, 20, 45)))
+        .as("the same session is retried once its ranking is stored")
         .isEqualTo(JobRunner.Result.RAN);
     assertThat(proposalsFor(instrumentId))
         .as("the stored qualifying share is proposed for the Radar account")
         .isEqualTo(1L);
+  }
+
+  /**
+   * Partial data: the end-of-day run is PARTIAL (the job counts it as complete) and this share has
+   * no breakout bar. The session is processed, but the share is not proposed from missing data.
+   */
+  @Test
+  void aPartialEodRunDoesNotProposeAShareWithMissingBars() throws Exception {
+    completedEodThrough(BREAKOUT, "PARTIAL");
+    jdbc.sql(
+            """
+            DELETE FROM candle WHERE instrument_id = :id AND bar_interval = 'DAY'
+                AND ts >= :from AND ts < :to
+            """)
+        .param("id", instrumentId)
+        .param("from", Timestamp.from(ist(BREAKOUT, 0, 0)))
+        .param("to", Timestamp.from(ist(BREAKOUT.plusDays(1), 0, 0)))
+        .update();
+    grantEligibility("profile: partial run, missing bar");
+
+    assertThat(runPaperJobAt(ist(BREAKOUT, 20, 15)))
+        .as("a PARTIAL run is complete for the job: the session is processed")
+        .isEqualTo(JobRunner.Result.RAN);
+    assertThat(proposalsFor(instrumentId))
+        .as("a share with missing bars is not proposed from a partial run")
+        .isZero();
   }
 
   private void useRadarScreen() {
