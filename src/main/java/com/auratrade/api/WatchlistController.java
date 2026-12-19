@@ -82,6 +82,12 @@ class WatchlistController {
     return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
   }
 
+  /** OM-27: a watchlist add outside the paper-test scope is a conflict, not a server error. */
+  @ExceptionHandler(com.auratrade.paperbroker.PaperScopeGuard.PaperScopeRefusedException.class)
+  ProblemDetail scopeRefused(RuntimeException e) {
+    return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
+  }
+
   @ExceptionHandler(IllegalArgumentException.class)
   ProblemDetail badRequest(IllegalArgumentException e) {
     return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
