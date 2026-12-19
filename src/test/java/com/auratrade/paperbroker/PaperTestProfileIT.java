@@ -119,6 +119,7 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
     resetRadarFixtures();
     SYNTHETIC.sessionBars.clear();
     SYNTHETIC.callSizes.clear();
+    fills.resetSessionState();
     SYNTHETIC.beforeEachCall = () -> {};
 
     String tag = Long.toString(System.nanoTime() % 1_000_000_000L);
@@ -480,6 +481,95 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
     jdbc.sql("DELETE FROM instrument_provider_key WHERE instrument_id = :id")
         .param("id", instrumentId)
         .update();
+  }
+
+  /**
+   * Mapping lost after approval, end-of-day path: the approved buy is not filled at the session's
+   * end-of-day run. No trade, no position, and the cash is unchanged.
+   */
+  @Test
+  void aMappingLostAfterApprovalIsNotFilledAtEndOfDay() throws Exception {
+    completedEodThrough(BREAKOUT);
+    grantEligibility("profile: mapping lost, end of day");
+    assertThat(runPaperJobAt(ist(BREAKOUT, 20, 15)))
+        .as("the breakout session is owed and processed")
+        .isEqualTo(JobRunner.Result.RAN);
+    long orderId = repo.orders(ACCOUNT, "PROPOSED", 50).get(0).id();
+    CLOCK.set(ist(FILL, 8, 30));
+    paperService.decide(orderId, true, owner, "approve with mapping");
+    assertThat(statusOf(orderId)).isEqualTo("APPROVED");
+
+    deleteMapping();
+    completedEodThrough(FILL);
+    assertThat(runPaperJobAt(ist(FILL, 20, 15)))
+        .as("the fill session is owed and processed")
+        .isEqualTo(JobRunner.Result.RAN);
+    assertThat(statusOf(orderId)).as("no current mapping: not filled").isNotEqualTo("FILLED");
+    assertThat(repo.positions(ACCOUNT)).as("no position opened").isEmpty();
+    assertThat(cashOf(ACCOUNT)).as("cash unchanged").isEqualByComparingTo("1000000");
+  }
+
+  /**
+   * Mapping lost after approval, direct call: the in-session fill is refused under the account lock
+   * before any mutation, so the order stays APPROVED and no position is opened.
+   */
+  @Test
+  void aDirectFillIsRefusedAfterTheMappingIsLost() throws Exception {
+    completedEodThrough(BREAKOUT);
+    grantEligibility("profile: mapping lost, direct fill");
+    assertThat(runPaperJobAt(ist(BREAKOUT, 20, 15)))
+        .as("the breakout session is owed and processed")
+        .isEqualTo(JobRunner.Result.RAN);
+    long orderId = repo.orders(ACCOUNT, "PROPOSED", 50).get(0).id();
+    CLOCK.set(ist(FILL, 8, 30));
+    paperService.decide(orderId, true, owner, "approve with mapping");
+    deleteMapping();
+
+    CLOCK.set(ist(FILL, 10, 0));
+    assertThat(
+            paperService.fillDuringSession(
+                orderId, FILL, bar(FILL, "105", "107", "104", "106", 300_000), null))
+        .as("the direct fill is refused without a current mapping")
+        .isFalse();
+    assertThat(statusOf(orderId)).isEqualTo("APPROVED");
+    assertThat(repo.positions(ACCOUNT)).as("no position opened").isEmpty();
+    assertThat(cashOf(ACCOUNT)).as("cash unchanged").isEqualByComparingTo("1000000");
+  }
+
+  /**
+   * Mapping lost during the provider fetch: the fill worker selects the approved order, then the
+   * mapping is removed while the provider is called. The order is not filled.
+   */
+  @Test
+  void aMappingLostDuringTheFetchIsNotFilled() throws Exception {
+    completedEodThrough(BREAKOUT);
+    grantEligibility("profile: mapping lost during fetch");
+    assertThat(runPaperJobAt(ist(BREAKOUT, 20, 15)))
+        .as("the breakout session is owed and processed")
+        .isEqualTo(JobRunner.Result.RAN);
+    long orderId = repo.orders(ACCOUNT, "PROPOSED", 50).get(0).id();
+    CLOCK.set(ist(FILL, 8, 30));
+    paperService.decide(orderId, true, owner, "approve with mapping");
+    assertThat(statusOf(orderId)).isEqualTo("APPROVED");
+
+    CLOCK.set(ist(FILL, 10, 0));
+    SYNTHETIC.beforeEachCall = this::deleteMapping;
+    try {
+      fills.fillApproved();
+    } finally {
+      SYNTHETIC.beforeEachCall = () -> {};
+    }
+    assertThat(statusOf(orderId))
+        .as("mapping lost during the fetch: not filled")
+        .isEqualTo("APPROVED");
+    assertThat(repo.positions(ACCOUNT)).as("no position opened").isEmpty();
+  }
+
+  private BigDecimal cashOf(long accountId) {
+    return jdbc.sql("SELECT cash FROM paper_account WHERE id = :id")
+        .param("id", accountId)
+        .query(BigDecimal.class)
+        .single();
   }
 
   private void grantEligibility(String note) throws Exception {

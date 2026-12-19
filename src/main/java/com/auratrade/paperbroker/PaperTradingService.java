@@ -1019,6 +1019,13 @@ public class PaperTradingService {
       // OM-27: re-check under the account lock; an autonomous approval is never filled while
       // scoped.
       markers.requireLocked(o.accountId(), d);
+      if (!mappedForScope(o.accountId(), o.instrumentId())) {
+        log.warn(
+            "account {}: order {} not filled in session, no current provider mapping",
+            o.accountId(),
+            o.id());
+        return false;
+      }
       if (scopeGuard.scoped() && AUTONOMOUS.equals(o.decidedBy())) {
         return false;
       }
@@ -1210,6 +1217,14 @@ public class PaperTradingService {
       markers.requireLocked(first.accountId(), d);
       Order entry = repo.order(entryOrderId).orElse(null);
       if (entry == null || entry.accountId() != first.accountId()) {
+        return;
+      }
+      // OM-27: the provider mapping is checked under the same account lock, after the marker.
+      if (!mappedForScope(entry.accountId(), entry.instrumentId())) {
+        log.warn(
+            "account {}: strategy exit for order {} not filled, no current provider mapping",
+            entry.accountId(),
+            entryOrderId);
         return;
       }
       Account stored = repo.account(entry.accountId()).orElseThrow();
@@ -1690,6 +1705,12 @@ public class PaperTradingService {
     int reviews = 0;
     for (Order o : approved) {
       if (!repo.isLive(o.instrumentId())) continue; // historical scope: never filled here
+      if (!mappedForScope(accountId, o.instrumentId())) {
+        log.warn("account {}: order {} not filled, no current provider mapping", accountId, o.id());
+        repo.markUnfilled(o.id(), "no current provider mapping for this share");
+        unfilled++;
+        continue;
+      }
       if ("BUY".equals(o.side()) && !historical.isEmpty()) {
         repo.markUnfilled(o.id(), "open exposure outside the live master: no new buys");
         unfilled++;
@@ -1778,6 +1799,13 @@ public class PaperTradingService {
     List<Long> exitOrderIds = new ArrayList<>();
     for (Position p : new ArrayList<>(held.values())) {
       if (!repo.isLive(p.instrumentId())) continue; // historical scope: no automatic exit (alerted)
+      if (!mappedForScope(accountId, p.instrumentId())) {
+        log.warn(
+            "account {}: position in instrument {} left open, no current provider mapping",
+            accountId,
+            p.instrumentId());
+        continue;
+      }
       boolean heldBefore = p.entryDate().isBefore(d);
       var strategyPosition = plans.position(accountId, p.instrumentId()).orElse(null);
       if (!heldBefore && !closing && strategyPosition == null) {

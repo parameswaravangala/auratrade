@@ -115,13 +115,22 @@ public class PaperRepository {
    * the latest grant. A revocation is also the abort of the paper-test scope.
    */
   /**
-   * OM-27: the share has a provider key for this provider and is in the live master (as fills
-   * need).
+   * OM-27: a share has a current provider mapping for this provider when it is in the live master
+   * and the key the fill query would use (the latest by last_seen_on) is present and non-blank.
    */
   public boolean hasProviderMapping(long instrumentId, String provider) {
     return jdbc.sql(
-            "select exists (select 1 from instrument_provider_key k where k.instrument_id = :i"
-                + " and k.provider = :p and exists (select 1 from instrument_live il where il.id = :i))")
+            """
+            select exists (
+              select 1 from instrument_live il
+              join lateral (
+                select provider_key from instrument_provider_key
+                where instrument_id = il.id and provider = :p
+                order by last_seen_on desc, provider_key limit 1
+              ) k on true
+              where il.id = :i and k.provider_key is not null and k.provider_key <> ''
+            )
+            """)
         .param("i", instrumentId)
         .param("p", provider)
         .query(Boolean.class)

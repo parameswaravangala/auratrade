@@ -149,6 +149,24 @@ final class PaperSessionFills {
   }
 
   @Scheduled(fixedDelayString = "${auratrade.jobs.paper-trading.live-delay-ms:2000}")
+  /**
+   * Test support: forgets the worker's in-memory state (opening bars, retry timers, watched orders
+   * and positions). The worker is a singleton, so one test's retry timer would otherwise hold back
+   * another test that runs at the same instant. Production never calls it: each run rebuilds this
+   * state from the database.
+   */
+  void resetSessionState() {
+    triggers.clear();
+    newest.clear();
+    limitOrders = Map.of();
+    exitTriggers.clear();
+    newestExit.clear();
+    planPositions = Map.of();
+    openings.clear();
+    openingDate = null;
+    retryOpeningAt = Instant.MIN;
+  }
+
   public void fillApproved() {
     Instant now = clock.instant();
     LocalDate today = now.atZone(MarketZones.IST).toLocalDate();
