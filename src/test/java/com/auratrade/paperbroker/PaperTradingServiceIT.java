@@ -245,6 +245,65 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
   }
 
   @Test
+  void aScopedRestartResumesFromItsLedgerAndNeverTouchesTheOtherAccount() {
+    // OM-27: a restart (a new job instance) must pick up the scoped account's unprocessed sessions
+    // from its own lastProcessed, even when the scoped watermark has moved past them, and must
+    // never
+    // process the other account.
+    var scoped = account(at(ist(d, 20, 0)));
+    var other = named(at(ist(d, 20, 0)), "other");
+    var scope = PaperTestScope.of(true, scoped.id(), d.toString(), n3.toString());
+    var runs = new com.auratrade.platform.jobs.JobRunRepository(jdbc);
+    var trigger = com.auratrade.platform.jobs.JobRunRepository.Trigger.SCHEDULE;
+    // The EOD job has completed every session up to n3.
+    runs.finish(
+        runs.start(com.auratrade.marketdata.EodCandleJob.NAME, trigger, d, n3, ist(n3, 19, 0)),
+        com.auratrade.platform.jobs.JobRunRepository.Status.SUCCEEDED,
+        1,
+        0,
+        null,
+        ist(n3, 19, 30));
+
+    // Run 1 processes only session d, then the process stops (the "crash").
+    var first = job(ist(d, 20, 15), scope, runs);
+    var firstWindow = new com.auratrade.platform.jobs.ScheduledJob.JobWindow(d, d);
+    first.execute(firstWindow);
+    runs.finish(
+        runs.start(PaperTradingJob.SCOPED_NAME, trigger, d, d, ist(d, 20, 15)),
+        com.auratrade.platform.jobs.JobRunRepository.Status.PARTIAL,
+        1,
+        0,
+        null,
+        ist(d, 20, 16));
+    // The watermark has moved past sessions n1 and n2 (a run that recorded them as done).
+    runs.finish(
+        runs.start(PaperTradingJob.SCOPED_NAME, trigger, n1, n3, ist(n1, 20, 15)),
+        com.auratrade.platform.jobs.JobRunRepository.Status.PARTIAL,
+        1,
+        0,
+        null,
+        ist(n1, 20, 16));
+    assertThat(repo.lastProcessed(scoped.id())).contains(d);
+
+    // Restart: a new job instance plans from the scope's start, ignoring the watermark.
+    var restarted = job(ist(n3, 20, 15), scope, runs);
+    var window = restarted.plan(runs.lastCompletedWindowEnd(PaperTradingJob.SCOPED_NAME));
+    assertThat(window).isPresent();
+    assertThat(window.get().from()).isEqualTo(d);
+    assertThat(window.get().to()).isEqualTo(n3);
+    restarted.execute(window.get());
+
+    assertThat(repo.lastProcessed(scoped.id())).contains(n3);
+    assertThat(repo.lastProcessed(other.id())).isEmpty();
+    assertThat(repo.orders(other.id(), null, 10)).isEmpty();
+  }
+
+  private PaperTradingJob job(
+      Instant now, PaperTestScope scope, com.auratrade.platform.jobs.JobRunRepository runs) {
+    return new PaperTradingJob(at(now), calendar, runs, switches(now), scope);
+  }
+
+  @Test
   void disablingAccountWithdrawsAutomaticApprovalAndPreventsStaleReapproval() {
     var buy = proposedBuy();
     var sw = switches(ist(n1, 8, 0));
