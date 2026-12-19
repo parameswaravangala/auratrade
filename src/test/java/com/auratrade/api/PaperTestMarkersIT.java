@@ -4,12 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.auratrade.PostgresIntegrationTest;
+import com.auratrade.paperbroker.PaperRepository;
 import com.auratrade.paperbroker.PaperScopeGuard;
 import com.auratrade.paperbroker.PaperTestMarkers;
+import com.auratrade.paperbroker.PaperTestScope;
 import com.auratrade.paperbroker.PaperTradingService;
 import com.auratrade.platform.security.AppUserRepository;
 import com.auratrade.platform.security.Role;
 import com.auratrade.platform.security.TestSessions;
+import java.time.Clock;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -47,6 +50,8 @@ class PaperTestMarkersIT extends PostgresIntegrationTest {
 
   @Autowired PaperTestMarkers markers;
   @Autowired PaperTradingService paper;
+  @Autowired PaperRepository repo;
+  @Autowired com.auratrade.platform.audit.AuditLog auditLog;
   @Autowired PaperScopeGuard guard;
   @Autowired JdbcClient jdbc;
   @Autowired AppUserRepository users;
@@ -218,6 +223,70 @@ class PaperTestMarkersIT extends PostgresIntegrationTest {
     assertThatThrownBy(() -> markers.grant(ACCOUNT, "owner", "resume"))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("was revoked for this account");
+    assertThat(paper.paperTestEligible(ACCOUNT)).isFalse();
+  }
+
+  // ---- revocation: only a marker in force, and only the configured account
+
+  @Test
+  void revokeWithoutAMarkerInForceIsRefusedAndWritesNothing() {
+    long revocationsBefore =
+        count("SELECT count(*) FROM paper_test_eligibility_revocation WHERE account_id = :a");
+    long auditBefore =
+        count(
+            "SELECT count(*) FROM audit_event WHERE action = 'PAPER_TEST_REVOKED' AND account_id = :a");
+
+    assertThatThrownBy(() -> markers.revoke(ACCOUNT, "owner", "nothing granted"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("nothing to revoke");
+    assertThat(
+            count("SELECT count(*) FROM paper_test_eligibility_revocation WHERE account_id = :a"))
+        .isEqualTo(revocationsBefore);
+    assertThat(
+            count(
+                "SELECT count(*) FROM audit_event WHERE action = 'PAPER_TEST_REVOKED' AND account_id = :a"))
+        .isEqualTo(auditBefore);
+  }
+
+  @Test
+  void revokeOfAnotherAccountIsRefusedWhileTheScopeIsOn() {
+    markers.grant(ACCOUNT, "owner", "scoped");
+
+    assertThatThrownBy(() -> markers.revoke(ACCOUNT + 1, "owner", "wrong account"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("is not the configured paper-test account");
+    assertThat(paper.paperTestEligible(ACCOUNT)).isTrue();
+  }
+
+  @Test
+  void aRepeatedRevocationIsRefusedAndWritesNoSecondRow() {
+    markers.grant(ACCOUNT, "owner", "scoped");
+    markers.revoke(ACCOUNT, "owner", "abort");
+    long revocationsAfterFirst =
+        count("SELECT count(*) FROM paper_test_eligibility_revocation WHERE account_id = :a");
+
+    assertThatThrownBy(() -> markers.revoke(ACCOUNT, "owner", "again"))
+        .hasMessageContaining("nothing to revoke");
+    assertThat(
+            count("SELECT count(*) FROM paper_test_eligibility_revocation WHERE account_id = :a"))
+        .isEqualTo(revocationsAfterFirst)
+        .isEqualTo(1);
+  }
+
+  @Test
+  void revokeStillWorksAfterTheWindowHasEnded() {
+    markers.grant(ACCOUNT, "owner", "scoped");
+    // A markers bean whose window ended long ago, as after the test's window has closed.
+    var expired =
+        new PaperTestMarkers(
+            repo,
+            new PaperScopeGuard(PaperTestScope.of(true, ACCOUNT, "2020-01-01", "2020-01-02")),
+            new TransactionTemplate(transactions),
+            auditLog,
+            Clock.systemUTC());
+
+    expired.revoke(ACCOUNT, "owner", "abort after expiry");
+
     assertThat(paper.paperTestEligible(ACCOUNT)).isFalse();
   }
 

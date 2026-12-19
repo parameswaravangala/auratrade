@@ -85,9 +85,25 @@ public final class PaperTestMarkers {
 
   /** Revokes the marker, which is also the abort (one transaction, audited). */
   public void revoke(long accountId, String by, String note) {
+    // Only the configured account can be revoked while the scope is on. This needs no database
+    // read, so it is checked first.
+    if (guard.scoped() && guard.scope().accountId() != accountId) {
+      throw new IllegalStateException(
+          "account " + accountId + " is not the configured paper-test account (OM-27)");
+    }
     tx.executeWithoutResult(s -> {
       repo.lockStatus(accountId)
           .orElseThrow(() -> new IllegalArgumentException("no paper account " + accountId));
+      // Only a marker in force can be revoked. A revocation that does nothing is refused, so no
+      // ungranted account is ever barred, and a repeated revocation writes no second row. The
+      // window is not checked: revoking after the window has ended is the safety abort and must
+      // always work.
+      if (!repo.paperTestEligible(accountId)) {
+        throw new IllegalStateException(
+            "no paper-test marker is in force for account "
+                + accountId
+                + "; nothing to revoke (OM-27)");
+      }
       repo.revokePaperTest(accountId, by, note);
       audit.record(
           by, "PAPER_TEST_REVOKED", "paper_account", accountId, accountId, Map.of("note", note));
