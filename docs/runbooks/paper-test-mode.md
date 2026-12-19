@@ -72,11 +72,11 @@ after the written authorisation above. Every step is a loopback request through
    completed bars simply proposes nothing. For a radar account, the paper job waits until the
    ranking for that session is stored, so an account that never proposes may be waiting on data.
 2. **Confirm the target**: `scripts/security/paper-test-target-check.sh 8090` must print `PAPER-TEST TARGET CONFIRMED`. It checks that the port belongs to the paper-test app container (compose project and service, profile, job allowlist, the only published port `127.0.0.1:8090 -> 8080`) and that health answers `UP` there. It refuses 8080. Run it again before every session, and before every sign-in.
-3. **Sign in as the owner**: `AURATRADE_API=http://127.0.0.1:8090 scripts/dev/aura-curl.sh signin <owner>`. Every call pins `AURATRADE_API` to the confirmed port; the helper does not check the target itself.
+3. **Sign in as the owner**: `OM27_WINDOW=1 OM27_API_BASE=http://127.0.0.1:8090 OM27_COOKIE_JAR="$HOME/.auratrade-om27/paper-test.txt" OM27_EVIDENCE_DIR="<evidence-dir>" scripts/dev/aura-curl.sh signin <owner>`. `<evidence-dir>` is an existing directory outside the repository, and the cookie jar's directory (`$HOME/.auratrade-om27`) must exist. Every call carries the same pins, because a command's environment does not carry over to the next one. The helper does not check the target itself; step 2 does.
 3. **Grant** the marker, with the reason and the authorisation reference in the note:
 
    ```
-   scripts/dev/aura-curl.sh POST /api/v1/owner/accounts/<id>/paper-test/grant '{"note":"<reason and reference>"}'
+   OM27_WINDOW=1 OM27_API_BASE=http://127.0.0.1:8090 OM27_COOKIE_JAR="$HOME/.auratrade-om27/paper-test.txt" OM27_EVIDENCE_DIR="<evidence-dir>" scripts/dev/aura-curl.sh POST /api/v1/owner/accounts/<id>/paper-test/grant '{"note":"<reason and reference>"}'
    ```
 
    Expect `"eligible":true`. The grant is refused (409) for any account other than the configured
@@ -89,7 +89,7 @@ after the written authorisation above. Every step is a loopback request through
    ended, because it is the abort:
 
    ```
-   scripts/dev/aura-curl.sh POST /api/v1/owner/accounts/<id>/paper-test/revoke '{"note":"<reason>"}'
+   OM27_WINDOW=1 OM27_API_BASE=http://127.0.0.1:8090 OM27_COOKIE_JAR="$HOME/.auratrade-om27/paper-test.txt" OM27_EVIDENCE_DIR="<evidence-dir>" scripts/dev/aura-curl.sh POST /api/v1/owner/accounts/<id>/paper-test/revoke '{"note":"<reason>"}'
    ```
 
    A revoked marker is terminal for that account. A new run needs a new dedicated account (the
@@ -98,8 +98,9 @@ after the written authorisation above. Every step is a loopback request through
 The owner routes refuse, before sign-in, a Host that is not loopback and a cross-origin `Origin`
 (403). A write without the `X-XSRF-TOKEN` header is refused (403). The app is published on loopback only, at `127.0.0.1:8090` (`PAPER_TEST_HTTP_PORT` changes the
 port; 8080 is the dev stack and is refused by preflight). Nothing else is published. The operator works
-from the same machine and sets `AURATRADE_API=http://127.0.0.1:8090` before each `aura-curl.sh` call,
-so the helper cannot reach the dev stack. Before the first grant, check the target: `GET /api/v1/auth/me`
+from the same machine and pins `OM27_WINDOW=1 OM27_API_BASE=http://127.0.0.1:8090` (with the cookie jar and
+evidence directory, step 3) on each `aura-curl.sh` call, so the helper cannot reach the dev stack: it refuses
+any other `AURATRADE_API`, and it refuses a missing pin in an OM-27 window. Before the first grant, check the target: `GET /api/v1/auth/me`
 must answer for the operator account, and `docker compose ... ps` must show the app bound to
 `127.0.0.1:8090->8080`. The tests `PaperTestGrantRouteIT`
 (these refusals, and the loopback hosts reaching the route) and `PaperTestTraceIT` (grant, propose,
