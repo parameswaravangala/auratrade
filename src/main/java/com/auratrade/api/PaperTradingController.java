@@ -242,7 +242,8 @@ class PaperTradingController {
   @PostMapping("/orders/{id}/approve")
   PaperRepository.Order approve(@PathVariable long id, @RequestBody Decision d) {
     access.requireOrder(id, AccountAccess.Action.DECIDE);
-    scopeGuard.refuseOutsideScope(orderAccount(id), "decision");
+    scopeGuard.refuseOutsideScope(
+        orderAccount(id), () -> paper.paperTestEligible(orderAccount(id)), "decision");
     return paper.decide(
         id,
         true,
@@ -256,7 +257,8 @@ class PaperTradingController {
   @PostMapping("/orders/{id}/reject")
   PaperRepository.Order reject(@PathVariable long id, @RequestBody Decision d) {
     access.requireOrder(id, AccountAccess.Action.DECIDE);
-    scopeGuard.refuseOutsideScope(orderAccount(id), "decision");
+    scopeGuard.refuseOutsideScope(
+        orderAccount(id), () -> paper.paperTestEligible(orderAccount(id)), "decision");
     return paper.decide(
         id,
         false,
@@ -274,7 +276,10 @@ class PaperTradingController {
   List<PaperTradingService.Outcome> decideAll(@RequestBody BulkDecision d) {
     if (d.orderIds() != null) {
       d.orderIds().forEach(o -> access.requireOrder(o, AccountAccess.Action.DECIDE));
-      d.orderIds().forEach(o -> scopeGuard.refuseOutsideScope(orderAccount(o), "decision"));
+      d.orderIds()
+          .forEach(o ->
+              scopeGuard.refuseOutsideScope(
+                  orderAccount(o), () -> paper.paperTestEligible(orderAccount(o)), "decision"));
     }
     return paper.decideAll(d.orderIds(), d.approve(), CurrentUser.username(), d.note());
   }
@@ -296,7 +301,8 @@ class PaperTradingController {
   @PostMapping("/reviews/{id}/resolve")
   PaperRepository.Review resolve(@PathVariable long id, @RequestBody Resolve r) {
     access.requireReview(id, AccountAccess.Action.DECIDE);
-    scopeGuard.refuseOutsideScope(reviewAccount(id), "review");
+    scopeGuard.refuseOutsideScope(
+        reviewAccount(id), () -> paper.paperTestEligible(reviewAccount(id)), "review");
     return paper.resolveReview(id, r.resolution(), r.factor(), CurrentUser.username(), r.note());
   }
 
@@ -305,7 +311,7 @@ class PaperTradingController {
   PaperTradingService.SessionResult process(
       @PathVariable long id, @RequestParam LocalDate session) {
     access.require(id, AccountAccess.Action.EDIT);
-    scopeGuard.refuseOutsideScope(id, "processing");
+    scopeGuard.refuseOutsideScope(id, () -> paper.paperTestEligible(id), "processing");
     return paper.process(id, session);
   }
 
@@ -381,7 +387,7 @@ class PaperTradingController {
   AccountSettings.Version editSettings(
       @PathVariable long id, @RequestBody AccountSettingsService.Edit body) {
     access.require(id, AccountAccess.Action.EDIT);
-    scopeGuard.refuseOutsideScope(id, "settings change");
+    scopeGuard.refuseOutsideScope(id, () -> paper.paperTestEligible(id), "settings change");
     return settingsService.edit(id, body, CurrentUser.username());
   }
 
@@ -411,7 +417,7 @@ class PaperTradingController {
     }
     // Pausing is always allowed (safety); any other change on an account outside the scope is not.
     if (!"PAUSED".equals(body.status())) {
-      scopeGuard.refuseOutsideScope(id, "status change");
+      scopeGuard.refuseOutsideScope(id, () -> paper.paperTestEligible(id), "status change");
     }
     return lifecycle.change(
         id, body.status(), CurrentUser.username(), CurrentUser.require().id(), body.note());

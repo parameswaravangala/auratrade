@@ -45,6 +45,36 @@ class PaperScopeGuardTest {
   }
 
   @Test
+  void scopeOff_neverReadsTheEligibilityMarker() {
+    var guard = new PaperScopeGuard(PaperTestScope.OFF);
+
+    guard.refuseOutsideScope(
+        6L,
+        () -> {
+          throw new AssertionError("the marker must not be read while the scope is off");
+        },
+        "decision");
+  }
+
+  @Test
+  void scopeOn_refusesAnInScopeAccountWithoutTheMarkerAndAllowsItWithIt() {
+    var guard = new PaperScopeGuard(SCOPED);
+
+    guard.refuseOutsideScope(5L, () -> true, "decision");
+    assertThatThrownBy(() -> guard.refuseOutsideScope(5L, () -> false, "decision"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("account 5 has no paper-test eligibility marker");
+  }
+
+  @Test
+  void scopeOn_refusesAnOutOfScopeAccountEvenWithTheMarker() {
+    var guard = new PaperScopeGuard(SCOPED);
+
+    assertThatThrownBy(() -> guard.refuseOutsideScope(6L, () -> true, "decision"))
+        .hasMessageContaining("account 6 is outside the paper-test scope");
+  }
+
+  @Test
   void checkSessionRefusesOtherAccountsOutsideTheWindowAndAfterExpiry() {
     var guard = new PaperScopeGuard(SCOPED);
     var inside = java.time.Instant.parse("2026-01-11T10:00:00Z");

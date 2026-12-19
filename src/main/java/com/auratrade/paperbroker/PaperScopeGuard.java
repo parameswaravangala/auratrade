@@ -32,6 +32,20 @@ public final class PaperScopeGuard {
   }
 
   /**
+   * Refuses {@code action} for an account outside the scope, and, while the scope is on, for an
+   * in-scope account that lacks the dedicated eligibility marker (OM-27). {@code eligible} is read
+   * only while the scope is on, so normal operation makes no extra database read.
+   */
+  public void refuseOutsideScope(
+      long accountId, java.util.function.BooleanSupplier eligible, String action) {
+    refuseOutsideScope(accountId, action);
+    if (scope.enabled() && !eligible.getAsBoolean()) {
+      throw new PaperScopeRefusedException(
+          action + " for account " + accountId + " has no paper-test eligibility marker (OM-27)");
+    }
+  }
+
+  /**
    * Refuses paper work the scope does not allow at {@code now} (OM-27): an account outside the
    * scope, a session outside the window (when given), and any time after the window's last day in
    * IST. Called at the service boundary, so direct service calls are checked as well as HTTP.
