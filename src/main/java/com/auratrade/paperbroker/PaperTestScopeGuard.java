@@ -44,6 +44,13 @@ public final class PaperTestScopeGuard
     String from = environment.getProperty("auratrade.paper-test.from", "");
     String to = environment.getProperty("auratrade.paper-test.to", "");
     PaperTestScope.of(enabled, accountId, from, to);
+    // OM-27: the dedicated profile alone, with the scope off, is refused too (no half-configured
+    // run).
+    if (!enabled
+        && java.util.Arrays.asList(environment.getActiveProfiles()).contains("paper-test")) {
+      throw new IllegalStateException(
+          "the paper-test profile needs auratrade.paper-test.enabled=true (scope off is not allowed in that profile)");
+    }
     if (enabled) {
       // OM-27: the scoped run is the only job that may run, and nothing else may be allowlisted.
       String allowlist = environment.getProperty("auratrade.jobs.allowlist", "").trim();

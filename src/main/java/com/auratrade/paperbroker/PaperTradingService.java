@@ -178,6 +178,11 @@ public class PaperTradingService {
    * Opens an account. The go-live criteria must be written now, before the run starts (ADR 0005).
    */
   public Account open(Account a) {
+    // OM-27: no new account is opened while the paper-test scope is on, at any boundary.
+    if (scopeGuard.scoped()) {
+      throw new PaperScopeGuard.PaperScopeRefusedException(
+          "opening accounts is not allowed while the paper-test scope is on (OM-27)");
+    }
     if (a.goLiveCriteria() == null || a.goLiveCriteria().isBlank()) {
       throw new IllegalArgumentException(
           "write the criteria for ever going live before the paper run starts (ADR 0005)");
@@ -772,6 +777,8 @@ public class PaperTradingService {
       if (!r.status().equals("OPEN")) {
         throw new IllegalStateException("review " + reviewId + " is already resolved");
       }
+      // OM-27: a review is reconciled only for the scoped account, and only inside the window.
+      scopeGuard.checkSession(r.accountId(), null, clock.instant());
       switch (resolution == null ? "" : resolution) {
         case "NO_CORPORATE_ACTION" -> {
           if (factor != null) {
@@ -1172,6 +1179,11 @@ public class PaperTradingService {
     tx.executeWithoutResult(status -> {
       boolean masterEnabled = AutonomySwitches.lockMasterForDecision(jdbc);
       Order entry = repo.order(entryOrderId).orElse(null);
+      if (entry != null) {
+        // OM-27: exits for the scoped account only, inside the window (checked in the fill
+        // transaction).
+        scopeGuard.checkSession(entry.accountId(), d, now);
+      }
       if (entry == null || repo.lockStatus(entry.accountId()).isEmpty()) {
         return;
       }

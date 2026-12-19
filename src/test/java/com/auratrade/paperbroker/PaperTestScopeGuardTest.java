@@ -104,4 +104,12 @@ class PaperTestScopeGuardTest {
       assertThatThrownBy(() -> PaperTestScopeGuard.check(env)).hasMessageContaining(flag);
     }
   }
+
+  @Test
+  void theProfileWithTheScopeOffIsRefused() {
+    var env = new MockEnvironment();
+    env.setActiveProfiles("paper-test");
+    assertThatThrownBy(() -> PaperTestScopeGuard.check(env))
+        .hasMessageContaining("needs auratrade.paper-test.enabled=true");
+  }
 }

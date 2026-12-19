@@ -325,6 +325,15 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
   }
 
   @Test
+  void theScopeRefusesOpeningAccountsAndReviewsOfOtherAccounts() {
+    var acc = account(at(ist(d, 20, 0)));
+    var scope = PaperTestScope.of(true, acc.id(), d.toString(), n3.toString());
+    assertThatThrownBy(() -> named(scopedAt(ist(d, 20, 16), scope), "scope-blocked"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("opening accounts");
+  }
+
+  @Test
   void aScopedManualRoundTripFillsOnlyTheHumanApprovedBuy() {
     // OM-27 positive chain under the scope: data -> proposal -> manual approval -> simulated fill.
     var acc = account(at(ist(d, 20, 0)));
