@@ -10,21 +10,35 @@
 # The app reads no .env file, so no Upstox token reaches the container. It starts with its own
 # project name and --no-deps, so the main stack's containers are never recreated or removed:
 #   docker compose -p auratrade-paper-test -f docker-compose.yml -f docker-compose.paper-test.yml \
-#     --profile app up -d --no-deps app
+#     --profile app up -d --no-deps paper-test-db app
+#
+# Database isolation (OM-27 review P0): the app uses its OWN disposable PostgreSQL, paper-test-db,
+# on the internal network paper_test_db. It never joins the master database's network, and
+# it never reaches the master database (service "db", database "auratrade"). The app refuses to start
+# if its datasource names the master identity (PaperTestScopeGuard), and the preflight checks the
+# resolved wiring. The database has no published port. The app keeps the project's default network only so the
+# loopback publish works; outside fetches and the provider are off by the flags below.
 services:
   app:
     # No restart after a stop or reboot. The app is published on loopback only, on its own port:
     # 8080 belongs to the dev stack, so the operator's target is never the dev app. Preflight checks
     # this binding and refuses any other host address or port.
     restart: "no"
+    depends_on: !override
+      paper-test-db:
+        condition: service_healthy
     ports: !override
       - "127.0.0.1:${PAPER_TEST_HTTP_PORT:-8090}:8080"
     networks:
       - default
-      - auratrade_db
+      - paper_test_db
     env_file: !reset []
     environment:
       SPRING_PROFILES_ACTIVE: paper-test
+      # The disposable database. Never the base file's "db" service or database "auratrade".
+      DB_URL: jdbc:postgresql://paper-test-db:5432/auratrade_paper_test
+      DB_USER: paper_test
+      DB_PASSWORD: ${PAPER_TEST_DB_PASSWORD:?set PAPER_TEST_DB_PASSWORD to the disposable paper-test database password}
       AURATRADE_JOBS_ENABLED: "true"
       AURATRADE_JOBS_ALLOWLIST: paper-trading-test
       AURATRADE_PAPER_TEST_ENABLED: "true"
@@ -44,7 +58,31 @@ services:
       AURATRADE_INTELLIGENCE_RECOMMENDATION_ALERTS_ENABLED: "false"
       AURATRADE_INTELLIGENCE_SWING_ENABLED: "false"
 
+  # The disposable database for the paper test. Its own volume, its own password (required above), no
+  # published port, reachable only from the app on the internal network. Fresh on first start: Flyway
+  # applies every migration to this empty database, and the master database is never touched.
+  paper-test-db:
+    image: pgvector/pgvector:pg17
+    profiles: ["app"]
+    restart: "no"
+    environment:
+      POSTGRES_DB: auratrade_paper_test
+      POSTGRES_USER: paper_test
+      POSTGRES_PASSWORD: ${PAPER_TEST_DB_PASSWORD:?set PAPER_TEST_DB_PASSWORD to the disposable paper-test database password}
+    volumes:
+      - paper_test_pgdata:/var/lib/postgresql/data
+    networks:
+      - paper_test_db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U paper_test -d auratrade_paper_test"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
 networks:
-  auratrade_db:
-    external: true
-    name: auratrade_default
+  # Internal: no route out of the network. The database cannot reach the internet or the master network.
+  paper_test_db:
+    internal: true
+
+volumes:
+  paper_test_pgdata:

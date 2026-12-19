@@ -58,6 +58,12 @@ check "standalone news and intelligence timers off" '([.services.app.environment
 check "no restart policy" '.services.app.restart == "no"'
 # OM-27: the operator reaches the app on loopback only, through exactly one published port, and that
 # port is not the dev stack's (8080) or another local service's (PostgreSQL 5433, Ollama 11434).
+# OM-27 review P0: the app never joins the master network and never reaches the master database.
+# It uses the disposable paper-test database on an internal network, and that database publishes
+# no port. Names are checked in the resolved config only; no value is printed.
+check "app joins no master network (default and paper_test_db only)" '((.services.app.networks | keys | sort) == ["default","paper_test_db"]) and (.networks.paper_test_db.internal == true)'
+check "app datasource is the disposable paper-test database, not the master" '(.services.app.environment.DB_URL == "jdbc:postgresql://paper-test-db:5432/auratrade_paper_test") and ((.services.app.depends_on // {}) | keys == ["paper-test-db"])'
+check "paper-test database publishes no port and joins only the internal network" '((.services["paper-test-db"].ports // []) | length) == 0 and ((.services["paper-test-db"].networks | keys) == ["paper_test_db"])'
 check "app published on loopback only, one port, not the dev stack's" '((.services.app.ports // []) | length) == 1 and ((.services.app.ports[0].host_ip // "") == "127.0.0.1") and ((.services.app.ports[0].target // 0) == 8080) and ((.services.app.ports[0].published // "") as $p | ($p != "8080") and ($p != "5433") and ($p != "11434") and ($p != ""))'
 
 if [ "$failures" -eq 0 ]; then

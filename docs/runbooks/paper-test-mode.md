@@ -35,7 +35,7 @@ added spend.
 ## Preflight
 
 ```
-export PAPER_TEST_ACCOUNT_ID=<id> PAPER_TEST_STARTS_AT=<yyyy-MM-ddTHH:mm:ss+05:30> PAPER_TEST_ENDS_AT=<yyyy-MM-ddTHH:mm:ss+05:30>
+export PAPER_TEST_ACCOUNT_ID=<id> PAPER_TEST_STARTS_AT=<yyyy-MM-ddTHH:mm:ss+05:30> PAPER_TEST_ENDS_AT=<yyyy-MM-ddTHH:mm:ss+05:30> PAPER_TEST_DB_PASSWORD=<disposable-db-password>
 bash scripts/security/paper-test-preflight.sh
 ```
 
@@ -47,8 +47,10 @@ variables in the shell only, never in a committed file.
 ## Start (not to be run without written authorisation)
 
 ```
-docker compose -p auratrade-paper-test -f docker-compose.yml -f docker-compose.paper-test.yml --profile app up -d --no-deps app
+docker compose -p auratrade-paper-test -f docker-compose.yml -f docker-compose.paper-test.yml --profile app up -d --no-deps paper-test-db app
 ```
+
+Database isolation (OM-27 review P0): the app uses its own disposable PostgreSQL, `paper-test-db`, on an internal network (`paper_test_db`). It never joins `auratrade_default` and never reaches the master database (host `db`, database `auratrade`). The app refuses to start on the master identity, and preflight checks the resolved wiring. Set `PAPER_TEST_DB_PASSWORD` in the shell before the start (required; never a committed value). The first start applies every migration to the empty database; the master schema is not touched. The app keeps the default network so the loopback publish works; outside fetches and the provider stay off by the flags.
 
 ## Bounded run, stop and rollback
 

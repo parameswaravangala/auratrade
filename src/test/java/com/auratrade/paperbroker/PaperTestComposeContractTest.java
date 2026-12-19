@@ -33,4 +33,32 @@ class PaperTestComposeContractTest {
     assertThat(text).doesNotContain("0.0.0.0").doesNotContain("\"8080:8080\"");
     assertThat(text).doesNotContain("\"127.0.0.1:8080:8080\"");
   }
+
+  /**
+   * OM-27 review P0: the paper-test app never joins the master network and never reaches the master
+   * database. It uses its own disposable database on an internal network, with no published port.
+   */
+  @Test
+  void theDatabaseIsDisposableAndNeverTheMaster() throws IOException {
+    String text = compose();
+
+    assertThat(text)
+        .doesNotContain("auratrade_default")
+        .doesNotContain("auratrade_db")
+        .doesNotContain("jdbc:postgresql://db:")
+        .contains("DB_URL: jdbc:postgresql://paper-test-db:5432/auratrade_paper_test")
+        .contains("POSTGRES_DB: auratrade_paper_test")
+        .contains("paper_test_db:\n    internal: true")
+        .contains("PAPER_TEST_DB_PASSWORD:?");
+  }
+
+  @Test
+  void theDisposableDatabaseHasNoPublishedPort() throws IOException {
+    String text = compose();
+    int start = text.indexOf("\n  paper-test-db:");
+    int end = text.indexOf("\nnetworks:");
+
+    assertThat(start).isPositive();
+    assertThat(text.substring(start, end)).doesNotContain("ports:");
+  }
 }

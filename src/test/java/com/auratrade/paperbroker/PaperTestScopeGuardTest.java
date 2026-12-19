@@ -69,6 +69,39 @@ class PaperTestScopeGuardTest {
         .hasMessageContaining("and no other job");
   }
 
+  @Test
+  void theMasterDatabaseIdentityIsRefused() {
+    for (String url :
+        new String[] {
+          "jdbc:postgresql://db:5432/auratrade", // the base compose file's master service
+          "jdbc:postgresql://localhost:5433/auratrade", // the dev default
+          "jdbc:postgresql://paper-test-db:5432/auratrade" // the master database name on another
+          // host
+        }) {
+      var env = enabled();
+      env.setProperty("spring.datasource.url", url);
+      assertThatThrownBy(() -> PaperTestScopeGuard.check(env))
+          .as(url)
+          .hasMessageContaining("refuses the master database identity");
+    }
+  }
+
+  @Test
+  void aDisposableDatabaseIdentityPasses() {
+    var env = enabled();
+    env.setProperty(
+        "spring.datasource.url", "jdbc:postgresql://paper-test-db:5432/auratrade_paper_test");
+    assertThatCode(() -> PaperTestScopeGuard.check(env)).doesNotThrowAnyException();
+  }
+
+  @Test
+  void anUnreadableDatasourceUrlIsRefused() {
+    var env = enabled();
+    env.setProperty("spring.datasource.url", "not-a-jdbc-url");
+    assertThatThrownBy(() -> PaperTestScopeGuard.check(env))
+        .hasMessageContaining("refuses the master database identity");
+  }
+
   private static MockEnvironment enabled() {
     var env = new MockEnvironment();
     env.setActiveProfiles("paper-test");

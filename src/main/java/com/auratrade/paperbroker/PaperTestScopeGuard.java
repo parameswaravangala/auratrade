@@ -107,6 +107,30 @@ public final class PaperTestScopeGuard
               "auratrade.paper-test.enabled=true needs " + flag + "=false");
         }
       }
+      // OM-27 (review P0): the paper-test app never runs on the master database identity (host
+      // "db",
+      // database "auratrade", the dev and restricted stack's). Checked only when a datasource URL
+      // is
+      // present; the application always has one (application.yml supplies a default).
+      String url = environment.getProperty("spring.datasource.url", "");
+      if (!url.isEmpty() && isMasterOrUnverifiable(url)) {
+        throw new IllegalStateException(
+            "The paper-test profile refuses the master database identity (host 'db' or database"
+                + " 'auratrade', or a URL it cannot read). Point DB_URL at the disposable"
+                + " paper-test database.");
+      }
     }
+  }
+
+  private static final java.util.regex.Pattern PG_URL =
+      java.util.regex.Pattern.compile("^jdbc:postgresql://([^/:?]+)(?::\\d+)?/([^/?]+)");
+
+  /** True for the master identity, and for any URL this check cannot read (fail closed). */
+  static boolean isMasterOrUnverifiable(String url) {
+    java.util.regex.Matcher m = PG_URL.matcher(url);
+    if (!m.find()) {
+      return true;
+    }
+    return "db".equals(m.group(1)) || "auratrade".equals(m.group(2));
   }
 }
