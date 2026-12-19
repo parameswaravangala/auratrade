@@ -151,6 +151,10 @@ final class PaperSessionFills {
     LocalDate today = now.atZone(MarketZones.IST).toLocalDate();
     // OM-27: outside the scope's window the worker makes no provider calls and touches no order.
     boolean inScope = !scope.enabled() || scope.restrict(today, today).isPresent();
+    // OM-27: no provider call for a scoped account that lacks the eligibility marker.
+    if (inScope && scope.enabled() && !paper.paperTestEligible(scope.accountId())) {
+      inScope = false;
+    }
     if (!inScope
         || !(provider instanceof SessionBarProvider snapshots)
         || !calendar.covers(today.getYear())

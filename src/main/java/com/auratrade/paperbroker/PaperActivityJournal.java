@@ -72,7 +72,8 @@ final class PaperActivityJournal {
             .filter(account ->
                 account.active()
                     && Set.of("ACTIVE", "CLOSING").contains(account.status())
-                    && scopeGuard.includes(account.id())) // OM-27: only the scoped account
+                    && scopeGuard.includes(account.id()) // OM-27: only the scoped account
+                    && (!scopeGuard.scoped() || accounts.paperTestEligible(account.id())))
             .toList();
     for (var account : eligible) {
       tx.executeWithoutResult(ignored -> {
