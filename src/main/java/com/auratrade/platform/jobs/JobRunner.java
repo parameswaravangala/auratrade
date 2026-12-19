@@ -128,6 +128,13 @@ public class JobRunner implements AutoCloseable {
       remember(job, trigger, Result.DISABLED, at, "not in the job allowlist");
       return Result.DISABLED;
     }
+    // OM-27 Phase B: the job's own admission (its window and calendar) is checked before any lease.
+    var refusal = job.refusal(at);
+    if (refusal.isPresent()) {
+      log.warn("{} {} trigger refused: {}", job.name(), trigger, refusal.get());
+      remember(job, trigger, Result.DISABLED, at, refusal.get());
+      return Result.DISABLED;
+    }
     // In this process a job never runs twice at once, even after its lease was lost; so the
     // abandoned-run cleanup below can never close a run that is still alive here.
     if (!runningHere.add(job.lockKey())) {

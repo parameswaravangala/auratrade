@@ -1,0 +1,44 @@
+# Paper-test mode (OM-27 Phase B). Deployable but NOT started by this change. Use only with the base
+# file and the app profile, and only after the founder operational release and the owner's written
+# authorisation (docs/runbooks/paper-test-mode.md). Run the preflight first:
+# scripts/security/paper-test-preflight.sh must print PREFLIGHT PASS.
+# Every scope value is required (the ${VAR:?} form stops Compose when one is missing). The scope is
+# one paper account and one bounded session window; the job allowlist names only the scoped job.
+# Outside fetches, the live feed, historical import, shadow review and the standalone news and
+# intelligence timers are off. No broker route exists anywhere in the code base; paper only.
+# The app reads no .env file, so no Upstox token reaches the container. It starts with its own
+# project name and --no-deps, so the main stack's containers are never recreated or removed:
+#   docker compose -p auratrade-paper-test -f docker-compose.yml -f docker-compose.paper-test.yml \
+#     --profile app up -d --no-deps app
+services:
+  app:
+    # No restart after a stop or reboot, and no host port: the app is not published.
+    restart: "no"
+    ports: !reset []
+    networks:
+      - default
+      - auratrade_db
+    env_file: !reset []
+    environment:
+      SPRING_PROFILES_ACTIVE: paper-test
+      AURATRADE_JOBS_ENABLED: "true"
+      AURATRADE_JOBS_ALLOWLIST: paper-trading-test
+      AURATRADE_PAPER_TEST_ENABLED: "true"
+      AURATRADE_PAPER_TEST_ACCOUNT_ID: ${PAPER_TEST_ACCOUNT_ID:?set PAPER_TEST_ACCOUNT_ID to the one scoped paper account id}
+      AURATRADE_PAPER_TEST_FROM: ${PAPER_TEST_FROM:?set PAPER_TEST_FROM to the first session date yyyy-MM-dd}
+      AURATRADE_PAPER_TEST_TO: ${PAPER_TEST_TO:?set PAPER_TEST_TO to the last session date yyyy-MM-dd}
+      AURATRADE_EXTERNAL_FETCH_ENABLED: "false"
+      AURATRADE_MARKETDATA_UPSTOX_STREAM_ENABLED: "false"
+      AURATRADE_MARKETDATA_HISTORICAL_IDENTITY_ENABLED: "false"
+      AURATRADE_NEWS_SHADOW_REVIEW_ENABLED: "false"
+      AURATRADE_NEWS_FEED_MONITOR_ALLOWED_SOURCES: ""
+      AURATRADE_NEWS_UPSTOX_POLLING_ENABLED: "false"
+      AURATRADE_NEWS_EXCHANGE_POLL_ENABLED: "false"
+      AURATRADE_INTELLIGENCE_INTRADAY_ENABLED: "false"
+      AURATRADE_INTELLIGENCE_RECOMMENDATION_ALERTS_ENABLED: "false"
+      AURATRADE_INTELLIGENCE_SWING_ENABLED: "false"
+
+networks:
+  auratrade_db:
+    external: true
+    name: auratrade_default

@@ -5,6 +5,7 @@ import com.auratrade.marketdata.TradingCalendar;
 import com.auratrade.platform.autonomy.AutonomySwitches;
 import com.auratrade.platform.jobs.JobRunRepository;
 import com.auratrade.platform.jobs.ScheduledJob;
+import com.auratrade.platform.time.MarketZones;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -54,6 +55,24 @@ public class PaperTradingJob implements ScheduledJob {
     // OM-27: a scoped run keeps its own run history and watermark, so it never moves the normal
     // job's catch-up. While the scope is on, the normal job is not run.
     return scope.enabled() ? SCOPED_NAME : NAME;
+  }
+
+  /**
+   * OM-27 Phase B, before any lease: while the scope is on, refuse after the window's last IST day
+   * and when the trading calendar does not cover the window's years (it must never guess).
+   */
+  @Override
+  public Optional<String> refusal(java.time.Instant now) {
+    if (!scope.enabled()) {
+      return Optional.empty();
+    }
+    if (now.atZone(MarketZones.IST).toLocalDate().isAfter(scope.to())) {
+      return Optional.of("paper-test window ended on " + scope.to());
+    }
+    if (!calendar.covers(scope.from().getYear()) || !calendar.covers(scope.to().getYear())) {
+      return Optional.of("the trading calendar does not cover the paper-test window");
+    }
+    return Optional.empty();
   }
 
   /** Shares the ordinary job's lease, so the scoped run and the ordinary run exclude each other. */

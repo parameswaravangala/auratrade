@@ -23,6 +23,14 @@ public interface ScheduledJob {
   }
 
   /**
+   * A reason this job must not run at {@code now}, checked before the run lease is taken (OM-27
+   * Phase B). Empty means it may run. The default never refuses.
+   */
+  default java.util.Optional<String> refusal(java.time.Instant now) {
+    return java.util.Optional.empty();
+  }
+
+  /**
    * The window still owed, or empty when nothing is due (for example not a trading day yet). Must
    * not change anything: the jobs dashboard calls it to show the catch-up owed (ADR 0080).
    *

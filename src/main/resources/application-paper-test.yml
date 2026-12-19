@@ -1,0 +1,15 @@
+# Paper-test mode (OM-27 Phase B). Activate with SPRING_PROFILES_ACTIVE=paper-test only, through
+# docker-compose.paper-test.yml. The scope and the job allowlist come from the environment and are
+# checked before any bean (PaperTestScopeGuard). See docs/runbooks/paper-test-mode.md.
+auratrade:
+  external-fetch:
+    enabled: false
+  marketdata:
+    upstox:
+      stream:
+        enabled: false
+    historical-identity:
+      enabled: false
+  news:
+    shadow-review:
+      enabled: false

@@ -105,4 +105,36 @@ class JobRunnerAllowlistTest {
               org.mockito.ArgumentMatchers.any());
     }
   }
+
+  @Test
+  void aRefusalIsReturnedBeforeAnyLeaseIsTaken() {
+    JobRunRepository runs = mock(JobRunRepository.class);
+    ScheduledJob refused =
+        new ScheduledJob() {
+          @Override
+          public String name() {
+            return "paper-trading-test";
+          }
+
+          @Override
+          public Optional<JobWindow> plan(Optional<LocalDate> lastSucceeded) {
+            throw new AssertionError("no plan once refused");
+          }
+
+          @Override
+          public JobOutcome execute(JobWindow window) {
+            throw new AssertionError("no work once refused");
+          }
+
+          @Override
+          public Optional<String> refusal(Instant now) {
+            return Optional.of("window ended");
+          }
+        };
+    try (JobRunner runner =
+        new JobRunner(runs, clock, Duration.ofMinutes(10), true, Set.of("paper-trading-test"))) {
+      assertThat(runner.run(refused, Trigger.SCHEDULE)).isEqualTo(Result.DISABLED);
+      verifyNoInteractions(runs);
+    }
+  }
 }

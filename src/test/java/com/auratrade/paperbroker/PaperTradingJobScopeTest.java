@@ -176,4 +176,26 @@ class PaperTradingJobScopeTest {
     verify(paper).process(5L, LocalDate.of(2026, 1, 10));
     verify(paper).process(5L, LocalDate.of(2026, 1, 11));
   }
+
+  @Test
+  void phaseB_refusesAfterTheWindowAndWhenTheCalendarDoesNotCover() {
+    // Checked before the lease (JobRunner), so a refused run never takes it.
+    var scope = PaperTestScope.of(true, 5L, "2026-01-10", "2026-01-12");
+    var job = job(scope);
+    when(calendar.covers(2026)).thenReturn(true);
+
+    assertThat(job.refusal(java.time.Instant.parse("2026-01-12T09:00:00Z"))).isEmpty();
+    assertThat(job.refusal(java.time.Instant.parse("2026-01-12T19:00:00Z")))
+        .hasValueSatisfying(reason -> assertThat(reason).contains("ended"));
+
+    when(calendar.covers(2026)).thenReturn(false);
+    assertThat(job.refusal(java.time.Instant.parse("2026-01-11T09:00:00Z")))
+        .hasValueSatisfying(reason -> assertThat(reason).contains("does not cover"));
+  }
+
+  @Test
+  void phaseB_neverRefusesWhenTheScopeIsOff() {
+    assertThat(job(PaperTestScope.OFF).refusal(java.time.Instant.parse("2030-01-01T00:00:00Z")))
+        .isEmpty();
+  }
 }
