@@ -75,6 +75,9 @@ public class PaperTradingJob implements ScheduledJob {
     if (!paper.accountExists(scope.accountId())) {
       return Optional.of("the scoped paper account does not exist");
     }
+    if (!paper.paperTestEligible(scope.accountId())) {
+      return Optional.of("the scoped account has no paper-test eligibility marker");
+    }
     if (!calendar.covers(scope.from().getYear()) || !calendar.covers(scope.to().getYear())) {
       return Optional.of("the trading calendar does not cover the paper-test window");
     }

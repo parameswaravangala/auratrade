@@ -102,6 +102,16 @@ public class PaperRepository {
     this.jdbc = jdbc;
   }
 
+  /** OM-27: the owner granted this account a dedicated paper-test marker (V85). */
+  public boolean paperTestEligible(long accountId) {
+    return jdbc.sql(
+                "SELECT count(*) FROM paper_test_eligibility WHERE account_id = :id AND purpose = 'PAPER_TEST'")
+            .param("id", accountId)
+            .query(Long.class)
+            .single()
+        > 0;
+  }
+
   // ---- accounts
 
   long insertAccount(Account a, Instant now) {

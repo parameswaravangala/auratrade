@@ -242,6 +242,7 @@ public class PaperTradingService {
     Order o =
         repo.order(orderId).orElseThrow(() -> new IllegalArgumentException("no order " + orderId));
     Instant now = clock.instant();
+    scopeCheck(o.accountId(), null, now);
     scopeGuard.checkDecision(o.accountId(), by, now);
     boolean approvingLiveLimit =
         approve
@@ -778,7 +779,7 @@ public class PaperTradingService {
         throw new IllegalStateException("review " + reviewId + " is already resolved");
       }
       // OM-27: a review is reconciled only for the scoped account, and only inside the window.
-      scopeGuard.checkSession(r.accountId(), null, clock.instant());
+      scopeCheck(r.accountId(), null, clock.instant());
       switch (resolution == null ? "" : resolution) {
         case "NO_CORPORATE_ACTION" -> {
           if (factor != null) {
@@ -975,7 +976,7 @@ public class PaperTradingService {
     // OM-27: under the scope, a fill is refused outside the window and for an autonomous approval.
     var scoped = repo.order(orderId).orElse(null);
     if (scoped != null) {
-      scopeGuard.checkSession(scoped.accountId(), d, now);
+      scopeCheck(scoped.accountId(), d, now);
       if (scopeGuard.scoped() && AUTONOMOUS.equals(scoped.decidedBy())) {
         return false;
       }
@@ -1182,7 +1183,7 @@ public class PaperTradingService {
       if (entry != null) {
         // OM-27: exits for the scoped account only, inside the window (checked in the fill
         // transaction).
-        scopeGuard.checkSession(entry.accountId(), d, now);
+        scopeCheck(entry.accountId(), d, now);
       }
       if (entry == null || repo.lockStatus(entry.accountId()).isEmpty()) {
         return;
@@ -1595,7 +1596,7 @@ public class PaperTradingService {
 
   /** Processes session {@code d} for one account, in one transaction. */
   public SessionResult process(long accountId, LocalDate d) {
-    scopeGuard.checkSession(accountId, d, clock.instant());
+    scopeCheck(accountId, d, clock.instant());
     return tx.execute(status -> processInTx(accountId, d));
   }
 
@@ -2072,6 +2073,20 @@ public class PaperTradingService {
   /** Whether the account exists (runtime eligibility for the paper-test scope, OM-27). */
   public boolean accountExists(long accountId) {
     return repo.account(accountId).isPresent();
+  }
+
+  /** Whether the account carries the dedicated paper-test marker (OM-27). */
+  public boolean paperTestEligible(long accountId) {
+    return repo.paperTestEligible(accountId);
+  }
+
+  /** OM-27: the scope check plus the dedicated-account marker, at every scoped mutation. */
+  private void scopeCheck(long accountId, LocalDate session, Instant now) {
+    scopeGuard.checkSession(accountId, session, now);
+    if (scopeGuard.scoped() && !repo.paperTestEligible(accountId)) {
+      throw new PaperScopeGuard.PaperScopeRefusedException(
+          "account " + accountId + " has no paper-test eligibility marker (OM-27)");
+    }
   }
 
   /** The first session some active account has not processed yet, if any. */

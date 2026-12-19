@@ -99,7 +99,7 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
   void setUp() {
     jdbc.sql("update autonomy_master set enabled=false").update();
     jdbc.sql(
-            "truncate simulation_plan_alert, simulation_research_plan, discovery_ranking, discovery_run, price_adjustment, strategy_lifecycle_event, strategy_lifecycle, specialist_validated_release, specialist_independent_verification, specialist_verification_reference, specialist_operator_review, market_intelligence_shadow_review, market_intelligence_assessment, market_intelligence_duplicate_delivery, market_intelligence_event, market_intelligence_source_document, intraday_opportunity_transition, intraday_opportunity, paper_review, "
+            "truncate paper_test_eligibility, simulation_plan_alert, simulation_research_plan, discovery_ranking, discovery_run, price_adjustment, strategy_lifecycle_event, strategy_lifecycle, specialist_validated_release, specialist_independent_verification, specialist_verification_reference, specialist_operator_review, market_intelligence_shadow_review, market_intelligence_assessment, market_intelligence_duplicate_delivery, market_intelligence_event, market_intelligence_source_document, intraday_opportunity_transition, intraday_opportunity, paper_review, "
                 + "paper_strategy_exit, paper_strategy_authorization, paper_equity, paper_signal_snapshot, paper_trade, paper_position, paper_order, "
                 + "paper_account_settings, paper_account_event, paper_account_execution_policy, paper_activity_runtime_state, paper_account, candle_quality, historical_identity_extraction, historical_identity_observation, nse_bhavcopy_absence, nse_bhavcopy_import_selection, nse_bhavcopy_archive, candle, backfill_item, backfill_request, "
                 + "autonomy_switch_event, paper_account_autonomy, watchlist_item, watchlist, instrument_alias, instrument_provider_key, nse_pit_evidence, instrument restart identity")
@@ -137,6 +137,15 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
   }
 
   private PaperRepository.Account named(PaperTradingService paper, String name) {
+    var created = open(paper, name);
+    jdbc.sql(
+            "insert into paper_test_eligibility (account_id, purpose, granted_by, note) values (:id, 'PAPER_TEST', 'test', 'test fixture')")
+        .param("id", created.id())
+        .update();
+    return created;
+  }
+
+  private PaperRepository.Account open(PaperTradingService paper, String name) {
     return paper.open(
         new PaperRepository.Account(
             0,
@@ -331,6 +340,36 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     assertThatThrownBy(() -> named(scopedAt(ist(d, 20, 16), scope), "scope-blocked"))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("opening accounts");
+  }
+
+  @Test
+  void aScopedAccountWithoutTheEligibilityMarkerIsRefusedEverywhere() {
+    // OM-27: an account that is not a dedicated paper-test account is refused, even when it exists.
+    var unmarked = open(at(ist(d, 20, 0)), "unmarked");
+    jdbc.sql("delete from paper_test_eligibility where account_id = :id")
+        .param("id", unmarked.id())
+        .update();
+    var scope = PaperTestScope.of(true, unmarked.id(), d.toString(), n3.toString());
+    assertThatThrownBy(() -> scopedAt(ist(d, 20, 15), scope).process(unmarked.id(), d))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("eligibility marker");
+    assertThatThrownBy(() ->
+            scopedAt(ist(d, 20, 15), scope)
+                .resolveReview(999L, "NO_CORPORATE_ACTION", null, "p", "x"))
+        .isInstanceOf(
+            IllegalArgumentException
+                .class); // not found: the eligibility check passes only for real accounts
+    assertThat(at(ist(d, 20, 15)).paperTestEligible(unmarked.id())).isFalse();
+  }
+
+  @Test
+  void theEligibilityMarkerCannotBeUpdated() {
+    var acc = account(at(ist(d, 20, 0)));
+    assertThatThrownBy(() ->
+            jdbc.sql("update paper_test_eligibility set note = 'changed' where account_id = :id")
+                .param("id", acc.id())
+                .update())
+        .hasMessageContaining("cannot be updated");
   }
 
   @Test
