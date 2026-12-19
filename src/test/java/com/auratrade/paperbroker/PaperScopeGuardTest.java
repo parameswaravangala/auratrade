@@ -43,4 +43,20 @@ class PaperScopeGuardTest {
     assertThat(guard.includes(5L)).isTrue();
     assertThat(guard.includes(6L)).isFalse();
   }
+
+  @Test
+  void checkSessionRefusesOtherAccountsOutsideTheWindowAndAfterExpiry() {
+    var guard = new PaperScopeGuard(SCOPED);
+    var inside = java.time.Instant.parse("2026-01-11T10:00:00Z");
+
+    guard.checkSession(5L, java.time.LocalDate.of(2026, 1, 11), inside);
+    assertThatThrownBy(() -> guard.checkSession(6L, java.time.LocalDate.of(2026, 1, 11), inside))
+        .hasMessageContaining("account 6");
+    assertThatThrownBy(() -> guard.checkSession(5L, java.time.LocalDate.of(2026, 1, 13), inside))
+        .hasMessageContaining("outside the paper-test window");
+    // 12 January 19:00 UTC is 13 January 00:30 IST: after the window's last day (12 January).
+    assertThatThrownBy(
+            () -> guard.checkSession(5L, null, java.time.Instant.parse("2026-01-12T19:00:00Z")))
+        .hasMessageContaining("window has ended");
+  }
 }

@@ -31,6 +31,28 @@ public final class PaperScopeGuard {
     }
   }
 
+  /**
+   * Refuses paper work the scope does not allow at {@code now} (OM-27): an account outside the
+   * scope, a session outside the window (when given), and any time after the window's last day in
+   * IST. Called at the service boundary, so direct service calls are checked as well as HTTP.
+   */
+  public void checkSession(long accountId, java.time.LocalDate session, java.time.Instant now) {
+    if (!scope.enabled()) {
+      return;
+    }
+    refuseOutsideScope(accountId, "paper work");
+    java.time.LocalDate today = now.atZone(IST).toLocalDate();
+    if (today.isAfter(scope.to())) {
+      throw new PaperScopeRefusedException("the paper-test window has ended (OM-27)");
+    }
+    if (session != null && (session.isBefore(scope.from()) || session.isAfter(scope.to()))) {
+      throw new PaperScopeRefusedException(
+          "session " + session + " is outside the paper-test window (OM-27)");
+    }
+  }
+
+  private static final java.time.ZoneId IST = java.time.ZoneId.of("Asia/Kolkata");
+
   /** True while the paper-test scope is on. */
   public boolean scoped() {
     return scope.enabled();

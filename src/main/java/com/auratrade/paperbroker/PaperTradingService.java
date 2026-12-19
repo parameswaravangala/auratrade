@@ -88,6 +88,7 @@ public class PaperTradingService {
   private final AuditLog audit;
   private final RadarEntries radar;
   private final PaperPlanSelection plans;
+  private final PaperScopeGuard scopeGuard;
 
   PaperTradingService(
       PaperRepository repo,
@@ -111,7 +112,8 @@ public class PaperTradingService {
         clock,
         costs,
         audit,
-        RadarEntries.NONE);
+        RadarEntries.NONE,
+        new PaperScopeGuard(PaperTestScope.OFF));
   }
 
   PaperTradingService(
@@ -126,6 +128,35 @@ public class PaperTradingService {
       CostModel costs,
       AuditLog audit,
       RadarEntries radar) {
+    this(
+        repo,
+        reader,
+        provider,
+        screener,
+        calendar,
+        tx,
+        jdbc,
+        clock,
+        costs,
+        audit,
+        radar,
+        new PaperScopeGuard(PaperTestScope.OFF));
+  }
+
+  PaperTradingService(
+      PaperRepository repo,
+      CandleSeriesReader reader,
+      MarketDataProvider provider,
+      ScreenerService screener,
+      TradingCalendar calendar,
+      TransactionTemplate tx,
+      JdbcClient jdbc,
+      Clock clock,
+      CostModel costs,
+      AuditLog audit,
+      RadarEntries radar,
+      PaperScopeGuard scopeGuard) {
+    this.scopeGuard = scopeGuard;
     this.radar = radar;
     this.plans =
         new PaperPlanSelection(jdbc, tools.jackson.databind.json.JsonMapper.builder().build());
@@ -206,6 +237,7 @@ public class PaperTradingService {
     Order o =
         repo.order(orderId).orElseThrow(() -> new IllegalArgumentException("no order " + orderId));
     Instant now = clock.instant();
+    scopeGuard.checkSession(o.accountId(), null, now);
     boolean approvingLiveLimit =
         approve
             && limitPrice != null
@@ -1539,6 +1571,7 @@ public class PaperTradingService {
 
   /** Processes session {@code d} for one account, in one transaction. */
   public SessionResult process(long accountId, LocalDate d) {
+    scopeGuard.checkSession(accountId, d, clock.instant());
     return tx.execute(status -> processInTx(accountId, d));
   }
 
@@ -1592,6 +1625,10 @@ public class PaperTradingService {
 
     // 2. Approved orders for today fill at today's open (sells first).
     List<Order> approved = repo.ordersToFill(accountId, d, "APPROVED");
+    if (scopeGuard.scoped()) {
+      // OM-27: under the scope an autonomous approval is never filled; a human decision is needed.
+      approved = approved.stream().filter(o -> !AUTONOMOUS.equals(o.decidedBy())).toList();
+    }
     Map<Long, Position> held = new HashMap<>();
     repo.positions(accountId).forEach(p -> held.put(p.instrumentId(), p));
     Set<Long> ids = new HashSet<>(held.keySet());

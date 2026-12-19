@@ -244,6 +244,76 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     assertThat(repo.lastProcessed(second.id())).isEmpty();
   }
 
+  private PaperTradingService scopedAt(Instant now, PaperTestScope scope) {
+    return new PaperTradingService(
+        repo,
+        reader,
+        provider,
+        screener,
+        calendar,
+        new TransactionTemplate(transactions),
+        jdbc,
+        Clock.fixed(now, ZoneOffset.UTC),
+        CostModel.zerodhaDelivery(),
+        new com.auratrade.platform.audit.AuditLog(jdbc, Clock.fixed(now, ZoneOffset.UTC)),
+        com.auratrade.paperbroker.RadarEntries.NONE,
+        new PaperScopeGuard(scope));
+  }
+
+  @Test
+  void theServiceRefusesSessionsOutsideTheWindowAndAfterItExpires() {
+    // OM-27: the checks sit at the service boundary, so a direct call is refused too.
+    var scoped = account(at(ist(d, 20, 0)));
+    var scope = PaperTestScope.of(true, scoped.id(), d.toString(), n1.toString());
+
+    assertThatThrownBy(() -> scopedAt(ist(n1, 20, 15), scope).process(scoped.id(), n2))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("outside the paper-test window");
+    assertThatThrownBy(() -> scopedAt(ist(n2, 10, 0), scope).process(scoped.id(), n1))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("window has ended");
+    assertThat(repo.lastProcessed(scoped.id())).isEmpty();
+  }
+
+  @Test
+  void anAutonomousApprovalIsNotFilledUnderTheScope() {
+    // An order the autonomy switch approved before the scope started must not fill under it.
+    var acc = account(at(ist(d, 20, 0)));
+    at(ist(d, 20, 15)).process(acc.id(), d);
+    var buy = repo.orders(acc.id(), "PROPOSED", 10).get(0);
+    var sw = switches(ist(d, 20, 16));
+    sw.setMaster(true, "owner", null);
+    sw.setAccount(acc.id(), true, "owner", null);
+    assertThat(at(ist(d, 20, 16)).autoApprove(acc.id())).isEqualTo(1);
+    assertThat(repo.order(buy.id()).orElseThrow().decidedBy())
+        .isEqualTo(PaperTradingService.AUTONOMOUS);
+
+    var scope = PaperTestScope.of(true, acc.id(), d.toString(), n3.toString());
+    scopedAt(ist(n1, 20, 15), scope).process(acc.id(), n1);
+
+    assertThat(repo.order(buy.id()).orElseThrow().status()).isEqualTo("APPROVED");
+    assertThat(repo.positions(acc.id())).isEmpty();
+  }
+
+  @Test
+  void aScopedManualRoundTripFillsOnlyTheHumanApprovedBuy() {
+    // OM-27 positive chain under the scope: data -> proposal -> manual approval -> simulated fill.
+    var acc = account(at(ist(d, 20, 0)));
+    var scope = PaperTestScope.of(true, acc.id(), d.toString(), n3.toString());
+
+    var proposed = scopedAt(ist(d, 20, 15), scope).process(acc.id(), d);
+    assertThat(proposed.entriesProposed()).isEqualTo(1);
+    var buy = repo.orders(acc.id(), "PROPOSED", 10).get(0);
+
+    scopedAt(ist(n1, 8, 30), scope).decide(buy.id(), true, "param", "manual approval");
+    assertThat(repo.order(buy.id()).orElseThrow().decidedBy()).isEqualTo("param");
+
+    var filled = scopedAt(ist(n1, 20, 15), scope).process(acc.id(), n1);
+    assertThat(filled.filled()).isEqualTo(1);
+    assertThat(repo.positions(acc.id())).hasSize(1);
+    assertThat(repo.order(buy.id()).orElseThrow().status()).isEqualTo("FILLED");
+  }
+
   @Test
   void aScopedRestartResumesFromItsLedgerAndNeverTouchesTheOtherAccount() {
     // OM-27: a restart (a new job instance) must pick up the scoped account's unprocessed sessions

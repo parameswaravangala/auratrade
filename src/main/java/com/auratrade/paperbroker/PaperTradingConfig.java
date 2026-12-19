@@ -114,7 +114,8 @@ class PaperTradingConfig {
       JdbcClient jdbc,
       Clock clock,
       AuditLog audit,
-      DiscoveryRankingRepository rankings) {
+      DiscoveryRankingRepository rankings,
+      PaperScopeGuard scopeGuard) {
     return new PaperTradingService(
         repo,
         reader,
@@ -126,7 +127,8 @@ class PaperTradingConfig {
         clock,
         CostModel.zerodhaDelivery(),
         audit,
-        radarEntries(rankings, candleProvider.name()));
+        radarEntries(rankings, candleProvider.name()),
+        scopeGuard);
   }
 
   /** The stored discovery ranking (ADR 0071) as an entry source: only the session asked for. */
