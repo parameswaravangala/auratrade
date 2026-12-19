@@ -187,6 +187,12 @@ class PaperTradingConfig {
     return PaperTestScope.of(enabled, accountId, from, to);
   }
 
+  /** Refuses paper changes the scope does not allow (OM-27); a no-op while the scope is off. */
+  @Bean
+  PaperScopeGuard paperScopeGuard(PaperTestScope scope) {
+    return new PaperScopeGuard(scope);
+  }
+
   @Bean
   PaperTradingJob paperTradingJob(
       PaperTradingService paper,

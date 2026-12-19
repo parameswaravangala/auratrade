@@ -133,10 +133,14 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
   }
 
   private PaperRepository.Account account(PaperTradingService paper) {
+    return named(paper, "test");
+  }
+
+  private PaperRepository.Account named(PaperTradingService paper, String name) {
     return paper.open(
         new PaperRepository.Account(
             0,
-            "test",
+            name,
             "52w-high-breakout",
             new BigDecimal("1000000"),
             new BigDecimal("1000000"),
@@ -222,6 +226,22 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     assertThat(approved.status()).isEqualTo("APPROVED");
     assertThat(approved.decidedBy()).isEqualTo(PaperTradingService.AUTONOMOUS);
     assertThat(at(ist(d, 20, 17)).autoApprove(acc.id())).isZero();
+  }
+
+  @Test
+  void aProcessedSessionIsRecordedPerAccountSoTheOtherAccountStaysDue() {
+    // OM-27: the per-account lastProcessed is the ledger the scoped job relies on. Processing one
+    // account must not mark the other account's session as done.
+    var first = account(at(ist(d, 20, 0)));
+    var second = named(at(ist(d, 20, 0)), "second");
+
+    at(ist(d, 20, 15)).process(first.id(), d);
+
+    assertThat(at(ist(d, 20, 16)).due(d))
+        .extracting(PaperRepository.Account::id)
+        .containsExactly(second.id());
+    assertThat(repo.lastProcessed(first.id())).contains(d);
+    assertThat(repo.lastProcessed(second.id())).isEmpty();
   }
 
   @Test
@@ -768,7 +788,16 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     var audit = new com.auratrade.platform.audit.AuditLog(jdbc, clock1);
     var runs = new com.auratrade.platform.jobs.JobRunRepository(jdbc);
     var journal =
-        new PaperActivityJournal(calendar, repo, feed, runs, jdbc, audit, transactions, clock1);
+        new PaperActivityJournal(
+            calendar,
+            repo,
+            feed,
+            runs,
+            jdbc,
+            audit,
+            transactions,
+            clock1,
+            new PaperScopeGuard(PaperTestScope.OFF));
     journal.observe();
     journal.observe();
 
@@ -778,7 +807,15 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     var laterAudit = new com.auratrade.platform.audit.AuditLog(jdbc, clock2);
     var afterRestart =
         new PaperActivityJournal(
-            calendar, repo, feed, runs, jdbc, laterAudit, transactions, clock2);
+            calendar,
+            repo,
+            feed,
+            runs,
+            jdbc,
+            laterAudit,
+            transactions,
+            clock2,
+            new PaperScopeGuard(PaperTestScope.OFF));
     afterRestart.observe();
     afterRestart.observe();
 

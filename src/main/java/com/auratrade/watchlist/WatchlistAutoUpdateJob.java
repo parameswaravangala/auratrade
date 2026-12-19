@@ -1,6 +1,7 @@
 package com.auratrade.watchlist;
 
 import com.auratrade.marketdata.TradingCalendar;
+import com.auratrade.paperbroker.PaperScopeGuard;
 import com.auratrade.platform.jobs.JobRunRepository;
 import com.auratrade.platform.jobs.ScheduledJob;
 import com.auratrade.selection.DiscoveryRankingJob;
@@ -23,12 +24,17 @@ public class WatchlistAutoUpdateJob implements ScheduledJob {
   private final WatchlistAutoUpdate updates;
   private final TradingCalendar calendar;
   private final JobRunRepository runs;
+  private final PaperScopeGuard scopeGuard;
 
   WatchlistAutoUpdateJob(
-      WatchlistAutoUpdate updates, TradingCalendar calendar, JobRunRepository runs) {
+      WatchlistAutoUpdate updates,
+      TradingCalendar calendar,
+      JobRunRepository runs,
+      PaperScopeGuard scopeGuard) {
     this.updates = updates;
     this.calendar = calendar;
     this.runs = runs;
+    this.scopeGuard = scopeGuard;
   }
 
   @Override
@@ -53,6 +59,10 @@ public class WatchlistAutoUpdateJob implements ScheduledJob {
 
   @Override
   public Optional<JobWindow> plan(Optional<LocalDate> lastCompleted) {
+    if (scopeGuard.scoped()) {
+      return Optional
+          .empty(); // OM-27: no automatic watchlist changes while the paper-test scope is on
+    }
     Optional<LocalDate> ranked = runs.lastCompletedWindowEnd(DiscoveryRankingJob.NAME);
     if (ranked.isEmpty()) {
       return Optional.empty();

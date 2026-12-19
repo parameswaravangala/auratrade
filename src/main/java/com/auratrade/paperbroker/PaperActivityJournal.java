@@ -29,6 +29,7 @@ final class PaperActivityJournal {
   private final AuditLog audit;
   private final TransactionTemplate tx;
   private final Clock clock;
+  private final PaperScopeGuard scopeGuard;
 
   PaperActivityJournal(
       TradingCalendar calendar,
@@ -38,7 +39,9 @@ final class PaperActivityJournal {
       JdbcClient jdbc,
       AuditLog audit,
       PlatformTransactionManager transactions,
-      Clock clock) {
+      Clock clock,
+      PaperScopeGuard scopeGuard) {
+    this.scopeGuard = scopeGuard;
     this.calendar = calendar;
     this.accounts = accounts;
     this.feed = feed;
@@ -64,7 +67,9 @@ final class PaperActivityJournal {
     var eligible =
         accounts.accounts().stream()
             .filter(account ->
-                account.active() && Set.of("ACTIVE", "CLOSING").contains(account.status()))
+                account.active()
+                    && Set.of("ACTIVE", "CLOSING").contains(account.status())
+                    && scopeGuard.includes(account.id())) // OM-27: only the scoped account
             .toList();
     for (var account : eligible) {
       tx.executeWithoutResult(ignored -> {

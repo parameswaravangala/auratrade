@@ -25,8 +25,13 @@ class WatchlistController {
 
   private final WatchlistService watchlists;
   private final AccountAccess access;
+  private final com.auratrade.paperbroker.PaperScopeGuard scopeGuard;
 
-  WatchlistController(WatchlistService watchlists, AccountAccess access) {
+  WatchlistController(
+      WatchlistService watchlists,
+      AccountAccess access,
+      com.auratrade.paperbroker.PaperScopeGuard scopeGuard) {
+    this.scopeGuard = scopeGuard;
     this.watchlists = watchlists;
     this.access = access;
   }
@@ -43,6 +48,7 @@ class WatchlistController {
   @ResponseStatus(HttpStatus.CREATED)
   WatchlistView.Row add(@PathVariable long accountId, @RequestBody AddItem body) {
     access.require(accountId, AccountAccess.Action.EDIT);
+    scopeGuard.refuseOutsideScope(accountId, "watchlist add");
     return watchlists.add(accountId, body.symbol(), body.from(), body.note());
   }
 

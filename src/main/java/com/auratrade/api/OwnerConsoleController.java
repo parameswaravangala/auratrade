@@ -42,6 +42,7 @@ class OwnerConsoleController {
   private final AuditLog auditLog;
   private final com.auratrade.shadow.ShadowRepository shadows;
   private final com.auratrade.paperbroker.AccountReset resets;
+  private final com.auratrade.paperbroker.PaperScopeGuard scopeGuard;
 
   OwnerConsoleController(
       PaperRepository paper,
@@ -51,7 +52,9 @@ class OwnerConsoleController {
       UserAccounts users,
       AuditLog auditLog,
       com.auratrade.shadow.ShadowRepository shadows,
-      com.auratrade.paperbroker.AccountReset resets) {
+      com.auratrade.paperbroker.AccountReset resets,
+      com.auratrade.paperbroker.PaperScopeGuard scopeGuard) {
+    this.scopeGuard = scopeGuard;
     this.resets = resets;
     this.auditLog = auditLog;
     this.shadows = shadows;
@@ -175,11 +178,17 @@ class OwnerConsoleController {
 
   @PostMapping("/autonomy")
   AutonomySwitches.Switch setMaster(@RequestBody SetSwitch body) {
+    if (required(body)) {
+      scopeGuard.refuseWhileScoped("turning the master autonomy switch on");
+    }
     return switches.setMaster(required(body), CurrentUser.username(), body.note());
   }
 
   @PostMapping("/accounts/{id}/autonomy")
   AutonomySwitches.Switch setAccount(@PathVariable long id, @RequestBody SetSwitch body) {
+    if (required(body)) {
+      scopeGuard.refuseWhileScoped("turning autonomy on");
+    }
     return switches.setAccount(id, required(body), CurrentUser.username(), body.note());
   }
 
@@ -241,6 +250,7 @@ class OwnerConsoleController {
   @PostMapping("/accounts/{id}/reset")
   com.auratrade.paperbroker.AccountReset.Reset reset(
       @PathVariable long id, @RequestBody ResetRequest body) {
+    scopeGuard.refuseWhileScoped("account reset");
     return resets.reset(
         id,
         body == null ? null : body.reason(),

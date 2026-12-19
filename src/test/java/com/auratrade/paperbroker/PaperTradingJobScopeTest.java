@@ -141,4 +141,39 @@ class PaperTradingJobScopeTest {
     verify(paper).process(5L, LocalDate.of(2026, 1, 11));
     verify(paper, never()).autoApprove(anyLong());
   }
+
+  @Test
+  void scopeOn_aWatermarkPastAWaitingDayDoesNotSkipIt() {
+    // A normal run may have advanced the scoped watermark past a session that waited for the Radar
+    // ranking. The scoped plan ignores the watermark, so that session is still planned (OM-27).
+    var scope = PaperTestScope.of(true, 5L, "2026-01-10", "2026-01-12");
+
+    var window = job(scope).plan(Optional.of(LocalDate.of(2026, 1, 12))).orElseThrow();
+
+    assertThat(window.from()).isEqualTo(LocalDate.of(2026, 1, 10));
+    assertThat(window.to()).isEqualTo(LocalDate.of(2026, 1, 12));
+  }
+
+  @Test
+  void scopeOn_aSessionThatWaitedIsRetriedOnTheNextRun() {
+    // The per-account lastProcessed is the ledger: a waiting session stays due, so the next run
+    // processes it once the Radar ranking is stored, in date order, with no watermark involved.
+    var scope = PaperTestScope.of(true, 5L, "2026-01-10", "2026-01-11");
+    var job = job(scope);
+    var named = account(5L);
+    when(paper.due(org.mockito.ArgumentMatchers.any())).thenReturn(List.of(named));
+    when(paper.waitingForRadar(5L, LocalDate.of(2026, 1, 10))).thenReturn(true, false);
+    when(paper.process(anyLong(), org.mockito.ArgumentMatchers.any()))
+        .thenAnswer(i -> result(i.getArgument(0), i.getArgument(1)));
+    var window = new JobWindow(LocalDate.of(2026, 1, 10), LocalDate.of(2026, 1, 11));
+
+    var first = job.execute(window);
+    assertThat(first.failed()).isEqualTo(1);
+    verify(paper, never()).process(5L, LocalDate.of(2026, 1, 10));
+
+    var second = job.execute(window);
+    assertThat(second.failed()).isZero();
+    verify(paper).process(5L, LocalDate.of(2026, 1, 10));
+    verify(paper).process(5L, LocalDate.of(2026, 1, 11));
+  }
 }

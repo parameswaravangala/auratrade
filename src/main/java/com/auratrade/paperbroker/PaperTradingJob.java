@@ -78,10 +78,11 @@ public class PaperTradingJob implements ScheduledJob {
       return Optional.empty(); // no completed EOD run yet: nothing is safe to process
     }
     LocalDate latest = eodDone.get();
-    LocalDate from = lastCompleted.map(calendar::nextTradingDay).orElse(latest);
     if (scope.enabled()) {
-      // Scoped test (OM-27): no owed-history catch-up for any account; only the scope's window.
-      var bounded = scope.restrict(from, latest);
+      // Scoped test (OM-27): the watermark is not used. Each account's own lastProcessed decides
+      // what is due (see execute), so a session that waited for the Radar ranking stays due and is
+      // retried on every later run, whatever the watermark says. The window only spans the scope.
+      var bounded = scope.restrict(scope.from(), latest);
       if (bounded.isEmpty()) {
         return Optional.empty();
       }
@@ -91,6 +92,7 @@ public class PaperTradingJob implements ScheduledJob {
       }
       return Optional.of(new JobWindow(w[0], w[1]));
     }
+    LocalDate from = lastCompleted.map(calendar::nextTradingDay).orElse(latest);
     // An account that waited for the Radar ranking is still owed its session (healed on rerun).
     Optional<LocalDate> owed = paper.earliestOwed();
     if (owed.isPresent() && owed.get().isBefore(from)) {

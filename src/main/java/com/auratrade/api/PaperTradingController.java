@@ -13,6 +13,7 @@ import com.auratrade.paperbroker.PaperPerformance;
 import com.auratrade.paperbroker.PaperPerformanceService;
 import com.auratrade.paperbroker.PaperRepository;
 import com.auratrade.paperbroker.PaperRepository.Account;
+import com.auratrade.paperbroker.PaperScopeGuard;
 import com.auratrade.paperbroker.PaperTradingService;
 import com.auratrade.platform.audit.AuditLog;
 import com.auratrade.platform.autonomy.AutonomySwitches;
@@ -54,6 +55,7 @@ class PaperTradingController {
   private final AccountSettingsService settingsService;
   private final AccountCloning cloning;
   private final PaperActivityHealth activityHealth;
+  private final PaperScopeGuard scopeGuard;
 
   PaperTradingController(
       PaperTradingService paper,
@@ -67,7 +69,9 @@ class PaperTradingController {
       AccountLifecycle lifecycle,
       AccountSettingsService settingsService,
       AccountCloning cloning,
-      PaperActivityHealth activityHealth) {
+      PaperActivityHealth activityHealth,
+      PaperScopeGuard scopeGuard) {
+    this.scopeGuard = scopeGuard;
     this.activityHealth = activityHealth;
     this.cloning = cloning;
     this.settingsService = settingsService;
@@ -214,6 +218,7 @@ class PaperTradingController {
   @PostMapping(path = "/accounts/{id}/manual-buy", consumes = MediaType.APPLICATION_JSON_VALUE)
   PaperRepository.Order manualBuy(@PathVariable long id, @RequestBody ManualBuy b) {
     access.require(id, AccountAccess.Action.DECIDE);
+    scopeGuard.refuseWhileScoped("manual buy");
     if (b == null || b.quantity() == null) {
       throw new IllegalArgumentException("say how many shares");
     }
@@ -236,6 +241,7 @@ class PaperTradingController {
   @PostMapping("/orders/{id}/approve")
   PaperRepository.Order approve(@PathVariable long id, @RequestBody Decision d) {
     access.requireOrder(id, AccountAccess.Action.DECIDE);
+    scopeGuard.refuseOutsideScope(orderAccount(id), "decision");
     return paper.decide(
         id,
         true,
@@ -249,6 +255,7 @@ class PaperTradingController {
   @PostMapping("/orders/{id}/reject")
   PaperRepository.Order reject(@PathVariable long id, @RequestBody Decision d) {
     access.requireOrder(id, AccountAccess.Action.DECIDE);
+    scopeGuard.refuseOutsideScope(orderAccount(id), "decision");
     return paper.decide(
         id,
         false,
@@ -266,6 +273,7 @@ class PaperTradingController {
   List<PaperTradingService.Outcome> decideAll(@RequestBody BulkDecision d) {
     if (d.orderIds() != null) {
       d.orderIds().forEach(o -> access.requireOrder(o, AccountAccess.Action.DECIDE));
+      d.orderIds().forEach(o -> scopeGuard.refuseOutsideScope(orderAccount(o), "decision"));
     }
     return paper.decideAll(d.orderIds(), d.approve(), CurrentUser.username(), d.note());
   }
@@ -287,6 +295,7 @@ class PaperTradingController {
   @PostMapping("/reviews/{id}/resolve")
   PaperRepository.Review resolve(@PathVariable long id, @RequestBody Resolve r) {
     access.requireReview(id, AccountAccess.Action.DECIDE);
+    scopeGuard.refuseOutsideScope(reviewAccount(id), "review");
     return paper.resolveReview(id, r.resolution(), r.factor(), CurrentUser.username(), r.note());
   }
 
@@ -295,6 +304,7 @@ class PaperTradingController {
   PaperTradingService.SessionResult process(
       @PathVariable long id, @RequestParam LocalDate session) {
     access.require(id, AccountAccess.Action.EDIT);
+    scopeGuard.refuseOutsideScope(id, "processing");
     return paper.process(id, session);
   }
 
@@ -370,6 +380,7 @@ class PaperTradingController {
   AccountSettings.Version editSettings(
       @PathVariable long id, @RequestBody AccountSettingsService.Edit body) {
     access.require(id, AccountAccess.Action.EDIT);
+    scopeGuard.refuseOutsideScope(id, "settings change");
     return settingsService.edit(id, body, CurrentUser.username());
   }
 
@@ -381,6 +392,7 @@ class PaperTradingController {
   @ResponseStatus(HttpStatus.CREATED)
   Account cloneAccount(@PathVariable long id, @RequestBody AccountCloning.Request body) {
     access.require(id, AccountAccess.Action.VIEW);
+    scopeGuard.refuseWhileScoped("cloning an account");
     return cloning.cloneAccount(id, body, CurrentUser.username());
   }
 
@@ -395,6 +407,10 @@ class PaperTradingController {
     access.require(id, AccountAccess.Action.EDIT);
     if (body == null) {
       throw new IllegalArgumentException("say the status");
+    }
+    // Pausing is always allowed (safety); any other change on an account outside the scope is not.
+    if (!"PAUSED".equals(body.status())) {
+      scopeGuard.refuseOutsideScope(id, "status change");
     }
     return lifecycle.change(
         id, body.status(), CurrentUser.username(), CurrentUser.require().id(), body.note());
@@ -430,8 +446,20 @@ class PaperTradingController {
     if (body == null || body.enabled() == null) {
       throw new IllegalArgumentException("say enabled true or false");
     }
+    // Turning autonomy off is always allowed; turning it on is refused while the scope is on.
+    if (body.enabled()) {
+      scopeGuard.refuseWhileScoped("turning autonomy on");
+    }
     switches.setAccount(id, body.enabled(), CurrentUser.username(), body.note());
     return autonomyOf(id);
+  }
+
+  private long orderAccount(long orderId) {
+    return repo.order(orderId).orElseThrow().accountId();
+  }
+
+  private long reviewAccount(long reviewId) {
+    return repo.review(reviewId).orElseThrow().accountId();
   }
 
   private AccountAutonomy autonomyOf(long id) {

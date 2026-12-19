@@ -59,8 +59,11 @@ class WatchlistConfig {
 
   @Bean
   WatchlistAutoUpdateJob watchlistAutoUpdateJob(
-      WatchlistAutoUpdate updates, TradingCalendar calendar, JobRunRepository runs) {
-    return new WatchlistAutoUpdateJob(updates, calendar, runs);
+      WatchlistAutoUpdate updates,
+      TradingCalendar calendar,
+      JobRunRepository runs,
+      com.auratrade.paperbroker.PaperScopeGuard scopeGuard) {
+    return new WatchlistAutoUpdateJob(updates, calendar, runs, scopeGuard);
   }
 
   /**
