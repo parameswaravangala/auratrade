@@ -28,8 +28,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 class PaperTradingConfig {
 
   @Bean
-  PaperRepository paperRepository(JdbcClient jdbc) {
-    return new PaperRepository(jdbc);
+  PaperRepository paperRepository(JdbcClient jdbc, PaperTestScope scope) {
+    return new PaperRepository(jdbc, scope);
   }
 
   /** Who may act on which account (ADR 0079). */
@@ -194,7 +194,14 @@ class PaperTradingConfig {
       @Value("${auratrade.paper-test.enabled:false}") boolean enabled,
       @Value("${auratrade.paper-test.account-id:0}") long accountId,
       @Value("${auratrade.paper-test.from:}") String from,
-      @Value("${auratrade.paper-test.to:}") String to) {
+      @Value("${auratrade.paper-test.to:}") String to,
+      @Value("${auratrade.paper-test.starts-at:}") String startsAt,
+      @Value("${auratrade.paper-test.ends-at:}") String endsAt) {
+    return PaperTestScope.of(enabled, accountId, from, to, startsAt, endsAt);
+  }
+
+  /** The date-only form (whole IST days), as in the configuration tests. Not a bean. */
+  PaperTestScope paperTestScope(boolean enabled, long accountId, String from, String to) {
     return PaperTestScope.of(enabled, accountId, from, to);
   }
 

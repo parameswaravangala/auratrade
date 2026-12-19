@@ -79,19 +79,15 @@ public final class PaperScopeGuard {
 
   /** True when the scope is off, or {@code now} falls inside the window (IST, inclusive). */
   public boolean inWindow(java.time.Instant now) {
-    if (!scope.enabled()) {
-      return true;
-    }
-    java.time.LocalDate today = now.atZone(IST).toLocalDate();
-    return !today.isBefore(scope.from()) && !today.isAfter(scope.to());
+    return scope.containsInstant(now);
   }
 
+  /** Refuses an instant outside the approved window (OM-27), at instant precision. */
   private void checkWindow(java.time.Instant now) {
-    java.time.LocalDate today = now.atZone(IST).toLocalDate();
-    if (today.isBefore(scope.from())) {
+    if (now.isBefore(scope.startsAt())) {
       throw new PaperScopeRefusedException("the paper-test window has not started (OM-27)");
     }
-    if (today.isAfter(scope.to())) {
+    if (now.isAfter(scope.endsAt())) {
       throw new PaperScopeRefusedException("the paper-test window has ended (OM-27)");
     }
   }

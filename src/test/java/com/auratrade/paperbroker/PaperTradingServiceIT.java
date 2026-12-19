@@ -1,7 +1,6 @@
 package com.auratrade.paperbroker;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -256,7 +255,7 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
 
   private PaperTradingService scopedAt(Instant now, PaperTestScope scope) {
     return new PaperTradingService(
-        repo,
+        new PaperRepository(jdbc, scope),
         reader,
         provider,
         screener,
@@ -275,6 +274,7 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     // OM-27: the checks sit at the service boundary, so a direct call is refused too.
     var scoped = account(at(ist(d, 20, 0)));
     var scope = PaperTestScope.of(true, scoped.id(), d.toString(), n1.toString());
+    bindScope(scoped.id(), scope);
 
     assertThatThrownBy(() -> scopedAt(ist(n1, 20, 15), scope).process(scoped.id(), n2))
         .isInstanceOf(IllegalStateException.class)
@@ -299,6 +299,7 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
         .isEqualTo(PaperTradingService.AUTONOMOUS);
 
     var scope = PaperTestScope.of(true, acc.id(), d.toString(), n3.toString());
+    bindScope(acc.id(), scope);
     scopedAt(ist(n1, 20, 15), scope).process(acc.id(), n1);
 
     assertThat(repo.order(buy.id()).orElseThrow().status()).isEqualTo("APPROVED");
@@ -312,6 +313,7 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     at(ist(d, 20, 15)).process(acc.id(), d);
     var buy = repo.orders(acc.id(), "PROPOSED", 10).get(0);
     var scope = PaperTestScope.of(true, acc.id(), n1.toString(), n3.toString());
+    bindScope(acc.id(), scope);
 
     // Before the window opens: no decision, no processing, no approval.
     assertThatThrownBy(
@@ -338,6 +340,7 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
   void theScopeRefusesOpeningAccountsAndReviewsOfOtherAccounts() {
     var acc = account(at(ist(d, 20, 0)));
     var scope = PaperTestScope.of(true, acc.id(), d.toString(), n3.toString());
+    bindScope(acc.id(), scope);
     assertThatThrownBy(() -> named(scopedAt(ist(d, 20, 16), scope), "scope-blocked"))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("opening accounts");
@@ -364,19 +367,32 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
   }
 
   @Test
-  void revokingTheMarkerAbortsTheScopeAtOnceAndARegrantRestoresIt() {
-    // OM-27: revocation is the abort. Every scoped path refuses; a new grant brings it back.
+  void revokingTheMarkerAbortsTheScopeAtOnceAndARevokedMarkerIsNotRegranted() {
+    // OM-27: revocation is the abort, and it is terminal: admission refuses a new grant.
     var acc = account(at(ist(d, 20, 0)));
     var scope = PaperTestScope.of(true, acc.id(), d.toString(), n3.toString());
-    repo.revokePaperTest(acc.id(), "owner", "abort rehearsal");
-    assertThat(repo.paperTestEligible(acc.id())).isFalse();
+    bindScope(acc.id(), scope);
+    var scopedRepo = new PaperRepository(jdbc, scope);
+    var clock = Clock.fixed(ist(d, 20, 15), ZoneOffset.UTC);
+    var markers =
+        new com.auratrade.paperbroker.PaperTestMarkers(
+            scopedRepo,
+            new PaperScopeGuard(scope),
+            new TransactionTemplate(transactions),
+            new com.auratrade.platform.audit.AuditLog(jdbc, clock),
+            clock);
+    markers.revoke(acc.id(), "owner", "abort rehearsal");
+    assertThat(scopedRepo.paperTestEligible(acc.id())).isFalse();
     assertThatThrownBy(() -> scopedAt(ist(d, 20, 15), scope).process(acc.id(), d))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("eligibility marker");
-    repo.grantPaperTest(acc.id(), "owner", "re-grant after rehearsal");
-    assertThat(repo.paperTestEligible(acc.id())).isTrue();
-    assertThatCode(() -> scopedAt(ist(d, 20, 15), scope).process(acc.id(), d))
-        .doesNotThrowAnyException();
+    assertThatThrownBy(() -> markers.grant(acc.id(), "owner", "re-grant after rehearsal"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("was revoked for this account");
+  }
+
+  private void bindScope(long accountId, PaperTestScope scope) {
+    new PaperRepository(jdbc, scope).grantPaperTest(accountId, "test", "scope fixture");
   }
 
   @Test
@@ -394,6 +410,7 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     // OM-27 positive chain under the scope: data -> proposal -> manual approval -> simulated fill.
     var acc = account(at(ist(d, 20, 0)));
     var scope = PaperTestScope.of(true, acc.id(), d.toString(), n3.toString());
+    bindScope(acc.id(), scope);
 
     var proposed = scopedAt(ist(d, 20, 15), scope).process(acc.id(), d);
     assertThat(proposed.entriesProposed()).isEqualTo(1);
@@ -417,6 +434,7 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
     var scoped = account(at(ist(d, 20, 0)));
     var other = named(at(ist(d, 20, 0)), "other");
     var scope = PaperTestScope.of(true, scoped.id(), d.toString(), n3.toString());
+    bindScope(scoped.id(), scope);
     var runs = new com.auratrade.platform.jobs.JobRunRepository(jdbc);
     var trigger = com.auratrade.platform.jobs.JobRunRepository.Trigger.SCHEDULE;
     // The EOD job has completed every session up to n3.

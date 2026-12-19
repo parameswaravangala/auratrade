@@ -77,6 +77,11 @@ final class PaperActivityJournal {
             .toList();
     for (var account : eligible) {
       tx.executeWithoutResult(ignored -> {
+        // OM-27: re-read under the account lock; a revocation that committed first stops this
+        // write.
+        if (!writable(account.id(), now)) {
+          return;
+        }
         if (changed(account.id(), day, "QUOTE_FEED", quoteFeed.state(), now, true)) {
           audit.record(
               "paper-monitor",
@@ -155,5 +160,23 @@ final class PaperActivityJournal {
 
   private static String iso(Instant now) {
     return now == null ? null : now.toString();
+  }
+
+  /**
+   * OM-27: under the account lock, the account is still ACTIVE or CLOSING and, while the scope is
+   * on, is the scoped account, holds the marker, and it is inside the window. Read here, not from
+   * the earlier unlocked listing, so a revocation that committed first stops the write.
+   */
+  boolean writable(long accountId, Instant now) {
+    var status = accounts.lockStatus(accountId).orElse(null);
+    if (status == null || !Set.of("ACTIVE", "CLOSING").contains(status)) {
+      return false;
+    }
+    if (!scopeGuard.scoped()) {
+      return true;
+    }
+    return scopeGuard.includes(accountId)
+        && scopeGuard.inWindow(now)
+        && accounts.paperTestEligible(accountId);
   }
 }

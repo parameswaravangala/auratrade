@@ -43,7 +43,9 @@ public final class PaperTestScopeGuard
     long accountId = environment.getProperty("auratrade.paper-test.account-id", Long.class, 0L);
     String from = environment.getProperty("auratrade.paper-test.from", "");
     String to = environment.getProperty("auratrade.paper-test.to", "");
-    PaperTestScope.of(enabled, accountId, from, to);
+    String startsAt = environment.getProperty("auratrade.paper-test.starts-at", "");
+    String endsAt = environment.getProperty("auratrade.paper-test.ends-at", "");
+    PaperTestScope.of(enabled, accountId, from, to, startsAt, endsAt);
     // OM-27: the dedicated profile alone, with the scope off, is refused too (no half-configured
     // run).
     if (!enabled

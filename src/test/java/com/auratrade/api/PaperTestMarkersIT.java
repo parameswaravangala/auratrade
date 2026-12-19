@@ -226,6 +226,38 @@ class PaperTestMarkersIT extends PostgresIntegrationTest {
     assertThat(paper.paperTestEligible(ACCOUNT)).isFalse();
   }
 
+  // ---- binding: a grant counts only for the scope it was granted under
+
+  @Test
+  void aGrantForAnotherWindowIsNotInForceForThisScope() {
+    var otherWindow =
+        new PaperRepository(jdbc, PaperTestScope.of(true, ACCOUNT, "2020-01-01", "2020-01-31"));
+    otherWindow.grantPaperTest(ACCOUNT, "owner", "granted for January 2020 only");
+
+    assertThat(paper.paperTestEligible(ACCOUNT)).isFalse();
+    assertThatThrownBy(() -> markers.grant(ACCOUNT, "owner", "this window"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("another scope is still in force");
+    // The stale grant can still be aborted for the configured account, and then it is terminal.
+    markers.revoke(ACCOUNT, "owner", "abort the stale grant");
+    assertThatThrownBy(() -> markers.grant(ACCOUNT, "owner", "after abort"))
+        .hasMessageContaining("was revoked for this account");
+  }
+
+  @Test
+  void aLegacyGrantWithoutAScopeIdentityIsNeverInForce() {
+    jdbc.sql(
+            "INSERT INTO paper_test_eligibility (account_id, purpose, granted_by, note)"
+                + " VALUES (:id, 'PAPER_TEST', 'owner', 'legacy grant before the scope binding')")
+        .param("id", ACCOUNT)
+        .update();
+
+    assertThat(paper.paperTestEligible(ACCOUNT)).isFalse();
+    assertThatThrownBy(() -> markers.grant(ACCOUNT, "owner", "fresh grant"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("another scope is still in force");
+  }
+
   // ---- revocation: only a marker in force, and only the configured account
 
   @Test

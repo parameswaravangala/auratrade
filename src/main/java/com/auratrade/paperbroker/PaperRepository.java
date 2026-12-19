@@ -98,8 +98,16 @@ public class PaperRepository {
 
   private final JdbcClient jdbc;
 
+  private final String scopeIdentity;
+
   public PaperRepository(JdbcClient jdbc) {
+    this(jdbc, PaperTestScope.OFF);
+  }
+
+  /** OM-27: the marker is checked against this scope's identity (null when the scope is off). */
+  public PaperRepository(JdbcClient jdbc, PaperTestScope scope) {
     this.jdbc = jdbc;
+    this.scopeIdentity = scope.identity().orElse(null);
   }
 
   /**
@@ -107,6 +115,27 @@ public class PaperRepository {
    * the latest grant. A revocation is also the abort of the paper-test scope.
    */
   public boolean paperTestEligible(long accountId) {
+    if (scopeIdentity == null) {
+      return false;
+    }
+    return jdbc.sql(
+            """
+            SELECT EXISTS (
+              SELECT 1 FROM paper_test_eligibility g
+               WHERE g.account_id = :id AND g.purpose = 'PAPER_TEST'
+                 AND g.scope_identity = :scope
+                 AND NOT EXISTS (
+                   SELECT 1 FROM paper_test_eligibility_revocation r
+                    WHERE r.account_id = g.account_id AND r.revoked_at >= g.granted_at))
+            """)
+        .param("id", accountId)
+        .param("scope", scopeIdentity)
+        .query(Boolean.class)
+        .single();
+  }
+
+  /** OM-27: a grant for any scope is still in force (not revoked), for admission and revocation. */
+  public boolean paperTestGrantInForceAnyScope(long accountId) {
     return jdbc.sql(
             """
             SELECT EXISTS (
@@ -123,11 +152,16 @@ public class PaperRepository {
 
   /** OM-27: the owner grants the dedicated paper-test marker (append-only, V85). */
   public void grantPaperTest(long accountId, String by, String note) {
+    if (scopeIdentity == null) {
+      throw new IllegalStateException(
+          "no paper-test scope is configured; nothing to bind the grant to");
+    }
     jdbc.sql(
-            "INSERT INTO paper_test_eligibility (account_id, purpose, granted_by, note) VALUES (:id, 'PAPER_TEST', :by, :note)")
+            "INSERT INTO paper_test_eligibility (account_id, purpose, granted_by, note, scope_identity) VALUES (:id, 'PAPER_TEST', :by, :note, :scope)")
         .param("id", accountId)
         .param("by", by)
         .param("note", note)
+        .param("scope", scopeIdentity)
         .update();
   }
 

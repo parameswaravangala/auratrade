@@ -64,8 +64,17 @@ public final class PaperTestMarkers {
             "the marker was revoked for this account; a revoked scope is not re-granted"
                 + " without a new dedicated account (OM-27)");
       }
+      if (!scope.containsInstant(clock.instant())) {
+        throw new IllegalStateException(
+            "the paper-test window is not open now; a grant is only made inside it (OM-27)");
+      }
       if (repo.paperTestEligible(accountId)) {
         throw new IllegalStateException("the account already holds the marker (OM-27)");
+      }
+      if (repo.paperTestGrantInForceAnyScope(accountId)) {
+        throw new IllegalStateException(
+            "a grant for another scope is still in force; revoke it before granting this one"
+                + " (OM-27)");
       }
       if (repo.unsettledWork(accountId) > 0) {
         throw new IllegalStateException(
@@ -98,7 +107,7 @@ public final class PaperTestMarkers {
       // ungranted account is ever barred, and a repeated revocation writes no second row. The
       // window is not checked: revoking after the window has ended is the safety abort and must
       // always work.
-      if (!repo.paperTestEligible(accountId)) {
+      if (!repo.paperTestGrantInForceAnyScope(accountId)) {
         throw new IllegalStateException(
             "no paper-test marker is in force for account "
                 + accountId

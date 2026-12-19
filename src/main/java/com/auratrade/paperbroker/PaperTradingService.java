@@ -777,14 +777,20 @@ public class PaperTradingService {
       throw new IllegalArgumentException("say who reconciled it");
     }
     return tx.execute(status -> {
+      var found =
+          repo.review(reviewId)
+              .orElseThrow(() -> new IllegalArgumentException("no review " + reviewId));
+      // OM-27: take the account lock first, then re-check the marker and window under it, then
+      // read the review again, so a revocation that committed first is seen.
+      repo.lockStatus(found.accountId())
+          .orElseThrow(() -> new IllegalArgumentException("no paper account " + found.accountId()));
+      markers.requireLocked(found.accountId(), null);
       var r =
           repo.review(reviewId)
               .orElseThrow(() -> new IllegalArgumentException("no review " + reviewId));
       if (!r.status().equals("OPEN")) {
         throw new IllegalStateException("review " + reviewId + " is already resolved");
       }
-      // OM-27: a review is reconciled only for the scoped account, and only inside the window.
-      scopeCheck(r.accountId(), null, clock.instant());
       switch (resolution == null ? "" : resolution) {
         case "NO_CORPORATE_ACTION" -> {
           if (factor != null) {
@@ -1190,13 +1196,14 @@ public class PaperTradingService {
     }
     tx.executeWithoutResult(status -> {
       boolean masterEnabled = AutonomySwitches.lockMasterForDecision(jdbc);
-      Order entry = repo.order(entryOrderId).orElse(null);
-      if (entry != null) {
-        // OM-27: exits for the scoped account only, inside the window (checked in the fill
-        // transaction).
-        scopeCheck(entry.accountId(), d, now);
+      Order first = repo.order(entryOrderId).orElse(null);
+      if (first == null || repo.lockStatus(first.accountId()).isEmpty()) {
+        return;
       }
-      if (entry == null || repo.lockStatus(entry.accountId()).isEmpty()) {
+      // OM-27: under the account lock, re-check the marker and window, then re-read the entry.
+      markers.requireLocked(first.accountId(), d);
+      Order entry = repo.order(entryOrderId).orElse(null);
+      if (entry == null || entry.accountId() != first.accountId()) {
         return;
       }
       Account stored = repo.account(entry.accountId()).orElseThrow();
