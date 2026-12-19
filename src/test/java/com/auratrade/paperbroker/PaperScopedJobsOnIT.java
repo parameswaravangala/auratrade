@@ -84,6 +84,7 @@ class PaperScopedJobsOnIT extends PostgresIntegrationTest {
     insertAccount(SCOPED);
     insertAccount(OTHER);
     jdbc.sql("DELETE FROM job_run WHERE job_name = :job").param("job", "eod-candles").update();
+    jdbc.sql("update job_lock set locked_until = timestamptz '2000-01-01 00:00:00+00'").update();
 
     String tag = Long.toString(System.nanoTime() % 1_000_000_000L);
     String symbol = "JO" + tag.substring(0, Math.min(6, tag.length()));
