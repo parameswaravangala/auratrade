@@ -60,10 +60,50 @@ docker compose -p auratrade-paper-test -f docker-compose.yml -f docker-compose.p
 * Abort (stop, then report): any refusal that should not happen; any job other than
   `paper-trading-test` in the logs; any order not decided by a human; any outside call.
 
+## Operator path: check, grant, watch, abort (OM-27)
+
+The grant and the revocation are the only switches for the paper-test marker. Run these steps only
+after the written authorisation above. Every step is a loopback request through
+`scripts/dev/aura-curl.sh`; nothing reaches a provider or a broker.
+
+1. **Check data before the window.** `GET /api/v1/marketdata/freshness` must show the window's
+   sessions as completed, and `GET /api/v1/calendar/coverage` must cover the window's years. The
+   app refuses an uncovered calendar, but it does not refuse stale data: a session with no
+   completed bars simply proposes nothing. For a radar account, the paper job waits until the
+   ranking for that session is stored, so an account that never proposes may be waiting on data.
+2. **Sign in as the owner**: `scripts/dev/aura-curl.sh signin <owner>`.
+3. **Grant** the marker, with the reason and the authorisation reference in the note:
+
+   ```
+   scripts/dev/aura-curl.sh POST /api/v1/owner/accounts/<id>/paper-test/grant '{"note":"<reason and reference>"}'
+   ```
+
+   Expect `"eligible":true`. The grant is refused (409) for any account other than the configured
+   one, for an account that is not ACTIVE, outside the window, with unsettled orders or historical
+   exposure, or after a revocation for that account.
+4. **Watch.** `GET /api/v1/owner/audit` shows `PAPER_TEST_GRANTED`. Each proposal and its decision
+   show under `GET /api/v1/paper/accounts/<id>/orders`. Nothing fills without a human approval.
+5. **Abort at any time.** Revoke the marker. It takes effect at once: every scoped path refuses the
+   account, and the job refuses before taking its lease. The revocation works after the window has
+   ended, because it is the abort:
+
+   ```
+   scripts/dev/aura-curl.sh POST /api/v1/owner/accounts/<id>/paper-test/revoke '{"note":"<reason>"}'
+   ```
+
+   A revoked marker is terminal for that account. A new run needs a new dedicated account (the
+   founder confirms this rule; it is the current design).
+
+The owner routes refuse, before sign-in, a Host that is not loopback and a cross-origin `Origin`
+(403). A write without the `X-XSRF-TOKEN` header is refused (403). The compose file publishes no
+port, so the operator works from the same machine as the app. The tests `PaperTestGrantRouteIT`
+(these refusals, and the loopback hosts reaching the route) and `PaperTestTraceIT` (grant, propose,
+approve, fill, revoke, refusal, and the audit order) cover this path.
+
 ## Not covered here
 
-* A controlled path to fresh market data. The job waits for completed end-of-day data and, for radar accounts, a stored ranking; neither is provided by this configuration.
-* Live-observation workflow and operator access (UI or manual approval over the network). The compose file publishes no port, so there is no operator route; approvals must go through a separately approved channel.
+* Automatic freshness gating. The job does not check session data before it runs; step 1 above is manual.
+* A network operator console. Approvals and the grant use the loopback routes above, from the operator's own machine; no approval channel is set up beyond that.
 
 * The live provider and the feed. Phase B needs the candle prerequisite, so it depends on entitlement.
 * The owner's master switch and account autonomy. This runbook sets neither.
