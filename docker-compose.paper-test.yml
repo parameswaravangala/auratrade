@@ -50,7 +50,7 @@ services:
       AURATRADE_PAPER_TEST_DB_MARKER: ${PAPER_TEST_DB_MARKER:?set PAPER_TEST_DB_MARKER to the marker printed by scripts/security/paper-test-identity-bootstrap.sh}
       # Exact instants with an offset (IST, +05:30). The app derives the session dates from them and
       # refuses a date-only window; no date variable is passed.
-      AURATRADE_PAPER_TEST_STARTS_AT: ${PAPER_TEST_STARTS_AT:?set PAPER_TEST_STARTS_AT to the exact start, for example 2026-12-21T09:15:00+05:30}
+      AURATRADE_PAPER_TEST_STARTS_AT: ${PAPER_TEST_STARTS_AT:?set PAPER_TEST_STARTS_AT to the exact start, for example 2026-12-18T20:00:00+05:30 (Friday, after the 19:30 EOD close)}
       AURATRADE_PAPER_TEST_ENDS_AT: ${PAPER_TEST_ENDS_AT:?set PAPER_TEST_ENDS_AT to the exact end, for example 2026-12-21T15:30:00+05:30}
       AURATRADE_EXTERNAL_FETCH_ENABLED: "false"
       AURATRADE_MARKETDATA_UPSTOX_STREAM_ENABLED: "false"

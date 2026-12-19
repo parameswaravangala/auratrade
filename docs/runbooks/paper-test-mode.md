@@ -71,6 +71,7 @@ Database isolation (OM-27 review P0): the app uses its own disposable PostgreSQL
 ## Bounded run, stop and rollback
 
 * Window: `PAPER_TEST_STARTS_AT` to `PAPER_TEST_ENDS_AT`, exact instants with an offset (IST is +05:30). A date-only value is refused; the app derives the session dates from the instants. The window must sit inside
+  The window starts Friday 2026-12-18 at 20:00 IST, after the EOD close, so the 20:15 run can propose entries for Monday's open. This processes Friday's session, which the reviewer rule excluded; reviewer sign-off is not yet recorded. A grant is only made while the window is open, so it is made on or after Friday 20:00 IST. The window ends Monday 2026-12-21 at 15:30 IST, so the paper job takes no later run.
   calendar-covered years. After the last day, every run is refused.
 * Stop: `docker compose -p auratrade-paper-test -f docker-compose.yml -f docker-compose.paper-test.yml stop app`
 * Rollback: stop as above, then `stop paper-test-db`, then `rm -f app paper-test-db` with the same project name. Containers only: never `-v`, so the disposable database's volume (the evidence) is kept. The restricted instance,

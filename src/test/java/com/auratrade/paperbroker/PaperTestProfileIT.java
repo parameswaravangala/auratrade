@@ -46,10 +46,12 @@ import org.springframework.test.context.ActiveProfiles;
 
 /**
  * OM-27 disposable paper-test profile, the actual profile (not the dev profile with the scope
- * switched on). The window is narrow: the sessions 2025-03-24 (breakout), 2025-03-25 (fill) and
- * 2025-03-26. Mocked at the provider boundary: the session bars come from a synthetic provider,
- * with no provider contact; the stream, external fetch and EOD job are off in this profile. The
- * prerequisite is a controlled end-of-day fixture plus bars stored through the real ingestion path.
+ * switched on). The window is the real one: from Friday 2026-12-18 20:00 IST (breakout session,
+ * after the EOD close) to Monday 2026-12-21 15:30 IST (fill). The sessions are 2026-12-18,
+ * 2026-12-21 and 2026-12-22. Mocked at the provider boundary: the session bars come from a
+ * synthetic provider, with no provider contact; the stream, external fetch and EOD job are off in
+ * this profile. The prerequisite is a controlled end-of-day fixture plus bars stored through the
+ * real ingestion path.
  *
  * <p>Decisions before the open are taken for the prior session (the Monday rule): the breakout
  * session's proposal is made after its close (20:15) and approved before the next open.
@@ -59,8 +61,8 @@ import org.springframework.test.context.ActiveProfiles;
     properties = {
       "auratrade.paper-test.enabled=true",
       "auratrade.paper-test.account-id=" + PaperTestProfileIT.ACCOUNT,
-      "auratrade.paper-test.starts-at=2025-03-24T00:00:00+05:30",
-      "auratrade.paper-test.ends-at=2025-03-26T23:59:59+05:30",
+      "auratrade.paper-test.starts-at=2026-12-18T20:00:00+05:30",
+      "auratrade.paper-test.ends-at=2026-12-21T15:30:00+05:30",
       "auratrade.jobs.enabled=true",
       "auratrade.jobs.allowlist=paper-trading-test",
       "auratrade.jobs.paper-trading.live-delay-ms=3600000",
@@ -74,7 +76,7 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
   static final long OTHER = 987654402L;
   static final String PASSWORD = "profile password";
   private static final PaperScopedLifecycleIT.MutableClock CLOCK =
-      new PaperScopedLifecycleIT.MutableClock(Instant.parse("2025-03-24T04:00:00Z"));
+      new PaperScopedLifecycleIT.MutableClock(Instant.parse("2026-12-18T14:30:00Z"));
   private static final PaperScopedLifecycleIT.SessionProvider SYNTHETIC =
       new PaperScopedLifecycleIT.SessionProvider();
 
@@ -95,9 +97,9 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
   @Autowired AppUserRepository users;
   @Autowired JdbcClient jdbc;
 
-  private static final LocalDate BREAKOUT = LocalDate.parse("2025-03-24");
-  private static final LocalDate FILL = LocalDate.parse("2025-03-25");
-  private static final LocalDate AFTER = LocalDate.parse("2025-03-26");
+  private static final LocalDate BREAKOUT = LocalDate.parse("2026-12-18");
+  private static final LocalDate FILL = LocalDate.parse("2026-12-21");
+  private static final LocalDate AFTER = LocalDate.parse("2026-12-22");
   private long instrumentId;
   private String providerKey;
   private String owner;
@@ -133,7 +135,7 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
     instrumentId = insertInstrument(symbol, tag);
     providerKey = provider.name() + "|" + symbol;
     List<LocalDate> days =
-        calendar.tradingDaysBetween(LocalDate.parse("2024-01-01"), LocalDate.parse("2025-03-31"));
+        calendar.tradingDaysBetween(LocalDate.parse("2024-01-01"), LocalDate.parse("2026-12-24"));
     int start = days.size() - 257;
     assertThat(days.get(start + 252)).as("the fixture's breakout session").isEqualTo(BREAKOUT);
     List<Candle> bars = new ArrayList<>();
@@ -152,9 +154,9 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
   }
 
   /**
-   * The breakout session (2025-03-24) is also the trace test's session. Leftover high-volume bars
-   * from this suite crowd the trace's share out of the screen's ten-name shortlist, so this suite
-   * removes its own candles afterwards.
+   * The breakout session (2026-12-18, a Friday) is also the trace test's session. Leftover
+   * high-volume bars from this suite crowd the trace's share out of the screen's ten-name
+   * shortlist, so this suite removes its own candles afterwards.
    */
   @AfterEach
   void removeThisSuitesCandles() {
@@ -213,7 +215,7 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
    */
   @Test
   void aMissingEodRunProposesNothingEvenWithAGrant() throws Exception {
-    CLOCK.set(ist(BREAKOUT, 9, 0));
+    CLOCK.set(ist(BREAKOUT, 20, 5));
     var browser = new TestSessions.Browser(port);
     assertThat(browser.signIn(owner, PASSWORD).statusCode()).isEqualTo(204);
     assertThat(browser.postJson(grantPath(), "{\"note\":\"profile: missing EOD\"}").statusCode())
@@ -232,7 +234,7 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
   @Test
   void aStaleEodRunEndingBeforeTheBreakoutProposesNothing() throws Exception {
     completedEodThrough(BREAKOUT.minusDays(1));
-    CLOCK.set(ist(BREAKOUT, 9, 0));
+    CLOCK.set(ist(BREAKOUT, 20, 5));
     var browser = new TestSessions.Browser(port);
     assertThat(browser.signIn(owner, PASSWORD).statusCode()).isEqualTo(204);
     assertThat(browser.postJson(grantPath(), "{\"note\":\"profile: stale EOD\"}").statusCode())
@@ -255,7 +257,7 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
     var browser = new TestSessions.Browser(port);
     assertThat(browser.signIn(owner, PASSWORD).statusCode()).isEqualTo(204);
 
-    CLOCK.set(ist(BREAKOUT, 9, 0));
+    CLOCK.set(ist(BREAKOUT, 20, 5));
     assertThat(browser.postJson(grantPath(), "{\"note\":\"profile: chain\"}").statusCode())
         .isEqualTo(200);
     assertThat(repo.paperTestEligible(ACCOUNT)).isTrue();
@@ -332,19 +334,18 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
    */
   @Test
   void aDueSessionIsProcessedWhileTheGrantHolds() throws Exception {
-    completedEodThrough(AFTER);
+    completedEodThrough(BREAKOUT);
     var browser = new TestSessions.Browser(port);
     assertThat(browser.signIn(owner, PASSWORD).statusCode()).isEqualTo(204);
-    CLOCK.set(ist(BREAKOUT, 9, 0));
+    CLOCK.set(ist(BREAKOUT, 20, 5));
     assertThat(browser.postJson(grantPath(), "{\"note\":\"profile: control\"}").statusCode())
         .isEqualTo(200);
 
-    assertThat(runPaperJobAt(ist(AFTER, 20, 15)))
+    assertThat(runPaperJobAt(ist(BREAKOUT, 20, 15)))
         .as("the grant holds, so the due session is processed")
         .isEqualTo(JobRunner.Result.RAN);
-    // The session was processed: the account's equity is recorded for it. (AFTER has no breakout
-    // signal, so no order is expected; the record shows the session was worked, not skipped.)
-    assertThat(equityRows(ACCOUNT, AFTER))
+    // The session was processed: the account's equity is recorded for it.
+    assertThat(equityRows(ACCOUNT, BREAKOUT))
         .as("the due session is processed: equity is recorded for it")
         .isEqualTo(1L);
   }
@@ -398,12 +399,12 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
   }
 
   /**
-   * Scoped expiry: the window ends on 2025-03-26. A completed run that reaches 2025-03-27 must not
-   * be processed for the scoped account, even with the grant in place.
+   * Scoped expiry: the window ends on 2026-12-21 (Monday, 15:30 IST). A completed run that reaches
+   * 2026-12-22 must not be processed for the scoped account, even with the grant in place.
    */
   @Test
   void aSessionAfterTheWindowIsNotProcessed() throws Exception {
-    LocalDate afterWindow = LocalDate.parse("2025-03-27");
+    LocalDate afterWindow = LocalDate.parse("2026-12-22");
     completedEodThrough(afterWindow);
     grantEligibility("profile: after the window");
 
@@ -506,8 +507,11 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
     assertThat(statusOf(orderId)).isEqualTo("APPROVED");
 
     deleteMapping();
+    // The real window ends Monday 15:30 IST, so the fill session's end-of-day run is taken inside
+    // it
+    // (15:15), not at the production 20:15, which falls after the window.
     completedEodThrough(FILL);
-    assertThat(runPaperJobAt(ist(FILL, 20, 15)))
+    assertThat(runPaperJobAt(ist(FILL, 15, 15)))
         .as("the fill session is owed and processed")
         .isEqualTo(JobRunner.Result.RAN);
     assertThat(statusOf(orderId)).as("no current mapping: not filled").isNotEqualTo("FILLED");
@@ -737,7 +741,7 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
     completedEodThrough(BREAKOUT);
     var browser = new TestSessions.Browser(port);
     assertThat(browser.signIn(owner, PASSWORD).statusCode()).isEqualTo(204);
-    CLOCK.set(ist(BREAKOUT, 9, 0));
+    CLOCK.set(ist(BREAKOUT, 20, 5));
     assertThat(
             browser
                 .postJson(grantPath(), "{\"note\":\"profile: scheduled workflow\"}")
@@ -794,7 +798,7 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
   private void grantEligibility(String note) throws Exception {
     var browser = new TestSessions.Browser(port);
     assertThat(browser.signIn(owner, PASSWORD).statusCode()).isEqualTo(204);
-    CLOCK.set(ist(BREAKOUT, 9, 0));
+    CLOCK.set(ist(BREAKOUT, 20, 5));
     assertThat(browser.postJson(grantPath(), "{\"note\":\"" + note + "\"}").statusCode())
         .isEqualTo(200);
   }
@@ -1049,7 +1053,7 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
         feed,
         candleRepository,
         new CandleValidator(calendar, QualityRules.defaults()),
-        Clock.fixed(Instant.parse("2025-04-15T00:00:00Z"), MarketZones.IST));
+        Clock.fixed(Instant.parse("2026-12-28T00:00:00Z"), MarketZones.IST));
   }
 
   private static Instant ist(LocalDate date, int hour, int minute) {
