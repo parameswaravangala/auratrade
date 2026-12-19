@@ -258,6 +258,57 @@ class OwnerConsoleController {
         CurrentUser.require().id());
   }
 
+  /** OM-27: the owner's note for a paper-test grant or revocation (required, non-blank). */
+  record PaperTestNote(String note) {}
+
+  /**
+   * OM-27: grants the dedicated paper-test eligibility marker to an account (owner only, audited).
+   * The marker is required by every scoped path; nothing is granted by default.
+   */
+  @PostMapping("/accounts/{id}/paper-test/grant")
+  java.util.Map<String, Object> grantPaperTest(
+      @PathVariable long id, @RequestBody PaperTestNote body) {
+    String note = requiredNote(body);
+    if (paper.account(id).isEmpty()) {
+      throw new IllegalArgumentException("no paper account " + id);
+    }
+    paper.grantPaperTest(id, CurrentUser.username(), note);
+    auditLog.record(
+        CurrentUser.username(),
+        "PAPER_TEST_GRANTED",
+        "paper_account",
+        id,
+        id,
+        java.util.Map.of("note", note));
+    return java.util.Map.of("accountId", id, "eligible", paper.paperTestEligible(id));
+  }
+
+  /**
+   * OM-27: revokes the paper-test marker. This is also the abort: every scoped path refuses the
+   * account at once, and the job refuses before its lease. Owner only, audited.
+   */
+  @PostMapping("/accounts/{id}/paper-test/revoke")
+  java.util.Map<String, Object> revokePaperTest(
+      @PathVariable long id, @RequestBody PaperTestNote body) {
+    String note = requiredNote(body);
+    paper.revokePaperTest(id, CurrentUser.username(), note);
+    auditLog.record(
+        CurrentUser.username(),
+        "PAPER_TEST_REVOKED",
+        "paper_account",
+        id,
+        id,
+        java.util.Map.of("note", note));
+    return java.util.Map.of("accountId", id, "eligible", paper.paperTestEligible(id));
+  }
+
+  private static String requiredNote(PaperTestNote body) {
+    if (body == null || body.note() == null || body.note().isBlank()) {
+      throw new IllegalArgumentException("say why (note is required)");
+    }
+    return body.note().strip();
+  }
+
   /** Earlier resets of an account, newest first, without the archived rows. */
   @GetMapping("/accounts/{id}/resets")
   List<com.auratrade.paperbroker.AccountReset.Reset> resets(@PathVariable long id) {

@@ -3,7 +3,8 @@
 -- Rows are inserted by the owner; the application never updates or deletes them. A trigger refuses
 -- UPDATE only, so a test database can be cleared (TRUNCATE) between runs.
 CREATE TABLE paper_test_eligibility (
-    account_id  BIGINT PRIMARY KEY REFERENCES paper_account (id),
+    id          BIGSERIAL PRIMARY KEY,
+    account_id  BIGINT NOT NULL REFERENCES paper_account (id),
     purpose     TEXT NOT NULL CHECK (purpose = 'PAPER_TEST'),
     granted_by  TEXT NOT NULL CHECK (length(trim(granted_by)) > 0),
     note        TEXT NOT NULL CHECK (length(trim(note)) > 0),

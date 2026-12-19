@@ -102,14 +102,43 @@ public class PaperRepository {
     this.jdbc = jdbc;
   }
 
-  /** OM-27: the owner granted this account a dedicated paper-test marker (V85). */
+  /**
+   * OM-27: the marker is in force when a grant (V85) exists and no revocation (V86) is newer than
+   * the latest grant. A revocation is also the abort of the paper-test scope.
+   */
   public boolean paperTestEligible(long accountId) {
     return jdbc.sql(
-                "SELECT count(*) FROM paper_test_eligibility WHERE account_id = :id AND purpose = 'PAPER_TEST'")
-            .param("id", accountId)
-            .query(Long.class)
-            .single()
-        > 0;
+            """
+            SELECT EXISTS (
+              SELECT 1 FROM paper_test_eligibility g
+               WHERE g.account_id = :id AND g.purpose = 'PAPER_TEST'
+                 AND NOT EXISTS (
+                   SELECT 1 FROM paper_test_eligibility_revocation r
+                    WHERE r.account_id = g.account_id AND r.revoked_at >= g.granted_at))
+            """)
+        .param("id", accountId)
+        .query(Boolean.class)
+        .single();
+  }
+
+  /** OM-27: the owner grants the dedicated paper-test marker (append-only, V85). */
+  public void grantPaperTest(long accountId, String by, String note) {
+    jdbc.sql(
+            "INSERT INTO paper_test_eligibility (account_id, purpose, granted_by, note) VALUES (:id, 'PAPER_TEST', :by, :note)")
+        .param("id", accountId)
+        .param("by", by)
+        .param("note", note)
+        .update();
+  }
+
+  /** OM-27: the owner revokes the marker, which also aborts the scope for this account (V86). */
+  public void revokePaperTest(long accountId, String by, String note) {
+    jdbc.sql(
+            "INSERT INTO paper_test_eligibility_revocation (account_id, revoked_by, note) VALUES (:id, :by, :note)")
+        .param("id", accountId)
+        .param("by", by)
+        .param("note", note)
+        .update();
   }
 
   // ---- accounts

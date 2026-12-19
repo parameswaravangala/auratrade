@@ -1,6 +1,7 @@
 package com.auratrade.paperbroker;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -99,7 +100,7 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
   void setUp() {
     jdbc.sql("update autonomy_master set enabled=false").update();
     jdbc.sql(
-            "truncate paper_test_eligibility, simulation_plan_alert, simulation_research_plan, discovery_ranking, discovery_run, price_adjustment, strategy_lifecycle_event, strategy_lifecycle, specialist_validated_release, specialist_independent_verification, specialist_verification_reference, specialist_operator_review, market_intelligence_shadow_review, market_intelligence_assessment, market_intelligence_duplicate_delivery, market_intelligence_event, market_intelligence_source_document, intraday_opportunity_transition, intraday_opportunity, paper_review, "
+            "truncate paper_test_eligibility_revocation, paper_test_eligibility, simulation_plan_alert, simulation_research_plan, discovery_ranking, discovery_run, price_adjustment, strategy_lifecycle_event, strategy_lifecycle, specialist_validated_release, specialist_independent_verification, specialist_verification_reference, specialist_operator_review, market_intelligence_shadow_review, market_intelligence_assessment, market_intelligence_duplicate_delivery, market_intelligence_event, market_intelligence_source_document, intraday_opportunity_transition, intraday_opportunity, paper_review, "
                 + "paper_strategy_exit, paper_strategy_authorization, paper_equity, paper_signal_snapshot, paper_trade, paper_position, paper_order, "
                 + "paper_account_settings, paper_account_event, paper_account_execution_policy, paper_activity_runtime_state, paper_account, candle_quality, historical_identity_extraction, historical_identity_observation, nse_bhavcopy_absence, nse_bhavcopy_import_selection, nse_bhavcopy_archive, candle, backfill_item, backfill_request, "
                 + "autonomy_switch_event, paper_account_autonomy, watchlist_item, watchlist, instrument_alias, instrument_provider_key, nse_pit_evidence, instrument restart identity")
@@ -360,6 +361,22 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
             IllegalArgumentException
                 .class); // not found: the eligibility check passes only for real accounts
     assertThat(at(ist(d, 20, 15)).paperTestEligible(unmarked.id())).isFalse();
+  }
+
+  @Test
+  void revokingTheMarkerAbortsTheScopeAtOnceAndARegrantRestoresIt() {
+    // OM-27: revocation is the abort. Every scoped path refuses; a new grant brings it back.
+    var acc = account(at(ist(d, 20, 0)));
+    var scope = PaperTestScope.of(true, acc.id(), d.toString(), n3.toString());
+    repo.revokePaperTest(acc.id(), "owner", "abort rehearsal");
+    assertThat(repo.paperTestEligible(acc.id())).isFalse();
+    assertThatThrownBy(() -> scopedAt(ist(d, 20, 15), scope).process(acc.id(), d))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("eligibility marker");
+    repo.grantPaperTest(acc.id(), "owner", "re-grant after rehearsal");
+    assertThat(repo.paperTestEligible(acc.id())).isTrue();
+    assertThatCode(() -> scopedAt(ist(d, 20, 15), scope).process(acc.id(), d))
+        .doesNotThrowAnyException();
   }
 
   @Test
