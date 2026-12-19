@@ -1164,6 +1164,29 @@ class PaperTradingServiceIT extends PostgresIntegrationTest {
   }
 
   @Test
+  void theScopeRefusesReviewsOfOtherAccountsAndOutsideTheWindow() {
+    var p = held();
+    replace(n2, "53", "54", "52", "53");
+    at(ist(n2, 20, 15)).process(p.accountId(), n2);
+    var review = repo.reviews(p.accountId(), "OPEN").get(0);
+    var otherAccount = PaperTestScope.of(true, p.accountId() + 1000, n1.toString(), n3.toString());
+    // Another account's review, even inside the window: refused, and nothing is resolved.
+    assertThatThrownBy(() ->
+            scopedAt(ist(n3, 8, 0), otherAccount)
+                .resolveReview(review.id(), "NO_CORPORATE_ACTION", null, "param", "x"))
+        .isInstanceOf(IllegalStateException.class);
+    assertThat(repo.review(review.id()).orElseThrow().status()).isEqualTo("OPEN");
+    // The scoped account, but before its window opens: refused.
+    var later = PaperTestScope.of(true, p.accountId(), n3.toString(), n3.toString());
+    assertThatThrownBy(() ->
+            scopedAt(ist(n2, 8, 0), later)
+                .resolveReview(review.id(), "NO_CORPORATE_ACTION", null, "param", "x"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("has not started");
+    assertThat(repo.review(review.id()).orElseThrow().status()).isEqualTo("OPEN");
+  }
+
+  @Test
   void aFactorGivingFractionalSharesIsRefusedAndNothingChanges() {
     var p = held();
     replace(n2, "53", "54", "52", "53");
