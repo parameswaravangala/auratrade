@@ -16,6 +16,15 @@ public final class ObservationModeGuard
     implements ApplicationContextInitializer<ConfigurableApplicationContext> {
 
   static final String PROFILE = "observation";
+
+  /**
+   * The only database observation may run on: its own empty copy (docker-compose.observation.yml,
+   * service observation-db). Never the master (host db, database auratrade). Exact match.
+   */
+  public static final String OBSERVATION_DATABASE_URL =
+      "jdbc:postgresql://observation-db:5432/auratrade_observation";
+
+  static final String OBSERVATION_DATABASE_USER = "observation";
   static final List<String> EXCLUSIVE = List.of("dev", "prod", "simulation", "restricted");
   static final List<String> OFF_FLAGS =
       List.of(
@@ -58,5 +67,13 @@ public final class ObservationModeGuard
       throw new IllegalStateException(
           "Observation mode requires " + FEED_ALLOWLIST + " to be empty");
     }
+    // OM-27 review P0: observation runs on its own empty database only, and Flyway migrates only
+    // that
+    // database. Checked last, so a flag problem is reported as itself.
+    com.auratrade.platform.db.DisposableDatabase.require(
+        environment,
+        "The observation profile",
+        OBSERVATION_DATABASE_URL,
+        OBSERVATION_DATABASE_USER);
   }
 }

@@ -63,6 +63,7 @@ check "no restart policy" '.services.app.restart == "no"'
 # no port. Names are checked in the resolved config only; no value is printed.
 check "app joins no master network (default and paper_test_db only)" '((.services.app.networks | keys | sort) == ["default","paper_test_db"]) and (.networks.paper_test_db.internal == true)'
 check "app datasource is the disposable paper-test database, not the master" '(.services.app.environment.DB_URL == "jdbc:postgresql://paper-test-db:5432/auratrade_paper_test") and ((.services.app.depends_on // {}) | keys == ["paper-test-db"]) and (.services.app.depends_on["paper-test-db"].condition == "service_healthy")'
+check "app database user is the disposable user, and no Flyway override reaches the app" '(.services.app.environment.DB_USER == "paper_test") and ([.services.app.environment | keys[] | select(startswith("SPRING_FLYWAY"))] | length) == 0'
 check "paper-test database publishes no port and joins only the internal network" '((.services["paper-test-db"].ports // []) | length) == 0 and ((.services["paper-test-db"].networks | keys) == ["paper_test_db"])'
 check "app published on loopback only, one port, not the dev stack's" '((.services.app.ports // []) | length) == 1 and ((.services.app.ports[0].host_ip // "") == "127.0.0.1") and ((.services.app.ports[0].target // 0) == 8080) and ((.services.app.ports[0].published // "") as $p | ($p != "8080") and ($p != "5433") and ($p != "11434") and ($p != ""))'
 

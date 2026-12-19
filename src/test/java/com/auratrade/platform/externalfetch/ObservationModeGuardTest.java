@@ -12,6 +12,8 @@ class ObservationModeGuardTest {
   private static MockEnvironment observation() {
     var env = new MockEnvironment();
     env.setActiveProfiles("observation");
+    env.setProperty("spring.datasource.url", ObservationModeGuard.OBSERVATION_DATABASE_URL);
+    env.setProperty("spring.datasource.username", "observation");
     return env;
   }
 

@@ -52,6 +52,7 @@ class PaperTestScopeGuardTest {
     env.setProperty("auratrade.paper-test.ends-at", "2026-11-30T15:30:00+05:30");
     env.setProperty("auratrade.jobs.allowlist", "paper-trading-test");
     env.setProperty("spring.datasource.url", PaperTestScopeGuard.PAPER_TEST_DATABASE_URL);
+    env.setProperty("spring.datasource.username", PaperTestScopeGuard.PAPER_TEST_DATABASE_USER);
     assertThatCode(() -> PaperTestScopeGuard.check(env)).doesNotThrowAnyException();
   }
 
@@ -98,6 +99,7 @@ class PaperTestScopeGuardTest {
   void theDisposableDatabaseIsTheOnlyAcceptedIdentity() {
     var env = enabled();
     env.setProperty("spring.datasource.url", PaperTestScopeGuard.PAPER_TEST_DATABASE_URL);
+    env.setProperty("spring.datasource.username", PaperTestScopeGuard.PAPER_TEST_DATABASE_USER);
     assertThatCode(() -> PaperTestScopeGuard.check(env)).doesNotThrowAnyException();
   }
 
@@ -118,6 +120,7 @@ class PaperTestScopeGuardTest {
     env.setProperty("auratrade.paper-test.ends-at", "2026-11-30T15:30:00+05:30");
     env.setProperty("auratrade.jobs.allowlist", "paper-trading-test");
     env.setProperty("spring.datasource.url", PaperTestScopeGuard.PAPER_TEST_DATABASE_URL);
+    env.setProperty("spring.datasource.username", PaperTestScopeGuard.PAPER_TEST_DATABASE_USER);
     return env;
   }
 

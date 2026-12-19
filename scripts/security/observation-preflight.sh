@@ -32,6 +32,7 @@ check "app profile is observation" '.services.app.environment.SPRING_PROFILES_AC
 # never joins the master database's network and never reads or migrates the master schema.
 check "app joins no master network (default and observation_db only)" '((.services.app.networks | keys | sort) == ["default","observation_db"]) and (.networks.observation_db.internal == true)'
 check "app datasource is the disposable observation database, healthy before start" '(.services.app.environment.DB_URL == "jdbc:postgresql://observation-db:5432/auratrade_observation") and ((.services.app.depends_on // {}) | keys == ["observation-db"]) and (.services.app.depends_on["observation-db"].condition == "service_healthy")'
+check "app database user is the disposable user, and no Flyway override reaches the app" '(.services.app.environment.DB_USER == "observation") and ([.services.app.environment | keys[] | select(startswith("SPRING_FLYWAY"))] | length) == 0'
 check "observation database publishes no port and joins only the internal network" '((.services["observation-db"].ports // []) | length) == 0 and ((.services["observation-db"].networks | keys) == ["observation_db"])'
 check "app reads no env_file (.env not loaded)" '((.services.app.env_file // []) | length) == 0'
 check "no Upstox variable reaches the app (presence only)" '([.services.app.environment | keys[] | select(startswith("UPSTOX_"))] | length) == 0'

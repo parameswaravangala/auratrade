@@ -21,6 +21,9 @@ public final class PaperTestScopeGuard
   public static final String PAPER_TEST_DATABASE_URL =
       "jdbc:postgresql://paper-test-db:5432/auratrade_paper_test";
 
+  /** The disposable database's user (compose DB_USER); the master's user is never this. */
+  static final String PAPER_TEST_DATABASE_USER = "paper_test";
+
   /** Outside switches that must be off while the scope is on (no provider, feed or import). */
   static final java.util.List<String> OUTSIDE_FLAGS =
       java.util.List.of(
@@ -119,14 +122,11 @@ public final class PaperTestScopeGuard
       }
       // OM-27 (review P0): the datasource must be the disposable database, exactly. An absent or
       // empty URL is refused too: the application's own default is the master identity.
-      String url = environment.getProperty("spring.datasource.url", "");
-      if (!PAPER_TEST_DATABASE_URL.equals(url)) {
-        throw new IllegalStateException(
-            "auratrade.paper-test.enabled=true needs spring.datasource.url="
-                + PAPER_TEST_DATABASE_URL
-                + " (the disposable paper-test database); any other URL, the master or none is"
-                + " refused");
-      }
+      com.auratrade.platform.db.DisposableDatabase.require(
+          environment,
+          "auratrade.paper-test.enabled=true",
+          PAPER_TEST_DATABASE_URL,
+          PAPER_TEST_DATABASE_USER);
     }
   }
 }
