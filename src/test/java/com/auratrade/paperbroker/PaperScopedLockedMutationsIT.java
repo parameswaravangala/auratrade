@@ -18,9 +18,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  * no effect, and the other account is refused the same way. The marker is revoked through the
  * owner's path, so the refusal is the in-lock re-check, not a stale read.
  *
- * <p>Not covered here: the review resolution path and the strategy-exit fill path; their lock-first
- * order is in code (PaperTradingService.resolveReview and fillStrategyExits) and is not exercised
- * by this test.
+ * <p>The review resolution and strategy-exit fill paths are covered by PaperLockedWritesIT, which
+ * races a real revocation against the account lock; they are not repeated here.
  */
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.NONE,
