@@ -39,6 +39,15 @@ public class JobRunRepository {
 
   private final JdbcClient jdbc;
 
+  boolean held(String job, Instant at) {
+    return jdbc.sql(
+            "select exists(select 1 from job_maintenance where job_name = :job and until_at > :at)")
+        .param("job", job)
+        .param("at", Timestamp.from(at))
+        .query(Boolean.class)
+        .single();
+  }
+
   public JobRunRepository(JdbcClient jdbc) {
     this.jdbc = jdbc;
   }

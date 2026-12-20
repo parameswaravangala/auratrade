@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useMemo, useState, type CSSProperties } from "react";
 import {
   ArrowRight,
@@ -200,7 +201,7 @@ export function IntelligenceCenter() {
         </div>
         <div>
           <h1>Intelligence Center</h1>
-          <p>AI-powered market insights. Systematic strategies. Smarter decisions.</p>
+          <p>Review market conditions and explore opportunities.</p>
         </div>
         <div className="ic-heading-right">
           <span>End of day</span>
@@ -213,7 +214,9 @@ export function IntelligenceCenter() {
                 ? "Regime unavailable"
                 : "Evidence available"}
           </b>
-          <q>Evidence first. Decisions with discipline.</q>
+          <Link className="workspaceLink" to="/v2/opportunities">
+            Open radar <ArrowRight size={15} />
+          </Link>
         </div>
       </div>
 
@@ -287,11 +290,7 @@ export function IntelligenceCenter() {
         </article>
 
         <article className="ic-panel ic-story ic-reference-story">
-          <div
-            className={`ic-bull ${regimeName === "BEARISH" ? "ic-bear" : ""}`}
-            role="img"
-            aria-label={regimeName === "BEARISH" ? "Bear market illustration" : "Bull market illustration"}
-          />
+          <div aria-hidden="true" />
           <div className="ic-story-copy">
             <div className="ic-story-top">
               <b>Today&apos;s Market Story</b>
@@ -301,14 +300,20 @@ export function IntelligenceCenter() {
               <ShieldAlert size={15} />
             </div>
             <h2>
-              {ov?.story.headline ??
-                (overview.isError ? "Market story unavailable" : "Loading the market story…")}
+              {ov?.story.headline ||
+                (overview.isError
+                  ? "Market story unavailable"
+                  : overview.isPending
+                    ? "Loading the market story…"
+                    : "Awaiting market data")}
             </h2>
             <p>
-              {ov?.story.body ??
+              {ov?.story.body ||
                 (overview.isError
-                  ? "The market overview endpoint did not respond. Index and breadth evidence is needed for the story."
-                  : "")}
+                  ? "We couldn’t load the market overview. Check Data Health for the latest session."
+                  : overview.isPending
+                    ? ""
+                    : "The market summary will appear when index and breadth data are available.")}
             </p>
             <div className="ic-story-tags">
               {(ov?.story.tags ?? []).map((tag) => (
@@ -318,110 +323,6 @@ export function IntelligenceCenter() {
               ))}
             </div>
           </div>
-        </article>
-
-        <article className="ic-panel ic-engine">
-          <div className="ic-panel-head">
-            <b>
-              OPPORTUNITY ENGINE <CircleHelp size={13} />
-            </b>
-            <span className="ic-data-pill">BACKEND</span>
-          </div>
-          {(() => {
-            const e = board.data?.engine;
-            const share = (part: number | null | undefined, whole: number | null | undefined) =>
-              part == null || !whole ? null : (part / whole) * 100;
-            return [
-              {
-                value: e?.scanned,
-                label: "Stocks scanned",
-                note: e ? `${e.scored} scored` : null,
-                pct: e ? 100 : null,
-                tone: "mint",
-              },
-              {
-                value: e?.qualified,
-                label: "Qualified",
-                note: e ? `score ≥ ${e.minScore} and a tag` : null,
-                pct: share(e?.qualified, e?.scanned),
-                tone: "orange",
-              },
-              {
-                value: e?.newToday,
-                label: "New today",
-                note: e
-                  ? e.newToday == null
-                    ? "previous session unknown"
-                    : "not qualified yesterday"
-                  : null,
-                pct: share(e?.newToday, e?.qualified),
-                tone: "purple",
-              },
-              {
-                value: e?.tagCounts["momentum-breakout"],
-                label: "Breakouts",
-                note: e ? "momentum-breakout tag" : null,
-                pct: share(e?.tagCounts["momentum-breakout"], e?.qualified),
-                tone: "blue",
-              },
-              {
-                value: intraday.data?.length,
-                label: "Intraday signals",
-                note: intraday.data ? "live candidates" : null,
-                pct: intraday.data ? (intraday.data.length > 0 ? 100 : 0) : null,
-                tone: "mint",
-              },
-            ];
-          })().map((metric) => (
-            <div className="ic-engine-row" key={metric.label}>
-              <span className={`ic-icon ${metric.tone}`}>
-                <Database size={17} />
-              </span>
-              <div>
-                <b>{metric.value ?? "—"}</b>
-                <small>{metric.label}</small>
-              </div>
-              <div className="ic-progress">
-                <small>{metric.note ?? "N/A"}</small>
-                <i>
-                  <span style={{ width: `${Math.min(100, metric.pct ?? 0).toFixed(1)}%` }} />
-                </i>
-              </div>
-            </div>
-          ))}
-          <small className="ic-reference-source">
-            Discovery: {board.data?.source ?? "not available"} · EOD {board.data?.session ?? "—"} · computed{" "}
-            {shortTime(board.data?.computedAt)}
-          </small>
-        </article>
-
-        <article className="ic-panel ic-indices ic-reference-indices">
-          <div className="ic-panel-head">
-            <b>KEY INDICES</b>
-            <ShieldAlert size={15} />
-          </div>
-          {(ov?.indices ?? []).map((q) => (
-            <div className="ic-index ic-index-live" key={q.symbol}>
-              <div>
-                <small>{q.label}</small>
-                <div>
-                  <b>{q.close != null ? formatIndex(q.close) : "—"}</b>
-                  {q.changePct != null ? (
-                    <em className={q.changePct >= 0 ? "" : "down"}>{signedPct(q.changePct)}</em>
-                  ) : (
-                    <em className="ic-index-unavailable">Not loaded</em>
-                  )}
-                </div>
-              </div>
-              <Sparkline values={q.spark} label={q.label} />
-            </div>
-          ))}
-          {!ov && (
-            <div className="ic-index">
-              <small>{overview.isError ? "Market overview unavailable" : "Loading indices…"}</small>
-            </div>
-          )}
-          <small className="ic-reference-source">End-of-day closes · {ov?.session ?? "—"}</small>
         </article>
       </section>
 
@@ -784,6 +685,111 @@ export function IntelligenceCenter() {
         </article>
       </section>
 
+      <section className="ic-overview diagnostics">
+        <article className="ic-panel ic-engine">
+          <div className="ic-panel-head">
+            <b>
+              OPPORTUNITY ENGINE <CircleHelp size={13} />
+            </b>
+            <span className="ic-data-pill">BACKEND</span>
+          </div>
+          {(() => {
+            const e = board.data?.engine;
+            const share = (part: number | null | undefined, whole: number | null | undefined) =>
+              part == null || !whole ? null : (part / whole) * 100;
+            return [
+              {
+                value: e?.scanned,
+                label: "Stocks scanned",
+                note: e ? `${e.scored} scored` : null,
+                pct: e ? 100 : null,
+                tone: "mint",
+              },
+              {
+                value: e?.qualified,
+                label: "Qualified",
+                note: e ? `score ≥ ${e.minScore} and a tag` : null,
+                pct: share(e?.qualified, e?.scanned),
+                tone: "orange",
+              },
+              {
+                value: e?.newToday,
+                label: "New today",
+                note: e
+                  ? e.newToday == null
+                    ? "previous session unknown"
+                    : "not qualified yesterday"
+                  : null,
+                pct: share(e?.newToday, e?.qualified),
+                tone: "purple",
+              },
+              {
+                value: e?.tagCounts["momentum-breakout"],
+                label: "Breakouts",
+                note: e ? "momentum-breakout tag" : null,
+                pct: share(e?.tagCounts["momentum-breakout"], e?.qualified),
+                tone: "blue",
+              },
+              {
+                value: intraday.data?.length,
+                label: "Intraday signals",
+                note: intraday.data ? "live candidates" : null,
+                pct: intraday.data ? (intraday.data.length > 0 ? 100 : 0) : null,
+                tone: "mint",
+              },
+            ];
+          })().map((metric) => (
+            <div className="ic-engine-row" key={metric.label}>
+              <span className={`ic-icon ${metric.tone}`}>
+                <Database size={17} />
+              </span>
+              <div>
+                <b>{metric.value ?? "—"}</b>
+                <small>{metric.label}</small>
+              </div>
+              <div className="ic-progress">
+                <small>{metric.note ?? "N/A"}</small>
+                <i>
+                  <span style={{ width: `${Math.min(100, metric.pct ?? 0).toFixed(1)}%` }} />
+                </i>
+              </div>
+            </div>
+          ))}
+          <small className="ic-reference-source">
+            Discovery: {board.data?.source ?? "not available"} · EOD {board.data?.session ?? "—"} · computed{" "}
+            {shortTime(board.data?.computedAt)}
+          </small>
+        </article>
+
+        <article className="ic-panel ic-indices ic-reference-indices">
+          <div className="ic-panel-head">
+            <b>KEY INDICES</b>
+            <ShieldAlert size={15} />
+          </div>
+          {(ov?.indices ?? []).map((q) => (
+            <div className="ic-index ic-index-live" key={q.symbol}>
+              <div>
+                <small>{q.label}</small>
+                <div>
+                  <b>{q.close != null ? formatIndex(q.close) : "—"}</b>
+                  {q.changePct != null ? (
+                    <em className={q.changePct >= 0 ? "" : "down"}>{signedPct(q.changePct)}</em>
+                  ) : (
+                    <em className="ic-index-unavailable">Not loaded</em>
+                  )}
+                </div>
+              </div>
+              <Sparkline values={q.spark} label={q.label} />
+            </div>
+          ))}
+          {!ov && (
+            <div className="ic-index">
+              <small>{overview.isError ? "Market overview unavailable" : "Loading indices…"}</small>
+            </div>
+          )}
+          <small className="ic-reference-source">End-of-day closes · {ov?.session ?? "—"}</small>
+        </article>
+      </section>
       <section className="ic-reference-data-strip">
         <div className="ic-reference-data-heading">
           <div>

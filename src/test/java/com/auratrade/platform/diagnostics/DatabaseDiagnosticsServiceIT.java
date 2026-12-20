@@ -31,8 +31,8 @@ class DatabaseDiagnosticsServiceIT extends PostgresIntegrationTest {
     assertThat(inventory)
         .anySatisfy(feed -> {
           assertThat(feed.id()).isEqualTo("GDELT");
-          assertThat(feed.readiness()).isEqualTo("PENDING");
-          assertThat(feed.enabled()).isNull();
+          assertThat(feed.controllable()).isFalse();
+          assertThat(feed.enabled()).isFalse();
         });
   }
 

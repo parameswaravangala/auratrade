@@ -522,3 +522,122 @@ describe("Operations Center", () => {
     );
   });
 });
+
+it("publishes shared thresholds and restores a prior revision", async () => {
+  backend();
+  const url = "/api/v1/operations/configuration";
+  const first = {
+    scope: "monitoring",
+    revision: 1,
+    changedAt: "2026-12-04T14:30:00Z",
+    actor: "system",
+    reason: "Initial settings",
+    settings: {
+      feedHours: 24,
+      quarantine: 1,
+      pipelineMinutes: 60,
+      minimumTrades: 0,
+      longRunMinutes: 120,
+      attentionFirst: true,
+    },
+  };
+  const versions = [first];
+  server.use(
+    http.get(url, () => HttpResponse.json(versions)),
+    http.post(url, async ({ request }) => {
+      const change = (await request.json()) as {
+        expectedRevision: number;
+        reason: string;
+        restoreRevision?: number;
+        settings?: typeof first.settings;
+      };
+      if (change.expectedRevision !== versions.length) return new HttpResponse(null, { status: 409 });
+      const next = {
+        ...first,
+        revision: versions.length + 1,
+        reason: change.reason,
+        settings: change.restoreRevision === 1 ? first.settings : change.settings!,
+      };
+      versions.unshift(next);
+      return HttpResponse.json(next);
+    }),
+  );
+  const user = userEvent.setup();
+  renderApp("/v2/operations");
+  await user.click(await screen.findByRole("button", { name: "Configuration" }));
+  const threshold = await screen.findByLabelText("Pipeline duration in minutes");
+  fireEvent.change(threshold, { target: { value: "7" } });
+  expect(screen.getByText("Publish changes")).toBeDisabled();
+  await user.type(screen.getByLabelText("Reason for change"), "Check");
+  await user.click(screen.getByText("Publish changes"));
+  await user.click(await screen.findByText("Review v1"));
+  await user.type(screen.getByLabelText("Reason for change"), "Undo");
+  await user.click(screen.getByText("Confirm rollback"));
+  expect(await screen.findByText(/Published v3/)).toBeInTheDocument();
+  expect(screen.getByLabelText("Pipeline duration in minutes")).toHaveValue(60);
+});
+
+it("protects a stale draft and reloads the latest values on discard", async () => {
+  backend();
+  const url = "/api/v1/operations/configuration";
+  let current = {
+    scope: "monitoring",
+    revision: 1,
+    changedAt: "2026-12-04T14:30:00Z",
+    actor: "system",
+    reason: "Before",
+    settings: { pipelineMinutes: 60 },
+  };
+  server.use(http.get(url, () => HttpResponse.json([current])));
+  const user = userEvent.setup();
+  renderApp("/v2/operations");
+  await user.click(await screen.findByRole("button", { name: "Configuration" }));
+  const field = await screen.findByLabelText("Pipeline duration in minutes");
+  fireEvent.change(field, { target: { value: "17" } });
+  fireEvent.change(screen.getByLabelText("Reason for change"), { target: { value: "Local edit" } });
+  current = { ...current, revision: 2, actor: "other-owner", settings: { pipelineMinutes: 10 } };
+  await user.click(screen.getByRole("button", { name: "Refresh" }));
+  expect(await screen.findByText(/newer version is available/)).toBeInTheDocument();
+  expect(screen.getByText("Publish changes")).toBeDisabled();
+  expect(field).toHaveValue(17);
+  await user.click(screen.getByText("Discard draft"));
+  expect(field).toHaveValue(10);
+});
+it("shows disabled execution and lets an owner open learning settings", async () => {
+  backend();
+  const policy = {
+    revision: 1,
+    autoTrain: false,
+    cadenceDays: 1,
+    minimumSamples: 60,
+    minimumInstruments: 50,
+    holdoutPct: 20,
+    lookbackDays: 365,
+  };
+  server.use(
+    http.get("*/api/v1/operations/learning", () =>
+      HttpResponse.json({ executionEnabled: false, policy, items: [] }),
+    ),
+    http.get("*/api/v1/operations/configuration", () =>
+      HttpResponse.json([
+        {
+          scope: "learning",
+          revision: 1,
+          changedAt: "2026-12-04T14:30:00Z",
+          actor: "system",
+          reason: "Before",
+          settings: policy,
+        },
+      ]),
+    ),
+  );
+  const user = userEvent.setup();
+  renderApp("/v2/operations");
+  await user.click(await screen.findByRole("button", { name: "Learning" }));
+  expect(await screen.findByText(/server has disabled jobs/)).toBeInTheDocument();
+  await user.click(screen.getByText("Configure training"));
+  expect(await screen.findByLabelText("Enable automatic training")).not.toBeChecked();
+  fireEvent.change(screen.getByLabelText("Calendar days of history"), { target: { value: "60" } });
+  expect(screen.getByText(/Choose more calendar days/)).toBeInTheDocument();
+  expect(screen.getByText("Publish changes")).toBeDisabled();
+});

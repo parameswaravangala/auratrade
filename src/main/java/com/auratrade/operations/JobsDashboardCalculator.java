@@ -180,6 +180,10 @@ final class JobsDashboardCalculator {
       detail = "Schedules are off in this process; Run now is refused.";
     } else if (t != null && (latest == null || t.at().isAfter(latest.startedAt()))) {
       switch (t.result()) {
+        case PAUSED -> {
+          status = JobStatus.SKIPPED;
+          detail = "Last automatic trigger skipped during maintenance.";
+        }
         case NOTHING_DUE -> {
           status = JobStatus.SKIPPED;
           detail = "Last trigger found nothing due.";

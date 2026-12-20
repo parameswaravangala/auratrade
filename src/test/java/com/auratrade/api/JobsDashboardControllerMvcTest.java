@@ -61,7 +61,12 @@ class JobsDashboardControllerMvcTest {
     mvc =
         MockMvcBuilders.standaloneSetup(
                 new JobsDashboardController(
-                    mock(JobsDashboardService.class), runner, List.of(JOB), backfills, executions))
+                    mock(JobsDashboardService.class),
+                    runner,
+                    List.of(JOB),
+                    backfills,
+                    executions,
+                    mock(com.auratrade.platform.audit.AuditLog.class)))
             .build();
   }
 

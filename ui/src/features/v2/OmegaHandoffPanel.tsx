@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { useOmegaHealth, useOmegaRun, useOmegaSubmit } from "@/api/queries";
+import { Orbit } from "lucide-react";
+import { useMe, useOmegaHealth, useOmegaRun, useOmegaSubmit } from "@/api/queries";
 
 /** The one experiment the runner allows; the form only fills its parameters. */
 const EXPERIMENT = "power.required_n";
@@ -9,6 +10,28 @@ const EXPERIMENT = "power.required_n";
  * signed handoff and shows its state. A result is never evidence: the evaluator has not run, and
  * every run is labelled synthetic.
  */
+export function OmegaWorkspace() {
+  const me = useMe();
+  if (me.isPending)
+    return (
+      <p role="status" className="p-6">
+        Checking access…
+      </p>
+    );
+  if (me.data?.role !== "OWNER") return <p className="p-6">Omega Research requires owner access.</p>;
+  return (
+    <main className="dd-root omega">
+      <header>
+        <Orbit size={34} />
+        <div>
+          <small>RESEARCH / SYNTHETIC ONLY</small>
+          <h1>Omega Research</h1>
+        </div>
+      </header>
+      <OmegaHandoffPanel />
+    </main>
+  );
+}
 export function OmegaHandoffPanel() {
   const health = useOmegaHealth();
   const submit = useOmegaSubmit();
@@ -22,7 +45,7 @@ export function OmegaHandoffPanel() {
   const [maxN, setMaxN] = useState("1000");
 
   return (
-    <section className="dd-card" aria-label="Omega research">
+    <section className="dd-card omegaCard" aria-label="Omega research">
       <h2 className="dd-h2">Omega research (synthetic)</h2>
       <p className="dd-note">
         Synthetic demonstrator only. A result is not evidence: the evaluator has not run, so every result
@@ -57,7 +80,7 @@ export function OmegaHandoffPanel() {
           );
         }}
       >
-        <p className="dd-label">Experiment: {EXPERIMENT}</p>
+        <p className="dd-label">Required sample size · {EXPERIMENT}</p>
         <label>
           <span className="dd-label">Delta</span>
           <input
@@ -67,6 +90,7 @@ export function OmegaHandoffPanel() {
               setDelta(e.target.value);
             }}
           />
+          <small aria-hidden="true">Effect size</small>
         </label>
         <label>
           <span className="dd-label">Sigma</span>
@@ -77,6 +101,7 @@ export function OmegaHandoffPanel() {
               setSigma(e.target.value);
             }}
           />
+          <small aria-hidden="true">Standard deviation</small>
         </label>
         <label>
           <span className="dd-label">Alpha</span>
@@ -87,6 +112,7 @@ export function OmegaHandoffPanel() {
               setAlpha(e.target.value);
             }}
           />
+          <small aria-hidden="true">Significance level</small>
         </label>
         <label>
           <span className="dd-label">Target</span>
@@ -97,6 +123,7 @@ export function OmegaHandoffPanel() {
               setTarget(e.target.value);
             }}
           />
+          <small aria-hidden="true">Desired power</small>
         </label>
         <label>
           <span className="dd-label">Direction</span>
@@ -109,6 +136,7 @@ export function OmegaHandoffPanel() {
             <option value="upper">upper</option>
             <option value="lower">lower</option>
           </select>
+          <small aria-hidden="true">Test tail</small>
         </label>
         <label>
           <span className="dd-label">Max n</span>
@@ -122,6 +150,7 @@ export function OmegaHandoffPanel() {
               setMaxN(e.target.value);
             }}
           />
+          <small aria-hidden="true">Sample size limit</small>
         </label>
         <button type="submit" className="oc-switch" disabled={submit.isPending}>
           Submit synthetic run

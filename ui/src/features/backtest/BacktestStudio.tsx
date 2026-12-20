@@ -1,3 +1,7 @@
+import { z } from "zod";
+import { getJson } from "@/api/client";
+import { useMe } from "@/api/queries";
+import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { CheckCircle2, FlaskConical, Layers3, Play, ShieldCheck } from "lucide-react";
 import { useScreens, useShortlist, useSubmitPortfolioJob, type PortfolioJobParams } from "@/api/queries";
@@ -15,6 +19,9 @@ const RADAR_SOURCE: ScreenInfo = {
 };
 
 const DEFAULTS = {
+  initialCapital: 1_000_000,
+  maxPositionPct: 20,
+  slippageBps: 5,
   from: "2021-01-01",
   atrMultiple: 2,
   maxHold: 15,
@@ -27,6 +34,35 @@ type Draft = typeof DEFAULTS & { to: string };
 type SubmittedJob = { id: string; screen: string; from: string; to: string };
 
 export function BacktestStudio() {
+  const owner = useMe().data?.role === "OWNER";
+  const preset = useQuery({
+    queryKey: ["backtest-preset"],
+    enabled: owner,
+    retry: false,
+    queryFn: ({ signal }) =>
+      getJson(
+        "/api/v1/operations/configuration?scope=backtests",
+        z.array(
+          z.object({
+            revision: z.number(),
+            settings: z.object({
+              initialCapital: z.number(),
+              maxPositionPct: z.number(),
+              slippageBps: z.number(),
+              riskBps: z.number(),
+              atrTenths: z.number(),
+              maxPositions: z.number(),
+              maxHold: z.number(),
+              regime: z.boolean(),
+              costs: z.boolean(),
+            }),
+          }),
+        ),
+        { signal },
+      ),
+  });
+  const current = preset.data?.[0];
+
   const screens = useScreens();
   // The Radar replays as an entry source next to the screens (ADR 0083; pre-registered 2026-12-04).
   const available = screens.data ? [...screens.data, RADAR_SOURCE] : [];
@@ -60,9 +96,19 @@ export function BacktestStudio() {
     setStatuses((old) => (old[id] === status ? old : { ...old, [id]: status }));
   }, []);
 
+  const assumptionsValid =
+    Number.isInteger(draft.initialCapital) &&
+    draft.initialCapital >= 1 &&
+    draft.initialCapital <= 1000000000 &&
+    Number.isInteger(draft.slippageBps) &&
+    draft.slippageBps >= 0 &&
+    draft.slippageBps <= 1000 &&
+    Number.isInteger(draft.maxPositionPct) &&
+    draft.maxPositionPct >= 1 &&
+    draft.maxPositionPct <= 100;
   const run = async () => {
     const to = draft.to || latestSession;
-    if (!to || selected.length === 0 || isSubmitting) return;
+    if (!assumptionsValid || !to || selected.length === 0 || isSubmitting) return;
     setIsSubmitting(true);
     setSubmissionErrors([]);
     setSubmitted([]);
@@ -74,13 +120,13 @@ export function BacktestStudio() {
         screen,
         from: draft.from,
         to,
-        initialCapital: 1_000_000,
+        initialCapital: draft.initialCapital,
         maxPositions: draft.maxPositions,
         riskPct: draft.riskPct,
-        maxPositionPct: 20,
+        maxPositionPct: draft.maxPositionPct,
         atrMultiple: draft.atrMultiple,
         maxHold: draft.maxHold,
-        slippageBps: 5,
+        slippageBps: draft.slippageBps,
         costs: draft.costs,
         regime: draft.regime,
       };
@@ -193,6 +239,35 @@ export function BacktestStudio() {
           </Panel>
           <Panel title="Simulation protocol" badge={<span className="tag tag-g">Shared assumptions</span>}>
             <div className="grid grid-cols-2 gap-3 p-4">
+              {owner && current && (
+                <button
+                  type="button"
+                  className="col-span-2 rounded-lg border border-line p-2 text-sm text-tx"
+                  onClick={() => {
+                    const p = current.settings;
+                    setDraft({
+                      ...draft,
+                      initialCapital: p.initialCapital,
+                      maxPositionPct: p.maxPositionPct,
+                      slippageBps: p.slippageBps,
+                      atrMultiple: p.atrTenths / 10,
+                      riskPct: p.riskBps / 100,
+                      maxPositions: p.maxPositions,
+                      maxHold: p.maxHold,
+                      regime: p.regime,
+                      costs: p.costs,
+                    });
+                  }}
+                >
+                  Apply workspace preset v{current.revision} · {current.settings.maxPositions} positions ·{" "}
+                  {current.settings.riskBps / 100}% risk
+                </button>
+              )}
+              {owner && preset.isError && (
+                <p className="col-span-2 text-xs text-tx3">
+                  Workspace preset unavailable. Review the inputs before running.
+                </p>
+              )}
               <Field label="Start date">
                 <input
                   type="date"
@@ -215,6 +290,49 @@ export function BacktestStudio() {
                   {latestSession ?? (dateProbe.isFetching ? "loading…" : "not available")}
                 </span>
               </Field>
+
+              <Field label="Starting capital (₹)">
+                <input
+                  type="number"
+                  min="1"
+                  max="1000000000"
+                  required
+                  value={Number.isNaN(draft.initialCapital) ? "" : draft.initialCapital}
+                  onChange={(e) => {
+                    setDraft({ ...draft, initialCapital: e.target.valueAsNumber });
+                  }}
+                />
+              </Field>
+              <Field label="Position cap (%)">
+                <input
+                  type="number"
+                  min="1"
+                  max="100"
+                  required
+                  value={Number.isNaN(draft.maxPositionPct) ? "" : draft.maxPositionPct}
+                  onChange={(e) => {
+                    setDraft({ ...draft, maxPositionPct: e.target.valueAsNumber });
+                  }}
+                />
+              </Field>
+              <Field label="Slippage (basis points)">
+                <input
+                  type="number"
+                  min="0"
+                  max="1000"
+                  required
+                  value={Number.isNaN(draft.slippageBps) ? "" : draft.slippageBps}
+                  onChange={(e) => {
+                    setDraft({ ...draft, slippageBps: e.target.valueAsNumber });
+                  }}
+                />
+              </Field>
+              {!assumptionsValid && (
+                <p role="alert" className="col-span-2 text-xs text-warn">
+                  Use whole numbers. Enter capital between 1 and 1 billion, a cap of 1–100% and slippage of
+                  0–1,000 basis points.
+                </p>
+              )}
               <Field label="Stop · ATR(14)">
                 <select
                   value={draft.atrMultiple}
@@ -222,6 +340,9 @@ export function BacktestStudio() {
                     setDraft({ ...draft, atrMultiple: Number(e.target.value) });
                   }}
                 >
+                  {![1.5, 2, 2.5, 3].includes(draft.atrMultiple) && (
+                    <option value={draft.atrMultiple}>{draft.atrMultiple}×</option>
+                  )}
                   <option value={1.5}>1.5×</option>
                   <option value={2}>2×</option>
                   <option value={2.5}>2.5×</option>
@@ -235,6 +356,9 @@ export function BacktestStudio() {
                     setDraft({ ...draft, maxHold: Number(e.target.value) });
                   }}
                 >
+                  {![5, 10, 15, 20].includes(draft.maxHold) && (
+                    <option value={draft.maxHold}>{draft.maxHold} sessions</option>
+                  )}
                   <option value={5}>5 sessions</option>
                   <option value={10}>10 sessions</option>
                   <option value={15}>15 sessions</option>
@@ -248,6 +372,9 @@ export function BacktestStudio() {
                     setDraft({ ...draft, riskPct: Number(e.target.value) });
                   }}
                 >
+                  {![0.5, 1, 2].includes(draft.riskPct) && (
+                    <option value={draft.riskPct}>{draft.riskPct}%</option>
+                  )}
                   <option value={0.5}>0.5%</option>
                   <option value={1}>1%</option>
                   <option value={2}>2%</option>
@@ -260,6 +387,9 @@ export function BacktestStudio() {
                     setDraft({ ...draft, maxPositions: Number(e.target.value) });
                   }}
                 >
+                  {![3, 5, 10].includes(draft.maxPositions) && (
+                    <option value={draft.maxPositions}>{draft.maxPositions}</option>
+                  )}
                   <option value={3}>3</option>
                   <option value={5}>5</option>
                   <option value={10}>10</option>
@@ -294,6 +424,7 @@ export function BacktestStudio() {
                 type="button"
                 disabled={
                   selected.length === 0 ||
+                  !assumptionsValid ||
                   !draft.from ||
                   !toDateReady(draft.to, latestSession) ||
                   isSubmitting
