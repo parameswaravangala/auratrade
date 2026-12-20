@@ -27,6 +27,8 @@ import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -46,8 +48,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
       "auratrade.jobs.allowlist=paper-trading-test",
       "auratrade.paper-test.enabled=true",
       "auratrade.paper-test.account-id=" + PaperScopedLiveTickIT.SCOPED,
-      "auratrade.paper-test.starts-at=2024-01-01T00:00:00+05:30",
-      "auratrade.paper-test.ends-at=2026-12-31T23:59:59+05:30",
+      "auratrade.paper-test.starts-at=2025-03-24T00:00:00+05:30",
+      "auratrade.paper-test.ends-at=2025-03-26T23:59:59+05:30",
       "auratrade.jobs.paper-trading.live-delay-ms=3600000",
       "auratrade.jobs.paper-trading.activity-delay-ms=3600000",
       "auratrade.marketdata.upstox.stream.enabled=false",
@@ -59,7 +61,7 @@ class PaperScopedLiveTickIT extends PostgresIntegrationTest {
   static final long OTHER = 987654372L;
   private static final BigDecimal CASH = new BigDecimal("1000000");
   private static final PaperScopedLifecycleIT.MutableClock CLOCK =
-      new PaperScopedLifecycleIT.MutableClock(Instant.parse("2025-01-01T00:00:00Z"));
+      new PaperScopedLifecycleIT.MutableClock(Instant.parse("2025-03-24T00:00:00Z"));
   private static final PaperScopedLifecycleIT.SessionProvider SYNTHETIC =
       new PaperScopedLifecycleIT.SessionProvider();
 
@@ -128,7 +130,7 @@ class PaperScopedLiveTickIT extends PostgresIntegrationTest {
             """)
         .param("from", days.get(start))
         .param("to", breakout)
-        .param("now", Timestamp.from(Instant.parse("2026-12-18T12:00:00Z")))
+        .param("now", Timestamp.from(ist(breakout, 19, 30)))
         .update();
     repo.grantPaperTest(SCOPED, "integration-test", "OM-27 slice 4 live tick");
   }
@@ -138,7 +140,7 @@ class PaperScopedLiveTickIT extends PostgresIntegrationTest {
     CLOCK.set(ist(fillDate, 8, 30));
     assertThat(jobRunner.run(paperJob, JobRunRepository.Trigger.MANUAL))
         .isEqualTo(JobRunner.Result.RAN);
-    long orderId = repo.orders(SCOPED, "PROPOSED", 50).get(0).id();
+    long orderId = proposedOrderId();
 
     // Approve with a limit: the worst acceptable fill (a session limit needs a live trade).
     CLOCK.set(ist(fillDate, 8, 31));
@@ -179,12 +181,13 @@ class PaperScopedLiveTickIT extends PostgresIntegrationTest {
    * replaced. The tick is still fresh when the refetch runs at 10:00:15, so only the key check can
    * refuse it. A tick under the current key then fills the order (positive control).
    */
-  @Test
-  void aTickCapturedUnderAnEarlierKeyIsNotUsedAfterRemapping() {
+  @ParameterizedTest
+  @ValueSource(ints = {0, 1})
+  void oldKeyCannotSuppressACurrentTickAfterRemapping(int delaySeconds) {
     CLOCK.set(ist(fillDate, 8, 30));
     assertThat(jobRunner.run(paperJob, JobRunRepository.Trigger.MANUAL))
         .isEqualTo(JobRunner.Result.RAN);
-    long orderId = repo.orders(SCOPED, "PROPOSED", 50).get(0).id();
+    long orderId = proposedOrderId();
     CLOCK.set(ist(fillDate, 8, 31));
     paper.decide(
         orderId, true, "owner", "limit approval for the remap test", null, new BigDecimal("106"));
@@ -213,14 +216,17 @@ class PaperScopedLiveTickIT extends PostgresIntegrationTest {
           .as("a tick read under the old key does not fill the order under the new one")
           .isEqualTo("APPROVED");
 
-      // Control: a tick under the current key fills the order.
-      Instant t15 = t0.plusSeconds(15);
-      fills.onTick(new LiveMarketTick(instrumentId, newKey, t15, t15, t15, 105.5, 1_000L));
+      Instant now = t0.plusSeconds(15);
+      fills.onTick(tick(now, 105.5)); // stale key, equal or newer event time
+      fills.fillApproved();
+      assertThat(statusOf(orderId)).isEqualTo("APPROVED");
+      assertUnchangedLedger();
+
+      Instant event = now.minusSeconds(delaySeconds);
+      fills.onTick(new LiveMarketTick(instrumentId, newKey, event, event, now, 105.5, 1_000L));
       CLOCK.set(t0.plusSeconds(16));
       fills.fillApproved();
-      assertThat(statusOf(orderId))
-          .as("filled by a tick under the current key")
-          .isEqualTo("FILLED");
+      assertSingleOpeningFill(orderId);
     } finally {
       // The share's key is restored for the other tests in this class.
       jdbc.sql(
@@ -233,25 +239,46 @@ class PaperScopedLiveTickIT extends PostgresIntegrationTest {
     }
   }
 
-  /**
-   * OM-27 review: the end-of-day run fills nothing for an approved order whose mapping was lost.
-   * The fill session's end-of-day run is recorded at 19:30 on the session, and the job runs at
-   * 20:15, in chronological order.
-   */
   @Test
-  void aMappingLostAfterApprovalIsNotFilledAtEndOfDay() {
+  void aDuplicateEventCannotTurnAMissedLimitIntoAFill() {
     CLOCK.set(ist(fillDate, 8, 30));
     assertThat(jobRunner.run(paperJob, JobRunRepository.Trigger.MANUAL))
         .isEqualTo(JobRunner.Result.RAN);
-    long orderId = repo.orders(SCOPED, "PROPOSED", 50).get(0).id();
+    long orderId = proposedOrderId();
     CLOCK.set(ist(fillDate, 8, 31));
-    paper.decide(
-        orderId, true, "owner", "approval before the mapping is lost", null, new BigDecimal("106"));
+    paper.decide(orderId, true, "owner", "duplicate tick", null, new BigDecimal("106"));
+    Instant now = ist(fillDate, 10, 0);
+    CLOCK.set(now);
+    fills.fillApproved();
+    fills.onTick(tick(now, 107));
+    fills.onTick(tick(now, 105.5));
+    fills.fillApproved();
+    assertThat(statusOf(orderId)).isEqualTo("APPROVED");
+    assertUnchangedLedger();
+    CLOCK.set(now.plusSeconds(1));
+    fills.onTick(tick(now.plusSeconds(1), 105.5));
+    fills.fillApproved();
+    assertSingleOpeningFill(orderId);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void endOfDayOpeningFillRequiresCurrentMapping(boolean removeMapping) {
+    CLOCK.set(ist(fillDate, 8, 30));
+    assertThat(jobRunner.run(paperJob, JobRunRepository.Trigger.MANUAL))
+        .isEqualTo(JobRunner.Result.RAN);
+    long orderId = proposedOrderId();
+    CLOCK.set(ist(fillDate, 8, 31));
+    paper.decide(orderId, true, "owner", "pre-open approval without a session limit");
     assertThat(statusOf(orderId)).isEqualTo("APPROVED");
 
-    jdbc.sql("DELETE FROM instrument_provider_key WHERE instrument_id = :id")
-        .param("id", instrumentId)
-        .update();
+    if (removeMapping) {
+      assertThat(
+              jdbc.sql("DELETE FROM instrument_provider_key WHERE instrument_id = :id")
+                  .param("id", instrumentId)
+                  .update())
+          .isPositive();
+    }
     jdbc.sql(
             """
             INSERT INTO job_run (job_name, trigger_type, window_from, window_to, status, items_ok,
@@ -265,9 +292,52 @@ class PaperScopedLiveTickIT extends PostgresIntegrationTest {
     CLOCK.set(ist(fillDate, 20, 15));
     assertThat(jobRunner.run(paperJob, JobRunRepository.Trigger.MANUAL))
         .isEqualTo(JobRunner.Result.RAN);
-    assertThat(statusOf(orderId))
-        .as("no current mapping at the end of day: not filled")
-        .isNotEqualTo("FILLED");
+    assertThat(
+            jdbc.sql(
+                    "SELECT count(*) FROM paper_equity WHERE account_id = :id AND session_date = :d")
+                .param("id", SCOPED)
+                .param("d", fillDate)
+                .query(Long.class)
+                .single())
+        .isOne();
+    if (!removeMapping) {
+      assertSingleOpeningFill(orderId);
+      return;
+    }
+    assertThat(statusOf(orderId)).isEqualTo("UNFILLED");
+    assertThat(
+            jdbc.sql("SELECT status_note FROM paper_order WHERE id = :id")
+                .param("id", orderId)
+                .query(String.class)
+                .single())
+        .isEqualTo("no current provider mapping for this share");
+    assertUnchangedLedger();
+  }
+
+  private long proposedOrderId() {
+    return repo.orders(SCOPED, "PROPOSED", 50).stream()
+        .filter(order -> order.instrumentId() == instrumentId)
+        .findFirst()
+        .orElseThrow()
+        .id();
+  }
+
+  private void assertSingleOpeningFill(long orderId) {
+    assertThat(statusOf(orderId)).isEqualTo("FILLED");
+    assertThat(repo.orders(SCOPED, "FILLED", 50)).hasSize(1);
+    assertThat(repo.positions(SCOPED)).hasSize(1);
+    assertThat(trades()).as("a buy opens a position without a closed trade").isZero();
+  }
+
+  private long trades() {
+    return jdbc.sql("SELECT count(*) FROM paper_trade WHERE account_id = :id")
+        .param("id", SCOPED)
+        .query(Long.class)
+        .single();
+  }
+
+  private void assertUnchangedLedger() {
+    assertThat(trades()).isZero();
     assertThat(
             jdbc.sql("SELECT count(*) FROM paper_position WHERE account_id = :id")
                 .param("id", SCOPED)
@@ -289,7 +359,7 @@ class PaperScopedLiveTickIT extends PostgresIntegrationTest {
     CLOCK.set(ist(fillDate, 8, 30));
     assertThat(jobRunner.run(paperJob, JobRunRepository.Trigger.MANUAL))
         .isEqualTo(JobRunner.Result.RAN);
-    long orderId = repo.orders(SCOPED, "PROPOSED", 50).get(0).id();
+    long orderId = proposedOrderId();
     CLOCK.set(ist(fillDate, 8, 31));
     paper.decide(
         orderId, true, "owner", "limit approval, after-hours tick", null, new BigDecimal("106"));

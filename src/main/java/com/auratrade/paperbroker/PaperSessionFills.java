@@ -39,8 +39,10 @@ final class PaperSessionFills {
   private final Clock clock;
   private final PaperTestScope scope;
   private final Map<Long, LiveMarketTick> triggers = new ConcurrentHashMap<>();
-  private final Map<Long, Instant> newest = new ConcurrentHashMap<>();
-  private volatile Map<Long, List<SessionOrder>> limitOrders = Map.of();
+  private final Map<QuoteKey, Instant> newest = new ConcurrentHashMap<>();
+  private volatile Map<QuoteKey, List<SessionOrder>> limitOrders = Map.of();
+
+  private record QuoteKey(long instrumentId, String providerKey) {}
 
   private record ExitTrigger(long entry, boolean stop) {}
 
@@ -83,19 +85,19 @@ final class PaperSessionFills {
     if (held != null) {
       newestExit.compute(tick.instrumentId(), (id, previous) -> captureExit(tick, held, previous));
     }
-    List<SessionOrder> waiting = limitOrders.get(tick.instrumentId());
+    QuoteKey quote = new QuoteKey(tick.instrumentId(), tick.providerKey());
+    List<SessionOrder> waiting = limitOrders.get(quote);
     if (waiting == null) {
       return;
     }
     newest.compute(
-        tick.instrumentId(),
+        quote,
         (id, previous) -> {
           if (previous != null && !tick.eventTime().isAfter(previous)) {
             return previous;
           }
           for (SessionOrder order : waiting) {
-            if (!order.providerKey().equals(tick.providerKey())
-                || !tick.eventTime().isAfter(order.approvedAt())) {
+            if (!tick.eventTime().isAfter(order.approvedAt())) {
               continue;
             }
             int bps = order.buy() ? order.slippageBps() : -order.slippageBps();
@@ -210,7 +212,9 @@ final class PaperSessionFills {
         pending.stream()
             .filter(order ->
                 order.strategyManaged() ? order.buyTrigger() != null : order.limit() != null)
-            .collect(Collectors.groupingBy(SessionOrder::instrumentId));
+            .collect(
+                Collectors.groupingBy(
+                    order -> new QuoteKey(order.instrumentId(), order.providerKey())));
     newest.keySet().retainAll(limitOrders.keySet());
     triggers.keySet().retainAll(pending.stream().map(SessionOrder::id).collect(Collectors.toSet()));
     // OM-27: while the scope is on, plan positions are not watched at all (no strategy exits from

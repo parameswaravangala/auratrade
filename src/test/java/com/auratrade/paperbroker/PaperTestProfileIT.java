@@ -511,15 +511,19 @@ class PaperTestProfileIT extends PostgresIntegrationTest {
     deleteMapping();
     // Without the fill session's end-of-day run completed, nothing is processed on Monday at 15:15.
     // The run may re-check the breakout session, but it cannot process the fill session.
-    runPaperJobAt(ist(FILL, 15, 15));
+    assertThat(runPaperJobAt(ist(FILL, 15, 15))).isEqualTo(JobRunner.Result.RAN);
     assertThat(equityRows(ACCOUNT, FILL)).as("no equity for the fill session").isZero();
     assertThat(statusOf(orderId)).as("still approved, not filled").isEqualTo("APPROVED");
 
     // After the window ends (Monday 15:30), the 20:15 run is refused even with the run completed.
     completedEodThrough(FILL);
+    long runsBefore = jobRunCount();
+    assertThat(paperJob.refusal(ist(FILL, 20, 15)))
+        .contains("paper-test window ended at " + ist(FILL, 15, 30));
     assertThat(runPaperJobAt(ist(FILL, 20, 15)))
         .as("refused: Monday 20:15 is after the window end")
-        .isNotEqualTo(JobRunner.Result.RAN);
+        .isEqualTo(JobRunner.Result.DISABLED);
+    assertThat(jobRunCount()).isEqualTo(runsBefore);
     assertThat(equityRows(ACCOUNT, FILL)).as("expired: no equity for the fill session").isZero();
     assertThat(statusOf(orderId)).as("expired window: not filled").isEqualTo("APPROVED");
     assertThat(repo.positions(ACCOUNT)).as("no position opened").isEmpty();
