@@ -39,13 +39,16 @@ export function Shell() {
   return (
     <>
       <Aura />
-      <div className="relative z-[1] grid h-full grid-cols-[72px_minmax(0,1fr)] grid-rows-[56px_1fr]">
+      <div className="classicShell relative z-[1] grid h-full grid-cols-[72px_minmax(0,1fr)] grid-rows-[56px_1fr]">
         <nav
           aria-label="Main"
           className="row-span-2 flex flex-col items-center gap-2 border-r border-line bg-s1 py-3.5 backdrop-blur-xl"
         >
           <Mark />
-          {NAV.map((n) => (
+          <Link className="classicHome" to="/v2/intelligence-center">
+            Open workspace ↗
+          </Link>
+          {NAV.filter((n) => n.live).map((n) => (
             <Link
               key={n.to}
               to={n.to === "/" ? "/legacy" : n.to}
@@ -59,6 +62,7 @@ export function Shell() {
               }}
             >
               <n.icon size={18} strokeWidth={1.7} />
+              <span className="classicName">{n.label}</span>
               {!n.live && <span className="absolute right-1.5 bottom-1.5 size-1.5 rounded-full bg-tx3" />}
             </Link>
           ))}

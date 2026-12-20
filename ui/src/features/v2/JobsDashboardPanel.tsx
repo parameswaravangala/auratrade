@@ -1,3 +1,4 @@
+import { JobControls } from "./JobControls";
 import { Fragment, useState } from "react";
 import { ChevronDown, ChevronRight, Cog } from "lucide-react";
 import { useCancelBackfillRequest, useCancelExecution, useJobsDashboard, useRunJobNow } from "@/api/queries";
@@ -313,7 +314,7 @@ function JobRow({
         <td>
           {job.schedule.nextRun ? (
             <>
-              {relative(job.schedule.nextRun)}
+              {upcoming(job.schedule.nextRun)}
               <div className="jd-muted">{istWhen(job.schedule.nextRun)}</div>
             </>
           ) : (
@@ -656,6 +657,9 @@ function Backfills({ data }: { data: JobsDashboard["backfills"] }) {
 const PROBLEM = new Set(["FAILED", "STALE", "PARTIAL"]);
 
 /** Four answers at a glance: what runs now, what needs a look, what is next, how far the backfill is. */
+function upcoming(time: string) {
+  return Date.parse(time) < Date.now() ? "Update overdue" : relative(time);
+}
 function Summary({ d }: { d: JobsDashboard }) {
   const running = d.jobs.filter((j) => j.status === "RUNNING").map((j) => j.name);
   const runningExec = d.executions.filter((e) => ACTIVE_EXEC.has(e.status)).length;
@@ -689,7 +693,7 @@ function Summary({ d }: { d: JobsDashboard }) {
         <span className="jd-tile-label">Next scheduled</span>
         {next?.schedule.nextRun ? (
           <>
-            <span className="jd-tile-value">{relative(next.schedule.nextRun)}</span>
+            <span className="jd-tile-value">{upcoming(next.schedule.nextRun)}</span>
             <span className="jd-muted">
               {next.name} at {istWhen(next.schedule.nextRun)}
             </span>
@@ -761,7 +765,16 @@ export function JobsDashboardPanel() {
       {q.isError && <p className="jd-error">Jobs dashboard unavailable: {q.error.message}</p>}
       {d && (
         <>
+          {q.dataUpdatedAt - Date.parse(d.generatedAt) > 120000 && (
+            <p className="jd-error">
+              Job snapshot is over two minutes old. Refresh before acting on its timing estimates.{" "}
+              <button type="button" onClick={() => void q.refetch()}>
+                Refresh snapshot
+              </button>
+            </p>
+          )}
           <Summary d={d} />
+          <JobControls jobs={d.jobs} />
           <div className="jd-tabs" role="tablist" aria-label="Job kinds">
             {tabs.map((t) => (
               <button

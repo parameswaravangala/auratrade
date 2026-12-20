@@ -38,8 +38,9 @@ class FeedMonitoringController {
   }
 
   @PostMapping("/{feed}/poll")
-  Feed poll(@PathVariable Publisher feed, Principal actor) {
-    return feeds.runNow(feed, actor.getName());
+  Feed poll(@PathVariable String feed, Principal actor) {
+    if (FeedMonitoring.isGlobal(feed)) return feeds.runSource(feed, actor.getName());
+    return feeds.runNow(Publisher.valueOf(feed), actor.getName());
   }
 
   @ExceptionHandler(IllegalArgumentException.class)

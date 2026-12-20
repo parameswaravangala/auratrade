@@ -179,6 +179,12 @@ const v2SimulationRoute = createRoute({
   component: MarketSimulationV2,
 });
 
+import { OmegaWorkspace } from "@/features/v2/OmegaHandoffPanel";
+const omegaRoute = createRoute({
+  getParentRoute: () => v2LayoutRoute,
+  path: "/v2/omega",
+  component: OmegaWorkspace,
+});
 const v2AccountsRoute = createRoute({
   getParentRoute: () => v2LayoutRoute,
   path: "/v2/accounts",
@@ -320,6 +326,7 @@ const routeTree = rootRoute.addChildren([
     v2IntelligenceTraceRoute,
     v2SimulationRoute,
     v2AlertsRoute,
+    omegaRoute,
     v2AccountsRoute,
     v2DecisionDeskRoute,
     v2StockRoute,

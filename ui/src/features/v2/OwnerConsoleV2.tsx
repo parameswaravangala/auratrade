@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useState } from "react";
 import {
@@ -14,7 +13,7 @@ import { AccountResetControl } from "./AccountResetControl";
 import { AccountStatusControl } from "./AccountStatusControl";
 import { CloneAccountForm } from "./CloneAccountForm";
 import { AuditTable } from "./AuditTable";
-import { OmegaHandoffPanel } from "./OmegaHandoffPanel";
+import { Link } from "@tanstack/react-router";
 import { OwnerUsersPanel } from "./OwnerUsersPanel";
 import { formatInt, formatPrice, formatSigned } from "@/lib/format";
 import { istDayMonth, istHm } from "@/lib/time";
@@ -37,8 +36,13 @@ export function OwnerConsoleV2() {
   if (console_.isError) {
     return (
       <div className="dd-root">
+        <h1 className="dd-title">Accounts</h1>
+        <p className="dd-note">Manage paper accounts, users and automation.</p>
+        <button type="button" className="retryLoad" onClick={() => void console_.refetch()}>
+          Retry loading accounts
+        </button>
         <p className="dd-card dd-error" role="alert">
-          The owner console could not be loaded: {console_.error.message}
+          {console_.error.message}
         </p>
       </div>
     );
@@ -167,7 +171,9 @@ export function OwnerConsoleV2() {
 
       <OwnerUsersPanel />
 
-      <OmegaHandoffPanel />
+      <Link className="workspaceLink" to="/v2/omega">
+        Open Omega Research →
+      </Link>
 
       <AuditSection />
     </div>

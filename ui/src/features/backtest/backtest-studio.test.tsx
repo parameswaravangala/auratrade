@@ -98,6 +98,24 @@ describe("Backtest Studio", () => {
     vi.stubGlobal("EventSource", MockEventSource);
 
     server.use(
+      http.get("*/api/v1/operations/configuration", () =>
+        HttpResponse.json([
+          {
+            revision: 4,
+            settings: {
+              initialCapital: 250000,
+              maxPositionPct: 15,
+              slippageBps: 8,
+              riskBps: 35,
+              atrTenths: 18,
+              maxPositions: 6,
+              maxHold: 12,
+              costs: true,
+              regime: false,
+            },
+          },
+        ]),
+      ),
       http.post("*/dev/backtest/portfolio/jobs", async ({ request }) => {
         const body = (await request.json()) as Record<string, unknown>;
         submitted.push(body);
@@ -118,6 +136,12 @@ describe("Backtest Studio", () => {
     renderApp("/playbooks");
     await user.click(await screen.findByRole("button", { name: /relative-strength-leaders/ }));
     await user.click(screen.getByRole("button", { name: /pullback-to-50dma/ }));
+
+    await user.click(await screen.findByRole("button", { name: /Apply workspace preset v4/ }));
+    expect(screen.getByLabelText("Risk per trade")).toHaveValue("0.35");
+    expect(screen.getByLabelText("Concurrent positions")).toHaveValue("6");
+    expect(screen.getByLabelText("Max holding")).toHaveValue("12");
+    expect(screen.getByLabelText("Stop · ATR(14)")).toHaveValue("1.8");
     await user.click(screen.getByRole("button", { name: "Run 2 strategies in parallel" }));
 
     expect(
@@ -129,7 +153,18 @@ describe("Backtest Studio", () => {
       "pullback-to-50dma",
       "relative-strength-leaders",
     ]);
-    expect(submitted.every((item) => item.initialCapital === 1_000_000 && item.slippageBps === 5)).toBe(true);
+    expect(
+      submitted.every(
+        (item) =>
+          item.initialCapital === 250000 &&
+          item.slippageBps === 8 &&
+          item.maxPositionPct === 15 &&
+          item.riskPct === 0.35 &&
+          item.maxHold === 12 &&
+          item.maxPositions === 6 &&
+          item.atrMultiple === 1.8,
+      ),
+    ).toBe(true);
     expect(screen.getAllByText("Replay signals across the share universe").length).toBeGreaterThan(0);
   });
 });

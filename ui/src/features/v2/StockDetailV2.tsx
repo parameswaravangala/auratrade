@@ -215,7 +215,7 @@ function Header({ o }: { o: StockOverview }) {
           </strong>
         )}
         <small className="sd-price-meta">
-          {o.source} · Stored EOD candle · {o.lastBar.date}
+          {o.source} · End-of-day close · {o.lastBar.date}
         </small>
         <RealtimePriceLabel instrumentId={o.instrumentId} />
       </div>
@@ -285,7 +285,7 @@ function ScoreCard({
           {o.combinedScore == null ? "—" : num(o.combinedScore, 0)}
           <em>/100</em>
         </b>
-        {o.combinedScore == null && <small>No approved strategy passed</small>}
+        <small>{o.combinedScore == null ? "No approved strategy passed" : "Approved strategies"}</small>
       </div>
       <Ring value={ring} size={70} stroke={9} className="sd-score-ring">
         <Sparkles size={16} />
@@ -293,7 +293,9 @@ function ScoreCard({
       <div className="sd-stat">
         <span className="sd-label">Discovery Score</span>
         <b className="sd-huge">{o.discovery ? num(o.discovery.score, 0) : "—"}</b>
-        <small>{o.discovery ? "/100 · OHLCV factors" : `Not scored (${o.discoverySkip ?? "unknown"})`}</small>
+        <small>
+          {o.discovery ? "/100 · Price and volume" : `Not scored (${o.discoverySkip ?? "unknown"})`}
+        </small>
       </div>
     </section>
   );
