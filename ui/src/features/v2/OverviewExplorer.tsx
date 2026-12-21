@@ -2,7 +2,7 @@ import { LearningPanel } from "./LearningPanel";
 import { EventLineage } from "./IntelligenceTraceV2";
 import { z } from "zod";
 import { useQuery } from "@tanstack/react-query";
-import { getJson } from "@/api/client";
+import { ApiError, getJson } from "@/api/client";
 import { WorkspacePanel } from "./WorkspacePanel";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
@@ -349,6 +349,17 @@ function Pipeline() {
 function Strategies() {
   const { settings } = useLimits();
   const q = useStrategyHealth();
+  if (q.error instanceof ApiError && q.error.code === "FEATURE_DISABLED" && !q.data)
+    return (
+      <section>
+        <p role="status">
+          Strategy health checks are disabled in this deployment. Validation status cannot be confirmed here.
+        </p>
+        <Link className="workspaceLink" to="/v2/strategy-studio">
+          Open Strategy Studio
+        </Link>
+      </section>
+    );
   return (
     <>
       <Link className="workspaceLink" to="/v2/strategy-studio">

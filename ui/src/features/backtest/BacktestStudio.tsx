@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { getJson } from "@/api/client";
+import { ApiError, getJson } from "@/api/client";
 import { useMe } from "@/api/queries";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
@@ -111,9 +111,21 @@ export function BacktestStudio() {
     Number.isInteger(draft.maxPositionPct) &&
     draft.maxPositionPct >= 1 &&
     draft.maxPositionPct <= 100;
+  const unavailable = screens.error instanceof ApiError && screens.error.code === "FEATURE_DISABLED";
+  const end = draft.to || latestSession;
+  const reversed = Boolean(end && draft.from && draft.from > end);
   const run = async () => {
     const to = draft.to || latestSession;
-    if (!assumptionsValid || !to || selected.length === 0 || isSubmitting) return;
+    if (
+      unavailable ||
+      reversed ||
+      !draft.from ||
+      !assumptionsValid ||
+      !to ||
+      selected.length === 0 ||
+      isSubmitting
+    )
+      return;
     setIsSubmitting(true);
     setSubmissionErrors([]);
     setSubmitted([]);
@@ -207,6 +219,11 @@ export function BacktestStudio() {
           <Panel title="Strategy selection" badge={<span className="tag">{available.length} available</span>}>
             {screens.isPending ? (
               <Loading />
+            ) : unavailable ? (
+              <p role="status">
+                Backtest execution is disabled in this deployment. You can review assumptions here. No
+                simulations will be submitted.
+              </p>
             ) : screens.isError ? (
               <ErrorState error={screens.error} onRetry={() => void screens.refetch()} />
             ) : (
@@ -335,6 +352,11 @@ export function BacktestStudio() {
                   }}
                 />
               </Field>
+              {reversed && (
+                <p role="alert" className="col-span-2 text-dn">
+                  Start date must be on or before the end date.
+                </p>
+              )}
               {!assumptionsValid && (
                 <p role="alert" className="col-span-2 text-xs text-warn">
                   Use whole numbers. Enter capital between 1 and 1 billion, a cap of 1–100% and slippage of
@@ -431,6 +453,8 @@ export function BacktestStudio() {
               <button
                 type="button"
                 disabled={
+                  unavailable ||
+                  reversed ||
                   selected.length === 0 ||
                   !assumptionsValid ||
                   !draft.from ||
@@ -441,9 +465,13 @@ export function BacktestStudio() {
                 className="btn btn-pri col-span-2 justify-center"
               >
                 <Play size={14} />{" "}
-                {isSubmitting
-                  ? "Submitting jobs…"
-                  : `Run ${selected.length} ${selected.length === 1 ? "strategy" : "strategies"} in parallel`}
+                {unavailable
+                  ? "Execution disabled"
+                  : selected.length === 0
+                    ? "Select a strategy to run"
+                    : isSubmitting
+                      ? "Submitting jobs…"
+                      : `Run ${selected.length} ${selected.length === 1 ? "strategy" : "strategies"} in parallel`}
               </button>
             </div>
           </Panel>
@@ -453,9 +481,7 @@ export function BacktestStudio() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="m-0 text-base font-semibold">Batch comparison</h3>
-              <p className="m-0 mt-1 text-xs text-tx3">
-                Independent simulations · live server-sent progress · no polling
-              </p>
+              <p className="m-0 mt-1 text-xs text-tx3">Independent simulations · results for this session</p>
             </div>
             <button
               type="button"
@@ -483,7 +509,9 @@ export function BacktestStudio() {
           ))}
           {submitted.length === 0 && !isSubmitting ? (
             <div className="rounded-xl border border-dashed border-line2 p-8 text-center text-sm text-tx3">
-              Configure a batch and start simulations to see their live progress and results here.
+              {unavailable
+                ? "No batch results in this session. Execution is disabled in this deployment."
+                : "Configure a batch and start simulations to see their live progress and results here."}
             </div>
           ) : null}
           {submitted.map((job) => (
