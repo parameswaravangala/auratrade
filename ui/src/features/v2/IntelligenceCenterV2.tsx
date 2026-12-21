@@ -1,3 +1,4 @@
+import { ApiError } from "@/api/client";
 import { Link } from "@tanstack/react-router";
 import { useMemo, useState, type CSSProperties } from "react";
 import {
@@ -165,10 +166,19 @@ export function IntelligenceCenter() {
     },
     {
       label: "Selection engine",
-      state: selection.isError ? "ERROR" : selection.isPending ? "LOADING" : "AVAILABLE",
+      state:
+        selection.error instanceof ApiError && selection.error.code === "FEATURE_DISABLED"
+          ? "DISABLED"
+          : selection.isError
+            ? "ERROR"
+            : selection.isPending
+              ? "LOADING"
+              : "AVAILABLE",
       detail: selection.data
         ? `${selection.data.evaluated} evaluated · ${selection.data.passing} passing`
-        : "No selection response",
+        : selection.error instanceof ApiError && selection.error.code === "FEATURE_DISABLED"
+          ? "Use Stock Matrix for stored research"
+          : "No selection response",
     },
     {
       label: "Opportunity board",

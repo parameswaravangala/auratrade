@@ -57,7 +57,11 @@ export async function getJson<S extends z.ZodType>(
     json = text ? safeParse(text) : null;
   }
   if (!res.ok) {
-    const code = problemCode(json);
+    const issue = res.status === 404 ? ProblemDetail.safeParse(json) : null;
+    const code =
+      issue?.success && issue.data.detail?.startsWith("No static resource ")
+        ? "FEATURE_DISABLED"
+        : problemCode(json);
     if (res.status === 401) emit("signed-out");
     if (code === "PASSWORD_CHANGE_REQUIRED") emit("password-change-required");
     throw new ApiError(
@@ -137,6 +141,8 @@ function safeParse(text: string): unknown {
 
 export function problemMessage(status: number, body: unknown): string {
   const p = ProblemDetail.safeParse(body);
+  if (status === 404 && p.success && p.data.detail?.startsWith("No static resource "))
+    return "This feature is disabled in this deployment. Other workspace tools remain available.";
   if (p.success && (p.data.detail ?? p.data.title)) return p.data.detail ?? p.data.title ?? "";
   if (status === 404) return "This information is unavailable. Refresh to try again.";
   if (status === 502 || status === 503 || status === 504 || status === 500) {

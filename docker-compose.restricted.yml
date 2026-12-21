@@ -17,6 +17,8 @@ services:
     env_file: !reset []
     environment:
       SPRING_PROFILES_ACTIVE: restricted
+      # Include the compiled UI served on IPv4 loopback by Vite preview.
+      AURATRADE_SECURITY_LOCALGUARD_ALLOWEDORIGINS: http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://localhost:8080,http://127.0.0.1:8080,http://127.0.0.1:4173
       AURATRADE_EXTERNAL_FETCH_ENABLED: "false"
       AURATRADE_JOBS_ENABLED: "false"
       AURATRADE_MARKETDATA_UPSTOX_STREAM_ENABLED: "false"

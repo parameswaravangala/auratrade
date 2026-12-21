@@ -654,7 +654,10 @@ function Backfills({ data }: { data: JobsDashboard["backfills"] }) {
   );
 }
 
-const PROBLEM = new Set(["FAILED", "STALE", "PARTIAL"]);
+const PROBLEM = new Set(["FAILED", "STALE", "PARTIAL", "WAITING_ON_LOCK"]);
+function needsAttention(j: ScheduledJobView) {
+  return PROBLEM.has(j.status) || !!j.owed.error || !!lastErrorOf(j) || j.history[0]?.status === "PARTIAL";
+}
 
 /** Four answers at a glance: what runs now, what needs a look, what is next, how far the backfill is. */
 function upcoming(time: string) {
@@ -663,7 +666,7 @@ function upcoming(time: string) {
 function Summary({ d }: { d: JobsDashboard }) {
   const running = d.jobs.filter((j) => j.status === "RUNNING").map((j) => j.name);
   const runningExec = d.executions.filter((e) => ACTIVE_EXEC.has(e.status)).length;
-  const problems = d.jobs.filter((j) => PROBLEM.has(j.status) || j.owed.error).map((j) => j.name);
+  const problems = d.jobs.filter(needsAttention).map((j) => j.name);
   const next = d.jobs
     .filter((j) => j.schedule.nextRun)
     .sort((a, b) => (a.schedule.nextRun ?? "").localeCompare(b.schedule.nextRun ?? ""))[0];
@@ -686,7 +689,11 @@ function Summary({ d }: { d: JobsDashboard }) {
         <span className="jd-tile-label">Needs a look</span>
         <span className={`jd-tile-value ${problems.length > 0 ? "jd-bad" : "jd-ok"}`}>{problems.length}</span>
         <span className="jd-muted">
-          {problems.length === 0 ? "all scheduled jobs fine" : problems.join(", ")}
+          {problems.length === 0
+            ? d.schedulesEnabled
+              ? "No recent problems reported"
+              : "Schedules off · no recent problems reported"
+            : problems.join(", ")}
         </span>
       </div>
       <div className="jd-tile">
@@ -774,7 +781,7 @@ export function JobsDashboardPanel() {
             </p>
           )}
           <Summary d={d} />
-          <JobControls jobs={d.jobs} />
+          <JobControls jobs={d.jobs} issues={d.jobs.filter(needsAttention)} />
           <div className="jd-tabs" role="tablist" aria-label="Job kinds">
             {tabs.map((t) => (
               <button
