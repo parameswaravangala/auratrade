@@ -1,3 +1,4 @@
+import { factorLabel, pct, num } from "./patterns";
 import { useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -45,11 +46,14 @@ const matrixSchema = z.array(
   }),
 );
 
-export function StockMatrixV2() {
-  const discovery = useQuery({
+function useMatrix() {
+  return useQuery({
     queryKey: ["stock-matrix"],
     queryFn: ({ signal }) => getJson("/api/v1/market/stock-matrix", matrixSchema, { signal }),
   });
+}
+export function StockMatrixV2() {
+  const discovery = useMatrix();
   const [page, setPage] = useState(0);
   const [scoredOnly, setScoredOnly] = useState(false);
   const [search, setSearch] = useState("");
@@ -197,10 +201,10 @@ export function StockMatrixV2() {
                     <RealtimePriceLabel instrumentId={row.instrumentId ?? undefined} />
                   </td>
                   {metrics.map((metric) => (
-                    <td key={metric}>{row[metric]?.toFixed(2) ?? "—"}</td>
+                    <td key={metric}>{formatMetric(metric, row[metric])}</td>
                   ))}
                   <td>
-                    {row.patternsJson === "[]" ? "—" : row.patternsJson}
+                    {patternNames(row.patternsJson)}
                     <small>
                       {row.asOf ?? "Not scored"} · {row.source ?? "—"}
                     </small>
@@ -212,5 +216,62 @@ export function StockMatrixV2() {
         </section>
       )}
     </main>
+  );
+}
+
+function formatMetric(metric: Metric, value: number | null) {
+  return metric === "return20d" || metric === "return60d" || metric === "relativeStrength60d"
+    ? pct(value)
+    : num(value);
+}
+function patternNames(raw: string | null) {
+  if (!raw) return "—";
+  try {
+    const a: unknown = JSON.parse(raw);
+    return Array.isArray(a)
+      ? a
+          .filter((s): s is string => typeof s === "string")
+          .map(factorLabel)
+          .join(", ") || "—"
+      : "—";
+  } catch {
+    return "Unavailable";
+  }
+}
+
+export function StoredStock({ symbol }: { symbol: string }) {
+  const matrix = useMatrix();
+  const row = matrix.data?.find((item) => item.symbol.toUpperCase() === symbol.toUpperCase());
+  return (
+    <section className="sd-card">
+      <Link className="sd-back" to="/v2/stock-matrix">
+        Stock Matrix
+      </Link>
+      <h1>{symbol}</h1>
+      {matrix.isPending ? (
+        <p>Checking stored research…</p>
+      ) : row ? (
+        <>
+          <h2>{row.name}</h2>
+          <p className="sd-note">
+            Stored research · {row.asOf ?? "Not scored"} · {row.source ?? "Source unavailable"}. Full stock
+            analysis is unavailable here.
+          </p>
+          <dl>
+            {metrics.map((key) => (
+              <div className="flex justify-between gap-3 py-2" key={key}>
+                <dt>{labels[key]}</dt>
+                <dd>{formatMetric(key, row[key])}</dd>
+              </div>
+            ))}
+          </dl>
+          <p>Patterns · {patternNames(row.patternsJson)}</p>
+        </>
+      ) : (
+        <p>
+          {matrix.isError ? "Stored research could not be loaded." : "No stored research for this symbol."}
+        </p>
+      )}
+    </section>
   );
 }

@@ -42,22 +42,27 @@ export function BacktestStudio() {
     queryFn: ({ signal }) =>
       getJson(
         "/api/v1/operations/configuration?scope=backtests",
-        z.array(
-          z.object({
-            revision: z.number(),
-            settings: z.object({
-              initialCapital: z.number(),
-              maxPositionPct: z.number(),
-              slippageBps: z.number(),
-              riskBps: z.number(),
-              atrTenths: z.number(),
-              maxPositions: z.number(),
-              maxHold: z.number(),
-              regime: z.boolean(),
-              costs: z.boolean(),
-            }),
-          }),
-        ),
+        z
+          .array(z.unknown())
+          .transform((rows) => rows.slice(0, 1))
+          .pipe(
+            z.array(
+              z.object({
+                revision: z.number(),
+                settings: z.object({
+                  initialCapital: z.number(),
+                  maxPositionPct: z.number(),
+                  slippageBps: z.number(),
+                  riskBps: z.number(),
+                  atrTenths: z.number(),
+                  maxPositions: z.number(),
+                  maxHold: z.number(),
+                  regime: z.boolean(),
+                  costs: z.boolean(),
+                }),
+              }),
+            ),
+          ),
         { signal },
       ),
   });
@@ -163,7 +168,7 @@ export function BacktestStudio() {
           <div className="rounded-xl border border-line bg-s1/70 px-4 py-3">
             <div className="text-[10px] text-tx3">Execution model</div>
             <div className="mt-1 flex items-center gap-2 text-sm font-semibold">
-              <Layers3 size={15} className="text-a" /> SSE job batch
+              <Layers3 size={15} className="text-a" /> Parallel simulations
             </div>
             <div className="mt-1 text-[10px] text-tx3">Up to 4 independent background jobs</div>
           </div>
@@ -286,8 +291,11 @@ export function BacktestStudio() {
                   }}
                 />
                 <span className="text-[10px]">
-                  Default: latest available session{" "}
-                  {latestSession ?? (dateProbe.isFetching ? "loading…" : "not available")}
+                  {latestSession
+                    ? "Latest session · " + latestSession
+                    : dateProbe.isFetching
+                      ? "Checking available dates…"
+                      : "No session date available"}
                 </span>
               </Field>
 

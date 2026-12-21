@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
-import { getJson } from "@/api/client";
+import { ApiError, getJson } from "@/api/client";
 import { useOwnerAudit } from "@/api/queries";
 import type { ScheduledJobView } from "@/api/schemas";
 import { istWhen } from "./jobs-format";
@@ -155,48 +155,54 @@ function EditHold({ selected, close }: { selected: Policy; close: () => void }) 
     </form>
   );
 }
-export function JobControls({ jobs }: { jobs: ScheduledJobView[] }) {
+export function JobControls({ jobs, issues }: { jobs: ScheduledJobView[]; issues: ScheduledJobView[] }) {
   const holds = useQuery({
     queryKey: key,
     queryFn: ({ signal }) => getJson(root, z.array(policy), { signal }),
-    refetchInterval: 15000,
+    refetchInterval: (query) =>
+      query.state.error instanceof ApiError && query.state.error.status === 404 ? false : 15000,
     retry: false,
   });
+  const missing = holds.error instanceof ApiError && holds.error.status === 404;
   const [edit, setEdit] = useState<Policy | null>(null);
   const [panel, setPanel] = useState<"attention" | "holds" | "audit" | null>(null);
   const [filter, setFilter] = useState("");
   const active = holds.data?.filter((p) => p.active) ?? [];
-  const issues = jobs.filter((j) => ["FAILED", "PARTIAL", "WAITING_ON_LOCK"].includes(j.status));
+
   const rows = (panel === "attention" ? issues : jobs).filter((j) =>
     (j.name + " " + (j.purpose ?? "")).toLowerCase().includes(filter.trim().toLowerCase()),
   );
   return (
     <section className="jobTools" aria-label="Operator controls">
       <div className="jobLine">
-        {(["attention", "holds", "audit"] as const).map((p) => (
-          <button
-            key={p}
-            aria-pressed={panel === p}
-            onClick={() => {
-              setPanel(panel === p ? null : p);
-              setFilter("");
-              setEdit(null);
-            }}
-          >
-            {p === "attention"
-              ? "Needs attention (" + String(issues.length) + ")"
-              : p === "holds"
-                ? "Schedule holds (" + (holds.isError || !holds.data ? "—" : String(active.length)) + ")"
-                : "Job activity"}
-          </button>
-        ))}
-        <button disabled={holds.isFetching} onClick={() => void holds.refetch()}>
+        {(["attention", "holds", "audit"] as const)
+          .filter((p) => !missing || p !== "holds")
+          .map((p) => (
+            <button
+              key={p}
+              aria-pressed={panel === p}
+              onClick={() => {
+                setPanel(panel === p ? null : p);
+                setFilter("");
+                setEdit(null);
+              }}
+            >
+              {p === "attention"
+                ? "Needs attention (" + String(issues.length) + ")"
+                : p === "holds"
+                  ? "Schedule holds (" + (holds.isError || !holds.data ? "—" : String(active.length)) + ")"
+                  : "Job activity"}
+            </button>
+          ))}
+        <button hidden={missing} disabled={holds.isFetching} onClick={() => void holds.refetch()}>
           Refresh holds
         </button>
       </div>
       {holds.isError && (
         <p role="alert">
-          Schedule holds unavailable. Check service access before relying on the listed schedule.
+          {missing
+            ? "Schedule holds are disabled here. Job activity remains available."
+            : "Schedule holds unavailable. Check service access before relying on the listed schedule."}
         </p>
       )}
       {active.map((p) => (
@@ -225,7 +231,7 @@ export function JobControls({ jobs }: { jobs: ScheduledJobView[] }) {
             />
           )}
           {rows.length === 0 && (
-            <p>{filter ? "No matching jobs." : "No failed, partial or lock-blocked scheduled jobs."}</p>
+            <p>{filter ? "No matching jobs." : "No current or recent job issues reported."}</p>
           )}
           {rows.map((j) => {
             const current = holds.data?.find((p) => p.name === j.name) ?? {
@@ -241,8 +247,19 @@ export function JobControls({ jobs }: { jobs: ScheduledJobView[] }) {
                 <div>
                   <strong>{j.name}</strong> · {j.status}
                   <p>{j.statusDetail || j.purpose}</p>
+                  {panel === "attention" && (
+                    <small>
+                      {j.owed.error ||
+                        (j.history.some(
+                          (r) => r.status === "FAILED" || r.itemsFailed > 0 || r.status === "PARTIAL",
+                        )
+                          ? "Recent run had failures or partial results. Open the scheduled job below for history."
+                          : "Review current job status.")}
+                    </small>
+                  )}
                 </div>
                 <button
+                  hidden={missing}
                   disabled={!!edit || !holds.data || holds.isError}
                   onClick={() => {
                     setEdit(current);

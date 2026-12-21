@@ -1,3 +1,5 @@
+import { ApiError } from "@/api/client";
+import { StoredStock } from "./StockMatrixV2";
 import { useInstrumentInterest } from "@/features/realtime/realtime-context";
 import { RealtimePriceLabel } from "@/features/realtime/RealtimePriceLabel";
 import { useMemo, useRef, useState, type ReactNode } from "react";
@@ -107,11 +109,15 @@ export function StockDetailV2() {
         <ChevronLeft size={13} /> Back to Opportunity Radar
       </Link>
       {overview.isPending && <p className="sd-note">Loading {symbol}…</p>}
-      {overview.error && (
-        <div className="sd-card sd-error" role="alert">
-          <b>Could not load {symbol}</b>
-          <p>{overview.error.message}</p>
-        </div>
+      {overview.error instanceof ApiError && overview.error.code === "FEATURE_DISABLED" && !overview.data ? (
+        <StoredStock symbol={symbol} />
+      ) : (
+        overview.error && (
+          <div className="sd-card sd-error" role="alert">
+            <b>Could not load {symbol}</b>
+            <p>{overview.error.message}</p>
+          </div>
+        )
       )}
       {overview.data && (
         <>

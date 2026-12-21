@@ -1,3 +1,5 @@
+import { JobsDashboardPanel } from "./JobsDashboardPanel";
+
 import { OverviewExplorer } from "./OverviewExplorer";
 import { sections, type Section } from "./operations-sections";
 import { Link } from "@tanstack/react-router";
@@ -1233,7 +1235,23 @@ export function OperationsCenterV2() {
       ) : (
         <>
           {q.isPending && <p className="oc-muted">Loading operations…</p>}
-          {q.isError && <p className="oc-text-fail">Operations overview unavailable: {q.error.message}</p>}
+          {q.isError &&
+            (q.error instanceof ApiError && q.error.status === 404 ? (
+              <>
+                <p className="oc-muted">
+                  The full overview is disabled here. Review job status below, or open Data sources for feed
+                  health and Reliability for runtime trends.
+                </p>
+                <JobsDashboardPanel />
+                <div className="oc-grid">
+                  <IntelligenceFeedsPanel configure={configure} />
+                  <SourceAvailabilityPanel />
+                  <IndiaCpiPanel />
+                </div>
+              </>
+            ) : (
+              <p className="oc-text-fail">Operations overview unavailable: {q.error.message}</p>
+            ))}
 
           {o && (
             <div className="oc-grid">

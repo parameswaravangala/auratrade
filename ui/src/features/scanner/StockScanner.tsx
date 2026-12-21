@@ -3,6 +3,7 @@ import { RealtimePriceLabel } from "@/features/realtime/RealtimePriceLabel";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import type { SelectionCandidate, SelectionEvaluation, SelectionView } from "@/api/schemas";
+import { ApiError } from "@/api/client";
 import { useSelection } from "@/api/queries";
 import { Panel } from "@/components/Panel";
 import { Empty, ErrorState, Loading } from "@/components/States";
@@ -15,6 +16,23 @@ export function StockScanner() {
   useInstrumentInterest(
     [...(data?.shortlist ?? []), ...(data?.almostQualified ?? [])].map((c) => c.instrumentId),
   );
+  if (error instanceof ApiError && error.status === 404 && !data)
+    return (
+      <Panel title="Stock scanner">
+        <p>
+          Live screening is disabled in this deployment. Search stored scores and patterns in the Stock
+          Matrix, or review existing candidates in Opportunity Radar.
+        </p>
+        <div className="flex flex-wrap gap-4 mt-4">
+          <Link className="text-a" to="/v2/stock-matrix">
+            Open Stock Matrix →
+          </Link>
+          <Link className="text-a" to="/v2/opportunities">
+            Open Opportunity Radar →
+          </Link>
+        </div>
+      </Panel>
+    );
   return (
     <div className="grid gap-4">
       <Panel title="Stock scanner" badge={data && <span className="tag tag-b">{data.source}</span>}>

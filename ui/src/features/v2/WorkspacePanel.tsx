@@ -452,22 +452,25 @@ function Editor({
               ))}
             </details>
           </div>
-          {v.revision !== head.revision && (
-            <button
-              disabled={!!base}
-              onClick={(e) => {
-                setBase(head);
-                setDraft(v.settings);
-                setRestore(v.revision);
-                const form = e.currentTarget.closest("section")?.querySelector("form");
-                if (typeof form?.scrollIntoView === "function") form.scrollIntoView({ block: "start" });
-                setBusy(true);
-                save.reset();
-              }}
-            >
-              Review v{v.revision}
-            </button>
-          )}
+          {v.revision !== head.revision &&
+            (Object.keys(head.settings).some((k) => !(k in v.settings)) ? (
+              <small>Earlier format · view only</small>
+            ) : (
+              <button
+                disabled={!!base}
+                onClick={(e) => {
+                  setBase(head);
+                  setDraft(v.settings);
+                  setRestore(v.revision);
+                  const form = e.currentTarget.closest("section")?.querySelector("form");
+                  if (typeof form?.scrollIntoView === "function") form.scrollIntoView({ block: "start" });
+                  setBusy(true);
+                  save.reset();
+                }}
+              >
+                Review v{v.revision}
+              </button>
+            ))}
         </div>
       ))}
       {history.hasNextPage && (
