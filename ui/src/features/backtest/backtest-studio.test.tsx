@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { http, HttpResponse } from "msw";
@@ -6,6 +6,26 @@ import { server } from "@/test/server";
 import { renderApp } from "@/test/render";
 
 describe("Backtest Studio", () => {
+  it("blocks a reversed historical window", async () => {
+    renderApp("/playbooks");
+    await userEvent.click(await screen.findByRole("button", { name: /relative-strength-leaders/ }));
+    fireEvent.change(screen.getByLabelText(/End date/), { target: { value: "2019-01-01" } });
+    expect(await screen.findByText(/Start date must be/)).toBeVisible();
+    expect(screen.getByRole("button", { name: /Run 1 strategy/ })).toBeDisabled();
+  });
+  it("keeps assumptions visible when execution is disabled", async () => {
+    server.use(
+      http.get("*/dev/screener/screens", () =>
+        HttpResponse.json(
+          { status: 404, detail: "No static resource dev/screener/screens." },
+          { status: 404 },
+        ),
+      ),
+    );
+    renderApp("/playbooks");
+    expect(await screen.findByRole("button", { name: "Execution disabled" })).toBeDisabled();
+    expect(screen.getByText("Simulation protocol")).toBeVisible();
+  });
   it("renders the dedicated batch configuration and strategy list", async () => {
     renderApp("/playbooks");
     expect(await screen.findByRole("heading", { name: "Backtest Studio" })).toBeInTheDocument();
