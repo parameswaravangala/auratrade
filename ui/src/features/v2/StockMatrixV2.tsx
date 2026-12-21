@@ -18,6 +18,14 @@ const metrics = [
   "rsi14",
 ] as const;
 type Metric = (typeof metrics)[number];
+const shortLabels: Record<Metric, string> = {
+  discoveryScore: "Score",
+  return20d: "20D",
+  return60d: "60D",
+  relativeStrength60d: "RS 60D",
+  volumeRatio20d: "Vol ratio",
+  rsi14: "RSI 14",
+};
 const labels: Record<Metric, string> = {
   discoveryScore: "Discovery score",
   return20d: "20D return %",
@@ -80,17 +88,28 @@ export function StockMatrixV2() {
       <header className="dd-header">
         <div>
           <h1 className="dd-title">Stock Matrix</h1>
-          <p className="dd-note">
-            NIFTY 500 membership · stored EOD factors with indicative price observations
-          </p>
         </div>
+        <details className="smx-info">
+          <summary>Data notes</summary>
+          <div>
+            NIFTY 500 · Stored end-of-day factors and indicative prices.{" "}
+            {discovery.data && (
+              <p className="dd-note">
+                Membership snapshot {discovery.data[0]?.membershipDate ?? "unavailable"} ·{" "}
+                {discovery.data.filter((row) => row.instrumentId !== null).length} mapped ·{" "}
+                {discovery.data.filter((row) => row.discoveryScore !== null).length} scored. Missing scores
+                are not treated as zero.
+              </p>
+            )}
+          </div>
+        </details>
         <button type="button" onClick={() => void discovery.refetch()} disabled={discovery.isFetching}>
-          {discovery.isFetching ? "Refreshing…" : "Refresh research"}
+          {discovery.isFetching ? "Refreshing…" : "Refresh"}
         </button>
       </header>
       <section className="dd-card smx-controls" aria-label="Matrix controls">
         <label>
-          Search stocks
+          <span className="sr-only">Search stocks</span>
           <input
             value={search}
             onChange={(event) => {
@@ -101,7 +120,7 @@ export function StockMatrixV2() {
           />
         </label>
         <label>
-          Sort by
+          <span className="sr-only">Sort by</span>
           <select
             value={sort}
             onChange={(event) => {
@@ -135,51 +154,51 @@ export function StockMatrixV2() {
           />
           Scored only
         </label>
-        <span>
-          {rows.length} matching · {discovery.data?.length ?? 0} constituents loaded
+        <span className="smx-count" role="status">
+          {rows.length ? currentPage * 50 + 1 : 0}–{currentPage * 50 + visible.length} of {rows.length}
         </span>
-        <button
-          type="button"
-          disabled={currentPage === 0}
-          onClick={() => {
-            setPage(currentPage - 1);
-          }}
-        >
-          Previous
-        </button>
-        <span>
-          Page {currentPage + 1} / {lastPage + 1}
-        </span>
-        <button
-          type="button"
-          disabled={currentPage === lastPage}
-          onClick={() => {
-            setPage(currentPage + 1);
-          }}
-        >
-          Next
-        </button>
+        <div className="smx-pages">
+          <button
+            type="button"
+            disabled={currentPage === 0}
+            onClick={() => {
+              setPage(currentPage - 1);
+            }}
+          >
+            Previous
+          </button>
+          <span>
+            Page {currentPage + 1} / {lastPage + 1}
+          </span>
+          <button
+            type="button"
+            disabled={currentPage === lastPage}
+            onClick={() => {
+              setPage(currentPage + 1);
+            }}
+          >
+            Next
+          </button>
+        </div>
       </section>
-      {discovery.data && (
-        <p className="dd-note">
-          Membership snapshot {discovery.data[0]?.membershipDate ?? "unavailable"} ·{" "}
-          {discovery.data.filter((row) => row.instrumentId !== null).length} mapped ·{" "}
-          {discovery.data.filter((row) => row.discoveryScore !== null).length} scored. Missing scores are not
-          treated as zero.
-        </p>
-      )}
       {discovery.isPending && <p role="status">Loading research candidates…</p>}
       {discovery.isError && <p role="alert">Research unavailable: {discovery.error.message}</p>}
       {discovery.data && rows.length === 0 && <p role="status">No matching research candidates.</p>}
       {rows.length > 0 && (
-        <section className="dd-card smx-table" aria-label="Stock intelligence matrix">
+        <section
+          key={JSON.stringify([currentPage, sort, ascending, scoredOnly, search])}
+          className="dd-card smx-table"
+          aria-label="Stock intelligence matrix"
+        >
           <table>
             <thead>
               <tr>
                 <th>Stock</th>
-                <th>Price observation</th>
+                <th title="Indicative price observation">Price</th>
                 {metrics.map((metric) => (
-                  <th key={metric}>{labels[metric]}</th>
+                  <th key={metric} title={labels[metric]} aria-label={labels[metric]}>
+                    {shortLabels[metric]}
+                  </th>
                 ))}
                 <th>Patterns</th>
               </tr>
