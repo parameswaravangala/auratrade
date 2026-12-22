@@ -16,7 +16,7 @@ import java.util.Optional;
  * actions and reconciles. Pure arithmetic; the ratios are the price factors of the split and bonus
  * terms listed, not exchange data.
  */
-final class CorporateActionGuard {
+public final class CorporateActionGuard {
 
   /** -15%: the threshold in the research note (R1, R2). */
   static final BigDecimal GAP_THRESHOLD = new BigDecimal("-0.15");
@@ -62,7 +62,8 @@ final class CorporateActionGuard {
   }
 
   /** Why a gap was flagged. */
-  record Evidence(BigDecimal previousClose, BigDecimal open, BigDecimal gap, String nearestRatio) {
+  public record Evidence(
+      BigDecimal previousClose, BigDecimal open, BigDecimal gap, String nearestRatio) {
 
     String describe() {
       return "open "
@@ -81,7 +82,7 @@ final class CorporateActionGuard {
   /**
    * @return evidence if the open's gap from the previous close may be a corporate action
    */
-  static Optional<Evidence> check(BigDecimal previousClose, BigDecimal open) {
+  public static Optional<Evidence> check(BigDecimal previousClose, BigDecimal open) {
     if (previousClose == null || open == null || previousClose.signum() <= 0) {
       return Optional.empty();
     }

@@ -692,6 +692,146 @@ public class PaperTradingService {
     });
   }
 
+  // ---- proposals from an outside recommender (the Omega link)
+
+  /** Order reasons of proposals that came from an outside recommendation. */
+  public static final String EXTERNAL_ENTRY = "EXTERNAL";
+
+  public static final String EXTERNAL_EXIT = "EXTERNAL_EXIT";
+
+  /** The PROPOSED order, or the reasons why the account does not take it. */
+  public record ExternalProposal(Long orderId, List<String> blockers) {}
+
+  /**
+   * Proposes a BUY that someone else recommended. The account's own rules size it and may refuse
+   * it; the recommended weight can only make it smaller. Anything that is only a warning for a
+   * person buying by hand (stale prices, the regime filter) refuses it here. The order is PROPOSED:
+   * a person approves it before the open, like every other entry.
+   */
+  public ExternalProposal proposeExternalEntry(
+      long accountId, String symbol, BigDecimal maxWeight, String detail) {
+    return tx.execute(status -> {
+      repo.lockStatus(accountId).orElseThrow();
+      markers.requireLocked(accountId, null);
+      ManualBuyPreview p = previewManualBuy(accountId, symbol);
+      List<String> blockers = new ArrayList<>(p.blockers());
+      blockers.addAll(p.warnings());
+      long proposed =
+          repo.orders(accountId, "PROPOSED", 200).stream()
+              .filter(o -> o.side().equals("BUY"))
+              .count();
+      if (blockers.isEmpty() && p.freeSlots() - proposed <= 0) {
+        blockers.add("no free slot after the proposals already waiting for a decision");
+      }
+      long quantity = 0;
+      if (blockers.isEmpty()) {
+        long byWeight =
+            p.equity()
+                .multiply(maxWeight)
+                .divide(p.referencePrice(), 0, RoundingMode.FLOOR)
+                .longValue();
+        quantity = Math.min(p.suggestedQuantity(), byWeight);
+        if (quantity < 1) {
+          blockers.add("the recommended weight sizes to less than 1 share");
+        } else if (!mappedForScope(accountId, activeShareId(p.symbol()).orElseThrow())) {
+          blockers.add(MAPPING_BLOCK);
+        }
+      }
+      if (!blockers.isEmpty()) {
+        return new ExternalProposal(null, List.copyOf(blockers));
+      }
+      long id =
+          repo.insertOrder(
+              accountId,
+              activeShareId(p.symbol()).orElseThrow(),
+              p.symbol(),
+              "BUY",
+              quantity,
+              EXTERNAL_ENTRY,
+              p.signalDate(),
+              p.fillDate(),
+              p.stopPrice(),
+              null,
+              detail,
+              p.referencePrice(),
+              clock.instant());
+      return new ExternalProposal(id, List.of());
+    });
+  }
+
+  /**
+   * Proposes the sale of a holding. Returns the sale already waiting for the same open if there is
+   * one, for example the account's own stop. Empty when nothing is held.
+   */
+  public Optional<Long> proposeExternalExit(long accountId, long instrumentId, String detail) {
+    return tx.execute(status -> {
+      repo.lockStatus(accountId).orElseThrow();
+      markers.requireLocked(accountId, null);
+      Position held =
+          repo.positions(accountId).stream()
+              .filter(p -> p.instrumentId() == instrumentId)
+              .findFirst()
+              .orElse(null);
+      if (held == null) {
+        return Optional.empty();
+      }
+      LocalDate fill = manualFillDate();
+      for (String open : List.of("PROPOSED", "APPROVED")) {
+        for (Order o : repo.orders(accountId, open, 200)) {
+          if (o.instrumentId() == instrumentId
+              && o.side().equals("SELL")
+              && !o.fillDate().isBefore(fill)) {
+            return Optional.of(o.id());
+          }
+        }
+      }
+      return Optional.of(
+          repo.insertOrder(
+              accountId,
+              instrumentId,
+              held.symbol(),
+              "SELL",
+              held.quantity(),
+              EXTERNAL_EXIT,
+              latestCandleDate(),
+              fill,
+              null,
+              null,
+              detail,
+              null,
+              clock.instant()));
+    });
+  }
+
+  /**
+   * Withdraws an order that has not filled. This only ever reduces risk, so no scope refuses it.
+   * False when the order has already filled or ended.
+   */
+  public boolean withdrawExternal(long orderId, String note) {
+    return Boolean.TRUE.equals(
+        tx.execute(status -> {
+          Order seen = repo.order(orderId).orElse(null);
+          if (seen == null) {
+            return false;
+          }
+          repo.lockStatus(seen.accountId()).orElseThrow();
+          Order o = repo.order(orderId).orElseThrow();
+          boolean open = o.status().equals("PROPOSED") || o.status().equals("APPROVED");
+          if (!open || !(EXTERNAL_ENTRY.equals(o.reason()) || EXTERNAL_EXIT.equals(o.reason()))) {
+            return false;
+          }
+          repo.markUnfilled(orderId, note);
+          audit.record(
+              "omega-link",
+              "ORDER_WITHDRAWN",
+              "PAPER_ORDER",
+              orderId,
+              o.accountId(),
+              AuditLog.details("symbol", o.symbol(), "was", o.status(), "note", note));
+          return true;
+        }));
+  }
+
   /** Today if it is a trading day and the open has not passed, else the next trading day (IST). */
   LocalDate manualFillDate() {
     var now = clock.instant().atZone(com.auratrade.platform.time.MarketZones.IST);
