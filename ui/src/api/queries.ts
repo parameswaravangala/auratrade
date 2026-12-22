@@ -18,6 +18,9 @@ import {
   OmegaHealth,
   OmegaReceipt,
   OmegaRunStatus,
+  OmegaLinkStatus,
+  OmegaRecommendation,
+  OmegaTraceRow,
   ScreenRadarComparison,
   IntelligenceLatency,
   AccountResetResult,
@@ -1274,6 +1277,41 @@ export function useScreenVsRadar(screen: string) {
         signal,
       }),
     staleTime: 300_000,
+    retry: false,
+  });
+}
+
+/** State of the Omega link (owner only). */
+export function useOmegaLinkStatus() {
+  return useQuery({
+    queryKey: ["omega-link", "status"] as const,
+    queryFn: ({ signal }) => getJson("/api/v1/owner/omega-link/status", OmegaLinkStatus, { signal }),
+    refetchInterval: 30_000,
+    retry: false,
+  });
+}
+
+/** What Omega recommended or declined to recommend, newest first (owner only). */
+export function useOmegaRecommendations(enabled: boolean) {
+  return useQuery({
+    queryKey: ["omega-link", "recommendations"] as const,
+    queryFn: ({ signal }) =>
+      getJson("/api/v1/owner/omega-link/recommendations?limit=50", z.array(OmegaRecommendation), { signal }),
+    enabled,
+    refetchInterval: 30_000,
+    retry: false,
+  });
+}
+
+/** Every message about one recommendation, both ways (owner only). */
+export function useOmegaTrace(id: string | null) {
+  return useQuery({
+    queryKey: ["omega-link", "trace", id] as const,
+    queryFn: ({ signal }) =>
+      getJson(`/api/v1/owner/omega-link/trace/${encodeURIComponent(id ?? "")}`, z.array(OmegaTraceRow), {
+        signal,
+      }),
+    enabled: id !== null,
     retry: false,
   });
 }

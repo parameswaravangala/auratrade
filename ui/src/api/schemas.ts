@@ -2015,6 +2015,56 @@ export const ScreenRadarComparison = z.object({
 });
 export type ScreenRadarComparison = z.infer<typeof ScreenRadarComparison>;
 
+// ---- Omega link (GET /api/v1/owner/omega-link/...) ----
+
+const OmegaLinkCounts = z.object({ pending: z.number(), settled: z.number(), dead: z.number() });
+
+/** com.auratrade.omegabridge.OmegaLinkService.Status */
+export const OmegaLinkStatus = z.object({
+  enabled: z.boolean(),
+  fixtureAccountId: z.number().nullable(),
+  lastAllowedSession: isoDate.nullable(),
+  sent: OmegaLinkCounts,
+  received: OmegaLinkCounts,
+  lastSentAt: z.string().nullable(),
+  lastReceivedAt: z.string().nullable(),
+  reconciliation: z.object({ checkedAt: z.string(), status: z.string(), issues: z.string() }).nullable(),
+  limits: z.array(z.string()),
+});
+export type OmegaLinkStatus = z.infer<typeof OmegaLinkStatus>;
+
+/** com.auratrade.omegabridge.OmegaLinkService.RecommendationView: a recommendation or an abstention. */
+export const OmegaRecommendation = z.object({
+  recommendationId: z.string(),
+  type: z.string(),
+  symbol: z.string(),
+  weight: z.number().nullable(),
+  createdAt: z.string(),
+  validUntil: z.string().nullable(),
+  eligibility: z.string(),
+  state: z.string(),
+  reason: z.string().nullable(),
+  omegaReason: z.string().nullable(),
+  entryOrderId: z.number().nullable(),
+  exitOrderId: z.number().nullable(),
+  forecast: z.string().nullable(),
+});
+export type OmegaRecommendation = z.infer<typeof OmegaRecommendation>;
+
+/** com.auratrade.omegabridge.OmegaLinkService.TraceRow */
+export const OmegaTraceRow = z.object({
+  direction: z.string(),
+  seq: z.number(),
+  id: z.string(),
+  type: z.string(),
+  correlationId: z.string(),
+  causationId: z.string(),
+  createdAt: z.string(),
+  status: z.string(),
+  reason: z.string().nullable(),
+  payload: z.string(),
+});
+
 /** Recent event-latency samples and data gaps from the Market Intelligence trace service. */
 export const IntelligenceLatency = z.array(
   z.object({

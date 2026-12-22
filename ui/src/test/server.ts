@@ -152,6 +152,19 @@ export const handlers = [
     }),
   ),
   http.get("*/dev/screener/screens", () => HttpResponse.json(SCREENS)),
+  http.get("*/api/v1/owner/omega-link/status", () =>
+    HttpResponse.json({
+      enabled: false,
+      fixtureAccountId: null,
+      lastAllowedSession: null,
+      sent: { pending: 0, settled: 0, dead: 0 },
+      received: { pending: 0, settled: 0, dead: 0 },
+      lastSentAt: null,
+      lastReceivedAt: null,
+      reconciliation: null,
+      limits: [],
+    }),
+  ),
   // Synthetic symbols only (CLAUDE.md: fixtures are synthetic).
   http.get("*/api/v1/market/screen-vs-radar", ({ request }) =>
     HttpResponse.json({

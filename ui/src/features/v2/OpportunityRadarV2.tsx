@@ -18,6 +18,7 @@ import type { DiscoveryView, IntradayOpportunity, OpportunityContextBundle } fro
 import { useNow } from "@/features/paper/account";
 import { istDate, istHm } from "@/lib/time";
 import { PaperBuyButton } from "./PaperBuyButton";
+import { OmegaLinkPanel } from "./OmegaLinkPanel";
 import { ScreenVsRadarPanel } from "./ScreenVsRadarPanel";
 import { WatchlistToggle } from "./WatchlistToggle";
 import "./opportunity-radar-v2.css";
@@ -614,6 +615,7 @@ function SwingRadar() {
             </Panel>
           </div>
           <ScreenVsRadarPanel />
+          <OmegaLinkPanel />
         </section>
 
         <aside className="or-detail" aria-label="Candidate detail">
