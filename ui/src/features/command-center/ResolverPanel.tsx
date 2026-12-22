@@ -36,6 +36,11 @@ export function ResolverPanel({
           placeholder="Company name or symbol, then Enter"
           className="flex-1 border-0 bg-transparent text-[15px] text-tx outline-none placeholder:text-tx3"
         />
+        {stockPage === "v2" && (
+          <button className="findStock" type="submit">
+            Search
+          </button>
+        )}
       </form>
 
       {!name.trim() && (
@@ -48,36 +53,39 @@ export function ResolverPanel({
 
       {q.data && (
         <>
-          <ol className="m-0 grid list-none gap-2 px-4 pt-3.5 pb-1" aria-label="Resolver stages">
-            {trace(q.data).map((s) => (
-              <li
-                key={s.kind}
-                data-state={s.state}
-                className={clsx(
-                  "grid grid-cols-[22px_64px_1fr] items-center gap-2 rounded-[10px] border px-2.5 py-2",
-                  s.state === "hit" ? "border-a/40 bg-a/5 text-tx" : "border-line text-tx3",
-                  s.state === "skip" && "opacity-45",
-                )}
-              >
-                <span
+          <details className="matchDetails" open={stockPage === "v1"}>
+            <summary>How matching works</summary>
+            <ol className="m-0 grid list-none gap-2 px-4 pt-3.5 pb-1" aria-label="Resolver stages">
+              {trace(q.data).map((s) => (
+                <li
+                  key={s.kind}
+                  data-state={s.state}
                   className={clsx(
-                    "size-3 justify-self-center rounded-full border-2",
-                    s.state === "hit" ? "border-a bg-a shadow-[0_0_10px_var(--a)]" : "border-line2",
+                    "grid grid-cols-[22px_64px_1fr] items-center gap-2 rounded-[10px] border px-2.5 py-2",
+                    s.state === "hit" ? "border-a/40 bg-a/5 text-tx" : "border-line text-tx3",
+                    s.state === "skip" && "opacity-45",
                   )}
-                />
-                <span className="num text-[11px] font-semibold tracking-wide">{s.kind}</span>
-                <span className="text-xs">
-                  {s.state === "hit"
-                    ? "matched"
-                    : s.state === "miss"
-                      ? "no match"
-                      : s.state === "skip"
-                        ? "not needed"
-                        : STAGE_HINT[s.kind]}
-                </span>
-              </li>
-            ))}
-          </ol>
+                >
+                  <span
+                    className={clsx(
+                      "size-3 justify-self-center rounded-full border-2",
+                      s.state === "hit" ? "border-a bg-a shadow-[0_0_10px_var(--a)]" : "border-line2",
+                    )}
+                  />
+                  <span className="num text-[11px] font-semibold tracking-wide">{s.kind}</span>
+                  <span className="text-xs">
+                    {s.state === "hit"
+                      ? "matched"
+                      : s.state === "miss"
+                        ? "no match"
+                        : s.state === "skip"
+                          ? "not needed"
+                          : STAGE_HINT[s.kind]}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </details>
           <Verdict r={q.data} stockPage={stockPage} />
         </>
       )}
@@ -134,7 +142,7 @@ function Verdict({
         <div className="mb-2 flex items-center gap-2">
           <span className="tag tag-w">AMBIGUOUS</span>
           <span className="text-xs text-tx2">
-            {r.candidates.length} shares fit about equally; none picked.
+            {r.candidates.length} possible matches. Select a symbol to view the stock.
           </span>
         </div>
         <ul className="m-0 grid list-none gap-1.5 p-0">

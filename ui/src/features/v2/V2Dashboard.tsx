@@ -1,3 +1,4 @@
+import { useMe } from "@/api/queries";
 import { Link } from "@tanstack/react-router";
 import { Activity, ArrowUpRight, BrainCircuit, Radar, RefreshCw, ShieldCheck, Wifi } from "lucide-react";
 import { useFeedMonitorStatus, useFreshness, useSelection } from "@/api/queries";
@@ -37,6 +38,7 @@ function State({ pending, error, children }: { pending: boolean; error: boolean;
   );
 }
 export function V2Dashboard() {
+  const owner = useMe().data?.role === "OWNER";
   const selection = useSelection(500),
     freshness = useFreshness(),
     feed = useFeedMonitorStatus();
@@ -44,6 +46,7 @@ export function V2Dashboard() {
   const regime = selection.data?.regime?.regime ?? "NOT AVAILABLE";
   return (
     <div
+      className="healthView"
       style={{
         minHeight: "100%",
         color: "#e7f0ff",
@@ -63,9 +66,9 @@ export function V2Dashboard() {
       >
         <div>
           <div style={{ fontSize: 11, letterSpacing: ".18em", color: "#65d8cb", fontWeight: 800 }}>
-            AURATRADE / V2 WORKSPACE
+            Workspace / Data
           </div>
-          <h1 style={{ fontSize: 32, margin: "10px 0 6px", fontWeight: 750 }}>Intelligence Dashboard</h1>
+          <h1 style={{ fontSize: 32, margin: "10px 0 6px", fontWeight: 750 }}>Data Health</h1>
           <p style={{ margin: 0, color: "#9db0c8" }}>
             One workspace for market context, opportunity discovery and portfolio decisions.
           </p>
@@ -186,8 +189,8 @@ export function V2Dashboard() {
           </p>
         </article>
       </section>
-      <JobsDashboardPanel />
-      <h2 style={{ fontSize: 16, margin: "28px 0 12px" }}>Your V2 workspaces</h2>
+      {owner && <JobsDashboardPanel />}
+      <h2 style={{ fontSize: 16, margin: "28px 0 12px" }}>Related tools</h2>
       <section
         style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 14 }}
       >
@@ -231,7 +234,7 @@ export function V2Dashboard() {
           style={{ padding: 20, border: "1px dashed rgba(130,160,190,.3)", borderRadius: 14, opacity: 0.8 }}
         >
           <RefreshCw />
-          <h3>More V2 modules</h3>
+          <h3>More tools</h3>
           <p style={{ color: "#9db0c8", fontSize: 13 }}>
             Research Lab, scoring profiles, a standalone risk cockpit, and a dedicated event-intelligence
             workspace are not yet available. These links stay unavailable until their data and controls are

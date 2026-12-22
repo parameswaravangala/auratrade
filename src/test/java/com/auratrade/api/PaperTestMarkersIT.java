@@ -28,7 +28,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * OM-27 paper-test marker (V85/V86): grant admission, atomic grant and audit, terminal revocation,
+ * OM-27 paper-test marker (V87/V88): grant admission, atomic grant and audit, terminal revocation,
  * the owner-only route, and a two-transaction race between a revocation and a decision. The scope
  * names one fixed account and a window that covers every date the test uses.
  */

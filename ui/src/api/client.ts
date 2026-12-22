@@ -57,10 +57,20 @@ export async function getJson<S extends z.ZodType>(
     json = text ? safeParse(text) : null;
   }
   if (!res.ok) {
-    const code = problemCode(json);
+    const issue = res.status === 404 ? ProblemDetail.safeParse(json) : null;
+    const code =
+      issue?.success && issue.data.detail?.startsWith("No static resource ")
+        ? "FEATURE_DISABLED"
+        : problemCode(json);
     if (res.status === 401) emit("signed-out");
     if (code === "PASSWORD_CHANGE_REQUIRED") emit("password-change-required");
-    throw new ApiError(res.status, problemMessage(res.status, json), code);
+    throw new ApiError(
+      res.status,
+      import.meta.env.DEV && res.status === 404 && path.startsWith("/dev/") && !problemCode(json)
+        ? "Development service unavailable. Check SPRING_PROFILES_ACTIVE=dev."
+        : problemMessage(res.status, json),
+      code,
+    );
   }
   const parsed = schema.safeParse(json);
   if (!parsed.success) {
@@ -131,12 +141,14 @@ function safeParse(text: string): unknown {
 
 export function problemMessage(status: number, body: unknown): string {
   const p = ProblemDetail.safeParse(body);
+  if (status === 404 && p.success && p.data.detail?.startsWith("No static resource "))
+    return "This feature is disabled in this deployment. Other workspace tools remain available.";
   if (p.success && (p.data.detail ?? p.data.title)) return p.data.detail ?? p.data.title ?? "";
-  if (status === 404) return "Not found. Is the backend running with SPRING_PROFILES_ACTIVE=dev?";
+  if (status === 404) return "This information is unavailable. Refresh to try again.";
   if (status === 502 || status === 503 || status === 504 || status === 500) {
     return typeof body === "string" && body.length < 200 && body
       ? body
-      : `Backend unavailable (HTTP ${status}). Start it with the dev profile on port 8080.`;
+      : `Backend unavailable (HTTP ${status}). Please try again later.`;
   }
   return `Request failed (HTTP ${status})`;
 }

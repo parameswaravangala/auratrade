@@ -1,4 +1,4 @@
--- OM-27: owner revocation of the paper-test eligibility marker (V85). Revoking is also the abort:
+-- OM-27: owner revocation of the paper-test eligibility marker (V87). Revoking is also the abort:
 -- every scoped path checks the marker, so a revocation stops the scoped account at once. A marker
 -- is in force when its latest grant is newer than every revocation. Rows are insert-only: a trigger
 -- refuses UPDATE, and the application never deletes.

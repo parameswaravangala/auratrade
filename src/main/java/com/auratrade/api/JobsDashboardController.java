@@ -3,10 +3,12 @@ package com.auratrade.api;
 import com.auratrade.marketdata.BackfillService;
 import com.auratrade.operations.JobsDashboard;
 import com.auratrade.operations.JobsDashboardService;
+import com.auratrade.platform.audit.AuditLog;
 import com.auratrade.platform.jobs.ExecutionJobService;
 import com.auratrade.platform.jobs.JobRunRepository.Trigger;
 import com.auratrade.platform.jobs.JobRunner;
 import com.auratrade.platform.jobs.ScheduledJob;
+import java.security.Principal;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -37,6 +39,7 @@ class JobsDashboardController {
 
   private static final Logger log = LoggerFactory.getLogger(JobsDashboardController.class);
 
+  private final AuditLog audit;
   private final JobsDashboardService dashboard;
   private final JobRunner runner;
   private final Map<String, ScheduledJob> jobs;
@@ -48,7 +51,9 @@ class JobsDashboardController {
       JobRunner runner,
       List<ScheduledJob> jobs,
       BackfillService backfills,
-      ExecutionJobService executions) {
+      ExecutionJobService executions,
+      AuditLog audit) {
+    this.audit = audit;
     this.dashboard = dashboard;
     this.runner = runner;
     this.jobs = jobs.stream().collect(Collectors.toMap(ScheduledJob::name, Function.identity()));
@@ -67,7 +72,7 @@ class JobsDashboardController {
    */
   @PostMapping("/{name}/run")
   @ResponseStatus(HttpStatus.ACCEPTED)
-  Started run(@PathVariable String name) {
+  Started run(@PathVariable String name, Principal principal) {
     // Refuse before anything starts: never 202 for a run that cannot happen (review #11034).
     if (!runner.executionEnabled()) {
       throw new JobRunner.ExecutionDisabled(name);
@@ -79,12 +84,29 @@ class JobsDashboardController {
     if (runner.isRunningHere(name)) {
       throw new AlreadyRunning(name + " is already running");
     }
+    String actor = principal == null ? "system" : principal.getName();
+    String requestId = UUID.randomUUID().toString();
+    audit.record(actor, "JOB_RUN_REQUESTED", "JOB", name, null, Map.of("requestId", requestId));
     Thread.ofVirtual()
         .name("job-manual-" + name)
         .start(() -> {
           try {
-            runner.run(job, Trigger.MANUAL);
+            JobRunner.Result outcome = runner.run(job, Trigger.MANUAL);
+            audit.record(
+                actor,
+                "JOB_TRIGGER_RESULT",
+                "JOB",
+                name,
+                null,
+                Map.of("requestId", requestId, "result", String.valueOf(outcome)));
           } catch (RuntimeException e) {
+            audit.record(
+                actor,
+                "JOB_TRIGGER_ERROR",
+                "JOB",
+                name,
+                null,
+                Map.of("requestId", requestId, "error", e.getClass().getSimpleName()));
             log.warn("Manual run of {} failed: {}", name, e.getMessage());
           }
         });
@@ -95,14 +117,50 @@ class JobsDashboardController {
 
   @PostMapping("/backfills/{id}/cancel")
   @ResponseStatus(HttpStatus.NO_CONTENT)
-  void cancelBackfill(@PathVariable long id) {
-    backfills.cancel(id);
+  void cancelBackfill(@PathVariable long id, Principal principal) {
+    cancellation(
+        principal,
+        "BACKFILL",
+        id,
+        () -> {
+          backfills.cancel(id);
+          return true;
+        });
   }
 
   /** Cancellation is cooperative: the job stops at its next progress report. */
   @PostMapping("/executions/{id}/cancel")
-  CancelRequested cancelExecution(@PathVariable UUID id) {
-    return new CancelRequested(id, executions.cancel(id));
+  CancelRequested cancelExecution(@PathVariable UUID id, Principal principal) {
+    return new CancelRequested(
+        id, cancellation(principal, "EXECUTION", id, () -> executions.cancel(id)));
+  }
+
+  private boolean cancellation(
+      Principal principal, String type, Object id, java.util.function.BooleanSupplier action) {
+    String actor = principal == null ? "system" : principal.getName();
+    String requestId = UUID.randomUUID().toString();
+    audit.record(actor, "JOB_CANCEL_REQUESTED", type, id, null, Map.of("requestId", requestId));
+    boolean accepted;
+    try {
+      accepted = action.getAsBoolean();
+    } catch (RuntimeException e) {
+      audit.record(
+          actor,
+          "JOB_CANCEL_ERROR",
+          type,
+          id,
+          null,
+          Map.of("requestId", requestId, "error", e.getClass().getSimpleName()));
+      throw e;
+    }
+    audit.record(
+        actor,
+        "JOB_CANCEL_RESULT",
+        type,
+        id,
+        null,
+        Map.of("requestId", requestId, "accepted", accepted));
+    return accepted;
   }
 
   record CancelRequested(UUID id, boolean requested) {}

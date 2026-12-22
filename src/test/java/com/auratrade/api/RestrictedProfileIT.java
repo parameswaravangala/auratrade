@@ -46,6 +46,12 @@ class RestrictedProfileIT extends PostgresIntegrationTest {
   }
 
   @Test
+  @WithMockUser(roles = "OWNER")
+  void maintenanceChangesAreAbsentInRestrictedMode() throws Exception {
+    mvc.perform(localPost("/api/v1/jobs/maintenance/eod-candles")).andExpect(status().isNotFound());
+  }
+
+  @Test
   void dashboardNeedsSignIn() throws Exception {
     mvc.perform(localGet("/api/v1/jobs/dashboard")).andExpect(status().isUnauthorized());
   }

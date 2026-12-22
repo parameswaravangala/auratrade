@@ -43,7 +43,9 @@ class ExternalFetchRefusalTest {
   void manualFeedPollRefusesBeforeLeaseOrCollection() {
     var jdbc = mock(JdbcClient.class);
     var collector = mock(OfficialRssCollector.class);
-    var feeds = new FeedMonitoring(jdbc, collector, mock(AuditLog.class), "NSE_ACTIONS", OFF);
+    var feeds =
+        new FeedMonitoring(
+            jdbc, collector, mock(AuditLog.class), "NSE_ACTIONS", OFF, mock(GlobalCollector.class));
 
     assertThatThrownBy(() -> feeds.runNow(Publisher.NSE_ACTIONS, "owner"))
         .isInstanceOf(ExternalFetchDisabled.class);
@@ -54,7 +56,9 @@ class ExternalFetchRefusalTest {
   void scheduledFeedPollDoesNothingWhenDisabledEvenWithAllowlist() {
     var jdbc = mock(JdbcClient.class);
     var collector = mock(OfficialRssCollector.class);
-    var feeds = new FeedMonitoring(jdbc, collector, mock(AuditLog.class), "NSE_ACTIONS", OFF);
+    var feeds =
+        new FeedMonitoring(
+            jdbc, collector, mock(AuditLog.class), "NSE_ACTIONS", OFF, mock(GlobalCollector.class));
 
     feeds.pollDue();
     verifyNoInteractions(jdbc, collector);

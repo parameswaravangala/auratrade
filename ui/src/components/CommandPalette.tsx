@@ -4,13 +4,14 @@ import { LineChart, Play, Search } from "lucide-react";
 import { toast } from "sonner";
 import { NAV } from "@/app/nav";
 import { JOBS, useRunJob, type JobName } from "@/api/queries";
-import { V2_NAVIGATION } from "@/features/v2/navigation";
+import { workspaceNavigation } from "@/features/v2/navigation";
 
 type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   query: string;
   onQueryChange: (query: string) => void;
+  owner?: boolean;
   variant?: "v1" | "v2";
 };
 
@@ -20,7 +21,14 @@ const groupClass =
   "px-2 pt-2 [&_[cmdk-group-heading]]:mx-2.5 [&_[cmdk-group-heading]]:my-1.5 [&_[cmdk-group-heading]]:text-[10.5px] [&_[cmdk-group-heading]]:tracking-[.1em] [&_[cmdk-group-heading]]:text-tx3 [&_[cmdk-group-heading]]:uppercase";
 
 /** Ctrl K: navigate and look up symbols, with V1-only development job shortcuts. */
-export function CommandPalette({ open, onOpenChange, query, onQueryChange, variant = "v1" }: Props) {
+export function CommandPalette({
+  open,
+  onOpenChange,
+  query,
+  onQueryChange,
+  owner = false,
+  variant = "v1",
+}: Props) {
   const navigate = useNavigate();
   const runJob = useRunJob();
   const close = () => {
@@ -69,8 +77,7 @@ export function CommandPalette({ open, onOpenChange, query, onQueryChange, varia
         {!term && <Command.Empty className="p-4 text-tx3">Nothing matches.</Command.Empty>}
         <Command.Group heading="Go to" className={groupClass}>
           {variant === "v2"
-            ? V2_NAVIGATION.map((n) => {
-                if (!n.to) return null;
+            ? workspaceNavigation(owner).map((n) => {
                 return (
                   <Command.Item
                     key={n.to}
@@ -132,7 +139,7 @@ export function CommandPalette({ open, onOpenChange, query, onQueryChange, varia
                   void navigate({ to: "/v2/resolve", search: { q: term } });
                 }}
               >
-                <LineChart size={16} /> Resolve name or symbol <span className="num text-tx">{term}</span>
+                <LineChart size={16} /> Search stocks for <span className="num text-tx">{term}</span>
               </Command.Item>
             ) : (
               <Command.Item

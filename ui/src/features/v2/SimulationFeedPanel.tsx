@@ -77,7 +77,7 @@ export function SimulationFeedPanel() {
           <p role="status">
             {status.error.status === 403
               ? "An authorized owner account is required."
-              : "Launch the backend with the simulation profile and its isolated database."}
+              : "Replay requires a separate simulation environment. Ask your workspace administrator to enable it."}
           </p>
         </div>
       </section>

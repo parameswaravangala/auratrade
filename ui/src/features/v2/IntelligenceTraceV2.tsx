@@ -504,3 +504,156 @@ function TraceDetail({ trace, preview }: { trace: z.infer<typeof detail>; previe
     </section>
   );
 }
+
+export function EventLineage() {
+  const [day, setDay] = useState("");
+  const [term, setTerm] = useState("");
+  const [id, setId] = useState("");
+  const { inventory } = useIntelligenceFeeds();
+  const list = useQuery({
+    queryKey: ["lineage", day],
+    queryFn: ({ signal }) =>
+      getJson(path + (day ? "?day=" + encodeURIComponent(day) : ""), overview, { signal }),
+    refetchInterval: 30000,
+  });
+  const found =
+    list.data?.traces.filter((t) =>
+      Object.values(t).join(" ").toLowerCase().includes(term.trim().toLowerCase()),
+    ) ?? [];
+  const focus = found.find((t) => t.traceId === id) ?? found[0];
+  const trace = useQuery({
+    queryKey: ["intelligence-trace", focus?.traceId],
+    enabled: !!focus,
+    queryFn: ({ signal }) =>
+      getJson(path + "/" + encodeURIComponent(focus?.traceId ?? ""), detail, { signal }),
+    refetchInterval: 30000,
+  });
+  const d = trace.data;
+  return (
+    <section className="jobTools workspace">
+      <h2>Event lineage</h2>
+      <p>
+        Follow a source document through review and downstream use. Showing up to 100 recent traces{" "}
+        {day ? "for the selected day in IST" : "from the past 24 hours"}.
+      </p>
+      <div className="jobLine">
+        <input
+          type="search"
+          aria-label="Search events"
+          placeholder="Source, subject, outcome or trace ID"
+          value={term}
+          onChange={(e) => {
+            setTerm(e.target.value);
+          }}
+        />
+        <input
+          type="date"
+          aria-label="Event date"
+          value={day}
+          onChange={(e) => {
+            setDay(e.target.value);
+          }}
+        />
+        <button
+          onClick={() => {
+            void list.refetch();
+            if (focus) void trace.refetch();
+          }}
+        >
+          Refresh
+        </button>
+      </div>
+      {list.isPending && <p>Loading events…</p>}
+      {list.isError && <p role="alert">Event history unavailable.</p>}
+      {list.isSuccess && !focus && <p>No matching events. Try another day or clear the search.</p>}
+      {focus && (
+        <>
+          <select
+            aria-label="Trace to inspect"
+            value={focus.traceId}
+            onChange={(e) => {
+              setId(e.target.value);
+            }}
+          >
+            {found.map((t) => (
+              <option key={t.traceId} value={t.traceId}>
+                {t.source} · {t.title} · {t.outcome}
+              </option>
+            ))}
+          </select>
+          {trace.isPending && <p>Loading evidence…</p>}
+          {trace.isError && <p role="alert">Trace detail unavailable.</p>}
+          {d && (
+            <>
+              <h3>{d.provenance.title}</h3>
+              <p>
+                {d.provenance.source} · {d.provenance.licence} · {d.subject}
+              </p>
+              <ol className="evidencePath">
+                {d.stages.map((s) => (
+                  <li key={s.name} data-state={s.state}>
+                    <strong>{label(s.name)}</strong>
+                    <p>{label(s.state)}</p>
+                    <p>{s.reason}</p>
+                  </li>
+                ))}
+              </ol>
+              <h3>Recorded dependencies</h3>
+              {d.evaluationUses.map((u, i) => (
+                <p key={i}>
+                  {u.strategyId} · Run {u.runId} · {u.session}{" "}
+                  {u.recommendationId !== null ? "→ Recommendation " + String(u.recommendationId) : ""}
+                </p>
+              ))}
+              {d.riskDecisions.map((r) => (
+                <p key={r.auditId}>
+                  Recommendation {r.recommendationId} → Risk audit {r.auditId} · {r.outcome}
+                </p>
+              ))}
+              {d.reports.map((r) => (
+                <p key={r.reportId}>
+                  Report {r.reportId} · {r.session}
+                </p>
+              ))}
+              {d.advisories.map((a) => (
+                <p key={String(a.recommendationId) + "-" + String(a.revision)}>
+                  Advisory {a.recommendationId} · Revision {a.revision}
+                </p>
+              ))}
+              {!d.evaluationUses.length &&
+                !d.riskDecisions.length &&
+                !d.reports.length &&
+                !d.advisories.length && <p>No downstream use recorded.</p>}
+              <Link to="/v2/operations/intelligence-trace" search={{ trace: d.traceId }}>
+                Inspect full trace and supporting evidence
+              </Link>
+            </>
+          )}
+        </>
+      )}
+      <h3>Global and macro coverage</h3>
+      {inventory.isError && <p role="alert">Source inventory unavailable.</p>}
+      {inventory.data
+        ?.filter((f) => f.region === "Global" || f.type === "Macro")
+        .map((f) => (
+          <div className="jobEntry" key={f.id}>
+            <div>
+              <strong>{f.name}</strong>
+              <p>
+                {f.region} · {f.type}
+              </p>
+            </div>
+            <span>
+              {f.readiness === "PENDING"
+                ? "Pending · no ingestion"
+                : f.readiness === "NOT_ALLOWLISTED"
+                  ? "Source not approved"
+                  : f.readiness === "NETWORK_DISABLED"
+                    ? "External access off"
+                    : label(f.readiness)}
+            </span>
+          </div>
+        ))}
+    </section>
+  );
+}

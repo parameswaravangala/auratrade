@@ -111,7 +111,7 @@ public class PaperRepository {
   }
 
   /**
-   * OM-27: the marker is in force when a grant (V85) exists and no revocation (V86) is newer than
+   * OM-27: the marker is in force when a grant (V87) exists and no revocation (V88) is newer than
    * the latest grant. A revocation is also the abort of the paper-test scope.
    */
   /**
@@ -182,7 +182,7 @@ public class PaperRepository {
         .single();
   }
 
-  /** OM-27: the owner grants the dedicated paper-test marker (append-only, V85). */
+  /** OM-27: the owner grants the dedicated paper-test marker (append-only, V87). */
   public void grantPaperTest(long accountId, String by, String note) {
     if (scopeIdentity == null) {
       throw new IllegalStateException(
@@ -219,7 +219,7 @@ public class PaperRepository {
         .single();
   }
 
-  /** OM-27: the owner revokes the marker, which also aborts the scope for this account (V86). */
+  /** OM-27: the owner revokes the marker, which also aborts the scope for this account (V88). */
   public void revokePaperTest(long accountId, String by, String note) {
     jdbc.sql(
             "INSERT INTO paper_test_eligibility_revocation (account_id, revoked_by, note) VALUES (:id, :by, :note)")

@@ -182,6 +182,7 @@ const DASHBOARD: JobsDashboard = {
 function backend(data: JobsDashboard = DASHBOARD) {
   const posts: string[] = [];
   server.use(
+    http.get("*/api/v1/jobs/maintenance", () => HttpResponse.json([])),
     http.get("*/api/v1/jobs/dashboard", () => HttpResponse.json(data)),
     http.post("*/api/v1/jobs/:name/run", ({ params }) => {
       posts.push(`run ${String(params.name)}`);
@@ -321,4 +322,37 @@ describe("Jobs dashboard on Data Health", () => {
     expect(duration(7500)).toBe("2 h 05 min");
     expect(duration(null)).toBe("—");
   });
+});
+
+it("requires a reason, sends the displayed revision and displays an active hold", async () => {
+  backend();
+  const user = userEvent.setup();
+  let saved = false;
+  const row = {
+    name: "eod-candles",
+    revision: 1,
+    active: true,
+    until: "2027-01-01T01:00:00Z",
+    actor: "owner",
+    reason: "Vendor outage",
+  };
+  server.use(
+    http.get("*/api/v1/jobs/maintenance", () => HttpResponse.json(saved ? [row] : [])),
+    http.post("*/api/v1/jobs/maintenance/eod-candles", async ({ request }) => {
+      expect(await request.json()).toEqual({ minutes: 15, reason: "Vendor outage", revision: 0 });
+      saved = true;
+      return HttpResponse.json(row);
+    }),
+  );
+  renderApp("/v2/dashboard");
+  await user.click(await screen.findByRole("button", { name: "Schedule holds (0)" }));
+  const controls = within(screen.getByRole("region", { name: "Operator controls" }));
+  const pause = controls.getAllByRole("button", { name: "Pause schedule" })[0];
+  if (!pause) throw new Error("No schedule");
+  await user.click(pause);
+  expect(controls.getByText("Confirm pause")).toBeDisabled();
+  await user.type(controls.getByLabelText("Reason for audit"), "Vendor outage");
+  await user.click(controls.getByText("Confirm pause"));
+  expect(await controls.findByText(/Saved revision 1/)).toBeInTheDocument();
+  expect(controls.getByText("Schedule holds (1)")).toBeInTheDocument();
 });

@@ -13,7 +13,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 /**
- * OM-27 review P0: the V84 to V87 upgrade, rehearsed on a fresh, disposable database. It never
+ * OM-27 review P0: the V84 to V90 upgrade, rehearsed on a fresh, disposable database. It never
  * touches the master. The rehearsal migrates to V84, writes a row that exists at that version,
  * upgrades to the latest migration, and checks that the row survives and the paper-test tables
  * arrive. Flyway is forward-only; a rollback is a restore from the pre-upgrade copy, not a down
@@ -34,7 +34,7 @@ class MigrationUpgradeRehearsalIT {
       migrateTo(pg, "84");
       try (Connection c = connection(pg)) {
         assertThat(scalar(c, "select to_regclass('public.paper_test_eligibility') is null"))
-            .as("the V85 table is absent at V84")
+            .as("the V87 table is absent at V84")
             .isEqualTo("t");
         insertAccountAtV84(c);
       }
@@ -52,7 +52,7 @@ class MigrationUpgradeRehearsalIT {
                     "select version from flyway_schema_history where success"
                         + " order by installed_rank desc limit 1"))
             .as("the latest migration is applied")
-            .isEqualTo("87");
+            .isEqualTo("90");
         assertThat(scalar(c, "select to_regclass('public.paper_test_eligibility') is not null"))
             .isEqualTo("t");
         assertThat(

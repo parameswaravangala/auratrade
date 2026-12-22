@@ -57,3 +57,162 @@
 .smx-table tr:hover td {
   background: #64748b15;
 }
+.v2-app .v2-route-content .smx-root.dd-root {
+  padding: 12px 16px;
+  gap: 10px;
+  min-width: 0;
+  & .dd-header {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    padding: 0;
+    min-height: 0;
+    flex: none;
+  }
+  & .dd-header > * {
+    width: auto;
+  }
+  & .dd-title {
+    font-size: 20px;
+    line-height: 1.3;
+  }
+  & .smx-info {
+    margin-left: auto;
+    position: relative;
+    cursor: pointer;
+    color: var(--tx2);
+  }
+  & .smx-info > div {
+    position: absolute;
+    right: 0;
+    top: 100%;
+    background: var(--s2);
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    z-index: 6;
+    width: min(320px, 56vw);
+    line-height: 1.6;
+  }
+  & .smx-controls {
+    display: flex;
+    flex-flow: row wrap;
+    align-items: center;
+    padding: 8px;
+    gap: 8px;
+    flex: none;
+  }
+  & .smx-controls label {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    flex: 0 0 auto;
+    min-height: 0;
+  }
+  & .smx-controls label:first-child {
+    flex: 1 1 140px;
+  }
+  & .smx-controls input:not([type="checkbox"]),
+  & select,
+  & button {
+    padding: 5px 9px;
+    min-height: 34px;
+    height: 34px;
+    font-size: 12px;
+    width: auto;
+  }
+  & .smx-controls label:first-child input {
+    width: 100%;
+    min-width: 0;
+  }
+  & .smx-count {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  & .smx-pages {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+    margin-left: auto;
+  }
+  & .smx-table {
+    padding: 0;
+    overflow: auto;
+    flex: 1 1 auto;
+    min-height: 190px;
+    min-width: 0;
+    max-width: 100%;
+  }
+  & .smx-table table {
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+  & .smx-table :is(th, td) {
+    padding: 6px 9px;
+    line-height: 1.35;
+    white-space: nowrap;
+    text-align: right;
+  }
+  & .smx-table th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--s2);
+  }
+  & .smx-table :is(th, td):first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    text-align: left;
+    background: var(--s2);
+    border-right: 1px solid var(--line);
+  }
+  & .smx-table th:first-child {
+    z-index: 3;
+  }
+  & .smx-table :is(th, td):last-child {
+    text-align: left;
+    white-space: normal;
+    min-width: 164px;
+    max-width: 230px;
+  }
+  & .smx-table small {
+    display: block;
+    color: var(--tx2);
+    font-size: 11px;
+  }
+  & .smx-table td:first-child small {
+    max-width: 150px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  @media (max-width: 900px) {
+    padding: 8px;
+    gap: 6px;
+    & .smx-controls {
+      gap: 6px;
+      padding: 6px;
+    }
+    & .smx-controls label:has(select) {
+      flex: 1 1 130px;
+    }
+    & select {
+      min-width: 0;
+      width: 100%;
+    }
+    & .smx-controls label:has(input[type="checkbox"]) {
+      flex: 0 0 auto;
+    }
+    & .dd-header {
+      gap: 6px;
+    }
+    & .dd-title {
+      font-size: 17px;
+    }
+    & .smx-table td:first-child small {
+      max-width: 110px;
+    }
+  }
+}

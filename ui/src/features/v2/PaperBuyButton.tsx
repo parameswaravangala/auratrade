@@ -89,7 +89,15 @@ function BuyPanel(props: { symbol: string; fixedAccount?: number | undefined; on
 function Order({ accountId, symbol }: { accountId: number; symbol: string }) {
   const preview = useManualBuyPreview(accountId, symbol);
   if (preview.isPending) return <p className="pb-muted">Sizing the order…</p>;
-  if (preview.isError) return <p className="pb-error">{preview.error.message}</p>;
+  if (preview.isError)
+    return (
+      <div role="alert">
+        <p className="pb-error">Order sizing unavailable. {preview.error.message}</p>
+        <button type="button" className="retryLoad" onClick={() => void preview.refetch()}>
+          Retry preview
+        </button>
+      </div>
+    );
   return <OrderForm p={preview.data} />;
 }
 

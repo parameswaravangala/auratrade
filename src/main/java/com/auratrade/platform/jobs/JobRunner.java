@@ -40,6 +40,7 @@ public class JobRunner implements AutoCloseable {
   public enum Result {
     RAN,
     NOTHING_DUE,
+    PAUSED,
     LOCKED,
     FAILED,
     /** Refused before anything was taken or planned: job execution is disabled in this process. */
@@ -174,6 +175,11 @@ public class JobRunner implements AutoCloseable {
     guard.renewal =
         heartbeat.scheduleAtFixedRate(guard::beat, period, period, TimeUnit.MILLISECONDS);
     try {
+      // Recheck after winning the lease. Never interrupt a run already admitted.
+      if (trigger != Trigger.MANUAL && runs.held(job.name(), clock.instant())) {
+        remember(job, trigger, Result.PAUSED, at, "Maintenance hold");
+        return Result.PAUSED;
+      }
       int abandoned = runs.closeAbandoned(job.name(), clock.instant());
       if (abandoned > 0) {
         alerts.warn(

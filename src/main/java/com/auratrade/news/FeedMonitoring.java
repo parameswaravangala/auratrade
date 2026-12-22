@@ -37,6 +37,7 @@ public class FeedMonitoring {
       long quarantinedCount,
       String sourceReference) {}
 
+  private final GlobalCollector global;
   private final JdbcClient jdbc;
   private final OfficialRssCollector collector;
   private final AuditLog audit;
@@ -48,7 +49,9 @@ public class FeedMonitoring {
       OfficialRssCollector collector,
       AuditLog audit,
       @Value("${auratrade.news.feed-monitor.allowed-sources:}") String allowed,
-      ExternalFetchGate gate) {
+      ExternalFetchGate gate,
+      GlobalCollector global) {
+    this.global = global;
     this.jdbc = jdbc;
     this.collector = collector;
     this.audit = audit;
@@ -58,12 +61,21 @@ public class FeedMonitoring {
 
   @Transactional
   public Feed configure(Publisher feed, boolean enabled, int intervalMinutes, String actor) {
-    if (enabled && !allowed.contains(feed.name())) {
+    return configureSource(feed.name(), enabled, intervalMinutes, actor);
+  }
+
+  @Transactional
+  public Feed configureSource(String feed, boolean enabled, int intervalMinutes, String actor) {
+    if (enabled && (!allowed.contains(feed) || !gate.enabled())) {
       throw new IllegalStateException("Scheduled collection is not configured for this source");
     }
     if (intervalMinutes < 15 || intervalMinutes > 1440) {
       throw new IllegalArgumentException("Poll interval must be between 15 minutes and 24 hours");
     }
+    jdbc.sql("select set_config('auratrade.config_actor',:actor,true)")
+        .param("actor", actor)
+        .query(String.class)
+        .single();
     int changed =
         jdbc.sql(
                 """
@@ -72,27 +84,31 @@ public class FeedMonitoring {
                 """)
             .param("enabled", enabled)
             .param("interval", intervalMinutes)
-            .param("feed", feed.name())
+            .param("feed", feed)
             .update();
     if (changed != 0) {
       audit.record(
           actor,
           "INTELLIGENCE_FEED_CONFIGURED",
           "INTELLIGENCE_FEED",
-          feed.name(),
+          feed,
           null,
           AuditLog.details("enabled", enabled, "intervalMinutes", intervalMinutes));
     }
-    return readRss(feed);
+    return readSource(feed);
   }
 
   public Feed runNow(Publisher feed, String actor) {
+    return runSource(feed.name(), actor);
+  }
+
+  public Feed runSource(String feed, String actor) {
     gate.require("Feed collection");
-    if (!allowed.contains(feed.name())) {
+    if (!allowed.contains(feed)) {
       throw new IllegalStateException("Collection is not configured for this source");
     }
     poll(feed, actor, true);
-    return readRss(feed);
+    return readSource(feed);
   }
 
   @Scheduled(fixedDelay = 60_000)
@@ -102,12 +118,14 @@ public class FeedMonitoring {
     }
     for (Publisher feed : Publisher.values()) {
       if (allowed.contains(feed.name())) {
-        poll(feed, "system", false);
+        poll(feed.name(), "system", false);
       }
     }
+    for (var feed : GlobalCollector.Source.values())
+      if (allowed.contains(feed.name())) poll(feed.name(), "system", false);
   }
 
-  private void poll(Publisher feed, String actor, boolean manual) {
+  private void poll(String feed, String actor, boolean manual) {
     UUID lease = UUID.randomUUID();
     int acquired =
         jdbc.sql(
@@ -123,7 +141,7 @@ public class FeedMonitoring {
                          or last_attempt <= now() - make_interval(mins => interval_minutes))))
                 """)
             .param("lease", lease)
-            .param("feed", feed.name())
+            .param("feed", feed)
             .param("manual", manual)
             .update();
     if (acquired == 0) {
@@ -137,7 +155,10 @@ public class FeedMonitoring {
     Integer added = null;
     OffsetDateTime retry = null;
     try {
-      var rows = collector.collect(feed);
+      var rows =
+          isGlobal(feed)
+              ? global.collect(GlobalCollector.Source.valueOf(feed))
+              : collector.collect(Publisher.valueOf(feed));
       observed = rows.size();
       added = (int) rows.stream().filter(row -> row.eventCreated()).count();
       outcome = "OK";
@@ -159,7 +180,7 @@ public class FeedMonitoring {
           .param("observed", observed)
           .param("added", added)
           .param("retry", retry)
-          .param("feed", feed.name())
+          .param("feed", feed)
           .param("lease", lease)
           .update();
       if (manual) {
@@ -167,7 +188,7 @@ public class FeedMonitoring {
             actor,
             "INTELLIGENCE_FEED_POLLED",
             "INTELLIGENCE_FEED",
-            feed.name(),
+            feed,
             null,
             AuditLog.details("outcome", outcome, "observed", observed, "new", added));
       }
@@ -177,7 +198,7 @@ public class FeedMonitoring {
   public List<Feed> inventory() {
     var rows = new ArrayList<Feed>();
     for (Publisher publisher : Publisher.values()) {
-      rows.add(readRss(publisher));
+      rows.add(readSource(publisher.name()));
     }
     rows.add(
         candidate(
@@ -187,26 +208,29 @@ public class FeedMonitoring {
             "India",
             "ON_DEMAND",
             MospiCpiSource.SOURCE_URL));
-    rows.add(
-        candidate(
-            "WORLD_BANK",
-            "World Bank Indicators",
-            "Macro",
-            "Global",
-            "PENDING",
-            "https://datahelpdesk.worldbank.org/knowledgebase/articles/889392"));
-    rows.add(
-        candidate(
-            "GDELT",
-            "GDELT DOC",
-            "Financial news discovery",
-            "Global",
-            "PENDING",
-            "https://gdeltproject.org/data.html"));
+    for (var source : GlobalCollector.Source.values()) rows.add(readSource(source.name()));
     return List.copyOf(rows);
   }
 
-  private Feed readRss(Publisher publisher) {
+  public static boolean isGlobal(String id) {
+    return "WORLD_BANK".equals(id) || "GDELT".equals(id);
+  }
+
+  private Feed readSource(String id) {
+    if (isGlobal(id)) {
+      var source = GlobalCollector.Source.valueOf(id);
+      return read(id, source.title, source.type, "Global", source.reference);
+    }
+    var rss = Publisher.valueOf(id);
+    return read(
+        id,
+        rss.sourceName(),
+        rss.exchange() ? "Exchange RSS" : "Official RSS",
+        "India",
+        rss.sourceReference());
+  }
+
+  private Feed read(String id, String name, String type, String region, String reference) {
     return jdbc.sql(
             """
             select m.*, s.last_seen, s.latest_available, s.stored, s.quarantined,
@@ -231,17 +255,21 @@ public class FeedMonitoring {
             ) s
             where m.feed_id = :feedId
             """)
-        .param("sourceName", publisher.sourceName())
-        .param("feedId", publisher.name())
+        .param("sourceName", name)
+        .param("feedId", id)
         .query((rs, row) ->
             new Feed(
-                publisher.name(),
-                publisher.sourceName(),
-                publisher.exchange() ? "Exchange RSS" : "Official RSS",
-                "India",
-                "CONNECTED",
+                id,
+                name,
+                type,
+                region,
+                !gate.enabled()
+                    ? "NETWORK_DISABLED"
+                    : !allowed.contains(id)
+                        ? "NOT_ALLOWLISTED"
+                        : rs.getObject("last_success") == null ? "READY" : "CONNECTED",
                 rs.getString("health"),
-                allowed.contains(publisher.name()),
+                gate.enabled() && allowed.contains(id),
                 rs.getBoolean("enabled"),
                 rs.getInt("interval_minutes"),
                 rs.getObject("last_attempt", OffsetDateTime.class),
@@ -253,7 +281,7 @@ public class FeedMonitoring {
                 rs.getObject("new_count", Integer.class),
                 rs.getLong("stored"),
                 rs.getLong("quarantined"),
-                publisher.sourceReference()))
+                reference))
         .single();
   }
 

@@ -232,6 +232,39 @@ describe("V2 stock detail", () => {
     expect(within(rs).getByText("PASS")).toBeInTheDocument();
   });
 
+  it("shows stored percentages when the detail endpoint is disabled", async () => {
+    server.use(
+      http.get("*/dev/stocks/DEMO/overview", () =>
+        HttpResponse.json(
+          { status: 404, detail: "No static resource dev/stocks/DEMO/overview." },
+          { status: 404 },
+        ),
+      ),
+      http.get("*/api/v1/market/stock-matrix", () =>
+        HttpResponse.json([
+          {
+            isin: "demo",
+            symbol: "DEMO",
+            name: "Sample",
+            instrumentId: 1,
+            membershipDate: "2026-12-01",
+            asOf: "2026-12-15",
+            source: "Stored",
+            discoveryScore: 80,
+            return20d: 0.2586,
+            return60d: null,
+            relativeStrength60d: -0.02,
+            volumeRatio20d: 1,
+            rsi14: null,
+            patternsJson: "[]",
+          },
+        ]),
+      ),
+    );
+    renderApp("/v2/stocks/DEMO");
+    expect(await screen.findByText("+25.86%")).toBeInTheDocument();
+    expect(screen.getByText("-2.00%")).toBeInTheDocument();
+  });
   it("explains a backend refusal", async () => {
     server.use(
       http.get("*/dev/stocks/NOPE/overview", () =>

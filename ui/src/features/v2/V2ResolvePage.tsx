@@ -5,7 +5,7 @@ export function V2ResolvePage({ query }: { query: string }) {
   return (
     <V2FeatureFrame
       title="Company and symbol lookup"
-      description="Resolve a company name to an instrument with an explicit match result. Ambiguous matches remain unselected."
+      description="Search by company or ticker. Check the name and series before opening a stock."
     >
       <ResolverPanel key={query} initial={query} stockPage="v2" />
     </V2FeatureFrame>

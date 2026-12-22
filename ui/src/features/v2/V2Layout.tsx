@@ -3,14 +3,16 @@ import { NotificationBell } from "@/features/auth/NotificationBell";
 import { UserMenu } from "@/features/auth/UserMenu";
 import { useEffect, useState } from "react";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
-import { Search, Sun } from "lucide-react";
+import { Search, Sun, Menu, X, Moon } from "lucide-react";
 import { Toaster } from "sonner";
-import { useMarketOverview } from "@/api/queries";
+import { useMe, useMarketOverview } from "@/api/queries";
 import type { IndexQuote } from "@/api/schemas";
 import { formatIndex, signedPct } from "./market-format";
-import { V2_NAVIGATION } from "./navigation";
+import { ScreenGuide } from "./ScreenGuide";
+import { workspaceNavigation } from "./navigation";
 import { CommandPalette } from "@/components/CommandPalette";
 import "./intelligence-center-v2.css";
+import "./workspace.css";
 
 /** End-of-day closes from the market overview (ADR 0070); never a live quote. */
 function TickerStrip() {
@@ -20,6 +22,8 @@ function TickerStrip() {
     ...wanted.map((s) => overview.data?.indices.find((q) => q.symbol === s)),
     overview.data?.volatility ?? undefined,
   ];
+  if (overview.data && !quotes.some((q) => q?.loaded))
+    return <span className="quoteNotice">EOD · No index prices</span>;
   const names = ["NIFTY", "BANKNIFTY", "INDIAVIX"];
   return (
     <div
@@ -60,6 +64,18 @@ function TickerStrip() {
 
 export function V2Layout() {
   const path = useRouterState({ select: (s) => s.location.pathname });
+  const owner = useMe().data?.role === "OWNER";
+  const items = workspaceNavigation(owner);
+  const [drawer, setDrawer] = useState(false);
+  useEffect(() => {
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDrawer(false);
+    };
+    window.addEventListener("keydown", escape);
+    return () => {
+      window.removeEventListener("keydown", escape);
+    };
+  }, []);
   const [query, setQuery] = useState("");
   const [paletteQuery, setPaletteQuery] = useState("");
   const [light, setLight] = useState(false);
@@ -84,58 +100,67 @@ export function V2Layout() {
   };
   return (
     <div className={"v2-app" + (light ? " ic-light" : "")}>
-      <aside className="ic-sidebar">
+      {drawer && (
+        <button
+          className="veil"
+          aria-label="Dismiss navigation"
+          onClick={() => {
+            setDrawer(false);
+          }}
+        />
+      )}
+      <aside className={"ic-sidebar" + (drawer ? " expanded" : "")}>
         <div className="ic-brand">
           <div className="ic-logo" role="img" aria-label="AuraTrade" />
           <div>
             <b>AuraTrade</b>
-            <small>INTELLIGENCE CREATES ALPHA</small>
+            <small>MARKET WORKSPACE</small>
           </div>
         </div>
+
         <nav className="ic-nav" aria-label="AuraTrade navigation">
-          {V2_NAVIGATION.map(({ icon: Icon, label, to }) =>
-            to ? (
-              <Link
-                key={label}
-                to={to}
-                className={"ic-navitem" + (path === to ? " v2-nav-active" : "")}
-                aria-current={path === to ? "page" : undefined}
-              >
-                <Icon size={16} />
-                <span>{label}</span>
-              </Link>
-            ) : (
-              <button
-                key={label}
-                type="button"
-                className="ic-navitem v2-nav-soon"
-                disabled
-                title="This V2 module is not available yet"
-              >
-                <Icon size={16} />
-                <span>{label}</span>
-                <small>SOON</small>
-              </button>
-            ),
-          )}
+          {Array.from(new Set(items.map((i) => i.group))).map((group) => (
+            <section key={group}>
+              <h2>{group}</h2>
+              {items
+                .filter((i) => i.group === group)
+                .map(({ icon: Icon, label, to }) => {
+                  const active = path === to || path.startsWith(to + "/");
+                  return (
+                    <Link
+                      key={to}
+                      to={to}
+                      className={"ic-navitem" + (active ? " v2-nav-active" : "")}
+                      aria-current={active ? "page" : undefined}
+                      onClick={() => {
+                        setDrawer(false);
+                      }}
+                    >
+                      <Icon size={17} />
+                      <span>{label}</span>
+                    </Link>
+                  );
+                })}
+            </section>
+          ))}
         </nav>
-        <div className="ic-mountain" aria-hidden="true" />
-        <div className="ic-motto">
-          DISCIPLINE
-          <br />
-          DATA
-          <br />
-          INTELLIGENCE
-          <br />A BRIGHTER TOMORROW
-        </div>
-        <div className="ic-version">v2.0</div>
       </aside>
       <header className="ic-topbar">
+        <button
+          className="drawerToggle"
+          aria-label="Navigation menu"
+          aria-expanded={drawer}
+          onClick={() => {
+            setDrawer(!drawer);
+          }}
+        >
+          {drawer ? <X /> : <Menu />}
+        </button>
         <div className="ic-search">
           <Search size={17} />
           <input
             aria-label="Global search"
-            placeholder="Search screens, symbols, or company names"
+            placeholder="Search tools or stocks"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -144,9 +169,12 @@ export function V2Layout() {
               if (e.key === "Enter") openPalette();
             }}
           />
-          <kbd>Ctrl K</kbd>
+          <button type="button" aria-label="Open command palette" onClick={openPalette}>
+            <kbd>Ctrl K</kbd>
+          </button>
         </div>
         <TickerStrip />
+        <ScreenGuide owner={owner} key={path} path={path} />
         <NotificationBell className="ic-topicon" />
         <button
           className="ic-topicon"
@@ -155,11 +183,11 @@ export function V2Layout() {
             setLight(!light);
           }}
         >
-          <Sun size={19} />
+          {light ? <Moon size={19} /> : <Sun size={19} />}
         </button>
         <UserMenu className="ic-user" />
       </header>
-      <div className="v2-route-content">
+      <div className="v2-route-content" data-screen={path.split("/").at(2)}>
         <RealtimeProvider>
           <Outlet />
         </RealtimeProvider>
@@ -169,6 +197,7 @@ export function V2Layout() {
         onOpenChange={setPaletteOpen}
         query={paletteQuery}
         onQueryChange={setPaletteQuery}
+        owner={owner}
         variant="v2"
       />
       <Toaster theme={light ? "light" : "dark"} position="bottom-right" />
