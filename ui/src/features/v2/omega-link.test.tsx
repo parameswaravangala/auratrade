@@ -87,8 +87,7 @@ describe("Omega recommendations on the Radar", () => {
     expect(within(region).getByText(/1 dead letters/)).toBeInTheDocument();
     expect(within(region).getByRole("note")).toHaveTextContent("say nothing about returns");
     expect(within(region).getByText("no candidate beats no-action")).toBeInTheDocument();
-    const [first] = within(region).getAllByRole("button", { name: "Messages" });
-    await userEvent.click(first);
+    await userEvent.click(within(region).getAllByRole("button", { name: "Messages" })[0]!);
     const trail = await within(region).findByRole("list", { name: "Messages about SYN05" });
     expect(trail).toHaveTextContent("from Omega · ENTER · applied");
   });
