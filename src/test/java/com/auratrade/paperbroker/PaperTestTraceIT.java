@@ -151,7 +151,9 @@ class PaperTestTraceIT extends PostgresIntegrationTest {
     d = days.get(start + 252);
     n1 = days.get(start + 253);
     n2 = days.get(start + 254);
-    bars.add(bar(d, "104", "106", "103", "105", 600_000)); // breakout on 3x volume
+    // Breakout on 6x volume: sibling suites leave shares with the same bars on 3x in this shared
+    // database, and only the ten best are proposed, so a tie would drop this one now and then.
+    bars.add(bar(d, "104", "106", "103", "105", 1_200_000));
     bars.add(bar(n1, "105", "107", "104", "106", 300_000)); // entry fills at this open
     bars.add(bar(n2, "104", "104", "90", "92", 400_000)); // low 90 breaches the stop
     // Stored through the real ingestion path (validation, then storage), not raw SQL.

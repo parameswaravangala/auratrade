@@ -754,8 +754,21 @@ class OmegaLinkEndToEndIT {
             + "\n-----END PUBLIC KEY-----\n");
   }
 
-  /** Both processes read the same simulated time. */
+  /**
+   * Both processes read the same simulated time. No request passes while it moves: on a busy
+   * machine the bridge could otherwise make several with one clock moved and the other not, and
+   * stop, as it should, after five refusals in a row.
+   */
   private void at(LocalDate d, int hour, int minute) throws IOException {
+    CLOCK_MOVES.writeLock().lock();
+    try {
+      moveClock(d, hour, minute);
+    } finally {
+      CLOCK_MOVES.writeLock().unlock();
+    }
+  }
+
+  private void moveClock(LocalDate d, int hour, int minute) throws IOException {
     Instant now = d.atTime(LocalTime.of(hour, minute)).atZone(MarketZones.IST).toInstant();
     CLOCK.now = now;
     Path next = out.resolve("clock.next");
@@ -940,6 +953,9 @@ class OmegaLinkEndToEndIT {
   }
 
   /** Between the two processes: loses replies, and is where an outage shows. */
+  private static final java.util.concurrent.locks.ReentrantReadWriteLock CLOCK_MOVES =
+      new java.util.concurrent.locks.ReentrantReadWriteLock(true);
+
   private static final class Proxy {
     final HttpServer server;
     final HttpClient http = HttpClient.newHttpClient();
@@ -954,6 +970,7 @@ class OmegaLinkEndToEndIT {
           "/",
           x -> {
             byte[] body = x.getRequestBody().readAllBytes();
+            CLOCK_MOVES.readLock().lock();
             try {
               var r =
                   http.send(
@@ -982,6 +999,7 @@ class OmegaLinkEndToEndIT {
             } catch (InterruptedException e) {
               Thread.currentThread().interrupt();
             } finally {
+              CLOCK_MOVES.readLock().unlock();
               x.close();
             }
           });
