@@ -169,7 +169,10 @@ final class PaperActivityJournal {
    * for the lock can run past the window's end, and the write must not happen then.
    */
   boolean writable(long accountId) {
-    var status = accounts.lockStatus(accountId).orElse(null);
+    var status = accounts.lockStatusEvenIfHeld(accountId).orElse(null);
+    if (accounts.heldAccounts().contains(accountId)) {
+      return false;
+    }
     if (status == null || !Set.of("ACTIVE", "CLOSING").contains(status)) {
       return false;
     }

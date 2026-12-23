@@ -43,14 +43,36 @@ class MarketDataConfig {
   TradingCalendar tradingCalendar(
       @Value("${auratrade.marketdata.calendar-file:classpath:calendar/nse-calendar.csv}")
           Resource file,
+      JdbcClient jdbc,
+      PlatformTransactionManager transactions,
       Clock clock)
       throws IOException {
     try (Reader reader = new InputStreamReader(file.getInputStream(), StandardCharsets.UTF_8)) {
       TradingCalendar calendar = TradingCalendar.fromCsv(reader);
+      // Years the owner imported (ADR 0090), before anything can use the calendar.
+      new ExchangeCalendars(
+              jdbc,
+              calendar,
+              new com.auratrade.platform.audit.AuditLog(jdbc, clock),
+              new TransactionTemplate(transactions),
+              clock)
+          .load();
       LocalDate today = LocalDate.now(clock.withZone(MarketZones.IST));
       CalendarCoverageCheck.alerts(calendar, today).forEach(alerts::warn);
       return calendar;
     }
+  }
+
+  /** Owner imports of official holiday circulars (ADR 0090). */
+  @Bean
+  ExchangeCalendars exchangeCalendars(
+      JdbcClient jdbc,
+      TradingCalendar calendar,
+      com.auratrade.platform.audit.AuditLog audit,
+      PlatformTransactionManager transactions,
+      Clock clock) {
+    return new ExchangeCalendars(
+        jdbc, calendar, audit, new TransactionTemplate(transactions), clock);
   }
 
   @Bean

@@ -159,7 +159,11 @@ public class AutonomySwitches {
       // account lock so lifecycle transitions already holding that lock never invert the order.
       boolean masterEnabled = !enabled || lockMasterForDecision(jdbc);
       String status =
-          jdbc.sql("select status from paper_account where id = :id for update")
+          jdbc.sql(
+                  """
+                  select case when reset_hold is null then status else 'HELD (reset)' end
+                  from paper_account where id = :id for update
+                  """)
               .param("id", accountId)
               .query(String.class)
               .optional()

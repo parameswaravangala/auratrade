@@ -55,6 +55,8 @@ class AutonomyReactions {
                    set status = 'PROPOSED', decided_at = null, decided_by = null,
                        approved_quantity = null, limit_price = null, status_note = :note
                  where status = 'APPROVED' and decided_by = :auto
+                   -- a held account's approvals were withdrawn when its reset started (ADR 0090)
+                   and account_id not in (select id from paper_account where reset_hold is not null)
                 returning id, account_id
                 """)
             .param("note", WITHDRAWN)

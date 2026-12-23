@@ -25,6 +25,11 @@ public interface MarketDataProvider {
    */
   List<Candle> candles(String providerKey, Interval interval, LocalDate from, LocalDate to);
 
+  /** Whether the credentials this provider needs are present (not whether they are accepted). */
+  default boolean configured() {
+    return true;
+  }
+
   /** Low-priority history must opt in to provider-specific capacity protection. */
   default List<Candle> bulkCandles(
       String providerKey, Interval interval, LocalDate from, LocalDate to) {

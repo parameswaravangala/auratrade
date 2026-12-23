@@ -126,8 +126,17 @@ public class AccountReset {
   }
 
   private Reset resetInTx(long accountId, String why, String by) {
+    repo.lockStatus(accountId); // refuses an account held by a reset operation (ADR 0090)
+    return archiveAndClear(accountId, why, by);
+  }
+
+  /**
+   * The reset itself, in the caller's transaction and for one account. Used directly by {@link
+   * PortfolioResets}, whose operation holds the account.
+   */
+  Reset archiveAndClear(long accountId, String why, String by) {
     String status =
-        repo.lockStatus(accountId)
+        repo.lockStatusEvenIfHeld(accountId)
             .orElseThrow(() -> new IllegalArgumentException("no paper account " + accountId));
     if (!status.equals("ACTIVE") && !status.equals("PAUSED")) {
       throw new IllegalStateException(
@@ -191,13 +200,23 @@ public class AccountReset {
             .param("summary", summaryJson(removed))
             .query(Long.class)
             .single();
+    // What the activity journal last saw. It is derived state, rebuilt from the next observation.
+    jdbc.sql("delete from paper_activity_runtime_state where account_id = :account")
+        .param("account", accountId)
+        .update();
     for (String table : TABLES) {
       jdbc.sql("delete from " + table + " where account_id = :account")
           .param("account", accountId)
           .update();
     }
-    jdbc.sql("update paper_account set cash = initial_capital, started_on = :start where id = :id")
+    jdbc.sql(
+            """
+            update paper_account set cash = initial_capital, started_on = :start,
+                reset_epoch = reset_epoch + 1, last_reset_at = :now
+            where id = :id
+            """)
         .param("start", start)
+        .param("now", java.sql.Timestamp.from(now))
         .param("id", accountId)
         .update();
     audit.record(
@@ -302,7 +321,7 @@ public class AccountReset {
     return out;
   }
 
-  private void notifyHolder(Reset r, Long byUserId) {
+  void notifyHolder(Reset r, Long byUserId) {
     Optional<Long> holder = access.holder(r.accountId());
     if (holder.isEmpty() || holder.get().equals(byUserId)) {
       return;

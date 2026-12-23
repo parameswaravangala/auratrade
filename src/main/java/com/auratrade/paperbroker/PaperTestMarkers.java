@@ -101,7 +101,8 @@ public final class PaperTestMarkers {
           "account " + accountId + " is not the configured paper-test account (OM-27)");
     }
     tx.executeWithoutResult(s -> {
-      repo.lockStatus(accountId)
+      // Also while a reset holds the account: the abort must always work.
+      repo.lockStatusEvenIfHeld(accountId)
           .orElseThrow(() -> new IllegalArgumentException("no paper account " + accountId));
       // Only a marker in force can be revoked. A revocation that does nothing is refused, so no
       // ungranted account is ever barred, and a repeated revocation writes no second row. The

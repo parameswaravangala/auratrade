@@ -2286,6 +2286,16 @@ public class PaperTradingService {
     return repo.account(accountId).isPresent();
   }
 
+  /** Whether a reset operation holds the account (ADR 0090): outside messages wait. */
+  public boolean heldByReset(long accountId) {
+    return repo.heldAccounts().contains(accountId);
+  }
+
+  /** Whether {@code issuedAt} is not after the account's last reset, so it may not act any more. */
+  public boolean predatesReset(long accountId, Instant issuedAt) {
+    return repo.lastResetAt(accountId).map(reset -> !issuedAt.isAfter(reset)).orElse(false);
+  }
+
   /** Whether the account carries the dedicated paper-test marker (OM-27). */
   public boolean paperTestEligible(long accountId) {
     return repo.paperTestEligible(accountId);
@@ -2302,8 +2312,10 @@ public class PaperTradingService {
 
   /** The first session some active account has not processed yet, if any. */
   public Optional<LocalDate> earliestOwed() {
+    Set<Long> held = repo.heldAccounts();
     return repo.accounts().stream()
         .filter(Account::active)
+        .filter(a -> !held.contains(a.id()))
         .map(a ->
             repo.lastProcessed(a.id())
                 .map(calendar::nextTradingDay)
@@ -2460,8 +2472,10 @@ public class PaperTradingService {
 
   /** Accounts to process on {@code d}: active, started on or before it, not processed yet. */
   public List<Account> due(LocalDate d) {
+    Set<Long> held = repo.heldAccounts();
     return repo.accounts().stream()
         .filter(Account::active)
+        .filter(a -> !held.contains(a.id()))
         .filter(a -> !a.startedOn().isAfter(d))
         .filter(a -> repo.lastProcessed(a.id()).map(last -> last.isBefore(d)).orElse(true))
         .toList();

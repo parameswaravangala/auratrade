@@ -69,6 +69,37 @@ class PaperTradingConfig {
         clock);
   }
 
+  /** Transaction reset as an owner operation with backup, hold and resume (ADR 0090). */
+  @Bean
+  PortfolioResets portfolioResets(
+      JdbcClient jdbc,
+      PaperRepository repo,
+      AccountReset resets,
+      com.auratrade.platform.jobs.JobRunRepository locks,
+      TradingCalendar calendar,
+      AutonomySwitches autonomy,
+      PaperScopeGuard scopeGuard,
+      AuditLog audit,
+      PlatformTransactionManager transactions,
+      Clock clock,
+      @Value("${auratrade.paper.reset.backup-dir:./backups/paper-reset}") String backupDir,
+      @Value("${auratrade.paper.reset.drain-timeout:10m}") java.time.Duration drainTimeout) {
+    return new PortfolioResets(
+        jdbc,
+        repo,
+        resets,
+        locks,
+        calendar,
+        autonomy,
+        scopeGuard,
+        audit,
+        new TransactionTemplate(transactions),
+        clock,
+        java.nio.file.Path.of(backupDir),
+        drainTimeout,
+        Thread::startVirtualThread);
+  }
+
   /** Versioned trading settings (ADR 0079 slice 5). */
   @Bean
   AccountSettingsService accountSettingsService(

@@ -94,6 +94,34 @@ class MarketDataJobsConfig {
     return new BackfillRepository(jdbc, batch);
   }
 
+  /** Coverage and owner-confirmed fills of missing candles (ADR 0090). */
+  @Bean
+  BackfillCoverage backfillCoverage(
+      org.springframework.jdbc.core.simple.JdbcClient jdbc,
+      BackfillRepository repository,
+      BackfillService backfills,
+      CandleIngestionService ingestion,
+      TradingCalendar calendar,
+      com.auratrade.platform.externalfetch.ExternalFetchGate gate,
+      com.auratrade.platform.audit.AuditLog audit,
+      Clock clock,
+      @Value("${auratrade.jobs.enabled:false}") boolean jobsEnabled,
+      @Value("${auratrade.marketdata.upstox.bulk-capacity-percent:50}") int bulkPercent,
+      @Value("${auratrade.jobs.backfill.bulk-max-items:100}") int itemsPerRun) {
+    return new BackfillCoverage(
+        jdbc,
+        repository,
+        backfills,
+        ingestion,
+        calendar,
+        gate,
+        audit,
+        clock,
+        jobsEnabled,
+        bulkPercent,
+        itemsPerRun);
+  }
+
   @Bean
   BackfillService backfillService(
       BackfillRepository repository,

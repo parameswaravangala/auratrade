@@ -399,7 +399,15 @@ class OmegaLinkService {
 
   // ---------------------------------------------------------------- inbox
 
+  /** A reset operation holds the test account (ADR 0090): messages stay stored and wait. */
+  private boolean heldByReset() {
+    return props.fixtureAccountId() > 0 && trading.heldByReset(props.fixtureAccountId());
+  }
+
   private void applyInbox() {
+    if (heldByReset()) {
+      return;
+    }
     while (true) {
       Boolean more = applyNext();
       if (!Boolean.TRUE.equals(more)) {
@@ -572,12 +580,22 @@ class OmegaLinkService {
     String state;
     String reason;
     Long order = null;
+    // The earlier of Omega's two times: a message made before a reset never trades after it,
+    // whenever
+    // it is delivered, retried or replayed.
+    Instant issued = OmegaEnvelope.instant(OmegaEnvelope.text(b, "created_at"));
+    if (m.createdAt().isBefore(issued)) {
+      issued = m.createdAt();
+    }
     if (now.isAfter(validUntil)) {
       state = "EXPIRED";
       reason = "arrived after its validity ended";
     } else if (!fixture) {
       state = "RESEARCH_ONLY";
       reason = "not qualified: no strategy evidence supports trading it";
+    } else if (trading.predatesReset(account, issued)) {
+      state = "BLOCKED";
+      reason = "issued before the account's last reset";
     } else {
       var proposal =
           trading.proposeExternalEntry(
@@ -639,6 +657,9 @@ class OmegaLinkService {
         state(r.id(), "INVALIDATED", "Omega: " + why);
       }
       return;
+    }
+    if (r.entryOrderId() != null && paper.order(r.entryOrderId()).isEmpty()) {
+      return; // the account was reset: a later holding of the same share is not this one's to sell
     }
     if (r.entryOrderId() != null
         && trading.withdrawExternal(r.entryOrderId(), "withdrawn by Omega: " + why)) {
@@ -802,6 +823,9 @@ class OmegaLinkService {
 
   /** Reads the paper ledger and tells Omega what happened, once per fact. */
   private void followOrders() {
+    if (heldByReset()) {
+      return;
+    }
     List<String> open =
         jdbc.sql(
                 """

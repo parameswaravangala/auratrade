@@ -165,6 +165,11 @@ final class UpstoxCandleProvider implements MarketDataProvider, SessionBarProvid
   }
 
   @Override
+  public boolean configured() {
+    return token != null && !token.isBlank();
+  }
+
+  @Override
   public Set<Interval> supportedIntervals() {
     return EnumSet.copyOf(UNITS.keySet());
   }

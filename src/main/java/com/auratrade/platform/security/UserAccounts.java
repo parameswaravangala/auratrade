@@ -66,6 +66,42 @@ public class UserAccounts {
     audit.record(u.username(), "PASSWORD_CHANGED", "USER", userId, null, null);
   }
 
+  /** The signed-in user could not confirm who they are; the message is safe to show. */
+  public static class NotConfirmedException extends RuntimeException {
+    NotConfirmedException(String message) {
+      super(message);
+    }
+  }
+
+  /**
+   * Asks the signed-in user for their password again before a destructive action (ADR 0090). A
+   * wrong password counts like a failed sign-in, so it cannot be guessed here either. Not
+   * transactional: the failure must be recorded even though the action is refused.
+   *
+   * @throws NotConfirmedException when the password is wrong or the username is locked
+   */
+  public void confirmPassword(long userId, String password) {
+    AppUser u = users.find(userId).orElseThrow(() -> new NotConfirmedException("Unknown user."));
+    if (u.lockedUntil() != null && clock.instant().isBefore(u.lockedUntil())) {
+      throw new NotConfirmedException(
+          "Too many wrong passwords. Try again after the 15-minute lock.");
+    }
+    if (password == null
+        || password.isEmpty()
+        || !encoder.matches(password, users.passwordHash(u.username()).orElseThrow())) {
+      boolean locked =
+          users.recordFailure(u.username(), clock.instant().plus(SignInAttempts.LOCKOUT));
+      audit.record(
+          u.username(),
+          "REAUTHENTICATION_FAILED",
+          "USER",
+          userId,
+          null,
+          AuditLog.details("lockedNow", locked));
+      throw new NotConfirmedException("The password is not right. Nothing was changed.");
+    }
+  }
+
   /** The owner sets a one-time password; the user must change it at the next sign-in. */
   @Transactional
   public AppUser resetPassword(long userId, String oneTimePassword, String by) {

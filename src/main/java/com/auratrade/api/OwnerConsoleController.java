@@ -242,23 +242,16 @@ class OwnerConsoleController {
     return body.enabled();
   }
 
-  /** Account switches are locked off while the platform switch is off. */
-  record ResetRequest(String reason) {}
-
-  /**
-   * Resets an account's portfolio (ADR 0085): its orders, positions, trades and equity are archived
-   * and removed, cash returns to the initial capital, and it starts again from today's session (or
-   * the next one). 409 while the paper job runs or for a CLOSING or CLOSED account.
-   */
+  /** Gone since ADR 0090: a reset runs as an operation under /api/v1/owner/portfolio-resets. */
   @PostMapping("/accounts/{id}/reset")
-  com.auratrade.paperbroker.AccountReset.Reset reset(
-      @PathVariable long id, @RequestBody ResetRequest body) {
+  ProblemDetail reset(@PathVariable long id) {
     scopeGuard.refuseWhileScoped("account reset");
-    return resets.reset(
-        id,
-        body == null ? null : body.reason(),
-        CurrentUser.username(),
-        CurrentUser.require().id());
+    return ProblemDetail.forStatusAndDetail(
+        HttpStatus.GONE,
+        "Reset account "
+            + id
+            + " from Operations Center, Administration, Account Management"
+            + " (/api/v1/owner/portfolio-resets).");
   }
 
   /** OM-27: the owner's note for a paper-test grant or revocation (required, non-blank). */

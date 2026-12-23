@@ -579,7 +579,7 @@ public class PaperRepository {
             where o.status = 'APPROVED' and o.decided_at is not null
               and ((plan.entry_order_id is null and o.fill_date = :date)
                 or :date between plan.first_session and plan.last_session)
-              and a.active and (a.status = 'ACTIVE' or (a.status = 'CLOSING' and o.side = 'SELL'))
+              and a.active and a.reset_hold is null and (a.status = 'ACTIVE' or (a.status = 'CLOSING' and o.side = 'SELL'))
             order by o.side desc, o.id
             """)
         .param("date", date)
@@ -1263,8 +1263,51 @@ public class PaperRepository {
       Instant changedAt,
       String note) {}
 
-  /** The status, locked for the rest of the transaction. */
+  /** Refused because a reset operation holds the account (ADR 0090); maps to 409. */
+  public static final class AccountHeldException extends IllegalStateException {
+    private static final long serialVersionUID = 1L;
+
+    AccountHeldException(long accountId) {
+      super(
+          "Account "
+              + accountId
+              + " is held by a reset operation. Resume or release it in Operations Center first.");
+    }
+  }
+
+  /** Accounts held by a reset operation (ADR 0090): nothing is processed, decided or filled. */
+  public java.util.Set<Long> heldAccounts() {
+    return new java.util.HashSet<>(
+        jdbc.sql("select id from paper_account where reset_hold is not null")
+            .query(Long.class)
+            .list());
+  }
+
+  /** When the account was last reset, if ever (ADR 0090). */
+  public Optional<Instant> lastResetAt(long accountId) {
+    return jdbc.sql(
+            "select last_reset_at from paper_account where id = :id and last_reset_at is not null")
+        .param("id", accountId)
+        .query((rs, n) -> rs.getTimestamp(1).toInstant())
+        .optional();
+  }
+
+  /**
+   * The status, locked for the rest of the transaction. Every paper write starts here, so this is
+   * where a held account is refused.
+   *
+   * @throws AccountHeldException while a reset operation holds the account
+   */
   Optional<String> lockStatus(long accountId) {
+    Optional<String> status = lockStatusEvenIfHeld(accountId);
+    if (status.isPresent() && heldAccounts().contains(accountId)) {
+      throw new AccountHeldException(accountId);
+    }
+    return status;
+  }
+
+  /** For the reset itself, and for actions that only stop things (revoking a paper-test marker). */
+  Optional<String> lockStatusEvenIfHeld(long accountId) {
     return jdbc.sql("select status from paper_account where id = :id for update")
         .param("id", accountId)
         .query(String.class)
