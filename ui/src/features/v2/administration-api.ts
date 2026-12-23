@@ -203,6 +203,21 @@ export const NewsWatch = z.object({
     }),
   ),
 });
+export const NewsPicks = z.object({
+  session: day,
+  madeAt: text,
+  receivedAt: text,
+  provenInTime: z.boolean(),
+  picks: z.array(
+    z.object({
+      symbol: text,
+      rank: int,
+      headline: text.nullable(),
+      source: text.nullable(),
+      reason: text.nullable(),
+    }),
+  ),
+});
 export const BreakingNews = z.object({
   madeAt: text.nullable(),
   items: z.array(
@@ -212,6 +227,7 @@ export const BreakingNews = z.object({
 export const TrackBView = z.object({
   activation: Activation.nullable(),
   news: NewsWatch.nullish(),
+  newsPicks: z.array(NewsPicks).nullish(),
   forecasts: z.array(
     z.object({
       session: day,

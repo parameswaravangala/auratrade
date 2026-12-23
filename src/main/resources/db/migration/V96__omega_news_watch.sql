@@ -22,12 +22,23 @@ CREATE TABLE omega_breaking_news (
   items       JSONB NOT NULL
 );
 
+-- The experimental second list: ten shares chosen with news, beside that session's forecast and never instead of it.
+CREATE TABLE omega_news_picks (
+  message_id  TEXT PRIMARY KEY REFERENCES omega_link_inbox (message_id),
+  session     DATE NOT NULL UNIQUE,
+  made_at     TIMESTAMPTZ NOT NULL,
+  received_at TIMESTAMPTZ NOT NULL,
+  items       JSONB NOT NULL
+);
+
 CREATE FUNCTION omega_news_no_change() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   RAISE EXCEPTION 'received news is never changed';
 END;
 $$;
 CREATE TRIGGER omega_news_watch_no_change BEFORE UPDATE OR DELETE ON omega_news_watch
+  FOR EACH ROW EXECUTE FUNCTION omega_news_no_change();
+CREATE TRIGGER omega_news_picks_no_change BEFORE UPDATE OR DELETE ON omega_news_picks
   FOR EACH ROW EXECUTE FUNCTION omega_news_no_change();
 CREATE TRIGGER omega_breaking_news_no_change BEFORE UPDATE OR DELETE ON omega_breaking_news
   FOR EACH ROW EXECUTE FUNCTION omega_news_no_change();

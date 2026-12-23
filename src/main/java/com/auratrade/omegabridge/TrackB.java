@@ -108,6 +108,20 @@ class TrackB {
   private static final Set<String> ITEM_KEYS =
       Set.of("headline", "link", "at", "tone", "sources", "shares");
 
+  private static final Set<String> PICKED_KEYS =
+      Set.of(
+          "schema",
+          "version",
+          "session",
+          "picks_id",
+          "made_at",
+          "items",
+          "provenance",
+          "label",
+          "actionable");
+  private static final Set<String> NEWS_PICK_KEYS =
+      Set.of("symbol", "rank", "headline", "source", "reason");
+
   record Activation(
       long accountId, String account, boolean active, String note, String by, Instant at) {}
 
@@ -145,6 +159,17 @@ class TrackB {
   /** {@code frozenAt} is when Omega fixed that session's list before 09:00, if it did. */
   record News(
       LocalDate session, Instant madeAt, Instant frozenAt, int stories, List<NewsItem> items) {}
+
+  /** {@code rank} is the share's place in the forecast's own ranking; no headline means no news. */
+  record NewsPick(String symbol, int rank, String headline, String source, String reason) {}
+
+  /** The experimental second list of a session. {@code provenInTime} as for a forecast. */
+  record NewsPicks(
+      LocalDate session,
+      Instant madeAt,
+      Instant receivedAt,
+      boolean provenInTime,
+      List<NewsPick> picks) {}
 
   private final JdbcClient jdbc;
   private final PaperRepository paper;
@@ -418,6 +443,98 @@ class TrackB {
     if (added != 1) {
       throw new Refused("NEWS_FROZEN");
     }
+  }
+
+  /** The second list of a session, made with news. Runs in the inbox transaction. */
+  void newsPicks(String messageId, String correlation, Instant receivedAt, Map<String, Object> b) {
+    if (!b.keySet().equals(PICKED_KEYS)) {
+      throw new Refused("PAYLOAD_FIELDS");
+    }
+    if (!PROVENANCE.equals(b.get("provenance"))) {
+      throw new Refused("TRACK");
+    }
+    LocalDate session = session(b);
+    Instant made = OmegaEnvelope.instant(OmegaEnvelope.text(b, "made_at"));
+    Map<String, Object> items = new TreeMap<>(OmegaEnvelope.map(b, "items"));
+    if (!"omega.gainers.news-picks".equals(b.get("schema"))
+        || !"1".equals(b.get("version"))
+        || !LABEL.equals(b.get("label"))
+        || !"false".equals(b.get("actionable"))
+        || !correlation.equals(b.get("picks_id"))
+        || !correlation.equals(OmegaEnvelope.digest(List.of("news-picks", session.toString())))
+        || made.isBefore(session.atStartOfDay().toInstant(ZoneOffset.UTC))
+        || made.isAfter(cutoff(session))
+        || !List.copyOf(items.keySet()).equals(ranks(10))) {
+      throw new Refused("NEWS_PICKS");
+    }
+    Set<String> symbols = new HashSet<>();
+    for (String place : items.keySet()) {
+      Map<String, Object> pick = OmegaEnvelope.map(items, place);
+      if (!pick.keySet().equals(NEWS_PICK_KEYS)
+          || !symbols.add(OmegaEnvelope.text(pick, "symbol"))
+          || !OmegaEnvelope.text(pick, "rank").matches("[1-9][0-9]{0,4}")
+          || OmegaEnvelope.text(pick, "headline").isBlank()
+          || OmegaEnvelope.text(pick, "source").isBlank()
+          || OmegaEnvelope.text(pick, "reason").isBlank()) {
+        throw new Refused("NEWS_PICKS");
+      }
+    }
+    int added =
+        jdbc.sql(
+                """
+                insert into omega_news_picks (message_id, session, made_at, received_at, items)
+                values (:message, :session, :made, :received, cast(:items as jsonb))
+                on conflict do nothing
+                """)
+            .param("message", messageId)
+            .param("session", session)
+            .param("made", Timestamp.from(made))
+            .param("received", Timestamp.from(receivedAt))
+            .param("items", OmegaCanonical.of(items))
+            .update();
+    if (added != 1) {
+      throw new Refused("NEWS_PICKS_FROZEN");
+    }
+  }
+
+  List<NewsPicks> newsPicks(int limit) {
+    return jdbc.sql(
+            """
+            select session, made_at, received_at, items::text
+            from omega_news_picks order by session desc limit :limit
+            """)
+        .param("limit", limit)
+        .query((rs, row) -> {
+          LocalDate session = rs.getObject(1, LocalDate.class);
+          Instant received = rs.getTimestamp(3).toInstant();
+          Map<String, Object> items = new TreeMap<>(OmegaEnvelope.parse(rs.getString(4)));
+          return new NewsPicks(
+              session,
+              rs.getTimestamp(2).toInstant(),
+              received,
+              !received.isAfter(cutoff(session)),
+              items.keySet().stream().map(p -> newsPick(OmegaEnvelope.map(items, p))).toList());
+        })
+        .list();
+  }
+
+  private static NewsPick newsPick(Map<String, Object> pick) {
+    return new NewsPick(
+        OmegaEnvelope.text(pick, "symbol"),
+        Integer.parseInt(OmegaEnvelope.text(pick, "rank")),
+        given(pick, "headline"),
+        given(pick, "source"),
+        given(pick, "reason"));
+  }
+
+  private static String given(Map<String, Object> pick, String key) {
+    String text = OmegaEnvelope.text(pick, key);
+    return text.equals("none") ? null : text;
+  }
+
+  /** 09:00 IST. */
+  private static Instant cutoff(LocalDate session) {
+    return session.atTime(LocalTime.of(3, 30)).toInstant(ZoneOffset.UTC);
   }
 
   /** The current breaking headlines. Runs in the inbox transaction. */
