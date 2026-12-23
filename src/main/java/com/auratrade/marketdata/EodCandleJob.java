@@ -20,6 +20,9 @@ import java.util.Optional;
  * previous session to be re-read from history in the background ({@link Corrections}). Without
  * snapshots, one history request per share covers the window and the day before it.
  *
+ * <p>A held or watched share that left the configured series (NSE moved it from EQ to BE, say) is
+ * loaded too, from its own newest candle on, so its value and stop stay current.
+ *
  * <p>Failure handling: benchmarks come first and are required. An auth or rate-limit failure fails
  * the run (every share would fail; the next trigger retries). A share whose candles fail validation
  * or whose request fails counts as a failed item (PARTIAL run). If fewer than {@code minCoverage}
@@ -139,6 +142,12 @@ public class EodCandleJob implements ScheduledJob {
       throw new IllegalStateException(
           "no active shares with a " + ingestion.providerName() + " key; load instruments first");
     }
+    List<String> failed = new ArrayList<>();
+    if (settings.maxInstruments() <= 0) {
+      universe =
+          java.util.stream.Stream.concat(universe.stream(), followed(last, failed).stream())
+              .toList();
+    }
     // Benchmarks first and required: screens such as relative strength cannot run without them.
     List<CandleRepository.Target> indices =
         settings.benchmarks().stream().map(ingestion::indexTarget).toList();
@@ -177,7 +186,6 @@ public class EodCandleJob implements ScheduledJob {
       }
     }
     int withLastDay = 0;
-    List<String> failed = new ArrayList<>();
     java.util.Set<CandleRepository.Target> failedShares = new java.util.HashSet<>();
     if (needHistory) {
       for (CandleRepository.Target share : universe) {
@@ -248,6 +256,33 @@ public class EodCandleJob implements ScheduledJob {
             context,
             correction);
     return new JobOutcome(ok, failed.size(), detail);
+  }
+
+  /**
+   * Held and watched shares outside the configured series, each complete up to the session before
+   * {@code last}. A share may have been missing for longer than this run's window, so its own gap
+   * is closed first; if that fails it is left out of this run. Otherwise today's bar would make it
+   * look up to date and the days in between would never be asked for again.
+   */
+  private List<CandleRepository.Target> followed(LocalDate last, List<String> failed) {
+    LocalDate before = calendar.previousTradingDay(last);
+    List<CandleRepository.Target> complete = new ArrayList<>();
+    for (CandleRepository.Target share : ingestion.followed(settings.series())) {
+      try {
+        LocalDate newest = ingestion.newestDaily(share).orElse(before.minusYears(1));
+        if (newest.isBefore(before)
+            && ingestion.ingest(share, Interval.DAY, newest, before).hasErrors()) {
+          failed.add(share.tradingSymbol() + " (validation)");
+          continue;
+        }
+        complete.add(share);
+      } catch (ProviderException.Auth | ProviderException.RateLimited e) {
+        throw e;
+      } catch (RuntimeException e) {
+        failed.add(share.tradingSymbol() + " (" + e.getClass().getSimpleName() + ")");
+      }
+    }
+    return complete;
   }
 
   /**

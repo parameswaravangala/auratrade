@@ -137,6 +137,29 @@ class PaperTradingConfig {
   }
 
   @Bean
+  StopAlerts stopAlerts(
+      JdbcClient jdbc,
+      PaperRepository repo,
+      com.auratrade.marketdata.LiveQuoteCache quotes,
+      CandleSeriesReader reader,
+      MarketDataProvider candleProvider,
+      TradingCalendar calendar,
+      Notifications notifications,
+      PlatformTransactionManager transactions,
+      Clock clock) {
+    return new StopAlerts(
+        jdbc,
+        repo,
+        quotes,
+        reader,
+        candleProvider,
+        calendar,
+        notifications,
+        new TransactionTemplate(transactions),
+        clock);
+  }
+
+  @Bean
   AutonomyReactions autonomyReactions(
       JdbcClient jdbc, Notifications notifications, AuditLog audit) {
     return new AutonomyReactions(jdbc, notifications, audit);

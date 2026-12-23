@@ -235,6 +235,59 @@ class EodCandleJobIT extends PostgresIntegrationTest {
     assertThat(stored()).isZero();
   }
 
+  @Test
+  void aHeldShareThatMovedToAnotherSeriesIsLoadedFromItsOwnLastCandle() {
+    jdbc.sql("update instrument set series = 'BE' where trading_symbol in ('SHARE1', 'SHARE2')")
+        .update();
+    long held =
+        jdbc.sql("select id from instrument where trading_symbol = 'SHARE1'")
+            .query(Long.class)
+            .single();
+    BigDecimal p = new BigDecimal("100");
+    LocalDate lastSeen = LocalDate.parse("2026-01-13");
+    candles.upsert(
+        held,
+        Interval.DAY,
+        "FAKE",
+        List.of(Candle.daily(lastSeen, p, p, p, p, 10)),
+        clock.instant());
+    jdbc.sql(
+            """
+            with a as (
+              insert into paper_account (name, screen, initial_capital, cash, max_positions,
+                  risk_per_trade, max_position, atr_multiple, max_hold_sessions, regime_filter,
+                  slippage_bps, go_live_criteria, started_on, created_at)
+              values ('held', '52w-high-breakout', 100000, 100000, 10, 0.01, 0.2, 3, 15, false, 5,
+                  'test', '2026-01-05', now())
+              returning id)
+            insert into paper_position (account_id, instrument_id, symbol, quantity, entry_price,
+                entry_date, entry_costs, stop_price, sessions_held)
+            select id, :i, 'SHARE1', 1, 100, '2026-01-06', 1, 90, 2 from a
+            """)
+        .param("i", held)
+        .update();
+    var s = snapshots(FRIDAY.to());
+
+    // the gap cannot be read: no bar for today either, or the gap would be forgotten
+    s.history.script.put("K1", new ProviderException.BadResponse("FAKE", "boom"));
+    assertThat(job(s, 0.9, List.of()).execute(FRIDAY).detail()).contains("SHARE1 (BadResponse)");
+    assertThat(candles.newestDate(held, Interval.DAY, "FAKE")).contains(lastSeen);
+
+    s.history.script.clear();
+    s.historyCalls.clear();
+    s.snapshotCalls.clear();
+    var outcome = job(s, 0.9, List.of()).execute(FRIDAY);
+
+    // SHARE2 is in BE too, but nobody holds or watches it
+    assertThat(s.snapshotCalls.stream().flatMap(List::stream).toList())
+        .contains("K1")
+        .doesNotContain("K2");
+    assertThat(s.historyCalls)
+        .containsExactly("K1 " + lastSeen + ".." + calendar.previousTradingDay(FRIDAY.to()));
+    assertThat(outcome.ok()).isEqualTo(3);
+    assertThat(candles.newestDate(held, Interval.DAY, "FAKE")).contains(FRIDAY.to());
+  }
+
   @BeforeEach
   void setUp() {
     jdbc.sql(

@@ -144,6 +144,18 @@ public class CandleIngestionService {
     return candles.shareTargets(EXCHANGE, provider.name(), series, limit);
   }
 
+  /**
+   * Held or watched shares outside {@code series}; see {@link CandleRepository#followedTargets}.
+   */
+  List<CandleRepository.Target> followed(List<String> series) {
+    return candles.followedTargets(EXCHANGE, provider.name(), series);
+  }
+
+  /** The newest stored daily candle from the selected provider. */
+  java.util.Optional<LocalDate> newestDaily(CandleRepository.Target target) {
+    return candles.newestDate(target.instrumentId(), Interval.DAY, provider.name());
+  }
+
   /** True when daily candles from the selected provider are stored for this target. */
   public boolean hasDailyHistory(CandleRepository.Target target) {
     return candles.hasAny(target.instrumentId(), Interval.DAY, provider.name());

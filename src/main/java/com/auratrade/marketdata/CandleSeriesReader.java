@@ -46,6 +46,9 @@ public class CandleSeriesReader {
   private static final String EXCHANGE = "NSE";
   private static final int CHUNK = 200;
 
+  /** Every series company shares trade in; EQ is the normal one, BE is trade-to-trade. */
+  public static final List<String> SHARE_SERIES = List.of("EQ", "BE", "SM", "ST", "BZ");
+
   /**
    * ISIN prefix of fund units (ETFs and other scheme units). The Upstox file lists them in series
    * EQ with instrument type EQ, like company shares; in our instrument table every active EQ row
