@@ -246,6 +246,8 @@ class BackfillCoverageIT extends PostgresIntegrationTest {
     var c = coverage().coverage(days());
     assertThat(c.totals().missing()).isZero();
     assertThat(c.totals().leading()).isPositive();
+    assertThat(coverage().plan(days()).blockers())
+        .anySatisfy(b -> assertThat(b).contains("earlier days have none"));
     var with = new Scope(Interval.DAY, FROM, TO, null, null, true, false, false);
     assertThat(coverage().plan(with).requests().getFirst().from()).isEqualTo(FROM);
   }

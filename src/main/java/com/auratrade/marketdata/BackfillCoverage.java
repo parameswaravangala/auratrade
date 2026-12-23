@@ -448,7 +448,13 @@ public class BackfillCoverage {
             .toList();
     List<String> blockers = new ArrayList<>();
     if (calls == 0) {
-      blockers.add("Nothing is missing in this scope.");
+      long earlier = scan.coverage().totals().leading();
+      blockers.add(
+          earlier > 0 && !scope.includeLeading()
+              ? "Nothing is missing after each share's first stored candle, but "
+                  + earlier
+                  + " earlier days have none. Include the days before the first candle to fill them."
+              : "Nothing is missing in this scope.");
     }
     repository
         .openRequest(ingestion.providerName(), scope.interval())
