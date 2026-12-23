@@ -48,8 +48,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Track B of the link (ADR 0090) against PostgreSQL: the frozen forecast ledger, the owner's
- * activation of one account, and the separation from Track A. The top-10 messages in {@code
- * omega/top10-track-b.json} were written by Omega's own code from synthetic values.
+ * activation of one account, and the separation from Track A. The messages in {@code
+ * omega/*-track-b.json} files were written by Omega's own code from synthetic values.
  */
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -125,7 +125,8 @@ class OmegaTrackBIT extends PostgresIntegrationTest {
   void setUp() {
     CLOCK.now = Instant.parse("2026-12-15T14:45:00Z"); // 20:15 IST, after the session
     jdbc.sql(
-            "truncate omega_recommendation, omega_top10_forecast, omega_link_inbox,"
+            "truncate omega_recommendation, omega_top10_forecast, omega_news_watch,"
+                + " omega_news_picks, omega_breaking_news, omega_link_inbox,"
                 + " omega_link_outbox, omega_link_nonce, omega_link_observed,"
                 + " omega_link_reconciliation, omega_track_b_activation, omega_link_track,"
                 + " paper_test_eligibility, paper_order, paper_position, paper_trade, paper_equity,"
@@ -168,6 +169,122 @@ class OmegaTrackBIT extends PostgresIntegrationTest {
     assertThat(f.model()).isEqualTo("synthetic");
     assertThat(f.top()).startsWith("SYN09");
     assertThat(count("select count(*) from paper_order")).as("a forecast is no order").isZero();
+  }
+
+  @Test
+  void theNewsToWatchIsKeptAsReceivedAndIsNoForecastAndNoOrder() throws Exception {
+    List<Map<String, Object>> sent = fromOmega("news-track-b");
+    assertThat(trackB.latestNews()).isEmpty();
+    CLOCK.now = Instant.parse("2026-12-16T03:06:00Z");
+    assertThat(deliver(sent.get(0))).containsEntry("1", "STORED");
+    TrackB.News n = trackB.latestNews().orElseThrow();
+    assertThat(n.session()).isEqualTo("2026-12-16");
+    assertThat(n.frozenAt()).isEqualTo("2026-12-16T03:01:00Z");
+    assertThat(n.items()).hasSize(2);
+    assertThat(n.items().getFirst().headline()).isEqualTo("Synthetic plan for Rs 5,000 crore");
+    assertThat(n.items().getFirst().shares())
+        .extracting(TrackB.NewsShare::symbol)
+        .containsExactly("SYN01", "SYN02");
+    assertThat(n.items().getFirst().shares().getFirst().move()).isEqualByComparingTo("0.0123");
+    assertThat(n.items().getLast().link()).isNull();
+
+    // A newer version is shown; the one fixed before 09:00 stays as it was.
+    CLOCK.now = Instant.parse("2026-12-16T06:01:00Z");
+    deliver(sent.get(1));
+    n = trackB.latestNews().orElseThrow();
+    assertThat(n.madeAt()).isEqualTo("2026-12-16T06:00:00Z");
+    assertThat(n.frozenAt()).isEqualTo("2026-12-16T03:01:00Z");
+    Map<String, Object> second = new TreeMap<>(payload(sent.get(0)));
+    second.put("made_at", "2026-12-16T03:20:00Z");
+    deliver(message(3, "NEWS_WATCH", correlation(sent.get(0)), second));
+    assertThat(reason(3)).as("one fixed list for a session").isEqualTo("NEWS_FROZEN");
+
+    int seq = 4;
+    for (Map.Entry<String, Object> bad :
+        Map.<String, Object>of(
+                "actionable", "true",
+                "label", "BUY",
+                "made_at", "2026-12-16T03:31:00Z",
+                "session", "2026-12-17",
+                "stories", "many",
+                "moves", Map.of())
+            .entrySet()) {
+      Map<String, Object> b = new TreeMap<>(payload(sent.get(0)));
+      b.put(bad.getKey(), bad.getValue());
+      deliver(message(seq, "NEWS_WATCH", correlation(sent.get(0)), b));
+      assertThat(reason(seq++)).as(bad.getKey()).isEqualTo("NEWS");
+    }
+    Map<String, Object> a = new TreeMap<>(payload(sent.get(0)));
+    a.put("provenance", "SYNTHETIC");
+    deliver(message(seq, "NEWS_WATCH", correlation(sent.get(0)), a));
+    assertThat(reason(seq)).isEqualTo("TRACK");
+    assertThatThrownBy(() -> jdbc.sql("update omega_news_watch set stories = 0").update())
+        .hasMessageContaining("never changed");
+    assertThatThrownBy(() -> jdbc.sql("delete from omega_news_watch").update())
+        .hasMessageContaining("never changed");
+    assertThat(trackB.forecasts(5)).isEmpty();
+    assertThat(count("select count(*) from paper_order")).isZero();
+  }
+
+  @Test
+  void theListMadeWithNewsIsStoredOnceBesideTheForecast() throws Exception {
+    Map<String, Object> sent = fromOmega("news-picks-track-b").getFirst();
+    CLOCK.now = Instant.parse("2026-12-16T03:22:00Z");
+    assertThat(deliver(sent)).containsEntry("1", "STORED");
+    TrackB.NewsPicks p = trackB.newsPicks(5).getFirst();
+    assertThat(p.session()).isEqualTo("2026-12-16");
+    assertThat(p.provenInTime()).isTrue();
+    assertThat(p.picks()).hasSize(10);
+    assertThat(p.picks().getFirst())
+        .isEqualTo(new TrackB.NewsPick("SYN42", 42, "Rs 900 crore order", "NSE", "its own filing"));
+    assertThat(p.picks().getLast().headline()).isNull();
+
+    Map<String, Object> second = new TreeMap<>(payload(sent));
+    second.put("made_at", "2026-12-16T03:21:30Z");
+    deliver(message(2, "NEWS_PICKS", correlation(sent), second));
+    assertThat(reason(2)).isEqualTo("NEWS_PICKS_FROZEN");
+    int seq = 3;
+    for (Map.Entry<String, Object> bad :
+        Map.<String, Object>of(
+                "actionable", "true",
+                "label", "BUY",
+                "made_at", "2026-12-16T03:30:01Z",
+                "session", "2026-12-17",
+                "items", Map.of())
+            .entrySet()) {
+      Map<String, Object> b = new TreeMap<>(payload(sent));
+      b.put(bad.getKey(), bad.getValue());
+      deliver(message(seq, "NEWS_PICKS", correlation(sent), b));
+      assertThat(reason(seq++)).as(bad.getKey()).isEqualTo("NEWS_PICKS");
+    }
+    assertThatThrownBy(() -> jdbc.sql("delete from omega_news_picks").update())
+        .hasMessageContaining("never changed");
+    assertThat(trackB.forecasts(5)).as("it never stands in for the forecast").isEmpty();
+    assertThat(count("select count(*) from paper_order")).isZero();
+  }
+
+  @Test
+  void onlyTheNewestBreakingHeadlinesAreShown() throws Exception {
+    assertThat(trackB.latestBreaking().madeAt()).isNull();
+    CLOCK.now = Instant.parse("2026-12-16T18:01:00Z");
+    List<Map<String, Object>> sent = fromOmega("breaking-track-b");
+    deliver(sent.get(0));
+    TrackB.Breaking b = trackB.latestBreaking();
+    assertThat(b.madeAt()).isEqualTo("2026-12-16T18:00:00Z");
+    assertThat(b.items()).hasSize(2);
+    assertThat(b.items().getFirst().headline()).isEqualTo("Synthetic oil prices fall");
+    assertThat(b.items().getFirst().publishers()).isEqualTo(3);
+    assertThat(b.items().getLast().link()).isNull();
+    Map<String, Object> posing = new TreeMap<>(payload(sent.get(1)));
+    posing.put("actionable", "true");
+    deliver(message(2, "BREAKING_NEWS", correlation(sent.get(1)), posing));
+    assertThat(reason(2)).isEqualTo("BREAKING");
+    CLOCK.now = Instant.parse("2026-12-16T18:11:00Z");
+    deliver(message(3, "BREAKING_NEWS", correlation(sent.get(1)), payload(sent.get(1))));
+    assertThat(reason(3)).isNull();
+    assertThat(trackB.latestBreaking().items()).as("nothing is breaking any more").isEmpty();
+    assertThatThrownBy(() -> jdbc.sql("delete from omega_breaking_news").update())
+        .hasMessageContaining("never changed");
   }
 
   @Test
@@ -340,6 +457,9 @@ class OmegaTrackBIT extends PostgresIntegrationTest {
     owner.signIn(name, "track password");
     assertThat(owner.postJson(path, body).statusCode()).isEqualTo(200);
     assertThat(owner.get(path).body()).contains("\"active\":true", name);
+    String breaking = "/api/v1/owner/omega-link/breaking";
+    assertThat(owner.get(breaking).body()).contains("\"items\":[]");
+    assertThat(visitor.get(breaking).statusCode()).isEqualTo(403);
     assertThat(owner.postJson(path, body.replace("\"go\"", "\"\"")).statusCode()).isEqualTo(400);
   }
 
@@ -436,10 +556,15 @@ class OmegaTrackBIT extends PostgresIntegrationTest {
   }
 
   private static List<Map<String, Object>> fromOmega() throws IOException {
-    try (var in = OmegaTrackBIT.class.getResourceAsStream("/omega/top10-track-b.json")) {
+    return fromOmega("top10-track-b");
+  }
+
+  private static List<Map<String, Object>> fromOmega(String name) throws IOException {
+    try (var in = OmegaTrackBIT.class.getResourceAsStream("/omega/" + name + ".json")) {
       JsonNode all = JsonMapper.builder().build().readTree(in);
-      return List.of(
-          OmegaEnvelope.parse(all.get(0).toString()), OmegaEnvelope.parse(all.get(1).toString()));
+      return java.util.stream.IntStream.range(0, all.size())
+          .mapToObj(i -> OmegaEnvelope.parse(all.get(i).toString()))
+          .toList();
     }
   }
 

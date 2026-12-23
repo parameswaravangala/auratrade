@@ -11,6 +11,7 @@ import { todayPct } from "@/features/realtime/realtime-prices";
 import type { IndexQuote } from "@/api/schemas";
 import { istHm } from "@/lib/time";
 import { formatIndex, signedPct } from "./market-format";
+import { BreakingStrip } from "./BreakingStrip";
 import { ScreenGuide } from "./ScreenGuide";
 import { workspaceNavigation } from "./navigation";
 import { CommandPalette } from "@/components/CommandPalette";
@@ -212,8 +213,11 @@ export function V2Layout() {
           </button>
           <UserMenu className="ic-user" />
         </header>
-        <div className="v2-route-content" data-screen={path.split("/").at(2)}>
-          <Outlet />
+        <div className="v2-screen">
+          <BreakingStrip />
+          <div className="v2-route-content" data-screen={path.split("/").at(2)}>
+            <Outlet />
+          </div>
         </div>
         <CommandPalette
           open={paletteOpen}

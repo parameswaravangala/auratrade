@@ -19,6 +19,8 @@ import { useNow } from "@/features/paper/account";
 import { istDate, istHm } from "@/lib/time";
 import { PaperBuyButton } from "./PaperBuyButton";
 import { OmegaLinkPanel } from "./OmegaLinkPanel";
+import { OmegaNewsPanel } from "./OmegaNewsPanel";
+import { OmegaNewsPicksPanel } from "./OmegaNewsPicksPanel";
 import { OmegaPicksPanel } from "./OmegaPicksPanel";
 import { ScreenVsRadarPanel } from "./ScreenVsRadarPanel";
 import { WatchlistToggle } from "./WatchlistToggle";
@@ -130,6 +132,8 @@ export function OpportunityRadar() {
           </Link>
         </nav>
         <OmegaPicksPanel />
+        <OmegaNewsPicksPanel />
+        <OmegaNewsPanel />
         <CanonicalRecommendationsPanel key={horizon} style={horizon === "swing" ? "SWING" : "INTRADAY"} />
         <details className="rw-discovery">
           <summary>Explore discovery candidates and raw research signals</summary>

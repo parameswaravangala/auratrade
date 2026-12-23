@@ -187,8 +187,47 @@ const Activation = z.object({
   by: text,
   at: text,
 });
+export const NewsWatch = z.object({
+  session: day,
+  madeAt: text,
+  frozenAt: text.nullable(),
+  stories: int,
+  items: z.array(
+    z.object({
+      headline: text,
+      link: text.nullable(),
+      at: text,
+      tone: text,
+      sources: text,
+      shares: z.array(z.object({ symbol: text, reason: text, move: z.number().nullable() })),
+    }),
+  ),
+});
+export const NewsPicks = z.object({
+  session: day,
+  madeAt: text,
+  receivedAt: text,
+  provenInTime: z.boolean(),
+  picks: z.array(
+    z.object({
+      symbol: text,
+      rank: int,
+      headline: text.nullable(),
+      source: text.nullable(),
+      reason: text.nullable(),
+    }),
+  ),
+});
+export const BreakingNews = z.object({
+  madeAt: text.nullable(),
+  items: z.array(
+    z.object({ headline: text, link: text.nullable(), at: text, sources: text, publishers: int }),
+  ),
+});
 export const TrackBView = z.object({
   activation: Activation.nullable(),
+  news: NewsWatch.nullish(),
+  newsPicks: z.array(NewsPicks).nullish(),
   forecasts: z.array(
     z.object({
       session: day,
@@ -340,6 +379,15 @@ export const useTrackB = () =>
   useQuery({
     queryKey: [...adminKey, "track-b"],
     queryFn: ({ signal }) => getJson(TRACK_B, TrackBView, { signal }),
+    refetchInterval: 30_000,
+    retry: false,
+  });
+
+export const useBreakingNews = (enabled: boolean) =>
+  useQuery({
+    queryKey: ["omega", "breaking"],
+    queryFn: ({ signal }) => getJson("/api/v1/owner/omega-link/breaking", BreakingNews, { signal }),
+    enabled,
     refetchInterval: 30_000,
     retry: false,
   });

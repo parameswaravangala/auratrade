@@ -60,7 +60,15 @@ class OmegaLinkService {
           "EXPIRE",
           "ABSTENTION",
           "TOP10_FORECAST",
-          "TOP10_OUTCOME");
+          "TOP10_OUTCOME",
+          "NEWS_WATCH",
+          "NEWS_PICKS",
+          "BREAKING_NEWS");
+
+  /** Types only a Track B database accepts. */
+  private static final Set<String> TRACK_B_ONLY =
+      Set.of("TOP10_FORECAST", "TOP10_OUTCOME", "NEWS_WATCH", "NEWS_PICKS", "BREAKING_NEWS");
+
   private static final Set<String> MESSAGE_KEYS =
       Set.of("id", "seq", "type", "correlation_id", "causation_id", "created_at", "payload");
   private static final Set<String> RECOMMENDATION_KEYS =
@@ -543,7 +551,7 @@ class OmegaLinkService {
     if (!INBOUND.contains(m.type())) {
       throw new Refused("TYPE");
     }
-    if (m.type().startsWith("TOP10_") && !props.trackB()) {
+    if (TRACK_B_ONLY.contains(m.type()) && !props.trackB()) {
       throw new Refused("TRACK");
     }
     Map<String, Object> body = OmegaEnvelope.parse(m.payload());
@@ -554,6 +562,9 @@ class OmegaLinkService {
       case "EXPIRE" -> expire(m, body);
       case "TOP10_FORECAST" -> trackB.forecast(m.id(), m.correlationId(), receivedAt(m), body);
       case "TOP10_OUTCOME" -> trackB.outcome(m.id(), m.correlationId(), body);
+      case "NEWS_WATCH" -> trackB.news(m.id(), m.correlationId(), receivedAt(m), body);
+      case "NEWS_PICKS" -> trackB.newsPicks(m.id(), m.correlationId(), receivedAt(m), body);
+      case "BREAKING_NEWS" -> trackB.breaking(m.id(), m.correlationId(), receivedAt(m), body);
       default -> {
         requireKeys(body, ABSTENTION_KEYS); // kept as evidence; there is nothing to do
         OmegaEnvelope.map(body, "objections");

@@ -152,6 +152,7 @@ export const handlers = [
     }),
   ),
   http.get("*/dev/screener/screens", () => HttpResponse.json(SCREENS)),
+  http.get("*/api/v1/owner/omega-link/breaking", () => HttpResponse.json({ madeAt: null, items: [] })),
   http.get("*/api/v1/owner/omega-link/status", () =>
     HttpResponse.json({
       enabled: false,

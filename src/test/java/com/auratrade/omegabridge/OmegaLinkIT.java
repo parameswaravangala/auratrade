@@ -78,7 +78,8 @@ class OmegaLinkIT extends PostgresIntegrationTest {
   @BeforeEach
   void empty() {
     jdbc.sql(
-            "truncate omega_recommendation, omega_top10_forecast, omega_link_inbox, omega_link_outbox, omega_link_nonce,"
+            "truncate omega_recommendation, omega_top10_forecast, omega_news_watch, omega_news_picks,"
+                + " omega_breaking_news, omega_link_inbox, omega_link_outbox, omega_link_nonce,"
                 + " omega_link_observed, omega_link_reconciliation")
         .update();
     jdbc.sql("update omega_link_stream set next_seq = 1").update();
