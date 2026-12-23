@@ -57,6 +57,29 @@ class SymbolResolverTest {
   }
 
   @Test
+  void aNameCutInTheMiddleOfLtdStillMatches() {
+    var cut = new ShareRef(9, "NORTHPET", "NORTH PETROLEUM CORP  LT", "EQ");
+    var match =
+        new SymbolResolver(List.of(cut), Map.of()).resolve("North Petroleum Corporation Ltd");
+
+    assertThat(match)
+        .isInstanceOfSatisfying(Resolved.class, r -> assertThat(r.share()).isEqualTo(cut));
+  }
+
+  @Test
+  void aSettlementNoteIsNotPartOfTheName() {
+    var held = new ShareRef(10, "NORTH", "NORTH - DEP SETT", "BE");
+    var sister = new ShareRef(11, "NORTHLS", "NORTH LIFESTYLE LIMITED", "EQ");
+    var names = new SymbolResolver(List.of(held, sister), Map.of());
+
+    assertThat(names.resolve("North Limited"))
+        .isInstanceOfSatisfying(Resolved.class, r -> assertThat(r.share()).isEqualTo(held));
+    assertThat(names.resolve("North Lifestyle Limited"))
+        .isInstanceOfSatisfying(Resolved.class, r -> assertThat(r.share()).isEqualTo(sister));
+    assertThat(names.resolve("North Realty Limited")).isNotInstanceOf(Resolved.class);
+  }
+
+  @Test
   void aliasesWinAndAliasesToUnknownInstrumentsAreIgnored() {
     var r = resolved("Shiny Soap");
 

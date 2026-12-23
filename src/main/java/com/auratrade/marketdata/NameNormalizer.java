@@ -8,18 +8,25 @@ import java.util.Set;
 
 /**
  * Turns a company name into comparable tokens: upper case, "&" to AND, punctuation to spaces, and
- * trailing legal suffixes removed. A trailing single "L" is dropped too, because the exchange data
- * truncates many names to end in "... L" (for LIMITED).
+ * trailing legal suffixes removed. A trailing "L" or "LT" is dropped too, because the exchange data
+ * truncates many names to end in "... L" (for LIMITED) or "... LT" (for LTD).
  */
 final class NameNormalizer {
 
-  private static final Set<String> TRAILING_SUFFIXES = Set.of("LTD", "LIMITED", "L", "PLC");
+  private static final Set<String> TRAILING_SUFFIXES = Set.of("LTD", "LIMITED", "LT", "L", "PLC");
+
+  /** The exchange data writes a depository settlement note behind some names. */
+  private static final String SETTLEMENT_NOTE = "\\s-\\s*DEP SETT\\s*$";
 
   private NameNormalizer() {}
 
   static List<String> tokens(String name) {
     String cleaned =
-        name.toUpperCase(Locale.ROOT).replace("&", " AND ").replaceAll("[^A-Z0-9 ]", " ").trim();
+        name.toUpperCase(Locale.ROOT)
+            .replaceFirst(SETTLEMENT_NOTE, "")
+            .replace("&", " AND ")
+            .replaceAll("[^A-Z0-9 ]", " ")
+            .trim();
     if (cleaned.isEmpty()) {
       return List.of();
     }
