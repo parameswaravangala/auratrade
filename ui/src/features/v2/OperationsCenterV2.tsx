@@ -1,5 +1,6 @@
 import { JobsDashboardPanel } from "./JobsDashboardPanel";
 
+import { AdministrationPanel } from "./AdministrationPanel";
 import { OverviewExplorer } from "./OverviewExplorer";
 import { sections, type Section } from "./operations-sections";
 import { Link } from "@tanstack/react-router";
@@ -1149,13 +1150,13 @@ function HistoricalCoveragePanel() {
   );
 }
 
-export function OperationsCenterV2() {
+export function OperationsCenterV2({ start = "Overview" }: { start?: Section }) {
   const [initial, setInitial] = useState("monitoring");
   function configure(id: string) {
     setInitial(id);
     setSection("Configuration");
   }
-  const [section, setSection] = useState<Section>("Overview");
+  const [section, setSection] = useState<Section>(start);
   const q = useOperationsOverview();
   const [selected, setSelected] = useState<string | null>(null);
   const [alertFilter, setAlertFilter] = useState<(typeof ALERT_FILTERS)[number]>("ALL");
@@ -1213,7 +1214,9 @@ export function OperationsCenterV2() {
           </button>
         ))}
       </nav>
-      {section !== "Overview" ? (
+      {section === "Administration" ? (
+        <AdministrationPanel />
+      ) : section !== "Overview" ? (
         <>
           <OverviewExplorer
             configure={configure}

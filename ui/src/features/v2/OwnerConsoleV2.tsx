@@ -9,7 +9,6 @@ import {
   useSetHolder,
 } from "@/api/queries";
 import type { AutonomyEvent, OwnerAccountRow, OwnerConsole, OwnerUser, ShadowRow } from "@/api/schemas";
-import { AccountResetControl } from "./AccountResetControl";
 import { AccountStatusControl } from "./AccountStatusControl";
 import { CloneAccountForm } from "./CloneAccountForm";
 import { AuditTable } from "./AuditTable";
@@ -334,7 +333,9 @@ function AccountRow(props: {
       </td>
       <td>
         <AccountStatusControl accountId={a.id} name={a.name} status={a.status} />
-        <AccountResetControl accountId={a.id} name={a.name} status={a.status} />
+        <Link className="dd-btn" to="/v2/operations/administration" aria-label={`Reset ${a.name}`}>
+          Reset…
+        </Link>
       </td>
       <td>
         <span className={clsx("oc-mode", mode.tone)}>{mode.text}</span>

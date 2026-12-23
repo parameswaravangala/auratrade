@@ -23,7 +23,6 @@ import {
   OmegaTraceRow,
   ScreenRadarComparison,
   IntelligenceLatency,
-  AccountResetResult,
   AccountAutonomy,
   AccountStatus,
   SettingsVersion,
@@ -1164,22 +1163,6 @@ export function useSetAccountStatus() {
       }),
     retry: false,
     onSettled: async () => {
-      await qc.invalidateQueries({ queryKey: ["paper"] });
-      await qc.invalidateQueries({ queryKey: ownerKey });
-    },
-  });
-}
-
-/** Owner only (ADR 0085): archive the account's record and start it again with its initial cash. */
-export function useResetAccount() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (v: { accountId: number; reason: string }) =>
-      postJson(`${OWNER}/accounts/${String(v.accountId)}/reset`, AccountResetResult, {
-        reason: v.reason,
-      }),
-    retry: false,
-    onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ["paper"] });
       await qc.invalidateQueries({ queryKey: ownerKey });
     },
