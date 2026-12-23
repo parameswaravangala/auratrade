@@ -114,7 +114,12 @@ public final class OfficialRssAdapter {
           .toList();
   private static final int MAX_XML_LENGTH = 1_000_000;
   private static final int MAX_ITEMS = 500;
-  private static final int MAX_BSE_ANNOUNCEMENTS = 2_000;
+
+  /** One day of NSE announcements: 1,339 items by 18:05 on 2026-12-23. */
+  private static final int MAX_NSE_ANNOUNCEMENTS = 5_000;
+
+  private static final int MAX_BSE_XML_LENGTH = 8_000_000;
+  private static final int NEWEST_BSE_ANNOUNCEMENTS = 1_000;
 
   private OfficialRssAdapter() {}
 
@@ -127,7 +132,10 @@ public final class OfficialRssAdapter {
       Publisher publisher, String xml, Instant seenAt, Instant availableAt) {
     Objects.requireNonNull(publisher, "publisher");
     Objects.requireNonNull(seenAt, "seenAt");
-    if (xml == null || xml.isBlank() || xml.length() > MAX_XML_LENGTH) {
+    boolean bse = publisher == Publisher.BSE_ANNOUNCEMENTS;
+    if (xml == null
+        || xml.isBlank()
+        || xml.length() > (bse ? MAX_BSE_XML_LENGTH : MAX_XML_LENGTH)) {
       throw new IllegalArgumentException("Missing or oversized official RSS snapshot");
     }
     try {
@@ -143,15 +151,26 @@ public final class OfficialRssAdapter {
         throw new IllegalArgumentException("Expected an RSS document");
       }
       var items = document.getElementsByTagNameNS("*", "item");
-      int maxItems = publisher == Publisher.BSE_ANNOUNCEMENTS ? MAX_BSE_ANNOUNCEMENTS : MAX_ITEMS;
-      if (items.getLength() > maxItems) {
+      int maxItems = publisher == Publisher.NSE_ANNOUNCEMENTS ? MAX_NSE_ANNOUNCEMENTS : MAX_ITEMS;
+      if (!bse && items.getLength() > maxItems) {
         throw new IllegalArgumentException("Too many items in official RSS snapshot");
       }
-      var deliveries = new ArrayList<DeliveryV1>(items.getLength());
-      for (int i = 0; i < items.getLength(); i++) {
+      // BSE puts the newest first; what falls off here was read by an earlier poll of the day.
+      int count = bse ? Math.min(items.getLength(), NEWEST_BSE_ANNOUNCEMENTS) : items.getLength();
+      var deliveries = new ArrayList<DeliveryV1>(count);
+      for (int i = 0; i < count; i++) {
         var item = (Element) items.item(i);
         String title = childText(item, "title");
-        String link = officialLink(childText(item, "link"), publisher);
+        String link;
+        try {
+          link = officialLink(childText(item, "link"), publisher);
+        } catch (IllegalArgumentException unusable) {
+          if (publisher != Publisher.NSE_ANNOUNCEMENTS) {
+            throw unusable;
+          }
+          continue; // NSE mixes in fund values without a link and a few broken ones: skip only
+          // those
+        }
         if (title.isBlank()) {
           throw new IllegalArgumentException("Official RSS item has no title");
         }
@@ -194,6 +213,9 @@ public final class OfficialRssAdapter {
                 "{}",
                 publishedAt);
         deliveries.add(new DeliveryV1(source, event));
+      }
+      if (deliveries.isEmpty() && count > 0) {
+        throw new IllegalArgumentException("No item in the RSS snapshot has an official link");
       }
       return List.copyOf(deliveries);
     } catch (ParserConfigurationException | SAXException | IOException ex) {
@@ -240,6 +262,7 @@ public final class OfficialRssAdapter {
     boolean nseArchive =
         "nseindia.com".equals(domain)
             && ("nsearchives.nseindia.com".equalsIgnoreCase(host)
+                || "nsearchives.nseindia.in".equalsIgnoreCase(host)
                 || "archives.nseindia.com".equalsIgnoreCase(host)
                 || "www.nseindia.in".equalsIgnoreCase(host));
     if ((!"https".equalsIgnoreCase(link.getScheme()) && !"http".equalsIgnoreCase(link.getScheme()))

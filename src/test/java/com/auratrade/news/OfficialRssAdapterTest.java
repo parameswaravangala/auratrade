@@ -94,33 +94,49 @@ class OfficialRssAdapterTest {
   }
 
   @Test
-  void acceptsTheObservedBseSnapshotSizeWhileKeepingPublisherLimits() {
+  void takesTheNewestOfABusyBseDayAndKeepsTheOtherPublisherLimits() {
     String item =
         """
-        <item><title>Synthetic announcement</title>
-        <link>https://www.bseindia.com/example</link>
-        <guid>synthetic-%d</guid><pubDate>12-Dec-2026 16:13:00</pubDate></item>
+        <item><title>%d</title><link>https://www.bseindia.com/example</link></item>
         """;
-    var observed = bseSnapshot(item, 1_358);
-    var items = OfficialRssAdapter.parse(Publisher.BSE_ANNOUNCEMENTS, observed, RECEIVED, null);
-    assertThat(items).hasSize(1_358);
-    assertThat(items.getLast().source().externalId()).isEqualTo("synthetic-1358");
-    assertThatThrownBy(() ->
-            OfficialRssAdapter.parse(
-                Publisher.BSE_ANNOUNCEMENTS, bseSnapshot(item, 2_001), RECEIVED, null))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("Too many items in official RSS snapshot");
+    var day = new StringBuilder("<rss><channel>");
+    for (int n = 1; n <= 9_670; n++) {
+      day.append(item.formatted(n));
+    }
+    String observed = day.append("</channel></rss>").toString();
+    var newest = OfficialRssAdapter.parse(Publisher.BSE_ANNOUNCEMENTS, observed, RECEIVED, null);
+    assertThat(newest).hasSize(1_000);
+    assertThat(newest.getFirst().source().title()).isEqualTo("1");
+    assertThat(newest.getLast().source().title()).isEqualTo("1000");
     assertThatThrownBy(() -> OfficialRssAdapter.parse(Publisher.PIB, observed, RECEIVED, null))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("Too many items in official RSS snapshot");
   }
 
-  private static String bseSnapshot(String item, int count) {
-    var xml = new StringBuilder("<rss><channel>");
-    for (int n = 1; n <= count; n++) {
-      xml.append(item.formatted(n));
-    }
-    return xml.append("</channel></rss>").toString();
+  @Test
+  void skipsOnlyTheNseItemsWithoutAUsableOfficialLink() {
+    String item = "<item><title>%s</title><link>%s</link></item>";
+    String good =
+        item.formatted("Good", "https://nsearchives.nseindia.in/corporate/GOOD_23122026.pdf");
+    String bad =
+        item.formatted("No link", "")
+            + item.formatted("Broken", "https://nsearchives.nseindia.in500004190_23122026.pdf")
+            + item.formatted("Elsewhere", "https://example.com/x.pdf");
+    assertThat(
+            OfficialRssAdapter.parse(
+                Publisher.NSE_ANNOUNCEMENTS,
+                "<rss><channel>" + bad + good + "</channel></rss>",
+                RECEIVED,
+                null))
+        .singleElement()
+        .satisfies(d -> assertThat(d.source().title()).isEqualTo("Good"));
+    assertThatThrownBy(() ->
+            OfficialRssAdapter.parse(
+                Publisher.NSE_ANNOUNCEMENTS,
+                "<rss><channel>" + bad + "</channel></rss>",
+                RECEIVED,
+                null))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test

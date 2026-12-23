@@ -11,6 +11,8 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -19,6 +21,7 @@ import org.springframework.stereotype.Component;
 @Component
 @ConditionalOnProperty(name = "auratrade.news.exchange-poll.enabled", havingValue = "true")
 final class ExchangeRssPollJob implements ScheduledJob {
+  private static final Logger log = LoggerFactory.getLogger(ExchangeRssPollJob.class);
   private static final String CRON = "${auratrade.news.exchange-poll.cron:0 */30 * * * *}";
   private static final List<Publisher> FEEDS =
       List.of(
@@ -74,7 +77,8 @@ final class ExchangeRssPollJob implements ScheduledJob {
         statuses.add(feed.name() + " observed=" + rows.size() + " new=" + added);
       } catch (IOException | IllegalArgumentException unavailable) {
         failed++;
-        statuses.add(feed.name() + " failed");
+        log.warn("{} could not be read: {}", feed, unavailable.toString());
+        statuses.add(feed.name() + " failed (" + unavailable.getClass().getSimpleName() + ")");
       }
     }
     if (failed == FEEDS.size()) {

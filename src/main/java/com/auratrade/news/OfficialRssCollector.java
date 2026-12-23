@@ -19,6 +19,10 @@ import org.springframework.stereotype.Service;
 public class OfficialRssCollector {
 
   private static final int MAX_BYTES = 1_000_000;
+
+  /** BSE lists the whole day in one file: 3.2 MB and 9,670 items by 18:14 on 2026-12-23. */
+  private static final int MAX_BSE_BYTES = 8_000_000;
+
   private static final int TIMEOUT_MILLIS = 10_000;
 
   private final MarketIntelligenceIngestionService ingestion;
@@ -61,6 +65,8 @@ public class OfficialRssCollector {
     connection.setInstanceFollowRedirects(false);
     connection.setConnectTimeout(TIMEOUT_MILLIS);
     connection.setReadTimeout(TIMEOUT_MILLIS);
+    // NSE never answers Java's default agent name; it answers a client that says who it is.
+    connection.setRequestProperty("User-Agent", "auratrade");
     connection.setRequestProperty("Accept", "application/rss+xml, application/xml, text/xml");
     try {
       int status = connection.getResponseCode();
@@ -71,8 +77,9 @@ public class OfficialRssCollector {
         throw new IOException(publisher + " RSS returned HTTP " + status);
       }
       try (var input = connection.getInputStream()) {
-        byte[] payload = input.readNBytes(MAX_BYTES + 1);
-        if (payload.length > MAX_BYTES) {
+        int limit = publisher == Publisher.BSE_ANNOUNCEMENTS ? MAX_BSE_BYTES : MAX_BYTES;
+        byte[] payload = input.readNBytes(limit + 1);
+        if (payload.length > limit) {
           throw new IOException(publisher + " RSS exceeds the supported payload size");
         }
         return ingestSnapshot(
