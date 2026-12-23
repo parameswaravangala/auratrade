@@ -19,6 +19,7 @@ import { useNow } from "@/features/paper/account";
 import { istDate, istHm } from "@/lib/time";
 import { PaperBuyButton } from "./PaperBuyButton";
 import { OmegaLinkPanel } from "./OmegaLinkPanel";
+import { OmegaPicksPanel } from "./OmegaPicksPanel";
 import { ScreenVsRadarPanel } from "./ScreenVsRadarPanel";
 import { WatchlistToggle } from "./WatchlistToggle";
 import "./opportunity-radar-v2.css";
@@ -403,6 +404,7 @@ function SwingRadar() {
         </aside>
 
         <section className="or-center">
+          <OmegaPicksPanel />
           <div className="or-viewbar">
             <div>
               <button

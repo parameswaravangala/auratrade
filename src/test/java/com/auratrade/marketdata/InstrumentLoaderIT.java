@@ -161,6 +161,29 @@ class InstrumentLoaderIT extends PostgresIntegrationTest {
   }
 
   @Test
+  void displayedSharesFollowASplitAndIncludeIndicesButNothingElse() {
+    loader(
+            "2026-11-26",
+            List.of(share(1, "ALPHA", "A"), share(2, "BETA", "B"), index("NIFTY"), index("OTHER")))
+        .load();
+    jdbc.sql("update instrument_provider_key set provider = 'UPSTOX'").update();
+    // NSE's list still has ALPHA's ISIN from before its split; BETA is not a member
+    var before =
+        new Nifty500ConstituentFeed.Constituent("ALPHA", "A", isin(9), "Financial Services");
+    new TransactionTemplate(transactions)
+        .executeWithoutResult(status ->
+            repository.replaceNifty500Constituents(
+                List.of(before),
+                LocalDate.parse("2026-11-26"),
+                Instant.parse("2026-11-26T12:00:00Z"),
+                URI.create(Nifty500ConstituentFeed.DEFAULT_URL)));
+
+    assertThat(repository.nifty500UpstoxSubscriptions()).isEmpty();
+    assertThat(repository.displayedUpstoxSubscriptions())
+        .containsOnlyKeys("TEST|" + isin(1), "TEST|NIFTY");
+  }
+
+  @Test
   void firstLoadInsertsSecuritiesIndicesAndProviderKeys() {
     var result =
         loader("2026-11-26", List.of(share(1, "ALPHA", "Alpha"), index("TEST INDEX 50"))).load();

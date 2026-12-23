@@ -33,6 +33,17 @@ class LiveQuoteCacheTest {
   }
 
   @Test
+  void carriesThePreviousCloseOnlyForItsOwnInstrument() {
+    LiveQuoteCache cache = new LiveQuoteCache(Clock.fixed(NOW, ZoneOffset.UTC));
+    cache.onTick(new LiveMarketTick(7, "TEST", NOW, NOW, NOW, 110, 1L));
+    cache.onTick(new LiveMarketTick(8, "TEST8", NOW, NOW, NOW, 50, 1L));
+    cache.onPreviousClose(new PreviousClose(7, 100));
+
+    assertThat(cache.quotes(List.of(7L)).getFirst().previousClose()).isEqualTo(100);
+    assertThat(cache.quotes(List.of(8L)).getFirst().previousClose()).isNull();
+  }
+
+  @Test
   void delayedOlderMarketObservationCannotOverwriteNewerPrice() {
     LiveQuoteCache cache = new LiveQuoteCache(Clock.fixed(NOW.plusSeconds(10), ZoneOffset.UTC));
     cache.onTick(new LiveMarketTick(7, "TEST", NOW, NOW, NOW, 125.5, 100L));

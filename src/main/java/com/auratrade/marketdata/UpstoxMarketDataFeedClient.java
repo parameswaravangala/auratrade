@@ -158,6 +158,11 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
         .orElse(null);
   }
 
+  /** The provider keys wanted now. */
+  Set<String> desiredKeys() {
+    return Set.copyOf(subscriptions.keySet());
+  }
+
   /** Atomically replaces the desired subscription set. Keys are Upstox instrument keys. */
   public synchronized void replaceSubscriptions(Map<String, Long> instrumentIdsByProviderKey) {
     if (instrumentIdsByProviderKey.size() > MAX_FULL_SUBSCRIPTIONS) {
@@ -414,6 +419,9 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
             clock.instant(),
             fields.price,
             fields.cumulativeVolume));
+    if (fields.previousClose > 0 && Double.isFinite(fields.previousClose)) {
+      events.publishEvent(new PreviousClose(instrumentId, fields.previousClose));
+    }
     receivedTicks.incrementAndGet();
     Instant receivedAt = clock.instant();
     lastTickAt = receivedAt;
@@ -463,19 +471,23 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
         }
       } else feed.skip(wire);
     }
-    if (ltpc == null) return new TickFields(0, 0, null);
+    if (ltpc == null) return new TickFields(0, 0, null, 0);
     ProtoReader quote = new ProtoReader(ltpc);
     double price = 0;
     long timestamp = 0;
+    double previousClose = 0;
     while (quote.hasRemaining()) {
       int tag = quote.readVarint32();
       int field = tag >>> 3;
       int wire = tag & 7;
       if (field == 1 && wire == 1) price = Double.longBitsToDouble(quote.readFixed64());
       else if (field == 2 && wire == 0) timestamp = quote.readVarint64();
-      else quote.skip(wire);
+      else if (field == 4 && wire == 1) {
+        previousClose = Double.longBitsToDouble(quote.readFixed64());
+      } else quote.skip(wire);
     }
-    return new TickFields(price, timestamp, cumulativeVolume < 0 ? null : cumulativeVolume);
+    return new TickFields(
+        price, timestamp, cumulativeVolume < 0 ? null : cumulativeVolume, previousClose);
   }
 
   private synchronized void recordTick(Instant at) {
@@ -506,7 +518,8 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
     return error.getClass().getSimpleName() + " (details omitted)";
   }
 
-  private record TickFields(double price, long timestamp, Long cumulativeVolume) {}
+  private record TickFields(
+      double price, long timestamp, Long cumulativeVolume, double previousClose) {}
 
   /** Minimal protobuf wire reader; unknown fields are skipped to remain forward compatible. */
   private static final class ProtoReader {

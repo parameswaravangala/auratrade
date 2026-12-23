@@ -12,6 +12,7 @@ const snapshotPrice = z.object({
   barStart: timestamp,
   source: z.string().nullable(),
   status: z.enum(["RECENT_UNVERIFIED", "LAST_AVAILABLE", "DAILY_CLOSE", "UNAVAILABLE"]),
+  previousClose: z.number().positive().nullish(),
 });
 const tick = z.object({
   instrumentId: identity,
@@ -19,10 +20,17 @@ const tick = z.object({
   marketTime: z.iso.datetime({ offset: true }),
   receivedAt: z.iso.datetime({ offset: true }),
   status: z.enum(["RECENT_UNVERIFIED", "LAST_AVAILABLE"]),
+  previousClose: z.number().positive().nullish(),
 });
 const ready = z.object({ connectionId: z.uuid() });
 
 export type DisplayPrice = z.infer<typeof snapshotPrice>;
+
+/** Percent change from the previous session's close; null without both prices, or for an old close. */
+export function todayPct(p: DisplayPrice | undefined): number | null {
+  if (!p?.price || !p.previousClose || p.status === "DAILY_CLOSE") return null;
+  return (p.price / p.previousClose - 1) * 100;
+}
 
 export function mergePrice(old: DisplayPrice | undefined, next: DisplayPrice): DisplayPrice {
   if (!old || old.price === null) return next;
@@ -150,6 +158,7 @@ export class RealtimePrices {
           barStart: null,
           source: null,
           status: p.status,
+          previousClose: p.previousClose,
         })),
       );
     });

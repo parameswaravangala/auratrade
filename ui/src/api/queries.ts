@@ -11,7 +11,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { z } from "zod";
-import { useContext, useEffect, useSyncExternalStore } from "react";
+import { useContext, useEffect, useMemo, useSyncExternalStore } from "react";
 import { RealtimeContext } from "@/features/realtime/realtime-context";
 import { getJson, signIn } from "./client";
 import {
@@ -369,6 +369,27 @@ export function usePaperPerformance(id: number | undefined) {
 }
 
 /** Live mark-to-market for held instruments, refreshed independently of the slower paper ledger. */
+const NamedInstrument = z.object({ symbol: z.string(), instrumentId: z.number().int().positive() });
+
+/** Instrument ids for symbols, to ask for their live prices. Only while live prices are on. */
+export function useInstrumentIds(symbols: readonly string[]) {
+  const on = useContext(RealtimeContext) !== null;
+  const wanted = [...new Set(symbols)].sort();
+  const query = useQuery({
+    queryKey: ["market", "instrument-ids", wanted.join(",")] as const,
+    queryFn: ({ signal }) =>
+      getJson(
+        `/api/v1/market/instruments?${wanted.map((s) => `symbols=${encodeURIComponent(s)}`).join("&")}`,
+        z.array(NamedInstrument),
+        { signal },
+      ),
+    enabled: on && wanted.length > 0 && wanted.length <= 50,
+    staleTime: 10 * 60_000,
+    retry: false,
+  });
+  return useMemo(() => new Map((query.data ?? []).map((r) => [r.symbol, r.instrumentId])), [query.data]);
+}
+
 export function usePaperLiveValuation(id: number | undefined) {
   const realtime = useContext(RealtimeContext);
   const pushed = useSyncExternalStore(

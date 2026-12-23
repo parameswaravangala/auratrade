@@ -22,6 +22,7 @@ public final class LiveQuoteCache {
 
   private final Clock clock;
   private final Map<Long, LiveMarketTick> latest = new ConcurrentHashMap<>();
+  private final Map<Long, Double> previousCloses = new ConcurrentHashMap<>();
 
   public LiveQuoteCache(Clock clock) {
     this.clock = clock;
@@ -48,6 +49,14 @@ public final class LiveQuoteCache {
     }
   }
 
+  @EventListener
+  public void onPreviousClose(PreviousClose event) {
+    if (previousCloses.size() < MAX_CACHED_INSTRUMENTS
+        || previousCloses.containsKey(event.instrumentId())) {
+      previousCloses.put(event.instrumentId(), event.close());
+    }
+  }
+
   /** Latest normalized observation, retaining provider identity for research consumers. */
   public java.util.Optional<LiveMarketTick> observation(long instrumentId) {
     return java.util.Optional.ofNullable(latest.get(instrumentId));
@@ -71,7 +80,8 @@ public final class LiveQuoteCache {
               tick.receivedAt(),
               age,
               age > STALE_AFTER.toMillis(),
-              tick.cumulativeVolume());
+              tick.cumulativeVolume(),
+              previousCloses.get(tick.instrumentId()));
         })
         .sorted(Comparator.comparingLong(Quote::instrumentId))
         .toList();
@@ -85,5 +95,6 @@ public final class LiveQuoteCache {
       Instant receivedAt,
       long ageMs,
       boolean stale,
-      Long cumulativeVolume) {}
+      Long cumulativeVolume,
+      Double previousClose) {}
 }

@@ -77,7 +77,7 @@ public final class Nifty500SubscriptionManager {
       return lastResult;
     }
 
-    liveFeed.replaceSubscriptions(desired);
+    liveFeed.replaceSubscriptions(withDisplayed(desired));
     int unmapped = Math.max(0, constituentCount - desired.size());
     String state = sourceStale ? "SOURCE_STALE" : unmapped == 0 ? "READY" : "PARTIALLY_MAPPED";
     String detail =
@@ -96,6 +96,24 @@ public final class Nifty500SubscriptionManager {
         unmapped,
         sourceStale ? " (last-known-good snapshot)" : "");
     return lastResult;
+  }
+
+  /**
+   * Brings the live feed in line with the stored lists, without asking NSE. Does nothing when they
+   * already agree, so it can run often: a new watchlist share or Omega pick gets a price soon.
+   */
+  public synchronized void reconcile() {
+    Map<String, Long> desired = withDisplayed(instruments.nifty500UpstoxSubscriptions());
+    if (!desired.isEmpty() && !desired.keySet().equals(liveFeed.desiredKeys())) {
+      liveFeed.replaceSubscriptions(desired);
+      log.info("Live price subscriptions reconciled: {}", desired.size());
+    }
+  }
+
+  private Map<String, Long> withDisplayed(Map<String, Long> members) {
+    Map<String, Long> all = new java.util.HashMap<>(instruments.displayedUpstoxSubscriptions());
+    all.putAll(members);
+    return Map.copyOf(all);
   }
 
   public RefreshResult status() {
