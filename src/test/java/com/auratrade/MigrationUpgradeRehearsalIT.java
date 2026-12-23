@@ -52,7 +52,9 @@ class MigrationUpgradeRehearsalIT {
                     "select version from flyway_schema_history where success"
                         + " order by installed_rank desc limit 1"))
             .as("the latest migration is applied")
-            .isEqualTo("94");
+            .isEqualTo("95");
+        assertThat(scalar(c, "select to_regclass('public.paper_stop_alert') is not null"))
+            .isEqualTo("t");
         assertThat(scalar(c, "select to_regclass('public.paper_test_eligibility') is not null"))
             .isEqualTo("t");
         assertThat(
