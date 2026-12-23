@@ -16,6 +16,8 @@ public enum NotificationKind {
   ACCOUNT_CLOSED,
   /** The owner reset an account this user holds (ADR 0085). */
   ACCOUNT_RESET,
+  /** A held paper share traded at or below its stop. */
+  HOLDING_BELOW_STOP,
   /** A new strategy version is available for an account. */
   STRATEGY_VERSION_AVAILABLE,
   /** A committed research recommendation revision, not an execution instruction. */

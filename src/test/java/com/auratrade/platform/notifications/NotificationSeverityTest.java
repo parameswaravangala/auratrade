@@ -22,6 +22,8 @@ class NotificationSeverityTest {
         .isEqualTo(Notifications.Severity.INFO);
     assertThat(Notifications.severity(NotificationKind.RECOMMENDATION_NEWS_RISK, null, null))
         .isEqualTo(Notifications.Severity.HIGH);
+    assertThat(Notifications.severity(NotificationKind.HOLDING_BELOW_STOP, null, null))
+        .isEqualTo(Notifications.Severity.CRITICAL);
     assertThat(Notifications.severity(NotificationKind.RECOMMENDATION_ENTRY_NEAR, null, null))
         .isEqualTo(Notifications.Severity.INFO);
   }

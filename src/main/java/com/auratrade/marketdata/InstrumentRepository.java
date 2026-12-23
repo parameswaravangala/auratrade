@@ -311,8 +311,9 @@ public class InstrumentRepository {
 
   /**
    * What the screens show beyond the NIFTY 500: the headline indices, Omega's latest picks, every
-   * watchlist and every open paper position. A NIFTY 500 share whose ISIN changed (a split) is
-   * found by its symbol until NSE's list carries the new one.
+   * watchlist and every open paper position, in whatever series NSE trades the share now (a held
+   * share can move from EQ to BE). A NIFTY 500 share whose ISIN changed (a split) is found by its
+   * symbol until NSE's list carries the new one.
    */
   public Map<String, Long> displayedUpstoxSubscriptions() {
     Map<String, Long> out = new HashMap<>();
@@ -334,7 +335,8 @@ public class InstrumentRepository {
             join instrument_provider_key p on p.instrument_id = i.id and p.provider = 'UPSTOX'
             where i.exchange = 'NSE'
               and i.identity_scope = 'LIVE_MASTER'
-              and (i.segment = 'INDEX' or i.segment = 'EQ' and i.series = 'EQ')
+              and (i.segment = 'INDEX'
+                or i.segment = 'EQ' and i.series in ('EQ', 'BE', 'SM', 'ST', 'BZ'))
               and i.last_seen_on = (
                 select max(last_seen_on) from instrument_live where exchange = 'NSE')
               and p.last_seen_on = (

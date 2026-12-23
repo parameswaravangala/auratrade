@@ -68,6 +68,20 @@ class StockOverviewServiceTest {
   }
 
   @Test
+  void aShareOutsideTheScreenedSeriesShowsItsPricesWithoutScores() {
+    when(reader.shareId("LEADER", List.of("EQ"))).thenReturn(Optional.empty());
+    when(reader.shareId("LEADER", CandleSeriesReader.SHARE_SERIES)).thenReturn(Optional.of(7L));
+
+    var o = service.overview("LEADER", Optional.empty()).orElseThrow();
+
+    assertThat(o.lastBar().tradingDate()).isEqualTo(asOf);
+    assertThat(o.selectionSkip()).isEqualTo(StockOverviewService.OTHER_SERIES);
+    assertThat(o.discoverySkip()).isEqualTo(StockOverviewService.OTHER_SERIES);
+    assertThat(o.evaluations()).isEmpty();
+    assertThat(o.discovery()).isNull();
+  }
+
+  @Test
   void unknownSymbolIsEmpty() {
     when(reader.shareId("NOPE", List.of("EQ"))).thenReturn(Optional.empty());
 

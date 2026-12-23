@@ -35,7 +35,8 @@ class RealtimeSymbolController {
             join instrument_live i
               on translate(i.trading_symbol, '& ', '__') = translate(w.symbol, '& ', '__')
             where i.exchange = 'NSE' and i.identity_scope = 'LIVE_MASTER'
-              and (i.segment = 'INDEX' or i.segment = 'EQ' and i.series = 'EQ')
+              and (i.segment = 'INDEX'
+                or i.segment = 'EQ' and i.series in ('EQ', 'BE', 'SM', 'ST', 'BZ'))
             order by w.symbol, i.last_seen_on desc, i.id desc
             """)
         .param("symbols", symbols.toArray(String[]::new))

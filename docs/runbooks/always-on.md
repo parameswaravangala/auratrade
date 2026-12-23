@@ -124,3 +124,12 @@ Real restore, after a broken volume or a bad migration. This replaces the live d
 
 3. Start the app: `docker compose --profile app up -d`. Flyway checks the schema at startup, and
    the startup catch-up loads whatever the backup is missing.
+
+## Held shares that leave the EQ series, and stop alerts
+
+- NSE can move a share from EQ to another series such as BE. Strategies still pick EQ shares only, but
+  a share that is held or on a watchlist keeps its live price, its daily candles (missing sessions are
+  filled first) and its stock page. The `eod-candles` job detail names any it could not load.
+- Where live prices are on, held shares are compared with their stops every 30 seconds. A share at or
+  below its stop gives one CRITICAL notification per account and session (`paper_stop_alert`) to the
+  account's holder, or to the owners. The alert sells nothing; the paper job still proposes the sale.

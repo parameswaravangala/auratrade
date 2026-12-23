@@ -181,6 +181,11 @@ class InstrumentLoaderIT extends PostgresIntegrationTest {
     assertThat(repository.nifty500UpstoxSubscriptions()).isEmpty();
     assertThat(repository.displayedUpstoxSubscriptions())
         .containsOnlyKeys("TEST|" + isin(1), "TEST|NIFTY");
+
+    // NSE moves a displayed share to trade-to-trade: its price must keep coming
+    jdbc.sql("update instrument set series = 'BE' where trading_symbol = 'ALPHA'").update();
+    assertThat(repository.displayedUpstoxSubscriptions())
+        .containsOnlyKeys("TEST|" + isin(1), "TEST|NIFTY");
   }
 
   @Test

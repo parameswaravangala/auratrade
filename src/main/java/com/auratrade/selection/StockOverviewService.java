@@ -58,6 +58,9 @@ public class StockOverviewService {
   /** Discovery skip reason when the scorer returns nothing (too little history). */
   static final String NOT_SCORED = "NOT_SCORED";
 
+  /** The share trades outside the series the strategies cover (EQ). */
+  static final String OTHER_SERIES = "outside the screened series";
+
   private final CandleSeriesReader reader;
   private final ScreenerService screener;
   private final StockSelectionService selection;
@@ -77,7 +80,13 @@ public class StockOverviewService {
   /** Empty when no active share has this symbol or it has no candles up to the session. */
   public Optional<Overview> overview(String symbol, Optional<LocalDate> asOf) {
     StockSelectionService.Session session = selection.prepare(asOf);
-    Optional<Long> id = reader.shareId(symbol.trim().toUpperCase(), screener.series());
+    String key = symbol.trim().toUpperCase();
+    Optional<Long> id = reader.shareId(key, screener.series());
+    boolean screened = id.isPresent();
+    if (!screened) {
+      // Still a share people hold and look at, for example one NSE moved to BE: prices, no scores.
+      id = reader.shareId(key, CandleSeriesReader.SHARE_SERIES);
+    }
     if (id.isEmpty()) {
       return Optional.empty();
     }
@@ -95,16 +104,20 @@ public class StockOverviewService {
             screener.benchmark(),
             session.asOf(),
             OpportunityDiscoveryService.LOOKBACK);
-    return Optional.of(compose(found.get(0), session, benchmark));
+    return Optional.of(compose(found.get(0), session, benchmark, screened));
   }
 
   private Overview compose(
-      Series full, StockSelectionService.Session session, Optional<Series> benchmark) {
+      Series full,
+      StockSelectionService.Session session,
+      Optional<Series> benchmark,
+      boolean screened) {
     LocalDate date = session.asOf();
     List<Candle> bars = full.candles();
 
     Series forSelection = tail(full, session.history());
-    String selectionSkip = screener.guard(forSelection, date, session.lookback());
+    String selectionSkip =
+        screened ? screener.guard(forSelection, date, session.lookback()) : OTHER_SERIES;
     List<StrategyEvaluation> evaluations = List.of();
     BigDecimal combined = null;
     List<String> passed = List.of();
@@ -121,7 +134,10 @@ public class StockOverviewService {
     }
 
     Series forDiscovery = tail(full, OpportunityDiscoveryService.LOOKBACK);
-    String discoverySkip = screener.guard(forDiscovery, date, OpportunityDiscoveryService.LOOKBACK);
+    String discoverySkip =
+        screened
+            ? screener.guard(forDiscovery, date, OpportunityDiscoveryService.LOOKBACK)
+            : OTHER_SERIES;
     DiscoveryScorer.Result discovery = null;
     if (discoverySkip == null) {
       Optional<Series> sameDay = benchmark.filter(b -> date.equals(b.lastDate()));

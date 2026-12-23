@@ -29,6 +29,7 @@ public class Notifications {
   static Severity severity(NotificationKind kind, String state, String reason) {
     return switch (kind) {
       case PLATFORM_AUTONOMY_OFF, ACCOUNT_PAUSED, ACCOUNT_CLOSED -> Severity.HIGH;
+      case HOLDING_BELOW_STOP -> Severity.CRITICAL;
       case RECOMMENDATION_NEWS_RISK, RECOMMENDATION_REGIME_CHANGED -> Severity.HIGH;
       case RECOMMENDATION_REVISED -> {
         if ("INVALIDATED".equals(state)) yield Severity.CRITICAL;

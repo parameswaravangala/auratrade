@@ -82,6 +82,49 @@ public class CandleRepository {
         .list();
   }
 
+  /**
+   * Shares a person holds or watches that trade outside {@code series} now, for example one NSE
+   * moved from EQ to BE. They need prices for valuation and stops, though no strategy picks them.
+   */
+  List<Target> followedTargets(String exchange, String provider, List<String> series) {
+    return jdbc.sql(
+            """
+            select i.id, i.trading_symbol, k.provider_key
+            from instrument_live i
+            join instrument_provider_key k
+              on k.instrument_id = i.id and k.provider = :provider
+            where i.exchange = :exchange
+              and i.isin is not null
+              and i.series in ('EQ', 'BE', 'SM', 'ST', 'BZ')
+              and i.series not in (:series)
+              and i.last_seen_on =
+                  (select max(last_seen_on) from instrument_live where exchange = :exchange)
+              and (exists (select 1 from paper_position p where p.instrument_id = i.id)
+                or exists (select 1 from watchlist_item w where w.instrument_id = i.id))
+            order by i.trading_symbol
+            """)
+        .param("provider", provider)
+        .param("exchange", exchange)
+        .param("series", series)
+        .query((rs, n) -> new Target(rs.getLong(1), rs.getString(2), rs.getString(3)))
+        .list();
+  }
+
+  /** The newest stored trading date, however old. */
+  Optional<LocalDate> newestDate(long instrumentId, Interval interval, String source) {
+    return jdbc.sql(
+            """
+            select ts from candle
+            where instrument_id = :id and bar_interval = :interval and source = :source
+            order by ts desc limit 1
+            """)
+        .param("id", instrumentId)
+        .param("interval", interval.name())
+        .param("source", source)
+        .query((rs, n) -> rs.getTimestamp(1).toInstant().atZone(MarketZones.IST).toLocalDate())
+        .optional();
+  }
+
   /** An index (segment INDEX, for example NIFTY) and its key at {@code provider}. */
   Optional<Target> indexTarget(String exchange, String tradingSymbol, String provider) {
     return jdbc
