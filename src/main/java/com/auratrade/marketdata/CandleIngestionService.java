@@ -1,5 +1,6 @@
 package com.auratrade.marketdata;
 
+import com.auratrade.platform.time.MarketZones;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
@@ -91,7 +92,7 @@ public class CandleIngestionService {
   private final CandleValidator validator;
   private final Clock clock;
 
-  CandleIngestionService(
+  public CandleIngestionService(
       MarketDataProvider provider,
       CandleRepository candles,
       CandleValidator validator,
@@ -237,6 +238,88 @@ public class CandleIngestionService {
         true);
   }
 
+  /** What a fill did. {@code absent} are wanted sessions the provider returned no bar for. */
+  record Filled(int inserted, List<LocalDate> absent, List<QualityIssue> errors, String evidence) {}
+
+  /** Largest accepted difference between a stored close and the provider's for the same day. */
+  private static final java.math.BigDecimal MAX_SCALE_DIFFERENCE = new java.math.BigDecimal("0.02");
+
+  /**
+   * Adds the missing sessions {@code wanted} and changes nothing that is stored (ADR 0090). The
+   * request reaches to the nearest stored day on each side: if the provider now quotes those days
+   * at another price scale (a split since they were stored), nothing is added, because the series
+   * would mix two scales.
+   */
+  Filled fillMissing(CandleRepository.Target target, Interval interval, List<LocalDate> wanted) {
+    long id = target.instrumentId();
+    LocalDate from = wanted.getFirst();
+    LocalDate to = wanted.getLast();
+    if (interval == Interval.DAY) {
+      from = candles.neighbour(id, interval, provider.name(), from, true).orElse(from);
+      LocalDate after = candles.neighbour(id, interval, provider.name(), to, false).orElse(to);
+      to = after.isBefore(LocalDate.ofInstant(clock.instant(), MarketZones.IST)) ? after : to;
+    }
+    Checked checked =
+        check(interval, from, to, provider.bulkCandles(target.providerKey(), interval, from, to));
+    List<QualityIssue> issues = new java.util.ArrayList<>(checked.issues());
+    if (interval == Interval.DAY) {
+      var stored = new java.util.HashMap<LocalDate, java.math.BigDecimal>();
+      candles
+          .find(id, interval, provider.name(), from, to)
+          .forEach(c -> stored.put(c.tradingDate(), c.close()));
+      for (Candle c : checked.fetched()) {
+        var ours = stored.get(c.tradingDate());
+        if (ours != null
+            && ours.subtract(c.close()).abs().compareTo(ours.multiply(MAX_SCALE_DIFFERENCE)) > 0) {
+          issues.add(
+              new QualityIssue(
+                  Severity.ERROR,
+                  "SCALE_MISMATCH",
+                  c.ts(),
+                  "stored close " + ours + ", provider now says " + c.close()));
+        }
+      }
+    }
+    QualityReport report = new QualityReport(issues);
+    var want = new java.util.HashSet<>(wanted);
+    List<Candle> add =
+        report.hasErrors()
+            ? List.of()
+            : checked.fetched().stream().filter(c -> want.contains(c.tradingDate())).toList();
+    int inserted = candles.insertMissing(id, interval, provider.name(), add, clock.instant());
+    checked.fetched().forEach(c -> want.remove(c.tradingDate()));
+    String evidence =
+        evidence(
+            target.tradingSymbol(),
+            interval,
+            from,
+            to,
+            checked.received(),
+            checked.fetched().size(),
+            checked.removed(),
+            checked.normalized(),
+            inserted,
+            report);
+    log.info("candle fill evidence: {}", evidence);
+    return new Filled(
+        inserted,
+        want.stream().sorted().toList(),
+        issues.stream().filter(i -> i.severity() == Severity.ERROR).toList(),
+        evidence);
+  }
+
+  /** Whether the selected provider has the credentials it needs. */
+  boolean providerConfigured() {
+    return provider.configured();
+  }
+
+  private record Checked(
+      List<Candle> fetched,
+      List<QualityIssue> issues,
+      int received,
+      int removed,
+      boolean normalized) {}
+
   private Result store(
       CandleRepository.Target target,
       Interval interval,
@@ -245,36 +328,11 @@ public class CandleIngestionService {
       List<Candle> raw,
       boolean historicalResponse) {
     String tradingSymbol = target.tradingSymbol();
-    List<QualityIssue> all = new java.util.ArrayList<>();
-    List<QualityIssue> preflight = validator.preflight(interval, raw);
-    all.addAll(preflight);
-    boolean malformed = preflight.stream().anyMatch(i -> i.code().equals("MALFORMED_CANDLE"));
-    List<Candle> fetched = List.of();
-    int removed = 0;
-    if (!malformed) {
-      // Normalization runs only after the raw checks: identical copies collapse, placeholders go.
-      CandleValidator.Cleaned cleaned = validator.dropPlaceholderBars(interval, raw);
-      CandleValidator.Cleaned collapsed =
-          validator.collapseExactDuplicates(interval, cleaned.kept());
-      fetched = collapsed.kept();
-      removed = raw.size() - fetched.size();
-      all.addAll(cleaned.dropped());
-      all.addAll(collapsed.dropped());
-      java.util.Set<String> reportedAlready = new java.util.HashSet<>();
-      preflight.forEach(i -> reportedAlready.add(i.code()));
-      validator.validate(interval, fetched).issues().stream()
-          .filter(i -> !reportedAlready.contains(i.code()))
-          .forEach(all::add);
-    }
-    for (Candle candle : raw) {
-      LocalDate date = candle == null || candle.ts() == null ? null : candle.tradingDate();
-      if (date != null && (date.isBefore(from) || date.isAfter(to))) {
-        all.add(
-            new QualityIssue(
-                Severity.ERROR, "OUTSIDE_REQUEST_RANGE", candle.ts(), "unexpected date " + date));
-      }
-    }
-    QualityReport report = new QualityReport(all);
+    Checked checked = check(interval, from, to, raw);
+    List<Candle> fetched = checked.fetched();
+    int removed = checked.removed();
+    boolean malformed = !checked.normalized();
+    QualityReport report = new QualityReport(checked.issues());
     int stored = 0;
     if (report.hasErrors()) {
       log.warn(
@@ -323,6 +381,40 @@ public class CandleIngestionService {
         removed,
         !malformed,
         evidence);
+  }
+
+  /** The rules every fetched candle passes before it may be stored. */
+  private Checked check(Interval interval, LocalDate from, LocalDate to, List<Candle> raw) {
+    List<QualityIssue> all = new java.util.ArrayList<>();
+    List<QualityIssue> preflight = validator.preflight(interval, raw);
+    all.addAll(preflight);
+    boolean malformed = preflight.stream().anyMatch(i -> i.code().equals("MALFORMED_CANDLE"));
+    List<Candle> fetched = List.of();
+    int removed = 0;
+    if (!malformed) {
+      // Normalization runs only after the raw checks: identical copies collapse, placeholders go.
+      CandleValidator.Cleaned cleaned = validator.dropPlaceholderBars(interval, raw);
+      CandleValidator.Cleaned collapsed =
+          validator.collapseExactDuplicates(interval, cleaned.kept());
+      fetched = collapsed.kept();
+      removed = raw.size() - fetched.size();
+      all.addAll(cleaned.dropped());
+      all.addAll(collapsed.dropped());
+      java.util.Set<String> reportedAlready = new java.util.HashSet<>();
+      preflight.forEach(i -> reportedAlready.add(i.code()));
+      validator.validate(interval, fetched).issues().stream()
+          .filter(i -> !reportedAlready.contains(i.code()))
+          .forEach(all::add);
+    }
+    for (Candle candle : raw) {
+      LocalDate date = candle == null || candle.ts() == null ? null : candle.tradingDate();
+      if (date != null && (date.isBefore(from) || date.isAfter(to))) {
+        all.add(
+            new QualityIssue(
+                Severity.ERROR, "OUTSIDE_REQUEST_RANGE", candle.ts(), "unexpected date " + date));
+      }
+    }
+    return new Checked(fetched, all, raw.size(), removed, !malformed);
   }
 
   /**

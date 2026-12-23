@@ -1,5 +1,8 @@
 import { useInstrumentInterest } from "@/features/realtime/realtime-context";
 import { RealtimePriceLabel } from "@/features/realtime/RealtimePriceLabel";
+import { LivePrice } from "@/features/realtime/TodayChange";
+import { useRealtimePrice } from "@/features/realtime/realtime-context";
+import { liveTotals } from "./live-totals";
 import { AuditTable } from "./AuditTable";
 import { AccountAutonomyToggle } from "./AccountAutonomyToggle";
 import { AccountStatusControl } from "./AccountStatusControl";
@@ -228,11 +231,26 @@ function Summary({
 }) {
   const s = perf.summary;
   const invested = s.equity - account.cash;
+  const live = liveTotals(account, usePaperLiveValuation(account.id).data);
   return (
     <section className="pt-kpis" aria-label="Account summary">
+      <Kpi
+        label="Today"
+        value={live ? rupees(live.today) : "—"}
+        sub={live ? `${pct(live.todayPct)} · holdings now` : "needs a price for every holding"}
+        valueClass={tone(live?.today)}
+        subClass={tone(live?.todayPct)}
+      />
+      <Kpi
+        label="Overall now"
+        value={live ? rupees(live.overall) : "—"}
+        sub={live ? `${pct(live.overallPct)} since start` : "needs a price for every holding"}
+        valueClass={tone(live?.overall)}
+        subClass={tone(live?.overallPct)}
+      />
       <Kpi label="Equity" value={rupees(s.equity)} sub={`at the ${s.asOf} close`} />
       <Kpi
-        label="P&L since start"
+        label="P&L at that close"
         value={rupees(s.pnl)}
         sub={pct(s.returnPct)}
         valueClass={tone(s.pnl)}
@@ -688,6 +706,24 @@ const ADDED_FROM: Record<WatchlistRow["addedFrom"], string> = {
   OTHER: "other",
 };
 
+/** The moving price when it streams, else what the server last knew (refreshed every 30 seconds). */
+function WatchPrice({ item: i }: { item: WatchlistRow }) {
+  const streamed = useRealtimePrice(i.instrumentId);
+  if (streamed?.price && streamed.status !== "DAILY_CLOSE")
+    return <LivePrice instrumentId={i.instrumentId} />;
+  if (i.live.price !== null && i.live.freshness !== "UNAVAILABLE")
+    return (
+      <span className={i.live.freshness === "LIVE" ? tone(i.liveChangePct) : "dd-muted"}>
+        {formatPrice(i.live.price)} {i.live.freshness === "LIVE" ? `(${pct(i.liveChangePct)})` : "· stale"}
+      </span>
+    );
+  return (
+    <span className="dd-muted">
+      {i.lastClose === null ? "—" : `${formatPrice(i.lastClose)} · last close`}
+    </span>
+  );
+}
+
 /** This account's watchlist (ADR 0075): moves since added, the radar now, live price when streaming. */
 function WatchlistTab({ accountId }: { accountId: number }) {
   const list = useWatchlist(accountId);
@@ -720,10 +756,10 @@ function WatchlistTab({ accountId }: { accountId: number }) {
           <tr>
             <th scope="col">Share</th>
             <th scope="col">Added</th>
+            <th scope="col">Live price · today</th>
             <th scope="col">Last close</th>
-            <th scope="col">Day</th>
+            <th scope="col">Session before</th>
             <th scope="col">Since added</th>
-            <th scope="col">Live</th>
             <th scope="col">Radar now</th>
             <th scope="col">Note</th>
             <th scope="col">
@@ -748,19 +784,12 @@ function WatchlistTab({ accountId }: { accountId: number }) {
                   {i.addedBy === "AUTO" ? "auto" : "you"} · {ADDED_FROM[i.addedFrom]}
                 </span>
               </td>
+              <td>
+                <WatchPrice item={i} />
+              </td>
               <td>{i.lastClose === null ? "—" : formatPrice(i.lastClose)}</td>
               <td className={tone(i.dayChangePct)}>{pct(i.dayChangePct)}</td>
               <td className={tone(i.sinceAddedPct)}>{pct(i.sinceAddedPct)}</td>
-              <td className={tone(i.liveChangePct)}>
-                {i.live.freshness === "LIVE" && i.live.price !== null
-                  ? `${formatPrice(i.live.price)} (${pct(i.liveChangePct)})`
-                  : i.live.freshness === "STALE"
-                    ? `${i.live.price === null ? "—" : formatPrice(i.live.price)} · stale`
-                    : i.lastClose === null
-                      ? "—"
-                      : `${formatPrice(i.lastClose)} · last close`}
-                <RealtimePriceLabel instrumentId={i.instrumentId} />
-              </td>
               <td>
                 {i.radar.score === null
                   ? "not scored"

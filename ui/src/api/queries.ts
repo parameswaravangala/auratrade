@@ -11,16 +11,18 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { z } from "zod";
-import { useContext, useEffect, useSyncExternalStore } from "react";
+import { useContext, useEffect, useMemo, useSyncExternalStore } from "react";
 import { RealtimeContext } from "@/features/realtime/realtime-context";
 import { getJson, signIn } from "./client";
 import {
   OmegaHealth,
   OmegaReceipt,
   OmegaRunStatus,
+  OmegaLinkStatus,
+  OmegaRecommendation,
+  OmegaTraceRow,
   ScreenRadarComparison,
   IntelligenceLatency,
-  AccountResetResult,
   AccountAutonomy,
   AccountStatus,
   SettingsVersion,
@@ -367,6 +369,27 @@ export function usePaperPerformance(id: number | undefined) {
 }
 
 /** Live mark-to-market for held instruments, refreshed independently of the slower paper ledger. */
+const NamedInstrument = z.object({ symbol: z.string(), instrumentId: z.number().int().positive() });
+
+/** Instrument ids for symbols, to ask for their live prices. Only while live prices are on. */
+export function useInstrumentIds(symbols: readonly string[]) {
+  const on = useContext(RealtimeContext) !== null;
+  const wanted = [...new Set(symbols)].sort();
+  const query = useQuery({
+    queryKey: ["market", "instrument-ids", wanted.join(",")] as const,
+    queryFn: ({ signal }) =>
+      getJson(
+        `/api/v1/market/instruments?${wanted.map((s) => `symbols=${encodeURIComponent(s)}`).join("&")}`,
+        z.array(NamedInstrument),
+        { signal },
+      ),
+    enabled: on && wanted.length > 0 && wanted.length <= 50,
+    staleTime: 10 * 60_000,
+    retry: false,
+  });
+  return useMemo(() => new Map((query.data ?? []).map((r) => [r.symbol, r.instrumentId])), [query.data]);
+}
+
 export function usePaperLiveValuation(id: number | undefined) {
   const realtime = useContext(RealtimeContext);
   const pushed = useSyncExternalStore(
@@ -1167,22 +1190,6 @@ export function useSetAccountStatus() {
   });
 }
 
-/** Owner only (ADR 0085): archive the account's record and start it again with its initial cash. */
-export function useResetAccount() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (v: { accountId: number; reason: string }) =>
-      postJson(`${OWNER}/accounts/${String(v.accountId)}/reset`, AccountResetResult, {
-        reason: v.reason,
-      }),
-    retry: false,
-    onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ["paper"] });
-      await qc.invalidateQueries({ queryKey: ownerKey });
-    },
-  });
-}
-
 // ---- Account settings versions (ADR 0079 slice 5) ----
 
 export function useAccountSettings(accountId: number | undefined) {
@@ -1274,6 +1281,41 @@ export function useScreenVsRadar(screen: string) {
         signal,
       }),
     staleTime: 300_000,
+    retry: false,
+  });
+}
+
+/** State of the Omega link (owner only). */
+export function useOmegaLinkStatus() {
+  return useQuery({
+    queryKey: ["omega-link", "status"] as const,
+    queryFn: ({ signal }) => getJson("/api/v1/owner/omega-link/status", OmegaLinkStatus, { signal }),
+    refetchInterval: 30_000,
+    retry: false,
+  });
+}
+
+/** What Omega recommended or declined to recommend, newest first (owner only). */
+export function useOmegaRecommendations(enabled: boolean) {
+  return useQuery({
+    queryKey: ["omega-link", "recommendations"] as const,
+    queryFn: ({ signal }) =>
+      getJson("/api/v1/owner/omega-link/recommendations?limit=50", z.array(OmegaRecommendation), { signal }),
+    enabled,
+    refetchInterval: 30_000,
+    retry: false,
+  });
+}
+
+/** Every message about one recommendation, both ways (owner only). */
+export function useOmegaTrace(id: string | null) {
+  return useQuery({
+    queryKey: ["omega-link", "trace", id] as const,
+    queryFn: ({ signal }) =>
+      getJson(`/api/v1/owner/omega-link/trace/${encodeURIComponent(id ?? "")}`, z.array(OmegaTraceRow), {
+        signal,
+      }),
+    enabled: id !== null,
     retry: false,
   });
 }

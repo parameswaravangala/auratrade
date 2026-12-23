@@ -9,5 +9,6 @@ export const sections = [
   "Learning",
   "Reliability",
   "Configuration",
+  "Administration",
 ] as const;
 export type Section = (typeof sections)[number];

@@ -100,6 +100,10 @@ class SecurityConfig {
                   .permitAll()
                   .requestMatchers("/error")
                   .permitAll()
+                  // Machine to machine, no session: every request carries an Ed25519 signature that
+                  // OmegaLinkController checks before anything else. 404 unless the link is on.
+                  .requestMatchers(HttpMethod.POST, "/api/v1/omega-link/exchange")
+                  .permitAll()
                   .requestMatchers("/api/v1/owner/**")
                   .hasRole(OWNER)
                   // Only the owner opens accounts or replays a session by hand (ADR 0079).
@@ -146,7 +150,7 @@ class SecurityConfig {
                   .logoutSuccessHandler(
                       new HttpStatusReturningLogoutSuccessHandler(HttpStatus.NO_CONTENT))
                   .deleteCookies("JSESSIONID"))
-          .csrf(c -> c.spa())
+          .csrf(c -> c.spa().ignoringRequestMatchers("/api/v1/omega-link/exchange"))
           .httpBasic(AbstractHttpConfigurer::disable)
           .requestCache(AbstractHttpConfigurer::disable)
           .exceptionHandling(e ->

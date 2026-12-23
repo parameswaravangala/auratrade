@@ -22,9 +22,23 @@ class BackfillRepository {
       String series,
       String status,
       Instant createdAt,
-      Instant finishedAt) {}
+      Instant finishedAt,
+      String mode,
+      String requestedBy) {
+    boolean fillsMissing() {
+      return "FILL_MISSING".equals(mode);
+    }
+  }
 
-  record Item(long instrumentId, String tradingSymbol, String providerKey, int attempts) {}
+  record Item(
+      long instrumentId,
+      String tradingSymbol,
+      String providerKey,
+      int attempts,
+      List<LocalDate> wanted) {}
+
+  /** One share's missing sessions, to be added by a FILL_MISSING request. */
+  record Fill(CandleRepository.Target target, List<LocalDate> wanted) {}
 
   /** Item counts by status for one request. */
   record Progress(long pending, long done, long failed, long candlesStored) {}
@@ -144,6 +158,122 @@ class BackfillRepository {
     return id;
   }
 
+  static List<LocalDate> dates(java.sql.Array array) throws java.sql.SQLException {
+    return array == null
+        ? List.of()
+        : java.util.Arrays.stream((java.sql.Date[]) array.getArray())
+            .map(java.sql.Date::toLocalDate)
+            .toList();
+  }
+
+  private static String literal(List<LocalDate> dates) {
+    return dates.stream()
+        .map(LocalDate::toString)
+        .collect(java.util.stream.Collectors.joining(",", "{", "}"));
+  }
+
+  /** Creates FILL_MISSING requests, all or none: one per entry of {@code parts}, in that order. */
+  List<Long> createFills(
+      String source,
+      Interval interval,
+      String series,
+      List<List<Fill>> parts,
+      String digest,
+      String by,
+      Instant now) {
+    return transactions.execute(status -> {
+      lockCreation(source, interval);
+      openRequest(source, interval)
+          .ifPresent(r -> {
+            throw new IllegalStateException(
+                "Backfill " + r.id() + " is still open for " + interval + "; cancel it or wait.");
+          });
+      List<Long> ids = new java.util.ArrayList<>();
+      for (List<Fill> part : parts) {
+        var all = part.stream().flatMap(f -> f.wanted().stream()).sorted().toList();
+        long id =
+            insertRequest(source, interval, all.getFirst(), all.getLast(), series, List.of(), now);
+        jdbc.sql(
+                "update backfill_request set mode = 'FILL_MISSING', requested_by = :by,"
+                    + " plan_digest = :digest where id = :id")
+            .param("by", by)
+            .param("digest", digest)
+            .param("id", id)
+            .update();
+        batch.batchUpdate(
+            """
+            insert into backfill_item (request_id, instrument_id, trading_symbol, provider_key,
+                                       status, updated_at, wanted)
+            values (:req, :inst, :symbol, :key, 'PENDING', :now, cast(:wanted as date[]))
+            """,
+            part.stream()
+                .map(f ->
+                    new MapSqlParameterSource()
+                        .addValue("req", id)
+                        .addValue("inst", f.target().instrumentId())
+                        .addValue("symbol", f.target().tradingSymbol())
+                        .addValue("key", f.target().providerKey())
+                        .addValue("now", Timestamp.from(now))
+                        .addValue("wanted", literal(f.wanted())))
+                .toArray(SqlParameterSource[]::new));
+        ids.add(id);
+      }
+      return ids;
+    });
+  }
+
+  private void lockCreation(String source, Interval interval) {
+    jdbc.sql("select 1 from pg_advisory_xact_lock(hashtext(:key))")
+        .param("key", "auratrade-backfill:" + source + ":" + interval.name())
+        .query(Integer.class)
+        .single();
+  }
+
+  /** Opens a finished or cancelled request again for its items that did not succeed. */
+  void reopen(Request r, Instant now) {
+    transactions.executeWithoutResult(status -> {
+      lockCreation(r.source(), r.interval());
+      openRequest(r.source(), r.interval())
+          .ifPresent(open -> {
+            throw new IllegalStateException(
+                "Backfill " + open.id() + " is still open; cancel it or wait.");
+          });
+      jdbc.sql(
+              """
+              update backfill_item set status = 'PENDING', attempts = 0, last_error = null,
+                     updated_at = :now where request_id = :id and status = 'FAILED'
+              """)
+          .param("now", Timestamp.from(now))
+          .param("id", r.id())
+          .update();
+      int open =
+          jdbc.sql(
+                  """
+                  update backfill_request set status = 'PENDING', finished_at = null
+                  where id = :id and status in ('DONE_WITH_FAILURES', 'CANCELLED')
+                    and exists (select 1 from backfill_item
+                                where request_id = :id and status = 'PENDING')
+                  """)
+              .param("id", r.id())
+              .update();
+      if (open != 1) {
+        throw new IllegalStateException("Backfill " + r.id() + " has nothing to retry.");
+      }
+    });
+  }
+
+  void markUnrecovered(long requestId, long instrumentId, List<LocalDate> dates) {
+    jdbc.sql(
+            """
+            update backfill_item set unrecovered = cast(:dates as date[])
+            where request_id = :req and instrument_id = :inst
+            """)
+        .param("dates", dates.isEmpty() ? null : literal(dates), java.sql.Types.VARCHAR)
+        .param("req", requestId)
+        .param("inst", instrumentId)
+        .update();
+  }
+
   /** Do not automatically repeat a range already queued or attempted, even after failure. */
   boolean hasAttemptedDailyRange(String source, long instrumentId, LocalDate from, LocalDate to) {
     return jdbc.sql(
@@ -183,7 +313,7 @@ class BackfillRepository {
     return jdbc
         .sql(
             "select id, source, bar_interval, date_from, date_to, series, status, created_at,"
-                + " finished_at from backfill_request where status = 'PENDING' and source = :source"
+                + " finished_at, mode, requested_by from backfill_request where status = 'PENDING' and source = :source"
                 + " order by (bar_interval = 'DAY') desc,"
                 + " (bar_interval = 'DAY' and date_from = date_to) desc,"
                 + " case when bar_interval = 'DAY' and date_from = date_to then date_to end desc,"
@@ -198,7 +328,7 @@ class BackfillRepository {
   List<Request> recentRequests(int limit) {
     return jdbc.sql(
             "select id, source, bar_interval, date_from, date_to, series, status, created_at,"
-                + " finished_at from backfill_request order by id desc limit :limit")
+                + " finished_at, mode, requested_by from backfill_request order by id desc limit :limit")
         .param("limit", limit)
         .query(BackfillRepository::request)
         .list();
@@ -207,7 +337,7 @@ class BackfillRepository {
   private JdbcClient.StatementSpec requests(String where) {
     return jdbc.sql(
         "select id, source, bar_interval, date_from, date_to, series, status, created_at,"
-            + " finished_at from backfill_request "
+            + " finished_at, mode, requested_by from backfill_request "
             + where
             + " order by id");
   }
@@ -222,19 +352,27 @@ class BackfillRepository {
         rs.getString(6),
         rs.getString(7),
         rs.getTimestamp(8).toInstant(),
-        rs.getTimestamp(9) == null ? null : rs.getTimestamp(9).toInstant());
+        rs.getTimestamp(9) == null ? null : rs.getTimestamp(9).toInstant(),
+        rs.getString(10),
+        rs.getString(11));
   }
 
   List<Item> pendingItems(long requestId, int limit) {
     return jdbc.sql(
             """
-            select instrument_id, trading_symbol, provider_key, attempts from backfill_item
+            select instrument_id, trading_symbol, provider_key, attempts, wanted from backfill_item
             where request_id = :req and status = 'PENDING'
             order by trading_symbol limit :limit
             """)
         .param("req", requestId)
         .param("limit", limit)
-        .query((rs, n) -> new Item(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4)))
+        .query((rs, n) ->
+            new Item(
+                rs.getLong(1),
+                rs.getString(2),
+                rs.getString(3),
+                rs.getInt(4),
+                dates(rs.getArray(5))))
         .list();
   }
 

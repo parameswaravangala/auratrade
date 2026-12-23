@@ -21,7 +21,12 @@ final class RealtimeQuoteSnapshot {
   }
 
   record Price(
-      long instrumentId, Double lastPrice, Instant marketTime, Instant receivedAt, String status) {}
+      long instrumentId,
+      Double lastPrice,
+      Instant marketTime,
+      Instant receivedAt,
+      String status,
+      Double previousClose) {}
 
   List<Price> read(Set<Long> instruments) {
     Instant now = clock.instant();
@@ -33,7 +38,7 @@ final class RealtimeQuoteSnapshot {
 
   private static Price price(long id, LiveQuoteCache.Quote quote, Instant now) {
     if (quote == null) {
-      return new Price(id, null, null, null, "UNAVAILABLE");
+      return new Price(id, null, null, null, "UNAVAILABLE", null);
     }
     boolean stale =
         quote.stale()
@@ -45,6 +50,7 @@ final class RealtimeQuoteSnapshot {
         quote.lastPrice(),
         quote.eventTime(),
         quote.receivedAt(),
-        stale ? "LAST_AVAILABLE" : "RECENT_UNVERIFIED");
+        stale ? "LAST_AVAILABLE" : "RECENT_UNVERIFIED",
+        quote.previousClose());
   }
 }

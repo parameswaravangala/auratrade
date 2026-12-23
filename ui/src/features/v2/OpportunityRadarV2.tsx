@@ -18,6 +18,8 @@ import type { DiscoveryView, IntradayOpportunity, OpportunityContextBundle } fro
 import { useNow } from "@/features/paper/account";
 import { istDate, istHm } from "@/lib/time";
 import { PaperBuyButton } from "./PaperBuyButton";
+import { OmegaLinkPanel } from "./OmegaLinkPanel";
+import { OmegaPicksPanel } from "./OmegaPicksPanel";
 import { ScreenVsRadarPanel } from "./ScreenVsRadarPanel";
 import { WatchlistToggle } from "./WatchlistToggle";
 import "./opportunity-radar-v2.css";
@@ -127,6 +129,7 @@ export function OpportunityRadar() {
             Intraday Opportunities
           </Link>
         </nav>
+        <OmegaPicksPanel />
         <CanonicalRecommendationsPanel key={horizon} style={horizon === "swing" ? "SWING" : "INTRADAY"} />
         <details className="rw-discovery">
           <summary>Explore discovery candidates and raw research signals</summary>
@@ -614,6 +617,7 @@ function SwingRadar() {
             </Panel>
           </div>
           <ScreenVsRadarPanel />
+          <OmegaLinkPanel />
         </section>
 
         <aside className="or-detail" aria-label="Candidate detail">

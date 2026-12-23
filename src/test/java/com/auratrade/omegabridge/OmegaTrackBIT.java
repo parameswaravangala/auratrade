@@ -1,0 +1,509 @@
+package com.auratrade.omegabridge;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.auratrade.PostgresIntegrationTest;
+import com.auratrade.marketdata.MarketDataProvider;
+import com.auratrade.marketdata.TradingCalendar;
+import com.auratrade.paperbroker.PaperRepository;
+import com.auratrade.paperbroker.PaperScopeGuard;
+import com.auratrade.paperbroker.PaperTestScope;
+import com.auratrade.paperbroker.PaperTradingService;
+import com.auratrade.platform.audit.AuditLog;
+import com.auratrade.platform.security.AppUserRepository;
+import com.auratrade.platform.security.Role;
+import com.auratrade.platform.security.TestSessions;
+import com.auratrade.platform.time.MarketZones;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyPair;
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Track B of the link (ADR 0090) against PostgreSQL: the frozen forecast ledger, the owner's
+ * activation of one account, and the separation from Track A. The top-10 messages in {@code
+ * omega/top10-track-b.json} were written by Omega's own code from synthetic values.
+ */
+@SpringBootTest(
+    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+    properties = {
+      "auratrade.omega.link.enabled=true",
+      "auratrade.omega.link.track=B",
+      "auratrade.omega.link.key-id=track-b-auratrade",
+      "auratrade.omega.link.peer-key-id=track-b-omega"
+    })
+class OmegaTrackBIT extends PostgresIntegrationTest {
+
+  private static final KeyPair OMEGA = OmegaLinkIT.pair();
+  private static final KeyPair AURATRADE = OmegaLinkIT.pair();
+  private static final LocalDate DAY = LocalDate.parse("2026-12-15");
+  private static final String NONE = "none";
+  private static final MovedClock CLOCK = new MovedClock();
+
+  static final class MovedClock extends Clock {
+    volatile Instant now = Instant.EPOCH;
+
+    @Override
+    public ZoneId getZone() {
+      return ZoneOffset.UTC;
+    }
+
+    @Override
+    public Clock withZone(ZoneId zone) {
+      return this;
+    }
+
+    @Override
+    public Instant instant() {
+      return now;
+    }
+  }
+
+  @TestConfiguration
+  static class Fixed {
+    @Bean
+    @Primary
+    Clock movedClock() {
+      return CLOCK;
+    }
+  }
+
+  @Value("${local.server.port}")
+  int port;
+
+  @Autowired JdbcClient jdbc;
+  @Autowired OmegaLinkService link;
+  @Autowired TrackB trackB;
+  @Autowired PaperRepository repo;
+  @Autowired PaperTradingService trading;
+  @Autowired TradingCalendar calendar;
+  @Autowired MarketDataProvider provider;
+  @Autowired AuditLog audit;
+  @Autowired PlatformTransactionManager txm;
+  @Autowired AppUserRepository users;
+
+  @DynamicPropertySource
+  static void keys(DynamicPropertyRegistry registry) throws IOException {
+    Path dir = Files.createTempDirectory("omega-track-b");
+    dir.toFile().deleteOnExit();
+    registry.add(
+        "auratrade.omega.link.private-key",
+        () -> OmegaLinkIT.write(dir, "a.pem", AURATRADE.getPrivate().getEncoded()));
+    registry.add(
+        "auratrade.omega.link.peer-public-key",
+        () -> OmegaLinkIT.write(dir, "o.pub", OMEGA.getPublic().getEncoded()));
+  }
+
+  @BeforeEach
+  void setUp() {
+    CLOCK.now = Instant.parse("2026-12-15T14:45:00Z"); // 20:15 IST, after the session
+    jdbc.sql(
+            "truncate omega_recommendation, omega_top10_forecast, omega_link_inbox,"
+                + " omega_link_outbox, omega_link_nonce, omega_link_observed,"
+                + " omega_link_reconciliation, omega_track_b_activation, omega_link_track,"
+                + " paper_test_eligibility, paper_order, paper_position, paper_trade, paper_equity,"
+                + " paper_account, instrument, candle restart identity cascade")
+        .update();
+    jdbc.sql("update omega_link_stream set next_seq = 1").update();
+  }
+
+  @Test
+  void aForecastIsStoredOnceBeforeTheOpenAndClosedByItsOutcome() throws Exception {
+    List<Map<String, Object>> sent = fromOmega();
+    CLOCK.now = Instant.parse("2026-12-16T03:06:00Z");
+    assertThat(deliver(sent.get(0))).containsEntry("1", "STORED");
+    TrackB.Forecast f = trackB.forecasts(5).getFirst();
+    assertThat(f.session()).isEqualTo("2026-12-16");
+    assertThat(f.provenInTime()).isTrue();
+    assertThat(f.picks()).hasSize(10).startsWith("SYN01");
+    assertThat(f.hits()).isNull();
+
+    // The same session again, with other picks: the first forecast stands.
+    Map<String, Object> other = new TreeMap<>(payload(sent.get(0)));
+    other.put("model", "changed-after-the-fact");
+    deliver(message(2, "TOP10_FORECAST", correlation(sent.get(0)), other));
+    assertThat(reason(2)).isEqualTo("FORECAST_FROZEN");
+    assertThatThrownBy(
+            () -> jdbc.sql("update omega_top10_forecast set model = 'x', picks = '{}'").update())
+        .hasMessageContaining("never changed");
+    assertThatThrownBy(() -> jdbc.sql("delete from omega_top10_forecast").update())
+        .hasMessageContaining("never changed");
+
+    CLOCK.now = Instant.parse("2026-12-16T13:06:00Z");
+    Map<String, Object> wrong = new TreeMap<>(payload(sent.get(1)));
+    wrong.put("status", "WON");
+    deliver(message(3, "TOP10_OUTCOME", correlation(sent.get(1)), wrong));
+    assertThat(reason(3)).isEqualTo("OUTCOME");
+    deliver(message(4, "TOP10_OUTCOME", correlation(sent.get(1)), payload(sent.get(1))));
+    assertThat(reason(4)).isNull();
+    f = trackB.forecasts(5).getFirst();
+    assertThat(f.hits()).isEqualTo(2);
+    assertThat(f.model()).isEqualTo("synthetic");
+    assertThat(f.top()).startsWith("SYN09");
+    assertThat(count("select count(*) from paper_order")).as("a forecast is no order").isZero();
+  }
+
+  @Test
+  void aLateForecastIsNeverShownAsMadeInTime() throws Exception {
+    Map<String, Object> first = fromOmega().getFirst();
+    Map<String, Object> late = new TreeMap<>(payload(first));
+    late.put("issued_at", "2026-12-16T03:30:01Z");
+    CLOCK.now = Instant.parse("2026-12-16T03:31:00Z");
+    deliver(message(1, "TOP10_FORECAST", correlation(first), late));
+    assertThat(reason(1)).isEqualTo("AFTER_CUTOFF");
+    // It claims 03:05 but reached this server after the cutoff, so nothing here proves the claim.
+    deliver(message(2, "TOP10_FORECAST", correlation(first), payload(first)));
+    assertThat(trackB.forecasts(5).getFirst().provenInTime()).isFalse();
+  }
+
+  @Test
+  void nothingTradesUntilTheOwnerActivatesAnEligibleAccount() throws Exception {
+    share();
+    long account = account("operational");
+    enter(1, "d1", Instant.parse("2026-12-15T14:44:00Z"));
+    assertThat(state("d1")).isEqualTo("RESEARCH_ONLY");
+    assertThat(count("select count(*) from paper_order")).isZero();
+
+    trackB.set(account, true, "start paper research", "owner");
+    String id = enter(2, "d2", Instant.parse("2026-12-15T14:44:00Z"));
+    assertThat(state("d2")).isEqualTo("PROPOSED");
+    assertThat(
+            one(
+                "select eligibility from omega_recommendation where recommendation_id = '"
+                    + id
+                    + "'"))
+        .isEqualTo("PAPER_TRACK_B");
+    assertThat(one("select status from paper_order"))
+        .as("waits for a decision")
+        .isEqualTo("PROPOSED");
+    assertThat(one("select detail from paper_order")).contains("TRACK B RESEARCH", "not qualified");
+    trading.decide(count("select id from paper_order"), false, "owner", "no");
+    pull();
+    assertThat(
+            one(
+                "select payload from omega_link_outbox where type = 'FEEDBACK' order by seq desc"
+                    + " limit 1"))
+        .contains("\"provenance\":\"PROSPECTIVE\"", "\"state\":\"REJECTED\"");
+
+    trackB.set(account, false, "stop", "owner");
+    enter(3, "d3", Instant.parse("2026-12-15T14:44:00Z"));
+    assertThat(state("d3")).isEqualTo("RESEARCH_ONLY");
+    assertThat(count("select count(*) from paper_order")).isEqualTo(1);
+    assertThat(count("select count(*) from audit_event where action like 'TRACK_B_%'"))
+        .isGreaterThanOrEqualTo(2);
+  }
+
+  @Test
+  void aRecommendationFromBeforeAResetNeverTradesAfterIt() throws Exception {
+    share();
+    long account = account("reset");
+    trackB.set(account, true, "on", "owner");
+    jdbc.sql("update paper_account set reset_epoch = reset_epoch + 1, last_reset_at = :at")
+        .param("at", Timestamp.from(Instant.parse("2026-12-15T14:30:00Z")))
+        .update();
+    enter(1, "old", Instant.parse("2026-12-15T14:29:00Z"));
+    enter(2, "new", Instant.parse("2026-12-15T14:31:00Z"));
+    assertThat(state("old")).isEqualTo("BLOCKED");
+    assertThat(state("new")).isEqualTo("PROPOSED");
+  }
+
+  /** The reset itself is covered by PortfolioResetsIT; here its effect on the link. */
+  @Test
+  void aResetEndsALiveRecommendationOnceAndTellsOmega() throws Exception {
+    share();
+    long account = account("reset-live");
+    trackB.set(account, true, "on", "owner");
+    String id = enter(1, "live", Instant.parse("2026-12-15T14:44:00Z"));
+    assertThat(state("live")).isEqualTo("PROPOSED");
+    jdbc.sql("delete from paper_order where account_id = :a").param("a", account).update();
+    jdbc.sql("update paper_account set reset_epoch = reset_epoch + 1, last_reset_at = :at")
+        .param("at", Timestamp.from(CLOCK.now))
+        .update();
+    pull();
+    pull();
+    assertThat(state("live")).isEqualTo("DECLINED");
+    assertThat(
+            jdbc.sql("select payload from omega_link_outbox where type = 'FEEDBACK'")
+                .query(String.class)
+                .list())
+        .singleElement()
+        .asString()
+        .contains(id, "\"state\":\"REJECTED\"", "ACCOUNT_RESET");
+    assertThat(count("select count(*) from paper_order")).isZero();
+  }
+
+  @Test
+  void protectedPausedAndScopedAccountsCannotBeActivated() {
+    long evidence = account("evidence");
+    jdbc.sql(
+            "insert into paper_test_eligibility (account_id, purpose, granted_by, note)"
+                + " values (:a, 'PAPER_TEST', 'owner', 'test')")
+        .param("a", evidence)
+        .update();
+    assertThatThrownBy(() -> trackB.set(evidence, true, "x", "owner"))
+        .hasMessageContaining("protected");
+    long paused = account("paused");
+    jdbc.sql("update paper_account set status = 'PAUSED' where id = :a")
+        .param("a", paused)
+        .update();
+    assertThatThrownBy(() -> trackB.set(paused, true, "x", "owner")).hasMessageContaining("PAUSED");
+    long ordinary = account("ordinary");
+    var scope = PaperTestScope.of(true, ordinary, "2026-12-15", "2026-12-18");
+    var scoped = new TrackB(jdbc, repo, new PaperScopeGuard(scope), audit, txm, CLOCK);
+    assertThatThrownBy(() -> scoped.set(ordinary, true, "x", "owner"))
+        .hasMessageContaining("OM-27");
+    assertThatThrownBy(() -> trackB.set(ordinary, true, " ", "owner")).hasMessageContaining("note");
+    trackB.set(ordinary, true, "x", "owner");
+    long second = account("second");
+    assertThatThrownBy(() -> trackB.set(second, true, "x", "owner"))
+        .hasMessageContaining("Turn Track B off");
+  }
+
+  @Test
+  void trackAOutputAndTrackAMarketDataNeverMixWithTrackB() throws Exception {
+    share();
+    trackB.set(account("mix"), true, "on", "owner");
+    Map<String, Object> a = OmegaLinkIT.recommendation("ENTER", "ACME", NONE, "a");
+    deliver(message(1, "ENTER", (String) a.get("recommendation_id"), a));
+    assertThat(reason(1)).isEqualTo("TRACK");
+    Map<String, Object> f = new TreeMap<>(payload(fromOmega().getFirst()));
+    f.put("provenance", "SYNTHETIC");
+    deliver(message(2, "TOP10_FORECAST", correlation(fromOmega().getFirst()), f));
+    assertThat(reason(2)).isEqualTo("TRACK");
+    pull();
+    assertThat(
+            count(
+                "select count(*) from omega_link_outbox where type in"
+                    + " ('CONFIG', 'OBSERVATIONS')"))
+        .as("Track B is sent no market data")
+        .isZero();
+    assertThat(one("select track from omega_link_track")).isEqualTo("B");
+    jdbc.sql("update omega_link_track set track = 'A'").update();
+    assertThatThrownBy(this::pull).hasMessageContaining("CROSS_TRACK");
+  }
+
+  @Test
+  void theTracksCannotShareAConfiguration() {
+    assertThat(properties("B", "track-b-a", "track-b-o", 0, null).trackB()).isTrue();
+    assertThatThrownBy(() -> properties("B", "auratrade", "omega", 0, null))
+        .hasMessageContaining("key ids");
+    assertThatThrownBy(() -> properties("B", "track-b-a", "track-b-o", 1, null))
+        .hasMessageContaining("fixture-account-id");
+    assertThatThrownBy(() -> properties("A", "track-b-a", "track-b-o", 0, null))
+        .hasMessageContaining("Track A");
+    assertThatThrownBy(() -> properties("A", "a", "o", 0, LocalDate.parse("2020-01-01")))
+        .as("the Track A date limit is unchanged")
+        .hasMessageContaining("2019-12-31");
+  }
+
+  @Test
+  void onlyTheOwnerSwitchesTrackB() throws Exception {
+    long account = account("http");
+    String body = "{\"accountId\":" + account + ",\"active\":true,\"note\":\"go\"}";
+    String path = "/api/v1/owner/omega-link/track-b";
+    String holder = "track-user-" + System.nanoTime();
+    TestSessions.createUser(users, holder, "track password", Role.ACCOUNT_USER, false);
+    var visitor = new TestSessions.Browser(port);
+    visitor.signIn(holder, "track password");
+    assertThat(visitor.postJson(path, body).statusCode()).isEqualTo(403);
+    assertThat(trackB.account()).isZero();
+    String name = "track-owner-" + System.nanoTime();
+    TestSessions.createUser(users, name, "track password", Role.OWNER, false);
+    var owner = new TestSessions.Browser(port);
+    owner.signIn(name, "track password");
+    assertThat(owner.postJson(path, body).statusCode()).isEqualTo(200);
+    assertThat(owner.get(path).body()).contains("\"active\":true", name);
+    assertThat(owner.postJson(path, body.replace("\"go\"", "\"\"")).statusCode()).isEqualTo(400);
+  }
+
+  // ---------------------------------------------------------------- fixtures
+
+  private static OmegaLinkProperties properties(
+      String track, String key, String peer, long fixture, LocalDate to) {
+    boolean a = track.equals("A");
+    return new OmegaLinkProperties(
+        true,
+        Path.of("a"),
+        key,
+        Path.of("b"),
+        peer,
+        a ? Map.of("A", "S", "B", "S", "C", "S", "D", "S") : null,
+        a ? LocalDate.parse("2018-01-01") : null,
+        a && to == null ? LocalDate.parse("2018-12-31") : to,
+        null,
+        fixture,
+        track,
+        null,
+        null,
+        null);
+  }
+
+  private long account(String name) {
+    return trading
+        .open(
+            new PaperRepository.Account(
+                0,
+                name,
+                "52w-high-breakout",
+                new BigDecimal("1000000"),
+                new BigDecimal("1000000"),
+                10,
+                new BigDecimal("0.01"),
+                new BigDecimal("0.20"),
+                BigDecimal.valueOf(3),
+                120,
+                false,
+                5,
+                "test criteria",
+                DAY,
+                true,
+                "ACTIVE"))
+        .id();
+  }
+
+  /** One share with 60 flat sessions up to {@link #DAY}. */
+  private void share() {
+    long id =
+        jdbc.sql(
+                """
+                insert into instrument (exchange, segment, trading_symbol, series, instrument_type,
+                    name, isin, tick_size, lot_size, first_seen_on, last_seen_on)
+                values ('NSE', 'EQ', 'ACME', 'EQ', 'EQ', 'ACME LTD', 'INE000A01004', 0.05, 1,
+                        '2026-01-01', '2026-01-01')
+                returning id
+                """)
+            .query(Long.class)
+            .single();
+    List<LocalDate> days = calendar.tradingDaysBetween(DAY.minusDays(95), DAY);
+    for (LocalDate day : days) {
+      jdbc.sql(
+              """
+              insert into candle (instrument_id, bar_interval, source, ts, open, high, low, close,
+                                  volume, ingested_at)
+              values (:id, 'DAY', :source, :ts, 100, 101, 99, 100, 200000, :ts)
+              """)
+          .param("id", id)
+          .param("source", provider.name())
+          .param("ts", Timestamp.from(day.atStartOfDay(MarketZones.IST).toInstant()))
+          .update();
+    }
+  }
+
+  private String enter(long seq, String decision, Instant issued) {
+    Map<String, Object> b =
+        new TreeMap<>(OmegaLinkIT.recommendation("ENTER", "ACME", NONE, decision));
+    b.put("provenance", TrackB.PROVENANCE);
+    b.put("created_at", OmegaEnvelope.iso(issued));
+    b.put("valid_until", OmegaEnvelope.iso(CLOCK.now.plus(Duration.ofDays(4))));
+    String id = (String) b.get("recommendation_id");
+    deliver(message(seq, "ENTER", id, b));
+    return id;
+  }
+
+  private String state(String decision) {
+    String id = OmegaEnvelope.digest(List.of("recommendation", "ENTER", decision, NONE, "ACME"));
+    return jdbc.sql("select state from omega_recommendation where recommendation_id = :id")
+        .param("id", id)
+        .query(String.class)
+        .single();
+  }
+
+  private static List<Map<String, Object>> fromOmega() throws IOException {
+    try (var in = OmegaTrackBIT.class.getResourceAsStream("/omega/top10-track-b.json")) {
+      JsonNode all = JsonMapper.builder().build().readTree(in);
+      return List.of(
+          OmegaEnvelope.parse(all.get(0).toString()), OmegaEnvelope.parse(all.get(1).toString()));
+    }
+  }
+
+  private static Map<String, Object> payload(Map<String, Object> message) {
+    return OmegaEnvelope.map(message, "payload");
+  }
+
+  private static String correlation(Map<String, Object> message) {
+    return OmegaEnvelope.text(message, "correlation_id");
+  }
+
+  private static Map<String, Object> message(
+      long seq, String type, String correlation, Map<String, Object> payload) {
+    Map<String, Object> m = new TreeMap<>(OmegaLinkIT.message(seq, type, correlation, payload));
+    m.put("created_at", OmegaEnvelope.iso(CLOCK.now));
+    return m;
+  }
+
+  private Map<String, Object> deliver(Map<String, Object> message) {
+    return OmegaEnvelope.map(
+        call("DELIVER", Map.of("messages", Map.of("00000", message))), "receipts");
+  }
+
+  private void pull() {
+    call("PULL", Map.of("after", "0", "results", Collections.emptyMap()));
+  }
+
+  private Map<String, Object> call(String type, Map<String, Object> payload) {
+    byte[] reply =
+        link.exchange(
+            OmegaEnvelope.seal(
+                type,
+                OmegaLinkIT.nonce(),
+                "omega",
+                "auratrade",
+                "track-b-omega",
+                OMEGA.getPrivate(),
+                CLOCK.now,
+                payload));
+    return OmegaEnvelope.open(
+            reply,
+            "auratrade",
+            "omega",
+            "track-b-auratrade",
+            AURATRADE.getPublic(),
+            CLOCK.now,
+            Duration.ofMinutes(1))
+        .payload();
+  }
+
+  private String reason(long seq) {
+    return jdbc.sql("select coalesce(reason, '') from omega_link_inbox where seq = :s")
+        .param("s", seq)
+        .query(String.class)
+        .optional()
+        .filter(r -> !r.isEmpty())
+        .orElse(null);
+  }
+
+  private String one(String sql) {
+    return jdbc.sql(sql).query(String.class).single();
+  }
+
+  private long count(String sql) {
+    return jdbc.sql(sql).query(Long.class).single();
+  }
+}

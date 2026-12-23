@@ -44,6 +44,10 @@ services:
       # port. The host side below is still loopback only.
       SERVER_ADDRESS: 0.0.0.0
       SPRING_AI_OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      # A transaction reset needs a backup file here and is refused when it cannot write one.
+      AURATRADE_PAPER_RESET_BACKUPDIR: /backups/paper-reset
+    volumes:
+      - ./backups/paper-reset:/backups/paper-reset
     ports:
       - "127.0.0.1:8080:8080"
     healthcheck:

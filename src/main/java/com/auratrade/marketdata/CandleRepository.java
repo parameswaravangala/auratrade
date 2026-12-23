@@ -132,42 +132,86 @@ public class CandleRepository {
       List<Candle> candles,
       Instant ingestedAt,
       boolean historicalResponse) {
-    SqlParameterSource[] params =
-        candles.stream()
-            .map(c ->
-                new MapSqlParameterSource()
-                    .addValue("id", instrumentId)
-                    .addValue("interval", interval.name())
-                    .addValue("source", source)
-                    .addValue("ts", Timestamp.from(c.ts()))
-                    .addValue("o", c.open())
-                    .addValue("h", c.high())
-                    .addValue("l", c.low())
-                    .addValue("c", c.close())
-                    .addValue("v", c.volume())
-                    .addValue("ingested", Timestamp.from(ingestedAt))
-                    .addValue(
-                        "confirmed",
-                        historicalResponse
-                                && interval == Interval.DAY
-                                && c.tradingDate()
-                                    .isBefore(ingestedAt.atZone(MarketZones.IST).toLocalDate())
-                            ? ingestedAt.atOffset(java.time.ZoneOffset.UTC)
-                            : null,
-                        java.sql.Types.TIMESTAMP_WITH_TIMEZONE))
-            .toArray(SqlParameterSource[]::new);
     batch.batchUpdate(
-        """
-        insert into candle (instrument_id, bar_interval, source, ts, open, high, low, close, volume,
-                            ingested_at,history_confirmed_at)
-        values (:id, :interval, :source, :ts, :o, :h, :l, :c, :v, :ingested,:confirmed)
-        on conflict (instrument_id, bar_interval, source, ts) do update set
-          open = excluded.open, high = excluded.high, low = excluded.low, close = excluded.close,
-          volume = excluded.volume, ingested_at = excluded.ingested_at,
-          history_confirmed_at = excluded.history_confirmed_at
-        where candle.history_confirmed_at is null or excluded.history_confirmed_at is not null
-        """,
-        params);
+        INSERT
+            + """
+            on conflict (instrument_id, bar_interval, source, ts) do update set
+              open = excluded.open, high = excluded.high, low = excluded.low,
+              close = excluded.close, volume = excluded.volume,
+              ingested_at = excluded.ingested_at,
+              history_confirmed_at = excluded.history_confirmed_at
+            where candle.history_confirmed_at is null or excluded.history_confirmed_at is not null
+            """,
+        params(instrumentId, interval, source, candles, ingestedAt, historicalResponse));
+  }
+
+  /**
+   * Adds candles that are not stored yet and leaves every stored one exactly as it is.
+   *
+   * @return how many were added
+   */
+  int insertMissing(
+      long instrumentId,
+      Interval interval,
+      String source,
+      List<Candle> candles,
+      Instant ingestedAt) {
+    if (candles.isEmpty()) {
+      return 0;
+    }
+    return java.util.Arrays.stream(
+            batch.batchUpdate(
+                INSERT + "on conflict (instrument_id, bar_interval, source, ts) do nothing",
+                params(instrumentId, interval, source, candles, ingestedAt, true)))
+        .sum();
+  }
+
+  /** The newest stored trading date before {@code day} (or oldest after it), within 30 days. */
+  Optional<LocalDate> neighbour(
+      long instrumentId, Interval interval, String source, LocalDate day, boolean before) {
+    LocalDate from = before ? day.minusDays(30) : day.plusDays(1);
+    LocalDate to = before ? day.minusDays(1) : day.plusDays(30);
+    var dates = find(instrumentId, interval, source, from, to).stream().map(Candle::tradingDate);
+    return before ? dates.max(LocalDate::compareTo) : dates.min(LocalDate::compareTo);
+  }
+
+  private static final String INSERT =
+      """
+      insert into candle (instrument_id, bar_interval, source, ts, open, high, low, close, volume,
+                          ingested_at,history_confirmed_at)
+      values (:id, :interval, :source, :ts, :o, :h, :l, :c, :v, :ingested,:confirmed)
+      """;
+
+  private static SqlParameterSource[] params(
+      long instrumentId,
+      Interval interval,
+      String source,
+      List<Candle> candles,
+      Instant ingestedAt,
+      boolean historicalResponse) {
+    return candles.stream()
+        .map(c ->
+            new MapSqlParameterSource()
+                .addValue("id", instrumentId)
+                .addValue("interval", interval.name())
+                .addValue("source", source)
+                .addValue("ts", Timestamp.from(c.ts()))
+                .addValue("o", c.open())
+                .addValue("h", c.high())
+                .addValue("l", c.low())
+                .addValue("c", c.close())
+                .addValue("v", c.volume())
+                .addValue("ingested", Timestamp.from(ingestedAt))
+                .addValue(
+                    "confirmed",
+                    historicalResponse
+                            && interval == Interval.DAY
+                            && c.tradingDate()
+                                .isBefore(ingestedAt.atZone(MarketZones.IST).toLocalDate())
+                        ? ingestedAt.atOffset(java.time.ZoneOffset.UTC)
+                        : null,
+                    java.sql.Types.TIMESTAMP_WITH_TIMEZONE))
+        .toArray(SqlParameterSource[]::new);
   }
 
   /** Stored candles from one source between two IST trading dates, inclusive, oldest first. */

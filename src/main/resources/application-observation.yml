@@ -1,0 +1,22 @@
+# Observation mode (OM-27 Phase A): the same switches as the restricted profile, plus the paper-test
+# scope off. Activate with SPRING_PROFILES_ACTIVE=observation only (docker-compose.observation.yml).
+# Nothing here starts a provider, the live feed, a job or paper activity. See
+# docs/runbooks/observation-mode.md. Enabling any of these is a separate owner-authorised release.
+auratrade:
+  external-fetch:
+    enabled: false
+  jobs:
+    enabled: false
+  marketdata:
+    upstox:
+      stream:
+        enabled: false
+    historical-identity:
+      enabled: false
+  news:
+    shadow-review:
+      enabled: false
+    feed-monitor:
+      allowed-sources: ""
+  paper-test:
+    enabled: false

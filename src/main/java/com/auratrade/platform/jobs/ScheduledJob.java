@@ -14,6 +14,23 @@ public interface ScheduledJob {
   String name();
 
   /**
+   * The key the run lease is taken under. Defaults to {@link #name()}. A job that runs under
+   * another name for its own history (for example a scoped run, OM-27) returns the shared key, so
+   * it still excludes the ordinary run of the same work.
+   */
+  default String lockKey() {
+    return name();
+  }
+
+  /**
+   * A reason this job must not run at {@code now}, checked before the run lease is taken (OM-27
+   * Phase B). Empty means it may run. The default never refuses.
+   */
+  default java.util.Optional<String> refusal(java.time.Instant now) {
+    return java.util.Optional.empty();
+  }
+
+  /**
    * The window still owed, or empty when nothing is due (for example not a trading day yet). Must
    * not change anything: the jobs dashboard calls it to show the catch-up owed (ADR 0080).
    *

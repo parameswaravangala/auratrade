@@ -1,6 +1,7 @@
 import { formatPrice } from "@/lib/format";
 import { istDate, istHm } from "@/lib/time";
 import { useRealtimePrice } from "./realtime-context";
+import { TodayChange } from "./TodayChange";
 
 /** Indicative observation only; never substitutes for an authoritative account mark or signal. */
 export function RealtimePriceLabel({ instrumentId }: { instrumentId: number | undefined }) {
@@ -15,7 +16,7 @@ export function RealtimePriceLabel({ instrumentId }: { instrumentId: number | un
         : "Last available";
   return (
     <small className="dd-muted" style={{ display: "block" }}>
-      {formatPrice(price.price)} · {label}
+      {formatPrice(price.price)} <TodayChange instrumentId={instrumentId} /> · {label}
       {at && (
         <>
           {" · "}

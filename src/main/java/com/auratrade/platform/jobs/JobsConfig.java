@@ -24,7 +24,13 @@ class JobsConfig {
       JobRunRepository runs,
       Clock clock,
       @Value("${auratrade.jobs.lease:PT10M}") Duration lease,
-      @Value("${auratrade.jobs.enabled:false}") boolean executionEnabled) {
-    return new JobRunner(runs, clock, lease, executionEnabled);
+      @Value("${auratrade.jobs.enabled:false}") boolean executionEnabled,
+      @Value("${auratrade.jobs.allowlist:}") String allowlist) {
+    java.util.Set<String> allowed =
+        java.util.Arrays.stream(allowlist.split(","))
+            .map(String::trim)
+            .filter(s -> !s.isEmpty())
+            .collect(java.util.stream.Collectors.toUnmodifiableSet());
+    return new JobRunner(runs, clock, lease, executionEnabled, allowed);
   }
 }

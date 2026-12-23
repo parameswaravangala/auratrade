@@ -836,8 +836,7 @@ public class OmegaHandoffService {
 
   private PublicKey releaseKey() throws Refused {
     try {
-      byte[] der = keyDer(props.releasePublicKey());
-      return KeyFactory.getInstance("Ed25519").generatePublic(new X509EncodedKeySpec(der));
+      return loadPublicKey(props.releasePublicKey());
     } catch (Exception e) {
       throw new Refused("RELEASE_KEY_UNAVAILABLE");
     }
@@ -846,6 +845,10 @@ public class OmegaHandoffService {
   static PrivateKey loadPrivateKey(Path pem) throws Exception {
     byte[] der = keyDer(pem);
     return KeyFactory.getInstance("Ed25519").generatePrivate(new PKCS8EncodedKeySpec(der));
+  }
+
+  static PublicKey loadPublicKey(Path pem) throws Exception {
+    return KeyFactory.getInstance("Ed25519").generatePublic(new X509EncodedKeySpec(keyDer(pem)));
   }
 
   /** Key files hold base64 DER, with or without PEM armour, and are read with the same bound. */

@@ -88,6 +88,8 @@ public class PaperTradingService {
   private final AuditLog audit;
   private final RadarEntries radar;
   private final PaperPlanSelection plans;
+  private final PaperScopeGuard scopeGuard;
+  private final PaperTestMarkers markers;
 
   PaperTradingService(
       PaperRepository repo,
@@ -111,7 +113,8 @@ public class PaperTradingService {
         clock,
         costs,
         audit,
-        RadarEntries.NONE);
+        RadarEntries.NONE,
+        new PaperScopeGuard(PaperTestScope.OFF));
   }
 
   PaperTradingService(
@@ -126,6 +129,35 @@ public class PaperTradingService {
       CostModel costs,
       AuditLog audit,
       RadarEntries radar) {
+    this(
+        repo,
+        reader,
+        provider,
+        screener,
+        calendar,
+        tx,
+        jdbc,
+        clock,
+        costs,
+        audit,
+        radar,
+        new PaperScopeGuard(PaperTestScope.OFF));
+  }
+
+  PaperTradingService(
+      PaperRepository repo,
+      CandleSeriesReader reader,
+      MarketDataProvider provider,
+      ScreenerService screener,
+      TradingCalendar calendar,
+      TransactionTemplate tx,
+      JdbcClient jdbc,
+      Clock clock,
+      CostModel costs,
+      AuditLog audit,
+      RadarEntries radar,
+      PaperScopeGuard scopeGuard) {
+    this.scopeGuard = scopeGuard;
     this.radar = radar;
     this.plans =
         new PaperPlanSelection(jdbc, tools.jackson.databind.json.JsonMapper.builder().build());
@@ -139,6 +171,7 @@ public class PaperTradingService {
     this.jdbc = jdbc;
     this.clock = clock;
     this.costs = costs;
+    this.markers = new PaperTestMarkers(repo, scopeGuard, tx, audit, clock);
   }
 
   // ---- accounts
@@ -147,6 +180,11 @@ public class PaperTradingService {
    * Opens an account. The go-live criteria must be written now, before the run starts (ADR 0005).
    */
   public Account open(Account a) {
+    // OM-27: no new account is opened while the paper-test scope is on, at any boundary.
+    if (scopeGuard.scoped()) {
+      throw new PaperScopeGuard.PaperScopeRefusedException(
+          "opening accounts is not allowed while the paper-test scope is on (OM-27)");
+    }
     if (a.goLiveCriteria() == null || a.goLiveCriteria().isBlank()) {
       throw new IllegalArgumentException(
           "write the criteria for ever going live before the paper run starts (ADR 0005)");
@@ -206,6 +244,8 @@ public class PaperTradingService {
     Order o =
         repo.order(orderId).orElseThrow(() -> new IllegalArgumentException("no order " + orderId));
     Instant now = clock.instant();
+    scopeCheck(o.accountId(), null, now);
+    scopeGuard.checkDecision(o.accountId(), by, now);
     boolean approvingLiveLimit =
         approve
             && limitPrice != null
@@ -239,6 +279,9 @@ public class PaperTradingService {
       // The master fence precedes the account row lock, as it does in setAccount(true).
       boolean masterEnabled = !automatic || AutonomySwitches.lockMasterForDecision(jdbc);
       String accountStatus = repo.lockStatus(o.accountId()).orElse("CLOSED");
+      // OM-27: re-check under the account lock, so a revocation that committed first refuses this.
+      markers.requireLocked(o.accountId(), o.fillDate());
+      scopeGuard.checkDecision(o.accountId(), by, clock.instant());
       if (accountStatus.equals("CLOSED")) {
         throw new IllegalStateException("the account is closed; its orders are read-only");
       }
@@ -248,6 +291,9 @@ public class PaperTradingService {
       }
       if (approve && o.side().equals("BUY") && holdsHistoricalExposure(o.accountId())) {
         throw new IllegalStateException(EXPOSURE_BLOCK);
+      }
+      if (approve && !mappedForScope(o.accountId(), o.instrumentId())) {
+        throw new IllegalStateException(MAPPING_BLOCK);
       }
       if (automatic
           && (!automaticAllowed(o.accountId(), accountStatus, masterEnabled)
@@ -609,6 +655,9 @@ public class PaperTradingService {
             "quantity must be 1 to " + p.suggestedQuantity() + " (the account's sizing rules)");
       }
       long instrumentId = activeShareId(p.symbol()).orElseThrow();
+      if (!mappedForScope(accountId, instrumentId)) {
+        throw new IllegalStateException(MAPPING_BLOCK);
+      }
       long id =
           repo.insertOrder(
               accountId,
@@ -641,6 +690,146 @@ public class PaperTradingService {
           quantity == p.suggestedQuantity() ? null : quantity,
           limitPrice);
     });
+  }
+
+  // ---- proposals from an outside recommender (the Omega link)
+
+  /** Order reasons of proposals that came from an outside recommendation. */
+  public static final String EXTERNAL_ENTRY = "EXTERNAL";
+
+  public static final String EXTERNAL_EXIT = "EXTERNAL_EXIT";
+
+  /** The PROPOSED order, or the reasons why the account does not take it. */
+  public record ExternalProposal(Long orderId, List<String> blockers) {}
+
+  /**
+   * Proposes a BUY that someone else recommended. The account's own rules size it and may refuse
+   * it; the recommended weight can only make it smaller. Anything that is only a warning for a
+   * person buying by hand (stale prices, the regime filter) refuses it here. The order is PROPOSED:
+   * a person approves it before the open, like every other entry.
+   */
+  public ExternalProposal proposeExternalEntry(
+      long accountId, String symbol, BigDecimal maxWeight, String detail) {
+    return tx.execute(status -> {
+      repo.lockStatus(accountId).orElseThrow();
+      markers.requireLocked(accountId, null);
+      ManualBuyPreview p = previewManualBuy(accountId, symbol);
+      List<String> blockers = new ArrayList<>(p.blockers());
+      blockers.addAll(p.warnings());
+      long proposed =
+          repo.orders(accountId, "PROPOSED", 200).stream()
+              .filter(o -> o.side().equals("BUY"))
+              .count();
+      if (blockers.isEmpty() && p.freeSlots() - proposed <= 0) {
+        blockers.add("no free slot after the proposals already waiting for a decision");
+      }
+      long quantity = 0;
+      if (blockers.isEmpty()) {
+        long byWeight =
+            p.equity()
+                .multiply(maxWeight)
+                .divide(p.referencePrice(), 0, RoundingMode.FLOOR)
+                .longValue();
+        quantity = Math.min(p.suggestedQuantity(), byWeight);
+        if (quantity < 1) {
+          blockers.add("the recommended weight sizes to less than 1 share");
+        } else if (!mappedForScope(accountId, activeShareId(p.symbol()).orElseThrow())) {
+          blockers.add(MAPPING_BLOCK);
+        }
+      }
+      if (!blockers.isEmpty()) {
+        return new ExternalProposal(null, List.copyOf(blockers));
+      }
+      long id =
+          repo.insertOrder(
+              accountId,
+              activeShareId(p.symbol()).orElseThrow(),
+              p.symbol(),
+              "BUY",
+              quantity,
+              EXTERNAL_ENTRY,
+              p.signalDate(),
+              p.fillDate(),
+              p.stopPrice(),
+              null,
+              detail,
+              p.referencePrice(),
+              clock.instant());
+      return new ExternalProposal(id, List.of());
+    });
+  }
+
+  /**
+   * Proposes the sale of a holding. Returns the sale already waiting for the same open if there is
+   * one, for example the account's own stop. Empty when nothing is held.
+   */
+  public Optional<Long> proposeExternalExit(long accountId, long instrumentId, String detail) {
+    return tx.execute(status -> {
+      repo.lockStatus(accountId).orElseThrow();
+      markers.requireLocked(accountId, null);
+      Position held =
+          repo.positions(accountId).stream()
+              .filter(p -> p.instrumentId() == instrumentId)
+              .findFirst()
+              .orElse(null);
+      if (held == null) {
+        return Optional.empty();
+      }
+      LocalDate fill = manualFillDate();
+      for (String open : List.of("PROPOSED", "APPROVED")) {
+        for (Order o : repo.orders(accountId, open, 200)) {
+          if (o.instrumentId() == instrumentId
+              && o.side().equals("SELL")
+              && !o.fillDate().isBefore(fill)) {
+            return Optional.of(o.id());
+          }
+        }
+      }
+      return Optional.of(
+          repo.insertOrder(
+              accountId,
+              instrumentId,
+              held.symbol(),
+              "SELL",
+              held.quantity(),
+              EXTERNAL_EXIT,
+              latestCandleDate(),
+              fill,
+              null,
+              null,
+              detail,
+              null,
+              clock.instant()));
+    });
+  }
+
+  /**
+   * Withdraws an order that has not filled. This only ever reduces risk, so no scope refuses it.
+   * False when the order has already filled or ended.
+   */
+  public boolean withdrawExternal(long orderId, String note) {
+    return Boolean.TRUE.equals(
+        tx.execute(status -> {
+          Order seen = repo.order(orderId).orElse(null);
+          if (seen == null) {
+            return false;
+          }
+          repo.lockStatus(seen.accountId()).orElseThrow();
+          Order o = repo.order(orderId).orElseThrow();
+          boolean open = o.status().equals("PROPOSED") || o.status().equals("APPROVED");
+          if (!open || !(EXTERNAL_ENTRY.equals(o.reason()) || EXTERNAL_EXIT.equals(o.reason()))) {
+            return false;
+          }
+          repo.markUnfilled(orderId, note);
+          audit.record(
+              "omega-link",
+              "ORDER_WITHDRAWN",
+              "PAPER_ORDER",
+              orderId,
+              o.accountId(),
+              AuditLog.details("symbol", o.symbol(), "was", o.status(), "note", note));
+          return true;
+        }));
   }
 
   /** Today if it is a trading day and the open has not passed, else the next trading day (IST). */
@@ -691,6 +880,10 @@ public class PaperTradingService {
    * @return how many orders were approved
    */
   public int autoApprove(long accountId) {
+    // OM-27: no autonomous approval runs while the paper-test scope is on, not even as a no-op.
+    if (scopeGuard.scoped()) {
+      return 0;
+    }
     boolean legacy = AccountExecutionPolicy.legacyEntries(jdbc, accountId);
     List<Long> ids =
         repo.orders(accountId, "PROPOSED", 500).stream()
@@ -730,6 +923,14 @@ public class PaperTradingService {
       throw new IllegalArgumentException("say who reconciled it");
     }
     return tx.execute(status -> {
+      var found =
+          repo.review(reviewId)
+              .orElseThrow(() -> new IllegalArgumentException("no review " + reviewId));
+      // OM-27: take the account lock first, then re-check the marker and window under it, then
+      // read the review again, so a revocation that committed first is seen.
+      repo.lockStatus(found.accountId())
+          .orElseThrow(() -> new IllegalArgumentException("no paper account " + found.accountId()));
+      markers.requireLocked(found.accountId(), null);
       var r =
           repo.review(reviewId)
               .orElseThrow(() -> new IllegalArgumentException("no review " + reviewId));
@@ -928,7 +1129,21 @@ public class PaperTradingService {
 
   /** Books a provider opening snapshot or live limit with the same ledger as the EOD run. */
   boolean fillDuringSession(long orderId, LocalDate d, Candle open, LiveMarketTick tick) {
+    return fillDuringSession(orderId, d, null, open, tick);
+  }
+
+  /** OM-27: observedKey is the provider key the opening or quote was read under. */
+  boolean fillDuringSession(
+      long orderId, LocalDate d, String observedKey, Candle open, LiveMarketTick tick) {
     Instant now = clock.instant();
+    // OM-27: under the scope, a fill is refused outside the window and for an autonomous approval.
+    var scoped = repo.order(orderId).orElse(null);
+    if (scoped != null) {
+      scopeCheck(scoped.accountId(), d, now);
+      if (scopeGuard.scoped() && AUTONOMOUS.equals(scoped.decidedBy())) {
+        return false;
+      }
+    }
     if (!d.equals(now.atZone(MarketZones.IST).toLocalDate())
         || !calendar.isWithinSession(now)
         || calendar.isSpecialSession(d)
@@ -945,6 +1160,24 @@ public class PaperTradingService {
       }
       Order o = repo.order(orderId).orElse(null);
       if (o == null || !"APPROVED".equals(o.status()) || o.decidedAt() == null) {
+        return false;
+      }
+      // OM-27: re-check under the account lock; an autonomous approval is never filled while
+      // scoped.
+      markers.requireLocked(o.accountId(), d);
+      if (!mappedForScope(o.accountId(), o.instrumentId(), observedKey)) {
+        log.warn(
+            "account {}: order {} not filled in session, no current provider mapping",
+            o.accountId(),
+            o.id());
+        return false;
+      }
+      // OM-27: a tick read under another key than the one the fill is for is never used; the
+      // order waits for a tick under its current key.
+      if (tick != null && observedKey != null && !observedKey.equals(tick.providerKey())) {
+        return false;
+      }
+      if (scopeGuard.scoped() && AUTONOMOUS.equals(o.decidedBy())) {
         return false;
       }
       var authorization = plans.authorization(o.id()).orElse(null);
@@ -1127,8 +1360,22 @@ public class PaperTradingService {
     }
     tx.executeWithoutResult(status -> {
       boolean masterEnabled = AutonomySwitches.lockMasterForDecision(jdbc);
+      Order first = repo.order(entryOrderId).orElse(null);
+      if (first == null || repo.lockStatus(first.accountId()).isEmpty()) {
+        return;
+      }
+      // OM-27: under the account lock, re-check the marker and window, then re-read the entry.
+      markers.requireLocked(first.accountId(), d);
       Order entry = repo.order(entryOrderId).orElse(null);
-      if (entry == null || repo.lockStatus(entry.accountId()).isEmpty()) {
+      if (entry == null || entry.accountId() != first.accountId()) {
+        return;
+      }
+      // OM-27: the provider mapping is checked under the same account lock, after the marker.
+      if (!mappedForScope(entry.accountId(), entry.instrumentId(), providerKey)) {
+        log.warn(
+            "account {}: strategy exit for order {} not filled, no current provider mapping",
+            entry.accountId(),
+            entryOrderId);
         return;
       }
       Account stored = repo.account(entry.accountId()).orElseThrow();
@@ -1539,12 +1786,15 @@ public class PaperTradingService {
 
   /** Processes session {@code d} for one account, in one transaction. */
   public SessionResult process(long accountId, LocalDate d) {
+    scopeCheck(accountId, d, clock.instant());
     return tx.execute(status -> processInTx(accountId, d));
   }
 
   private SessionResult processInTx(long accountId, LocalDate d) {
     boolean masterEnabled = AutonomySwitches.lockMasterForDecision(jdbc);
     repo.lockStatus(accountId).orElseThrow();
+    // OM-27: re-check the marker and window under the account lock before any effect.
+    markers.requireLocked(accountId, d);
     Account stored = repo.account(accountId).orElseThrow();
     // ADR 0079 slice 5: the settings version effective on this session, not the latest edit.
     Account a =
@@ -1592,6 +1842,10 @@ public class PaperTradingService {
 
     // 2. Approved orders for today fill at today's open (sells first).
     List<Order> approved = repo.ordersToFill(accountId, d, "APPROVED");
+    if (scopeGuard.scoped()) {
+      // OM-27: under the scope an autonomous approval is never filled; a human decision is needed.
+      approved = approved.stream().filter(o -> !AUTONOMOUS.equals(o.decidedBy())).toList();
+    }
     Map<Long, Position> held = new HashMap<>();
     repo.positions(accountId).forEach(p -> held.put(p.instrumentId(), p));
     Set<Long> ids = new HashSet<>(held.keySet());
@@ -1602,6 +1856,12 @@ public class PaperTradingService {
     int reviews = 0;
     for (Order o : approved) {
       if (!repo.isLive(o.instrumentId())) continue; // historical scope: never filled here
+      if (!mappedForScope(accountId, o.instrumentId())) {
+        log.warn("account {}: order {} not filled, no current provider mapping", accountId, o.id());
+        repo.markUnfilled(o.id(), "no current provider mapping for this share");
+        unfilled++;
+        continue;
+      }
       if ("BUY".equals(o.side()) && !historical.isEmpty()) {
         repo.markUnfilled(o.id(), "open exposure outside the live master: no new buys");
         unfilled++;
@@ -1690,6 +1950,13 @@ public class PaperTradingService {
     List<Long> exitOrderIds = new ArrayList<>();
     for (Position p : new ArrayList<>(held.values())) {
       if (!repo.isLive(p.instrumentId())) continue; // historical scope: no automatic exit (alerted)
+      if (!mappedForScope(accountId, p.instrumentId())) {
+        log.warn(
+            "account {}: position in instrument {} left open, no current provider mapping",
+            accountId,
+            p.instrumentId());
+        continue;
+      }
       boolean heldBefore = p.entryDate().isBefore(d);
       var strategyPosition = plans.position(accountId, p.instrumentId()).orElse(null);
       if (!heldBefore && !closing && strategyPosition == null) {
@@ -1728,7 +1995,9 @@ public class PaperTradingService {
       } else if (closing) {
         reason = "CLOSE";
       }
-      if (reason != null && !repo.hasOpenOrder(accountId, p.instrumentId(), next)) {
+      if (reason != null
+          && mappedForScope(accountId, p.instrumentId())
+          && !repo.hasOpenOrder(accountId, p.instrumentId(), next)) {
         long exitOrderId =
             repo.insertOrder(
                 accountId,
@@ -1850,6 +2119,10 @@ public class PaperTradingService {
                 ? null
                 : benchmark.candles().size() - 1;
         for (EntryCandidate h : picks) {
+          if (!mappedForScope(accountId, h.instrumentId())) {
+            candidateDecisions.add(candidateDecision(h, "NO_PROVIDER_MAPPING", null));
+            continue;
+          }
           if (slots <= 0) {
             candidateDecisions.add(candidateDecision(h, "NO_POSITION_SLOT", null));
             continue;
@@ -2008,10 +2281,41 @@ public class PaperTradingService {
         && radar.top(d, 1).isEmpty();
   }
 
+  /** Whether the account exists (runtime eligibility for the paper-test scope, OM-27). */
+  public boolean accountExists(long accountId) {
+    return repo.account(accountId).isPresent();
+  }
+
+  /** Whether a reset operation holds the account (ADR 0090): outside messages wait. */
+  public boolean heldByReset(long accountId) {
+    return repo.heldAccounts().contains(accountId);
+  }
+
+  /** Whether {@code issuedAt} is not after the account's last reset, so it may not act any more. */
+  public boolean predatesReset(long accountId, Instant issuedAt) {
+    return repo.lastResetAt(accountId).map(reset -> !issuedAt.isAfter(reset)).orElse(false);
+  }
+
+  /** Whether the account carries the dedicated paper-test marker (OM-27). */
+  public boolean paperTestEligible(long accountId) {
+    return repo.paperTestEligible(accountId);
+  }
+
+  /** OM-27: the scope check plus the dedicated-account marker, at every scoped mutation. */
+  private void scopeCheck(long accountId, LocalDate session, Instant now) {
+    scopeGuard.checkSession(accountId, session, now);
+    if (scopeGuard.scoped() && !repo.paperTestEligible(accountId)) {
+      throw new PaperScopeGuard.PaperScopeRefusedException(
+          "account " + accountId + " has no paper-test eligibility marker (OM-27)");
+    }
+  }
+
   /** The first session some active account has not processed yet, if any. */
   public Optional<LocalDate> earliestOwed() {
+    Set<Long> held = repo.heldAccounts();
     return repo.accounts().stream()
         .filter(Account::active)
+        .filter(a -> !held.contains(a.id()))
         .map(a ->
             repo.lastProcessed(a.id())
                 .map(calendar::nextTradingDay)
@@ -2115,6 +2419,35 @@ public class PaperTradingService {
   }
 
   /** Open positions or orders outside the live master; the one predicate every buy path uses. */
+  /** OM-27: the share the scoped account would act on must have a current provider mapping. */
+  static final String MAPPING_BLOCK =
+      "share has no current provider mapping; the scoped account cannot act on it";
+
+  private boolean mappedForScope(long accountId, long instrumentId) {
+    if (!scopeGuard.scoped() || !repo.paperTestEligible(accountId)) {
+      return true;
+    }
+    return repo.hasProviderMapping(instrumentId, provider.name());
+  }
+
+  /**
+   * OM-27: a fill is made only with the key the price was observed under, and only while that key
+   * is still the share's current key. A replacement during the provider fetch, a blank key, or no
+   * observed key at all fails closed for a scoped, eligible account. The check runs under the
+   * account lock and the mapping's row lock (see PaperRepository.currentProviderKey).
+   */
+  private boolean mappedForScope(long accountId, long instrumentId, String observedKey) {
+    if (!scopeGuard.scoped() || !repo.paperTestEligible(accountId)) {
+      return true;
+    }
+    if (observedKey == null || observedKey.isBlank()) {
+      return false;
+    }
+    return repo.currentProviderKey(instrumentId, provider.name())
+        .filter(observedKey::equals)
+        .isPresent();
+  }
+
   private boolean holdsHistoricalExposure(long accountId) {
     return !repo.historicalExposure(accountId).isEmpty();
   }
@@ -2139,8 +2472,10 @@ public class PaperTradingService {
 
   /** Accounts to process on {@code d}: active, started on or before it, not processed yet. */
   public List<Account> due(LocalDate d) {
+    Set<Long> held = repo.heldAccounts();
     return repo.accounts().stream()
         .filter(Account::active)
+        .filter(a -> !held.contains(a.id()))
         .filter(a -> !a.startedOn().isAfter(d))
         .filter(a -> repo.lastProcessed(a.id()).map(last -> last.isBefore(d)).orElse(true))
         .toList();

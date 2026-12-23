@@ -59,6 +59,7 @@ public class JobRunner implements AutoCloseable {
   private final Clock clock;
   private final Duration lease;
   private final boolean executionEnabled;
+  private final java.util.Set<String> allowedJobs;
   private final String owner = "auratrade-" + UUID.randomUUID();
   private final java.util.Set<String> runningHere =
       java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -75,10 +76,24 @@ public class JobRunner implements AutoCloseable {
    *     write. There is no default: the caller must say which it is.
    */
   public JobRunner(JobRunRepository runs, Clock clock, Duration lease, boolean executionEnabled) {
+    this(runs, clock, lease, executionEnabled, java.util.Set.of());
+  }
+
+  /**
+   * @param allowedJobs when not empty (OM-27), only these job names may run; every other trigger is
+   *     refused before any lease, plan or work. Empty means every job, as before.
+   */
+  public JobRunner(
+      JobRunRepository runs,
+      Clock clock,
+      Duration lease,
+      boolean executionEnabled,
+      java.util.Set<String> allowedJobs) {
     this.runs = runs;
     this.clock = clock;
     this.lease = lease;
     this.executionEnabled = executionEnabled;
+    this.allowedJobs = java.util.Set.copyOf(allowedJobs);
   }
 
   /** Whether this process executes jobs at all (auratrade.jobs.enabled). */
@@ -108,9 +123,22 @@ public class JobRunner implements AutoCloseable {
           job, trigger, Result.DISABLED, at, "job execution disabled (auratrade.jobs.enabled)");
       return Result.DISABLED;
     }
+    // OM-27: with an allowlist, only the named jobs run; everything else is refused here.
+    if (!allowedJobs.isEmpty() && !allowedJobs.contains(job.name())) {
+      log.warn("{} {} trigger refused: not in the job allowlist", job.name(), trigger);
+      remember(job, trigger, Result.DISABLED, at, "not in the job allowlist");
+      return Result.DISABLED;
+    }
+    // OM-27 Phase B: the job's own admission (its window and calendar) is checked before any lease.
+    var refusal = job.refusal(at);
+    if (refusal.isPresent()) {
+      log.warn("{} {} trigger refused: {}", job.name(), trigger, refusal.get());
+      remember(job, trigger, Result.DISABLED, at, refusal.get());
+      return Result.DISABLED;
+    }
     // In this process a job never runs twice at once, even after its lease was lost; so the
     // abandoned-run cleanup below can never close a run that is still alive here.
-    if (!runningHere.add(job.name())) {
+    if (!runningHere.add(job.lockKey())) {
       log.info("{} is already running in this process; {} trigger skipped", job.name(), trigger);
       remember(job, trigger, Result.LOCKED, at, "already running in this process");
       return Result.LOCKED;
@@ -118,7 +146,7 @@ public class JobRunner implements AutoCloseable {
     try {
       return runLocked(job, trigger, at);
     } finally {
-      runningHere.remove(job.name());
+      runningHere.remove(job.lockKey());
     }
   }
 
@@ -137,12 +165,12 @@ public class JobRunner implements AutoCloseable {
   }
 
   private Result runLocked(ScheduledJob job, Trigger trigger, Instant at) {
-    if (!runs.tryLock(job.name(), owner, clock.instant(), lease)) {
+    if (!runs.tryLock(job.lockKey(), owner, clock.instant(), lease)) {
       log.info("{} is already running elsewhere; {} trigger skipped", job.name(), trigger);
       remember(job, trigger, Result.LOCKED, at, "lease held by another process");
       return Result.LOCKED;
     }
-    LeaseGuard guard = new LeaseGuard(job.name());
+    LeaseGuard guard = new LeaseGuard(job.lockKey());
     long period = Math.max(1, lease.toMillis() / 3);
     guard.renewal =
         heartbeat.scheduleAtFixedRate(guard::beat, period, period, TimeUnit.MILLISECONDS);

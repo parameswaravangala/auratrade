@@ -62,6 +62,7 @@ jobs:
           done
           curl -fsS http://127.0.0.1:5173/ >/dev/null
           "$PY" scripts/e2e/recommendation_browser.py
+          "$PY" scripts/e2e/administration_browser.py
       - name: Stop disposable database
         if: always()
         run: docker compose -p aura-browser-test down -v

@@ -98,8 +98,135 @@ public class PaperRepository {
 
   private final JdbcClient jdbc;
 
+  private final String scopeIdentity;
+
   public PaperRepository(JdbcClient jdbc) {
+    this(jdbc, PaperTestScope.OFF);
+  }
+
+  /** OM-27: the marker is checked against this scope's identity (null when the scope is off). */
+  public PaperRepository(JdbcClient jdbc, PaperTestScope scope) {
     this.jdbc = jdbc;
+    this.scopeIdentity = scope.identity().orElse(null);
+  }
+
+  /**
+   * OM-27: the marker is in force when a grant (V87) exists and no revocation (V88) is newer than
+   * the latest grant. A revocation is also the abort of the paper-test scope.
+   */
+  /**
+   * OM-27: the provider key a share is traded under now, or empty when it has none, is not in the
+   * live master, or its latest key is blank. The row lock ({@code for share}) holds until the
+   * caller's transaction ends, so a mapping change cannot land between this check and a fill.
+   */
+  public Optional<String> currentProviderKey(long instrumentId, String provider) {
+    if (!isLive(instrumentId)) {
+      return Optional.empty();
+    }
+    List<String> keys =
+        jdbc.sql(
+                """
+                select provider_key from instrument_provider_key
+                where instrument_id = :i and provider = :p
+                order by last_seen_on desc, provider_key
+                for share
+                """)
+            .param("i", instrumentId)
+            .param("p", provider)
+            .query(String.class)
+            .list();
+    if (keys.isEmpty() || keys.get(0) == null || keys.get(0).isBlank()) {
+      return Optional.empty();
+    }
+    return Optional.of(keys.get(0));
+  }
+
+  /** OM-27: the share has a current, non-blank provider key for this provider. */
+  public boolean hasProviderMapping(long instrumentId, String provider) {
+    return currentProviderKey(instrumentId, provider).isPresent();
+  }
+
+  public boolean paperTestEligible(long accountId) {
+    if (scopeIdentity == null) {
+      return false;
+    }
+    return jdbc.sql(
+            """
+            SELECT EXISTS (
+              SELECT 1 FROM paper_test_eligibility g
+               WHERE g.account_id = :id AND g.purpose = 'PAPER_TEST'
+                 AND g.scope_identity = :scope
+                 AND NOT EXISTS (
+                   SELECT 1 FROM paper_test_eligibility_revocation r
+                    WHERE r.account_id = g.account_id AND r.revoked_at >= g.granted_at))
+            """)
+        .param("id", accountId)
+        .param("scope", scopeIdentity)
+        .query(Boolean.class)
+        .single();
+  }
+
+  /** OM-27: a grant for any scope is still in force (not revoked), for admission and revocation. */
+  public boolean paperTestGrantInForceAnyScope(long accountId) {
+    return jdbc.sql(
+            """
+            SELECT EXISTS (
+              SELECT 1 FROM paper_test_eligibility g
+               WHERE g.account_id = :id AND g.purpose = 'PAPER_TEST'
+                 AND NOT EXISTS (
+                   SELECT 1 FROM paper_test_eligibility_revocation r
+                    WHERE r.account_id = g.account_id AND r.revoked_at >= g.granted_at))
+            """)
+        .param("id", accountId)
+        .query(Boolean.class)
+        .single();
+  }
+
+  /** OM-27: the owner grants the dedicated paper-test marker (append-only, V87). */
+  public void grantPaperTest(long accountId, String by, String note) {
+    if (scopeIdentity == null) {
+      throw new IllegalStateException(
+          "no paper-test scope is configured; nothing to bind the grant to");
+    }
+    jdbc.sql(
+            "INSERT INTO paper_test_eligibility (account_id, purpose, granted_by, note, scope_identity) VALUES (:id, 'PAPER_TEST', :by, :note, :scope)")
+        .param("id", accountId)
+        .param("by", by)
+        .param("note", note)
+        .param("scope", scopeIdentity)
+        .update();
+  }
+
+  /** OM-27: whether the marker was ever revoked for this account (a revoked scope is terminal). */
+  public boolean paperTestRevoked(long accountId) {
+    return jdbc.sql(
+            "SELECT EXISTS (SELECT 1 FROM paper_test_eligibility_revocation WHERE account_id = :id)")
+        .param("id", accountId)
+        .query(Boolean.class)
+        .single();
+  }
+
+  /** OM-27: orders still awaiting a decision or a fill, plus open positions (grant admission). */
+  public long unsettledWork(long accountId) {
+    return jdbc.sql(
+            """
+            SELECT (SELECT count(*) FROM paper_order
+                     WHERE account_id = :id AND status IN ('PROPOSED', 'APPROVED'))
+                 + (SELECT count(*) FROM paper_position WHERE account_id = :id)
+            """)
+        .param("id", accountId)
+        .query(Long.class)
+        .single();
+  }
+
+  /** OM-27: the owner revokes the marker, which also aborts the scope for this account (V88). */
+  public void revokePaperTest(long accountId, String by, String note) {
+    jdbc.sql(
+            "INSERT INTO paper_test_eligibility_revocation (account_id, revoked_by, note) VALUES (:id, :by, :note)")
+        .param("id", accountId)
+        .param("by", by)
+        .param("note", note)
+        .update();
   }
 
   // ---- accounts
@@ -417,7 +544,9 @@ public class PaperRepository {
       Instant approvedAt,
       int slippageBps,
       boolean strategyManaged,
-      BigDecimal buyTrigger) {}
+      BigDecimal buyTrigger,
+      long accountId,
+      String decidedBy) {}
 
   List<SessionOrder> sessionOrders(LocalDate date, String provider) {
     return jdbc.sql(
@@ -429,7 +558,8 @@ public class PaperRepository {
                    o.decided_at, coalesce(settings.slippage_bps, a.slippage_bps),
                    plan.entry_order_id is not null,
                    case when evaluation.trade_plan #>> '{entry,type}' = 'BUY_STOP'
-                        then (evaluation.trade_plan #>> '{entry,trigger}')::numeric end
+                        then (evaluation.trade_plan #>> '{entry,trigger}')::numeric end,
+                   o.account_id, o.decided_by
             from paper_order o
             join paper_account a on a.id = o.account_id
             left join paper_strategy_authorization plan on plan.entry_order_id = o.id
@@ -449,7 +579,7 @@ public class PaperRepository {
             where o.status = 'APPROVED' and o.decided_at is not null
               and ((plan.entry_order_id is null and o.fill_date = :date)
                 or :date between plan.first_session and plan.last_session)
-              and a.active and (a.status = 'ACTIVE' or (a.status = 'CLOSING' and o.side = 'SELL'))
+              and a.active and a.reset_hold is null and (a.status = 'ACTIVE' or (a.status = 'CLOSING' and o.side = 'SELL'))
             order by o.side desc, o.id
             """)
         .param("date", date)
@@ -464,7 +594,9 @@ public class PaperRepository {
                 rs.getTimestamp(6).toInstant(),
                 rs.getInt(7),
                 rs.getBoolean(8),
-                rs.getBigDecimal(9)))
+                rs.getBigDecimal(9),
+                rs.getLong(10),
+                rs.getString(11)))
         .list();
   }
 
@@ -1131,8 +1263,51 @@ public class PaperRepository {
       Instant changedAt,
       String note) {}
 
-  /** The status, locked for the rest of the transaction. */
+  /** Refused because a reset operation holds the account (ADR 0090); maps to 409. */
+  public static final class AccountHeldException extends IllegalStateException {
+    private static final long serialVersionUID = 1L;
+
+    AccountHeldException(long accountId) {
+      super(
+          "Account "
+              + accountId
+              + " is held by a reset operation. Resume or release it in Operations Center first.");
+    }
+  }
+
+  /** Accounts held by a reset operation (ADR 0090): nothing is processed, decided or filled. */
+  public java.util.Set<Long> heldAccounts() {
+    return new java.util.HashSet<>(
+        jdbc.sql("select id from paper_account where reset_hold is not null")
+            .query(Long.class)
+            .list());
+  }
+
+  /** When the account was last reset, if ever (ADR 0090). */
+  public Optional<Instant> lastResetAt(long accountId) {
+    return jdbc.sql(
+            "select last_reset_at from paper_account where id = :id and last_reset_at is not null")
+        .param("id", accountId)
+        .query((rs, n) -> rs.getTimestamp(1).toInstant())
+        .optional();
+  }
+
+  /**
+   * The status, locked for the rest of the transaction. Every paper write starts here, so this is
+   * where a held account is refused.
+   *
+   * @throws AccountHeldException while a reset operation holds the account
+   */
   Optional<String> lockStatus(long accountId) {
+    Optional<String> status = lockStatusEvenIfHeld(accountId);
+    if (status.isPresent() && heldAccounts().contains(accountId)) {
+      throw new AccountHeldException(accountId);
+    }
+    return status;
+  }
+
+  /** For the reset itself, and for actions that only stop things (revoking a paper-test marker). */
+  Optional<String> lockStatusEvenIfHeld(long accountId) {
     return jdbc.sql("select status from paper_account where id = :id for update")
         .param("id", accountId)
         .query(String.class)

@@ -22,12 +22,15 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
@@ -45,7 +48,14 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
   private static final String AUTHORIZE =
       "https://api.upstox.com/v3/feed/market-data-feed/authorize";
   private static final int MAX_FULL_SUBSCRIPTIONS = 2_000;
-  private static final Duration RECONNECT_DELAY = Duration.ofSeconds(3);
+
+  /**
+   * Without a frame or a pong for {@code deadAfter} a connection is dead, however open it looks.
+   */
+  record Timing(Duration reconnectDelay, Duration pingEvery, Duration deadAfter) {}
+
+  private static final Timing TIMING =
+      new Timing(Duration.ofSeconds(3), Duration.ofSeconds(15), Duration.ofSeconds(45));
 
   private final String accessToken;
   private final boolean enabled;
@@ -70,17 +80,34 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
   private volatile Instant lastTickAt;
   private volatile Instant lastFrameAt;
   private volatile Instant lastReconnectAt;
+  private volatile Instant lastHeardAt;
   private volatile String lastError;
   private final AtomicReference<WebSocket> socket = new AtomicReference<>();
   private final Map<String, Long> subscriptions = new ConcurrentHashMap<>();
   private volatile Set<String> sentSubscriptions = Set.of();
 
+  private final Timing timing;
+  private final Supplier<URI> address;
+
+  @Autowired
   public UpstoxMarketDataFeedClient(
       @Value("${UPSTOX_ACCESS_TOKEN:}") String accessToken,
       @Value("${auratrade.marketdata.upstox.stream.enabled:false}") boolean enabled,
       Clock clock,
       ApplicationEventPublisher events,
       MarketDataGapRegistry gaps) {
+    this(accessToken, enabled, clock, events, gaps, TIMING, null);
+  }
+
+  /** {@code address} replaces the provider's authorisation, for a local server in tests. */
+  UpstoxMarketDataFeedClient(
+      String accessToken,
+      boolean enabled,
+      Clock clock,
+      ApplicationEventPublisher events,
+      MarketDataGapRegistry gaps,
+      Timing timing,
+      Supplier<URI> address) {
     java.util.Arrays.fill(tickBucketSeconds, -1L);
     this.accessToken = accessToken == null ? "" : accessToken.trim();
     this.enabled = enabled;
@@ -88,7 +115,11 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
     this.events = events;
     this.gaps = gaps;
     this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
-    this.rest = RestClient.create();
+    this.timing = timing;
+    this.address = address == null ? this::authorize : address;
+    JdkClientHttpRequestFactory requests = new JdkClientHttpRequestFactory(http);
+    requests.setReadTimeout(Duration.ofSeconds(15)); // a dead network must not hold the reconnect
+    this.rest = RestClient.builder().requestFactory(requests).build();
   }
 
   /** Immutable, secret-free operational snapshot for the read-only feed monitor. */
@@ -158,6 +189,11 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
         .orElse(null);
   }
 
+  /** The provider keys wanted now. */
+  Set<String> desiredKeys() {
+    return Set.copyOf(subscriptions.keySet());
+  }
+
   /** Atomically replaces the desired subscription set. Keys are Upstox instrument keys. */
   public synchronized void replaceSubscriptions(Map<String, Long> instrumentIdsByProviderKey) {
     if (instrumentIdsByProviderKey.size() > MAX_FULL_SUBSCRIPTIONS) {
@@ -190,7 +226,40 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
           "Upstox live feed enabled but UPSTOX_ACCESS_TOKEN is not configured; feed remains stopped");
       return;
     }
-    if (running.compareAndSet(false, true)) connect();
+    if (running.compareAndSet(false, true)) {
+      reconnect.scheduleWithFixedDelay(
+          this::checkConnection,
+          timing.pingEvery().toMillis(),
+          timing.pingEvery().toMillis(),
+          TimeUnit.MILLISECONDS);
+      connect();
+    }
+  }
+
+  /**
+   * A lost network leaves the socket open with no close and no error, and prices silently stop. A
+   * ping is answered at any hour, so silence means a dead connection and never just a quiet market.
+   */
+  private void checkConnection() {
+    WebSocket ws = socket.get();
+    if (!running.get() || ws == null) return;
+    Instant heard = lastHeardAt;
+    if (heard == null
+        || Duration.between(heard, clock.instant()).compareTo(timing.deadAfter()) <= 0) {
+      if (!ws.isOutputClosed()) {
+        ws.sendPing(ByteBuffer.allocate(0)).exceptionally(error -> null);
+      }
+      return;
+    }
+    if (!socket.compareAndSet(ws, null)) return; // the listener already handled it
+    log.warn("Upstox feed silent since {}; reconnecting", heard);
+    ws.abort();
+    sentSubscriptions = Set.of();
+    gaps.markAll(subscriptions.values());
+    lastDisconnectedAt = clock.instant();
+    lastError = "No answer from the feed; reconnecting";
+    connecting.set(false);
+    scheduleReconnect();
   }
 
   private void connect() {
@@ -199,7 +268,7 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
     if (!running.get() || !connecting.compareAndSet(false, true)) return;
     sentSubscriptions = Set.of();
     try {
-      URI uri = authorize();
+      URI uri = address.get();
       http.newWebSocketBuilder()
           .connectTimeout(Duration.ofSeconds(15))
           .buildAsync(uri, new FeedListener())
@@ -270,7 +339,7 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
   private void scheduleReconnect() {
     if (running.get()) {
       lastReconnectAt = clock.instant();
-      reconnect.schedule(this::connect, RECONNECT_DELAY.toMillis(), TimeUnit.MILLISECONDS);
+      reconnect.schedule(this::connect, timing.reconnectDelay().toMillis(), TimeUnit.MILLISECONDS);
     }
   }
 
@@ -309,6 +378,7 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
 
     @Override
     public void onOpen(WebSocket webSocket) {
+      lastHeardAt = clock.instant();
       socket.set(webSocket);
       connecting.set(false);
       lastConnectedAt = clock.instant();
@@ -322,7 +392,15 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
     }
 
     @Override
+    public CompletionStage<?> onPong(WebSocket webSocket, ByteBuffer message) {
+      if (socket.get() == webSocket) lastHeardAt = clock.instant();
+      webSocket.request(1);
+      return null;
+    }
+
+    @Override
     public CompletionStage<?> onBinary(WebSocket webSocket, ByteBuffer data, boolean last) {
+      if (socket.get() == webSocket) lastHeardAt = clock.instant();
       byte[] bytes = new byte[data.remaining()];
       data.get(bytes);
       synchronized (fragments) {
@@ -344,7 +422,9 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
 
     @Override
     public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
-      socket.compareAndSet(webSocket, null);
+      if (!socket.compareAndSet(webSocket, null)) {
+        return CompletableFuture.completedFuture(null); // an abandoned connection
+      }
       sentSubscriptions = Set.of();
       connecting.set(false);
       if (running.get()) {
@@ -359,7 +439,7 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
 
     @Override
     public void onError(WebSocket webSocket, Throwable error) {
-      socket.compareAndSet(webSocket, null);
+      if (!socket.compareAndSet(webSocket, null)) return; // an abandoned connection
       sentSubscriptions = Set.of();
       connecting.set(false);
       gaps.markAll(subscriptions.values());
@@ -414,6 +494,9 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
             clock.instant(),
             fields.price,
             fields.cumulativeVolume));
+    if (fields.previousClose > 0 && Double.isFinite(fields.previousClose)) {
+      events.publishEvent(new PreviousClose(instrumentId, fields.previousClose));
+    }
     receivedTicks.incrementAndGet();
     Instant receivedAt = clock.instant();
     lastTickAt = receivedAt;
@@ -463,19 +546,23 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
         }
       } else feed.skip(wire);
     }
-    if (ltpc == null) return new TickFields(0, 0, null);
+    if (ltpc == null) return new TickFields(0, 0, null, 0);
     ProtoReader quote = new ProtoReader(ltpc);
     double price = 0;
     long timestamp = 0;
+    double previousClose = 0;
     while (quote.hasRemaining()) {
       int tag = quote.readVarint32();
       int field = tag >>> 3;
       int wire = tag & 7;
       if (field == 1 && wire == 1) price = Double.longBitsToDouble(quote.readFixed64());
       else if (field == 2 && wire == 0) timestamp = quote.readVarint64();
-      else quote.skip(wire);
+      else if (field == 4 && wire == 1) {
+        previousClose = Double.longBitsToDouble(quote.readFixed64());
+      } else quote.skip(wire);
     }
-    return new TickFields(price, timestamp, cumulativeVolume < 0 ? null : cumulativeVolume);
+    return new TickFields(
+        price, timestamp, cumulativeVolume < 0 ? null : cumulativeVolume, previousClose);
   }
 
   private synchronized void recordTick(Instant at) {
@@ -506,7 +593,8 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
     return error.getClass().getSimpleName() + " (details omitted)";
   }
 
-  private record TickFields(double price, long timestamp, Long cumulativeVolume) {}
+  private record TickFields(
+      double price, long timestamp, Long cumulativeVolume, double previousClose) {}
 
   /** Minimal protobuf wire reader; unknown fields are skipped to remain forward compatible. */
   private static final class ProtoReader {

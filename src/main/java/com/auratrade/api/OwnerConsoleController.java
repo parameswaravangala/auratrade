@@ -42,6 +42,8 @@ class OwnerConsoleController {
   private final AuditLog auditLog;
   private final com.auratrade.shadow.ShadowRepository shadows;
   private final com.auratrade.paperbroker.AccountReset resets;
+  private final com.auratrade.paperbroker.PaperScopeGuard scopeGuard;
+  private final com.auratrade.paperbroker.PaperTestMarkers markers;
 
   OwnerConsoleController(
       PaperRepository paper,
@@ -51,7 +53,11 @@ class OwnerConsoleController {
       UserAccounts users,
       AuditLog auditLog,
       com.auratrade.shadow.ShadowRepository shadows,
-      com.auratrade.paperbroker.AccountReset resets) {
+      com.auratrade.paperbroker.AccountReset resets,
+      com.auratrade.paperbroker.PaperScopeGuard scopeGuard,
+      com.auratrade.paperbroker.PaperTestMarkers markers) {
+    this.markers = markers;
+    this.scopeGuard = scopeGuard;
     this.resets = resets;
     this.auditLog = auditLog;
     this.shadows = shadows;
@@ -175,11 +181,17 @@ class OwnerConsoleController {
 
   @PostMapping("/autonomy")
   AutonomySwitches.Switch setMaster(@RequestBody SetSwitch body) {
+    if (required(body)) {
+      scopeGuard.refuseWhileScoped("turning the master autonomy switch on");
+    }
     return switches.setMaster(required(body), CurrentUser.username(), body.note());
   }
 
   @PostMapping("/accounts/{id}/autonomy")
   AutonomySwitches.Switch setAccount(@PathVariable long id, @RequestBody SetSwitch body) {
+    if (required(body)) {
+      scopeGuard.refuseWhileScoped("turning autonomy on");
+    }
     return switches.setAccount(id, required(body), CurrentUser.username(), body.note());
   }
 
@@ -230,22 +242,52 @@ class OwnerConsoleController {
     return body.enabled();
   }
 
-  /** Account switches are locked off while the platform switch is off. */
-  record ResetRequest(String reason) {}
+  /** Gone since ADR 0090: a reset runs as an operation under /api/v1/owner/portfolio-resets. */
+  @PostMapping("/accounts/{id}/reset")
+  ProblemDetail reset(@PathVariable long id) {
+    scopeGuard.refuseWhileScoped("account reset");
+    return ProblemDetail.forStatusAndDetail(
+        HttpStatus.GONE,
+        "Reset account "
+            + id
+            + " from Operations Center, Administration, Account Management"
+            + " (/api/v1/owner/portfolio-resets).");
+  }
+
+  /** OM-27: the owner's note for a paper-test grant or revocation (required, non-blank). */
+  record PaperTestNote(String note) {}
 
   /**
-   * Resets an account's portfolio (ADR 0085): its orders, positions, trades and equity are archived
-   * and removed, cash returns to the initial capital, and it starts again from today's session (or
-   * the next one). 409 while the paper job runs or for a CLOSING or CLOSED account.
+   * OM-27: grants the dedicated paper-test eligibility marker to an account (owner only, audited).
+   * The marker is required by every scoped path; nothing is granted by default.
    */
-  @PostMapping("/accounts/{id}/reset")
-  com.auratrade.paperbroker.AccountReset.Reset reset(
-      @PathVariable long id, @RequestBody ResetRequest body) {
-    return resets.reset(
-        id,
-        body == null ? null : body.reason(),
-        CurrentUser.username(),
-        CurrentUser.require().id());
+  @PostMapping("/accounts/{id}/paper-test/grant")
+  java.util.Map<String, Object> grantPaperTest(
+      @PathVariable long id, @RequestBody PaperTestNote body) {
+    String note = requiredNote(body);
+    // One transaction: admission checks, the marker and its audit row commit together or not at
+    // all.
+    markers.grant(id, CurrentUser.username(), note);
+    return java.util.Map.of("accountId", id, "eligible", paper.paperTestEligible(id));
+  }
+
+  /**
+   * OM-27: revokes the paper-test marker. This is also the abort: every scoped path refuses the
+   * account at once, and the job refuses before its lease. Owner only, audited.
+   */
+  @PostMapping("/accounts/{id}/paper-test/revoke")
+  java.util.Map<String, Object> revokePaperTest(
+      @PathVariable long id, @RequestBody PaperTestNote body) {
+    String note = requiredNote(body);
+    markers.revoke(id, CurrentUser.username(), note);
+    return java.util.Map.of("accountId", id, "eligible", paper.paperTestEligible(id));
+  }
+
+  private static String requiredNote(PaperTestNote body) {
+    if (body == null || body.note() == null || body.note().isBlank()) {
+      throw new IllegalArgumentException("say why (note is required)");
+    }
+    return body.note().strip();
   }
 
   /** Earlier resets of an account, newest first, without the archived rows. */

@@ -309,6 +309,43 @@ public class InstrumentRepository {
     return Map.copyOf(out);
   }
 
+  /**
+   * What the screens show beyond the NIFTY 500: the headline indices, Omega's latest picks, every
+   * watchlist and every open paper position. A NIFTY 500 share whose ISIN changed (a split) is
+   * found by its symbol until NSE's list carries the new one.
+   */
+  public Map<String, Long> displayedUpstoxSubscriptions() {
+    Map<String, Long> out = new HashMap<>();
+    jdbc.sql(
+            """
+            with wanted as (
+              select symbol from (values ('NIFTY'), ('BANKNIFTY'), ('INDIA VIX')) v(symbol)
+              union select symbol from watchlist_item
+              union select symbol from paper_position
+              union select c.trading_symbol from index_constituent c
+                where c.index_code = 'NIFTY500'
+              union select p.value ->> 'symbol' from jsonb_each(coalesce(
+                (select picks from omega_top10_forecast order by session desc limit 1), '{}')) p
+            )
+            select p.provider_key, i.id
+            from wanted w
+            join instrument_live i
+              on translate(i.trading_symbol, '& ', '__') = translate(w.symbol, '& ', '__')
+            join instrument_provider_key p on p.instrument_id = i.id and p.provider = 'UPSTOX'
+            where i.exchange = 'NSE'
+              and i.identity_scope = 'LIVE_MASTER'
+              and (i.segment = 'INDEX' or i.segment = 'EQ' and i.series = 'EQ')
+              and i.last_seen_on = (
+                select max(last_seen_on) from instrument_live where exchange = 'NSE')
+              and p.last_seen_on = (
+                select max(k.last_seen_on) from instrument_provider_key k
+                where k.instrument_id = i.id and k.provider = 'UPSTOX')
+            """)
+        .query((rs, row) -> out.put(rs.getString(1), rs.getLong(2)))
+        .list();
+    return Map.copyOf(out);
+  }
+
   /** Index codes (for example NIFTY500) whose current snapshot lists this instrument, by ISIN. */
   public List<String> indexMemberships(long instrumentId) {
     return jdbc.sql(

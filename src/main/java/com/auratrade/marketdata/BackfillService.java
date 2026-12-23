@@ -386,6 +386,14 @@ public class BackfillService {
               item.instrumentId(), item.tradingSymbol(), item.providerKey());
       int attempts = item.attempts() + 1;
       try {
+        if (req.fillsMissing()) {
+          switch (fill(req, item, target, attempts)) {
+            case "DONE" -> done++;
+            case "FAILED" -> failed++;
+            default -> retrying++;
+          }
+          continue;
+        }
         var result =
             recentCorrection(req)
                 ? ingestion.ingest(target, req.interval(), req.from(), req.to())
@@ -477,6 +485,56 @@ public class BackfillService {
       log.info("Backfill #{} finished: {} done, {} failed", req.id(), p.done(), p.failed());
     }
     return Optional.of(new BatchResult(req.id(), done, failed, retrying, p.pending()));
+  }
+
+  /**
+   * A provider may publish a session late, so a gap this recent is not called unrecoverable yet.
+   */
+  private static final int LATE_DAYS = 7;
+
+  private String fill(
+      BackfillRepository.Request req,
+      BackfillRepository.Item item,
+      CandleRepository.Target target,
+      int attempts) {
+    var result = ingestion.fillMissing(target, req.interval(), item.wanted());
+    String status = "DONE";
+    String note = "";
+    if (!result.errors().isEmpty()) {
+      status = "FAILED";
+      note =
+          "validation: "
+              + result.errors().stream()
+                  .map(QualityIssue::code)
+                  .distinct()
+                  .collect(Collectors.joining(","))
+              + " | ";
+    } else if (!result.absent().isEmpty()) {
+      LocalDate late =
+          LocalDate.now(clock.withZone(com.auratrade.platform.time.MarketZones.IST))
+              .minusDays(LATE_DAYS);
+      List<LocalDate> gone = result.absent().stream().filter(d -> d.isBefore(late)).toList();
+      repository.markUnrecovered(req.id(), item.instrumentId(), gone);
+      boolean mayCome = gone.size() < result.absent().size();
+      status = mayCome && attempts < maxAttempts ? "PENDING" : "FAILED";
+      note =
+          "the provider returned no bar for "
+              + result.absent().size()
+              + " of "
+              + item.wanted().size()
+              + " sessions, first "
+              + result.absent().getFirst()
+              + " | ";
+    }
+    repository.markItem(
+        req.id(),
+        item.instrumentId(),
+        status,
+        attempts,
+        result.inserted(),
+        note + result.evidence(),
+        now());
+    return status;
   }
 
   public boolean hasOpenRequest() {

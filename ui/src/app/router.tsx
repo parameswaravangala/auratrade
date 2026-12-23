@@ -157,7 +157,13 @@ const v2AlertsRoute = createRoute({
 const v2OperationsRoute = createRoute({
   getParentRoute: () => v2LayoutRoute,
   path: "/v2/operations",
-  component: OperationsCenterV2,
+  component: () => <OperationsCenterV2 />,
+});
+
+const v2AdministrationRoute = createRoute({
+  getParentRoute: () => v2LayoutRoute,
+  path: "/v2/operations/administration",
+  component: () => <OperationsCenterV2 key="administration" start="Administration" />,
 });
 
 const v2IntelligenceTraceRoute = createRoute({
@@ -323,6 +329,7 @@ const routeTree = rootRoute.addChildren([
     v2OpportunitiesRoute,
     v2PaperRoute,
     v2OperationsRoute,
+    v2AdministrationRoute,
     v2IntelligenceTraceRoute,
     v2SimulationRoute,
     v2AlertsRoute,

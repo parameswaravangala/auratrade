@@ -169,6 +169,7 @@ final class PaperPlanSelection {
               order by version desc limit 1
             ) settings on true
             where account.active and account.status in ('ACTIVE', 'CLOSING')
+              and account.reset_hold is null
             order by p.strategy_entry_order_id
             """)
         .param("provider", provider)

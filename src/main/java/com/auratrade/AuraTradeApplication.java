@@ -10,7 +10,10 @@ public class AuraTradeApplication {
     var application = new SpringApplication(AuraTradeApplication.class);
     application.addInitializers(
         new SimulationEnvironmentGuard(),
-        new com.auratrade.platform.externalfetch.RestrictedModeGuard());
+        new com.auratrade.platform.externalfetch.RestrictedModeGuard(),
+        new com.auratrade.platform.externalfetch.ObservationModeGuard(),
+        new com.auratrade.paperbroker.PaperTestScopeGuard(),
+        new com.auratrade.paperbroker.PaperTestIdentityGuard());
     application.run(args);
   }
 }

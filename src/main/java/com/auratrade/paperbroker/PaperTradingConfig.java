@@ -14,6 +14,7 @@ import com.auratrade.screener.ScreenerService;
 import com.auratrade.selection.DiscoveryRankingRepository;
 import com.auratrade.selection.OpportunityDiscoveryService;
 import java.time.Clock;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -27,8 +28,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 class PaperTradingConfig {
 
   @Bean
-  PaperRepository paperRepository(JdbcClient jdbc) {
-    return new PaperRepository(jdbc);
+  PaperRepository paperRepository(JdbcClient jdbc, PaperTestScope scope) {
+    return new PaperRepository(jdbc, scope);
   }
 
   /** Who may act on which account (ADR 0079). */
@@ -68,9 +69,41 @@ class PaperTradingConfig {
         clock);
   }
 
+  /** Transaction reset as an owner operation with backup, hold and resume (ADR 0090). */
+  @Bean
+  PortfolioResets portfolioResets(
+      JdbcClient jdbc,
+      PaperRepository repo,
+      AccountReset resets,
+      com.auratrade.platform.jobs.JobRunRepository locks,
+      TradingCalendar calendar,
+      AutonomySwitches autonomy,
+      PaperScopeGuard scopeGuard,
+      AuditLog audit,
+      PlatformTransactionManager transactions,
+      Clock clock,
+      @Value("${auratrade.paper.reset.backup-dir:./backups/paper-reset}") String backupDir,
+      @Value("${auratrade.paper.reset.drain-timeout:10m}") java.time.Duration drainTimeout) {
+    return new PortfolioResets(
+        jdbc,
+        repo,
+        resets,
+        locks,
+        calendar,
+        autonomy,
+        scopeGuard,
+        audit,
+        new TransactionTemplate(transactions),
+        clock,
+        java.nio.file.Path.of(backupDir),
+        drainTimeout,
+        Thread::startVirtualThread);
+  }
+
   /** Versioned trading settings (ADR 0079 slice 5). */
   @Bean
   AccountSettingsService accountSettingsService(
+      PaperTestMarkers markers,
       PaperRepository repo,
       ScreenerService screener,
       TradingCalendar calendar,
@@ -78,7 +111,7 @@ class PaperTradingConfig {
       PlatformTransactionManager transactions,
       Clock clock) {
     return new AccountSettingsService(
-        repo, screener, calendar, audit, new TransactionTemplate(transactions), clock);
+        repo, screener, calendar, audit, new TransactionTemplate(transactions), clock, markers);
   }
 
   /** Pause, resume and close (ADR 0079 slice 4). */
@@ -90,9 +123,17 @@ class PaperTradingConfig {
       Notifications notifications,
       AuditLog audit,
       PlatformTransactionManager transactions,
-      Clock clock) {
+      Clock clock,
+      PaperTestMarkers markers) {
     return new AccountLifecycle(
-        repo, access, switches, notifications, audit, new TransactionTemplate(transactions), clock);
+        repo,
+        access,
+        switches,
+        notifications,
+        audit,
+        new TransactionTemplate(transactions),
+        clock,
+        markers);
   }
 
   @Bean
@@ -113,7 +154,8 @@ class PaperTradingConfig {
       JdbcClient jdbc,
       Clock clock,
       AuditLog audit,
-      DiscoveryRankingRepository rankings) {
+      DiscoveryRankingRepository rankings,
+      PaperScopeGuard scopeGuard) {
     return new PaperTradingService(
         repo,
         reader,
@@ -125,7 +167,20 @@ class PaperTradingConfig {
         clock,
         CostModel.zerodhaDelivery(),
         audit,
-        radarEntries(rankings, candleProvider.name()));
+        radarEntries(rankings, candleProvider.name()),
+        scopeGuard);
+  }
+
+  /**
+   * OM-27: a read-only signal reference; built without the paper repository, so it cannot write.
+   */
+  @Bean
+  SignalReference signalReference(
+      ScreenerService screener,
+      DiscoveryRankingRepository rankings,
+      TradingCalendar calendar,
+      MarketDataProvider candleProvider) {
+    return new SignalReference(screener, rankings, calendar, candleProvider.name());
   }
 
   /** The stored discovery ranking (ADR 0071) as an entry source: only the session asked for. */
@@ -173,13 +228,54 @@ class PaperTradingConfig {
     return new DecisionBriefService(repo, reader, candleProvider, CostModel.zerodhaDelivery());
   }
 
+  /**
+   * The opt-in paper-test scope (OM-27). Off unless enabled; an enabled but incomplete scope fails
+   * startup rather than widening the job.
+   */
+  @Bean
+  PaperTestScope paperTestScope(
+      @Value("${auratrade.paper-test.enabled:false}") boolean enabled,
+      @Value("${auratrade.paper-test.account-id:0}") long accountId,
+      @Value("${auratrade.paper-test.from:}") String from,
+      @Value("${auratrade.paper-test.to:}") String to,
+      @Value("${auratrade.paper-test.starts-at:}") String startsAt,
+      @Value("${auratrade.paper-test.ends-at:}") String endsAt) {
+    return PaperTestScope.of(enabled, accountId, from, to, startsAt, endsAt);
+  }
+
+  /** The date-only form (whole IST days), as in the configuration tests. Not a bean. */
+  PaperTestScope paperTestScope(boolean enabled, long accountId, String from, String to) {
+    return PaperTestScope.of(enabled, accountId, from, to);
+  }
+
+  /** Refuses paper changes the scope does not allow (OM-27); a no-op while the scope is off. */
+  @Bean
+  PaperScopeGuard paperScopeGuard(PaperTestScope scope) {
+    return new PaperScopeGuard(scope);
+  }
+
+  /**
+   * Grants, revocations and the in-lock scope re-check for settings, status and watchlist (OM-27).
+   */
+  @Bean
+  PaperTestMarkers paperTestMarkers(
+      PaperRepository repo,
+      PaperScopeGuard scopeGuard,
+      PlatformTransactionManager transactions,
+      AuditLog audit,
+      Clock clock) {
+    return new PaperTestMarkers(
+        repo, scopeGuard, new TransactionTemplate(transactions), audit, clock);
+  }
+
   @Bean
   PaperTradingJob paperTradingJob(
       PaperTradingService paper,
       TradingCalendar calendar,
       com.auratrade.platform.jobs.JobRunRepository runs,
-      com.auratrade.platform.autonomy.AutonomySwitches autonomy) {
-    return new PaperTradingJob(paper, calendar, runs, autonomy);
+      com.auratrade.platform.autonomy.AutonomySwitches autonomy,
+      PaperTestScope scope) {
+    return new PaperTradingJob(paper, calendar, runs, autonomy, scope);
   }
 
   /**

@@ -30,7 +30,8 @@ final class RealtimeDisplayPrices {
       Instant receivedAt,
       Instant barStart,
       String source,
-      String status) {}
+      String status,
+      Double previousClose) {}
 
   List<Price> read(Set<Long> ids) {
     if (ids.size() > 500 || ids.stream().anyMatch(id -> id == null || id <= 0)) {
@@ -58,11 +59,18 @@ final class RealtimeDisplayPrices {
       Map<Long, RealtimeHistoricalPrices.Close> fallback) {
     if (!missing.contains(p.instrumentId())) {
       return new Price(
-          p.instrumentId(), p.lastPrice(), p.marketTime(), p.receivedAt(), null, null, p.status());
+          p.instrumentId(),
+          p.lastPrice(),
+          p.marketTime(),
+          p.receivedAt(),
+          null,
+          null,
+          p.status(),
+          p.previousClose());
     }
     var close = fallback.get(p.instrumentId());
     if (close == null) {
-      return new Price(p.instrumentId(), null, null, null, null, null, "UNAVAILABLE");
+      return new Price(p.instrumentId(), null, null, null, null, null, "UNAVAILABLE", null);
     }
     return new Price(
         p.instrumentId(),
@@ -71,6 +79,7 @@ final class RealtimeDisplayPrices {
         null,
         close.barStart(),
         close.source(),
-        "DAILY_CLOSE");
+        "DAILY_CLOSE",
+        null);
   }
 }
