@@ -11,7 +11,13 @@ const LIST = {
   receivedAt: "2018-05-17T03:22:00Z",
   provenInTime: true,
   picks: [
-    { symbol: "SYN42", rank: 42, headline: "Synthetic order", source: "ET_INDUSTRY", reason: "named in the headline" },
+    {
+      symbol: "SYN42",
+      rank: 42,
+      headline: "Synthetic order",
+      source: "ET_INDUSTRY",
+      reason: "named in the headline",
+    },
     { symbol: "SYN01", rank: 1, headline: null, source: null, reason: null },
   ],
 };

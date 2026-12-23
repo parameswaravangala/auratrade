@@ -47,8 +47,8 @@ function Picks({ view }: { view: View }) {
         <span className="or-panel-note">Experiment · not validated · no orders</span>
       </header>
       <p className="or-panel-note">
-        Shares with notable news come first, in the order of OMEGA&apos;s own ranking. The official list above does
-        not use news.
+        Shares with notable news come first, in the order of OMEGA&apos;s own ranking. The official list above
+        does not use news.
       </p>
       {!list && <p className="or-panel-note">No list made with news has been received from OMEGA yet.</p>}
       {list && (
@@ -60,8 +60,8 @@ function Picks({ view }: { view: View }) {
       )}
       {results.length > 0 && (
         <p className="or-panel-note">
-          In the day&apos;s top 10, over {results.length} {results.length === 1 ? "session" : "sessions"}: with news{" "}
-          {total("news")}, official {total("official")}.
+          In the day&apos;s top 10, over {results.length} {results.length === 1 ? "session" : "sessions"}:
+          with news {total("news")}, official {total("official")}.
         </p>
       )}
       {list && (
