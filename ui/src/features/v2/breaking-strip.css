@@ -1,0 +1,92 @@
+/* The screen area below the top bar: the strip, then the screen with its own scroller. */
+.v2-screen {
+  grid-column: 2;
+  grid-row: 2;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.v2-screen > .v2-route-content {
+  flex: 1;
+}
+.v2-breaking {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: 34px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+.v2-breaking > b {
+  padding: 0 14px;
+  color: #ff7f8d;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 11px;
+}
+.v2-breaking > button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 100%;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.v2-breaking-window {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+.v2-breaking-track {
+  display: flex;
+  width: max-content;
+  animation: v2-breaking-move linear infinite;
+}
+.v2-breaking-window:hover .v2-breaking-track,
+.v2-breaking-window:focus-within .v2-breaking-track,
+.v2-breaking-paused .v2-breaking-track {
+  animation-play-state: paused;
+}
+.v2-breaking ul {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.v2-breaking li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding-right: 44px;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.v2-breaking a {
+  color: var(--text);
+}
+.v2-breaking a:hover {
+  text-decoration: underline;
+}
+.v2-breaking time,
+.v2-breaking small {
+  color: var(--muted);
+  font-size: 11px;
+}
+@keyframes v2-breaking-move {
+  to {
+    transform: translateX(-50%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .v2-breaking-window {
+    overflow-x: auto;
+  }
+  .v2-breaking-track {
+    animation: none;
+  }
+  .v2-breaking ul[aria-hidden] {
+    display: none;
+  }
+}

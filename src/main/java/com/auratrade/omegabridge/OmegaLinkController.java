@@ -65,7 +65,14 @@ class OmegaLinkController {
     Map<String, Object> out = new java.util.HashMap<>();
     out.put("activation", trackB.activation().orElse(null));
     out.put("forecasts", trackB.forecasts(30));
+    out.put("news", trackB.latestNews().orElse(null));
     return out;
+  }
+
+  /** Headlines several publishers carry; {@code madeAt} is null until Omega has sent some. */
+  @GetMapping(OWNER + "/breaking")
+  TrackB.Breaking breaking() {
+    return trackB.latestBreaking();
   }
 
   record Activate(long accountId, boolean active, String note) {}

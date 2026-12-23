@@ -1,0 +1,84 @@
+[
+ {
+  "seq": "1",
+  "id": "354a11a82b442e5932ee7140d159bde4131e68e551ffd90691ca052d5473637c",
+  "type": "NEWS_WATCH",
+  "correlation_id": "51676fef20852b112e89dba0e1874a68351ed4b2da54746ce083f1a687a994af",
+  "causation_id": "none",
+  "created_at": "2026-12-16T03:01:00Z",
+  "payload": {
+   "schema": "omega.gainers.news",
+   "version": "1",
+   "session": "2026-12-16",
+   "news_id": "51676fef20852b112e89dba0e1874a68351ed4b2da54746ce083f1a687a994af",
+   "made_at": "2026-12-16T03:01:00Z",
+   "frozen": "true",
+   "stories": "212",
+   "items": {
+    "01": {
+     "headline": "Synthetic plan for Rs 5,000 crore",
+     "link": "https://ddindia.co.in/x",
+     "at": "2026-12-16T01:00:00Z",
+     "tone": "unclear",
+     "sources": "DDINDIA, HINDU_DELHI",
+     "shares": {
+      "SYN01": "about electric buses",
+      "SYN02": "named in the headline"
+     }
+    },
+    "02": {
+     "headline": "A second story",
+     "link": "none",
+     "at": "2026-12-16T01:00:00Z",
+     "tone": "unclear",
+     "sources": "DDINDIA, HINDU_DELHI",
+     "shares": {
+      "SYN01": "named in the headline"
+     }
+    }
+   },
+   "moves": {
+    "SYN02": "unknown",
+    "SYN01": "0.01230000"
+   },
+   "provenance": "PROSPECTIVE",
+   "label": "NEWS TO WATCH / RESEARCH ONLY / NOT A RECOMMENDATION",
+   "actionable": "false"
+  }
+ },
+ {
+  "seq": "2",
+  "id": "52eed7d6918c852badd7ae62dbc592f5ca33fffb1323ffd259c62bc82c36cde6",
+  "type": "NEWS_WATCH",
+  "correlation_id": "51676fef20852b112e89dba0e1874a68351ed4b2da54746ce083f1a687a994af",
+  "causation_id": "none",
+  "created_at": "2026-12-16T06:00:00Z",
+  "payload": {
+   "schema": "omega.gainers.news",
+   "version": "1",
+   "session": "2026-12-16",
+   "news_id": "51676fef20852b112e89dba0e1874a68351ed4b2da54746ce083f1a687a994af",
+   "made_at": "2026-12-16T06:00:00Z",
+   "frozen": "false",
+   "stories": "230",
+   "items": {
+    "01": {
+     "headline": "A newer story",
+     "link": "https://ddindia.co.in/x",
+     "at": "2026-12-16T01:00:00Z",
+     "tone": "unclear",
+     "sources": "DDINDIA, HINDU_DELHI",
+     "shares": {
+      "SYN02": "named in the headline"
+     }
+    }
+   },
+   "moves": {
+    "SYN02": "-0.02000000"
+   },
+   "provenance": "PROSPECTIVE",
+   "label": "NEWS TO WATCH / RESEARCH ONLY / NOT A RECOMMENDATION",
+   "actionable": "false"
+  }
+ }
+]

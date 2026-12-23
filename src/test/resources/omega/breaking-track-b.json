@@ -1,0 +1,53 @@
+[
+ {
+  "seq": "1",
+  "id": "be387c85cbe2aa9d4e28d802a33ff4bc3330d8535d7aea18bdde7d03d7c77d6b",
+  "type": "BREAKING_NEWS",
+  "correlation_id": "07514884385d8b9aab912a0c630fe468a6007dd18b44ca612cc7b4c8d0b0133e",
+  "causation_id": "none",
+  "created_at": "2026-12-16T18:00:00Z",
+  "payload": {
+   "schema": "omega.gainers.breaking",
+   "version": "1",
+   "breaking_id": "07514884385d8b9aab912a0c630fe468a6007dd18b44ca612cc7b4c8d0b0133e",
+   "made_at": "2026-12-16T18:00:00Z",
+   "items": {
+    "01": {
+     "headline": "Synthetic oil prices fall",
+     "link": "https://news.example/a",
+     "at": "2026-12-16T17:00:00Z",
+     "sources": "BBC_WORLD, OILPRICE",
+     "publishers": "3"
+    },
+    "02": {
+     "headline": "Synthetic outage",
+     "link": "none",
+     "at": "2026-12-16T17:00:00Z",
+     "sources": "BBC_WORLD, OILPRICE",
+     "publishers": "2"
+    }
+   },
+   "provenance": "PROSPECTIVE",
+   "label": "HEADLINES / NOT A RECOMMENDATION",
+   "actionable": "false"
+  }
+ },
+ {
+  "seq": "2",
+  "id": "af50fd2e9ea1617a2866f5bf583bde68f7d7164de5a76d2c8f88127cb5ebca29",
+  "type": "BREAKING_NEWS",
+  "correlation_id": "b2983c21a0b651da86929055527ce8430783e56906aeceeaeadae6cb7d6d9723",
+  "causation_id": "none",
+  "created_at": "2026-12-16T18:10:00Z",
+  "payload": {
+   "schema": "omega.gainers.breaking",
+   "version": "1",
+   "breaking_id": "b2983c21a0b651da86929055527ce8430783e56906aeceeaeadae6cb7d6d9723",
+   "made_at": "2026-12-16T18:10:00Z",
+   "items": {},
+   "provenance": "PROSPECTIVE",
+   "label": "HEADLINES / NOT A RECOMMENDATION",
+   "actionable": "false"
+  }
+ }
+]

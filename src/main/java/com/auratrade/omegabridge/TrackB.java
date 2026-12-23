@@ -24,8 +24,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Track B on this side of the link (ADR 0090): the owner's activation of one paper account, and the
- * ledger of Omega's daily top-10 forecasts. A forecast is research: it is stored as received, never
- * changed, and never becomes an order.
+ * ledger of Omega's daily top-10 forecasts and of its news to watch. Both are research: stored as
+ * received, never changed, and never an order.
  */
 @Service
 class TrackB {
@@ -74,6 +74,40 @@ class TrackB {
           "label",
           "outcome_id");
 
+  private static final String NEWS_LABEL = "NEWS TO WATCH / RESEARCH ONLY / NOT A RECOMMENDATION";
+  private static final int MAX_STORIES = 15;
+  private static final String FLASH_LABEL = "HEADLINES / NOT A RECOMMENDATION";
+  private static final int MAX_HEADLINES = 8;
+  private static final String LINK = "none|https?://\\S{1,500}";
+  private static final Set<String> FLASH_KEYS =
+      Set.of(
+          "schema",
+          "version",
+          "breaking_id",
+          "made_at",
+          "items",
+          "provenance",
+          "label",
+          "actionable");
+  private static final Set<String> HEADLINE_KEYS =
+      Set.of("headline", "link", "at", "sources", "publishers");
+  private static final Set<String> NEWS_KEYS =
+      Set.of(
+          "schema",
+          "version",
+          "session",
+          "news_id",
+          "made_at",
+          "frozen",
+          "stories",
+          "items",
+          "moves",
+          "provenance",
+          "label",
+          "actionable");
+  private static final Set<String> ITEM_KEYS =
+      Set.of("headline", "link", "at", "tone", "sources", "shares");
+
   record Activation(
       long accountId, String account, boolean active, String note, String by, Instant at) {}
 
@@ -92,6 +126,25 @@ class TrackB {
       Integer hits,
       BigDecimal ndcg,
       List<String> top) {}
+
+  record Headline(String headline, String link, Instant at, String sources, int publishers) {}
+
+  record Breaking(Instant madeAt, List<Headline> items) {}
+
+  /** A share a story may matter to; {@code move} is its last session's change, when known. */
+  record NewsShare(String symbol, String reason, BigDecimal move) {}
+
+  record NewsItem(
+      String headline,
+      String link,
+      Instant at,
+      String tone,
+      String sources,
+      List<NewsShare> shares) {}
+
+  /** {@code frozenAt} is when Omega fixed that session's list before 09:00, if it did. */
+  record News(
+      LocalDate session, Instant madeAt, Instant frozenAt, int stories, List<NewsItem> items) {}
 
   private final JdbcClient jdbc;
   private final PaperRepository paper;
@@ -289,6 +342,206 @@ class TrackB {
     }
   }
 
+  /** One version of a session's news to watch. Runs in the inbox transaction. */
+  void news(String messageId, String correlation, Instant receivedAt, Map<String, Object> b) {
+    if (!b.keySet().equals(NEWS_KEYS)) {
+      throw new Refused("PAYLOAD_FIELDS");
+    }
+    if (!PROVENANCE.equals(b.get("provenance"))) {
+      throw new Refused("TRACK");
+    }
+    LocalDate session = session(b);
+    Instant made = OmegaEnvelope.instant(OmegaEnvelope.text(b, "made_at"));
+    String frozen = OmegaEnvelope.text(b, "frozen");
+    String stories = OmegaEnvelope.text(b, "stories");
+    if (!"omega.gainers.news".equals(b.get("schema"))
+        || !"1".equals(b.get("version"))
+        || !NEWS_LABEL.equals(b.get("label"))
+        || !"false".equals(b.get("actionable"))
+        || !correlation.equals(b.get("news_id"))
+        || !correlation.equals(OmegaEnvelope.digest(List.of("news", session.toString())))
+        || !Set.of("true", "false").contains(frozen)
+        || !stories.matches("[0-9]{1,6}")
+        || made.isBefore(session.atStartOfDay().toInstant(ZoneOffset.UTC))
+        || made.isAfter(session.atTime(LocalTime.of(10, 0)).toInstant(ZoneOffset.UTC))
+        || frozen.equals("true")
+            && made.isAfter(session.atTime(LocalTime.of(3, 30)).toInstant(ZoneOffset.UTC))) {
+      throw new Refused("NEWS");
+    }
+    Map<String, Object> items = new TreeMap<>(OmegaEnvelope.map(b, "items"));
+    Map<String, Object> moves = OmegaEnvelope.map(b, "moves");
+    if (items.size() > MAX_STORIES || !List.copyOf(items.keySet()).equals(ranks(items.size()))) {
+      throw new Refused("NEWS");
+    }
+    Set<String> linked = new HashSet<>();
+    for (String rank : items.keySet()) {
+      Map<String, Object> item = OmegaEnvelope.map(items, rank);
+      if (!item.keySet().equals(ITEM_KEYS)
+          || OmegaEnvelope.text(item, "headline").isBlank()
+          || !OmegaEnvelope.text(item, "link").matches(LINK)
+          || !Set.of("good", "bad", "unclear").contains(OmegaEnvelope.text(item, "tone"))
+          || OmegaEnvelope.text(item, "sources").isBlank()
+          || OmegaEnvelope.instant(OmegaEnvelope.text(item, "at")).isAfter(made)) {
+        throw new Refused("NEWS");
+      }
+      Map<String, Object> shares = OmegaEnvelope.map(item, "shares");
+      if (shares.isEmpty()) {
+        throw new Refused("NEWS");
+      }
+      shares.keySet().forEach(s -> OmegaEnvelope.text(shares, s));
+      linked.addAll(shares.keySet());
+    }
+    if (!linked.equals(moves.keySet())
+        || !moves.keySet().stream()
+            .allMatch(
+                s -> OmegaEnvelope.text(moves, s).matches("unknown|-?[0-9]{1,12}\\.[0-9]{8}"))) {
+      throw new Refused("NEWS");
+    }
+    int added =
+        jdbc.sql(
+                """
+                insert into omega_news_watch (message_id, session, made_at, frozen, received_at,
+                    stories, items, moves)
+                values (:message, :session, :made, :frozen, :received, :stories,
+                    cast(:items as jsonb), cast(:moves as jsonb))
+                on conflict do nothing
+                """)
+            .param("message", messageId)
+            .param("session", session)
+            .param("made", Timestamp.from(made))
+            .param("frozen", frozen.equals("true"))
+            .param("received", Timestamp.from(receivedAt))
+            .param("stories", Integer.parseInt(stories))
+            .param("items", OmegaCanonical.of(items))
+            .param("moves", OmegaCanonical.of(moves))
+            .update();
+    if (added != 1) {
+      throw new Refused("NEWS_FROZEN");
+    }
+  }
+
+  /** The current breaking headlines. Runs in the inbox transaction. */
+  void breaking(String messageId, String correlation, Instant receivedAt, Map<String, Object> b) {
+    if (!b.keySet().equals(FLASH_KEYS)) {
+      throw new Refused("PAYLOAD_FIELDS");
+    }
+    if (!PROVENANCE.equals(b.get("provenance"))) {
+      throw new Refused("TRACK");
+    }
+    String madeAt = OmegaEnvelope.text(b, "made_at");
+    Instant made = OmegaEnvelope.instant(madeAt);
+    Map<String, Object> items = new TreeMap<>(OmegaEnvelope.map(b, "items"));
+    if (!"omega.gainers.breaking".equals(b.get("schema"))
+        || !"1".equals(b.get("version"))
+        || !FLASH_LABEL.equals(b.get("label"))
+        || !"false".equals(b.get("actionable"))
+        || !correlation.equals(b.get("breaking_id"))
+        || !correlation.equals(OmegaEnvelope.digest(List.of("breaking", madeAt)))
+        || items.size() > MAX_HEADLINES
+        || !List.copyOf(items.keySet()).equals(ranks(items.size()))) {
+      throw new Refused("BREAKING");
+    }
+    for (String rank : items.keySet()) {
+      Map<String, Object> item = OmegaEnvelope.map(items, rank);
+      if (!item.keySet().equals(HEADLINE_KEYS)
+          || OmegaEnvelope.text(item, "headline").isBlank()
+          || !OmegaEnvelope.text(item, "link").matches(LINK)
+          || OmegaEnvelope.text(item, "sources").isBlank()
+          || !OmegaEnvelope.text(item, "publishers").matches("[1-9][0-9]?")
+          || OmegaEnvelope.instant(OmegaEnvelope.text(item, "at")).isAfter(made)) {
+        throw new Refused("BREAKING");
+      }
+    }
+    int added =
+        jdbc.sql(
+                """
+                insert into omega_breaking_news (message_id, made_at, received_at, items)
+                values (:message, :made, :received, cast(:items as jsonb)) on conflict do nothing
+                """)
+            .param("message", messageId)
+            .param("made", Timestamp.from(made))
+            .param("received", Timestamp.from(receivedAt))
+            .param("items", OmegaCanonical.of(items))
+            .update();
+    if (added != 1) {
+      throw new Refused("BREAKING_FROZEN");
+    }
+  }
+
+  Breaking latestBreaking() {
+    return jdbc.sql(
+            "select made_at, items::text from omega_breaking_news order by made_at desc limit 1")
+        .query((rs, row) -> {
+          Map<String, Object> items = new TreeMap<>(OmegaEnvelope.parse(rs.getString(2)));
+          return new Breaking(
+              rs.getTimestamp(1).toInstant(),
+              items.keySet().stream().map(r -> headline(OmegaEnvelope.map(items, r))).toList());
+        })
+        .optional()
+        .orElse(new Breaking(null, List.of()));
+  }
+
+  private static Headline headline(Map<String, Object> item) {
+    String link = OmegaEnvelope.text(item, "link");
+    return new Headline(
+        OmegaEnvelope.text(item, "headline"),
+        link.equals("none") ? null : link,
+        OmegaEnvelope.instant(OmegaEnvelope.text(item, "at")),
+        OmegaEnvelope.text(item, "sources"),
+        Integer.parseInt(OmegaEnvelope.text(item, "publishers")));
+  }
+
+  Optional<News> latestNews() {
+    return jdbc.sql(
+            """
+            select n.session, n.made_at, n.stories, n.items::text, n.moves::text,
+                   (select f.made_at from omega_news_watch f where f.session = n.session and f.frozen)
+            from omega_news_watch n order by n.session desc, n.made_at desc limit 1
+            """)
+        .query((rs, row) -> {
+          Map<String, Object> items = new TreeMap<>(OmegaEnvelope.parse(rs.getString(4)));
+          Map<String, Object> moves = OmegaEnvelope.parse(rs.getString(5));
+          Timestamp frozen = rs.getTimestamp(6);
+          return new News(
+              rs.getObject(1, LocalDate.class),
+              rs.getTimestamp(2).toInstant(),
+              frozen == null ? null : frozen.toInstant(),
+              rs.getInt(3),
+              items.keySet().stream()
+                  .map(rank -> newsItem(OmegaEnvelope.map(items, rank), moves))
+                  .toList());
+        })
+        .optional();
+  }
+
+  private static NewsItem newsItem(Map<String, Object> item, Map<String, Object> moves) {
+    String link = OmegaEnvelope.text(item, "link");
+    Map<String, Object> shares = new TreeMap<>(OmegaEnvelope.map(item, "shares"));
+    return new NewsItem(
+        OmegaEnvelope.text(item, "headline"),
+        link.equals("none") ? null : link,
+        OmegaEnvelope.instant(OmegaEnvelope.text(item, "at")),
+        OmegaEnvelope.text(item, "tone"),
+        OmegaEnvelope.text(item, "sources"),
+        shares.keySet().stream()
+            .map(s -> {
+              String move = OmegaEnvelope.text(moves, s);
+              return new NewsShare(
+                  s,
+                  OmegaEnvelope.text(shares, s),
+                  move.equals("unknown") ? null : new BigDecimal(move));
+            })
+            .toList());
+  }
+
+  private static LocalDate session(Map<String, Object> b) {
+    try {
+      return LocalDate.parse(OmegaEnvelope.text(b, "session"));
+    } catch (java.time.format.DateTimeParseException e) {
+      throw new Refused("SESSION");
+    }
+  }
+
   private static LocalDate common(
       Map<String, Object> b, Set<String> keys, String schema, String correlation) {
     if (!b.keySet().equals(keys)) {
@@ -297,12 +550,7 @@ class TrackB {
     if (!PROVENANCE.equals(b.get("provenance"))) {
       throw new Refused("TRACK");
     }
-    LocalDate session;
-    try {
-      session = LocalDate.parse(OmegaEnvelope.text(b, "session"));
-    } catch (java.time.format.DateTimeParseException e) {
-      throw new Refused("SESSION");
-    }
+    LocalDate session = session(b);
     if (!schema.equals(b.get("schema"))
         || !"1".equals(b.get("version"))
         || !LABEL.equals(b.get("label"))
