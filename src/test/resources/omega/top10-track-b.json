@@ -1,0 +1,156 @@
+[
+ {
+  "seq": "1",
+  "id": "4c598f536055fe99ca647ed53e837e33c25493523a3bf7929e493eec6c98ddc4",
+  "type": "TOP10_FORECAST",
+  "correlation_id": "b4692028035deefd8b6248be28be996a29a441b1441abc72127308e13742c896",
+  "causation_id": "none",
+  "created_at": "2026-12-16T03:05:01Z",
+  "payload": {
+   "schema": "omega.gainers.forecast",
+   "version": "1",
+   "session": "2026-12-16",
+   "status": "PUBLISHED",
+   "reason": "ok",
+   "issued_at": "2026-12-16T03:05:00Z",
+   "cutoff": "2026-12-16T03:30:00Z",
+   "expires_at": "2026-12-16T10:00:00Z",
+   "contract_sha256": "43154c8444333117a974ba072481ccec5e8580f5566f0a426a29c3137b3cfbb2",
+   "model": "synthetic",
+   "data_sha256": "abababababababababababababababababababababababababababababababab",
+   "coverage": "0.97000000",
+   "picks": {
+    "01": {
+     "symbol": "SYN01",
+     "score": "0.01000000",
+     "probability": "unsupported",
+     "excess_return": "0.01000000",
+     "low": "-0.02000000",
+     "high": "0.04000000",
+     "evidence": "abababababababababababababababababababababababababababababababab"
+    },
+    "02": {
+     "symbol": "SYN02",
+     "score": "0.01000000",
+     "probability": "unsupported",
+     "excess_return": "0.01000000",
+     "low": "-0.02000000",
+     "high": "0.04000000",
+     "evidence": "abababababababababababababababababababababababababababababababab"
+    },
+    "03": {
+     "symbol": "SYN03",
+     "score": "0.01000000",
+     "probability": "unsupported",
+     "excess_return": "0.01000000",
+     "low": "-0.02000000",
+     "high": "0.04000000",
+     "evidence": "abababababababababababababababababababababababababababababababab"
+    },
+    "04": {
+     "symbol": "SYN04",
+     "score": "0.01000000",
+     "probability": "unsupported",
+     "excess_return": "0.01000000",
+     "low": "-0.02000000",
+     "high": "0.04000000",
+     "evidence": "abababababababababababababababababababababababababababababababab"
+    },
+    "05": {
+     "symbol": "SYN05",
+     "score": "0.01000000",
+     "probability": "unsupported",
+     "excess_return": "0.01000000",
+     "low": "-0.02000000",
+     "high": "0.04000000",
+     "evidence": "abababababababababababababababababababababababababababababababab"
+    },
+    "06": {
+     "symbol": "SYN06",
+     "score": "0.01000000",
+     "probability": "unsupported",
+     "excess_return": "0.01000000",
+     "low": "-0.02000000",
+     "high": "0.04000000",
+     "evidence": "abababababababababababababababababababababababababababababababab"
+    },
+    "07": {
+     "symbol": "SYN07",
+     "score": "0.01000000",
+     "probability": "unsupported",
+     "excess_return": "0.01000000",
+     "low": "-0.02000000",
+     "high": "0.04000000",
+     "evidence": "abababababababababababababababababababababababababababababababab"
+    },
+    "08": {
+     "symbol": "SYN08",
+     "score": "0.01000000",
+     "probability": "unsupported",
+     "excess_return": "0.01000000",
+     "low": "-0.02000000",
+     "high": "0.04000000",
+     "evidence": "abababababababababababababababababababababababababababababababab"
+    },
+    "09": {
+     "symbol": "SYN09",
+     "score": "0.01000000",
+     "probability": "unsupported",
+     "excess_return": "0.01000000",
+     "low": "-0.02000000",
+     "high": "0.04000000",
+     "evidence": "abababababababababababababababababababababababababababababababab"
+    },
+    "10": {
+     "symbol": "SYN10",
+     "score": "0.01000000",
+     "probability": "unsupported",
+     "excess_return": "0.01000000",
+     "low": "-0.02000000",
+     "high": "0.04000000",
+     "evidence": "abababababababababababababababababababababababababababababababab"
+    }
+   },
+   "scope": "ELIGIBLE_UNIVERSE",
+   "provenance": "PROSPECTIVE",
+   "label": "RESEARCH ONLY / NOT SCIENTIFICALLY VALIDATED",
+   "actionable": "false",
+   "forecast_id": "b4692028035deefd8b6248be28be996a29a441b1441abc72127308e13742c896"
+  }
+ },
+ {
+  "seq": "2",
+  "id": "0d679abefbf4cb238dbaef7e31be2e7fb933adf70b74e4d06b31ef74cad63f14",
+  "type": "TOP10_OUTCOME",
+  "correlation_id": "b4692028035deefd8b6248be28be996a29a441b1441abc72127308e13742c896",
+  "causation_id": "b4692028035deefd8b6248be28be996a29a441b1441abc72127308e13742c896",
+  "created_at": "2026-12-16T13:05:01Z",
+  "payload": {
+   "schema": "omega.gainers.outcome",
+   "version": "1",
+   "session": "2026-12-16",
+   "forecast_id": "b4692028035deefd8b6248be28be996a29a441b1441abc72127308e13742c896",
+   "scored_at": "2026-12-16T13:05:00Z",
+   "status": "PUBLISHED",
+   "hits": "2",
+   "ndcg": "0.21000000",
+   "top": {
+    "01": "SYN09",
+    "02": "SYN10",
+    "03": "SYN11",
+    "04": "SYN12",
+    "05": "SYN13",
+    "06": "SYN14",
+    "07": "SYN15",
+    "08": "SYN16",
+    "09": "SYN17",
+    "10": "SYN18"
+   },
+   "coverage": "0.98000000",
+   "contract_sha256": "43154c8444333117a974ba072481ccec5e8580f5566f0a426a29c3137b3cfbb2",
+   "provenance": "PROSPECTIVE",
+   "label": "RESEARCH ONLY / NOT SCIENTIFICALLY VALIDATED",
+   "outcome_id": "e2a655510757157eb25731b917460124769fc4e506a4e2c08b65d68bf191bcb2"
+  }
+ }
+]

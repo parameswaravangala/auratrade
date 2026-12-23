@@ -52,7 +52,15 @@ class OmegaLinkService {
   private static final int MAX_DELIVERED = 200;
   private static final int PAGE_BYTES = 3 << 20;
   private static final Set<String> INBOUND =
-      Set.of("ENTER", "EXIT", "INVALIDATE", "UPDATE", "EXPIRE", "ABSTENTION");
+      Set.of(
+          "ENTER",
+          "EXIT",
+          "INVALIDATE",
+          "UPDATE",
+          "EXPIRE",
+          "ABSTENTION",
+          "TOP10_FORECAST",
+          "TOP10_OUTCOME");
   private static final Set<String> MESSAGE_KEYS =
       Set.of("id", "seq", "type", "correlation_id", "causation_id", "created_at", "payload");
   private static final Set<String> RECOMMENDATION_KEYS =
@@ -99,6 +107,7 @@ class OmegaLinkService {
 
   record Status(
       boolean enabled,
+      String track,
       Long fixtureAccountId,
       LocalDate lastAllowedSession,
       Counts sent,
@@ -151,8 +160,9 @@ class OmegaLinkService {
       String exitMessageId,
       Instant invalidatedAt) {
 
-    boolean fixture() {
-      return "PAPER_FIXTURE".equals(eligibility);
+    /** An account acted on it: the labelled test account, or the activated Track B account. */
+    boolean traded() {
+      return !"RESEARCH_ONLY".equals(eligibility);
     }
   }
 
@@ -166,6 +176,7 @@ class OmegaLinkService {
   private final PaperTradingService trading;
   private final AuditLog audit;
   private final OmegaObservations observations;
+  private final TrackB trackB;
   private final PrivateKey key;
   private final PublicKey peerKey;
 
@@ -179,7 +190,9 @@ class OmegaLinkService {
       PaperRepository paper,
       PaperTradingService trading,
       MarketDataProvider provider,
-      AuditLog audit) {
+      AuditLog audit,
+      TrackB trackB) {
+    this.trackB = trackB;
     this.props = props;
     this.jdbc = jdbc;
     this.tx = new TransactionTemplate(txm);
@@ -232,6 +245,7 @@ class OmegaLinkService {
             peerKey,
             now,
             props.maxSkew());
+    requireTrack();
     // One use only, and committed before any effect, so a captured request cannot be replayed.
     jdbc.sql("delete from omega_link_nonce where seen_at < :old")
         .param("old", Timestamp.from(now.minus(props.maxSkew().multipliedBy(4))))
@@ -399,9 +413,28 @@ class OmegaLinkService {
 
   // ---------------------------------------------------------------- inbox
 
-  /** A reset operation holds the test account (ADR 0090): messages stay stored and wait. */
+  /** The one account a recommendation may reach, or 0. */
+  private long account() {
+    return props.trackB() ? trackB.account() : props.fixtureAccountId();
+  }
+
+  /** A reset operation holds that account (ADR 0090): messages stay stored and wait. */
   private boolean heldByReset() {
-    return props.fixtureAccountId() > 0 && trading.heldByReset(props.fixtureAccountId());
+    long account = account();
+    return account > 0 && trading.heldByReset(account);
+  }
+
+  /** The first exchange decides which track this database belongs to; it never changes. */
+  private void requireTrack() {
+    jdbc.sql("insert into omega_link_track values (1, :track, :at) on conflict do nothing")
+        .param("track", props.track())
+        .param("at", Timestamp.from(clock.instant()))
+        .update();
+    String pinned = jdbc.sql("select track from omega_link_track").query(String.class).single();
+    if (!pinned.equals(props.track())) {
+      log.error("This database belongs to Omega track {}, not {}", pinned, props.track());
+      throw new Refused("CROSS_TRACK");
+    }
   }
 
   private void applyInbox() {
@@ -510,17 +543,30 @@ class OmegaLinkService {
     if (!INBOUND.contains(m.type())) {
       throw new Refused("TYPE");
     }
+    if (m.type().startsWith("TOP10_") && !props.trackB()) {
+      throw new Refused("TRACK");
+    }
     Map<String, Object> body = OmegaEnvelope.parse(m.payload());
     switch (m.type()) {
       case "ENTER" -> enter(m, body);
       case "EXIT", "INVALIDATE" -> leave(m, body);
       case "UPDATE" -> update(m, body);
       case "EXPIRE" -> expire(m, body);
+      case "TOP10_FORECAST" -> trackB.forecast(m.id(), m.correlationId(), receivedAt(m), body);
+      case "TOP10_OUTCOME" -> trackB.outcome(m.id(), m.correlationId(), body);
       default -> {
         requireKeys(body, ABSTENTION_KEYS); // kept as evidence; there is nothing to do
         OmegaEnvelope.map(body, "objections");
       }
     }
+  }
+
+  private Instant receivedAt(TraceRow m) {
+    return jdbc.sql("select received_at from omega_link_inbox where message_id = :id")
+        .param("id", m.id())
+        .query(Timestamp.class)
+        .single()
+        .toInstant();
   }
 
   private static void requireKeys(Map<String, Object> body, Set<String> keys) {
@@ -529,7 +575,7 @@ class OmegaLinkService {
     }
   }
 
-  private static void requireRecommendation(TraceRow m, Map<String, Object> b) {
+  private void requireRecommendation(TraceRow m, Map<String, Object> b) {
     requireKeys(b, RECOMMENDATION_KEYS);
     String root =
         OmegaEnvelope.text(b, m.type().equals("ENTER") ? "recommendation_id" : "parent_id");
@@ -550,12 +596,15 @@ class OmegaLinkService {
         || !root.equals(m.correlationId())) {
       throw new Refused("RECOMMENDATION");
     }
+    if (props.trackB() != TrackB.PROVENANCE.equals(b.get("provenance"))) {
+      throw new Refused("TRACK");
+    }
   }
 
   private void enter(TraceRow m, Map<String, Object> b) {
     requireRecommendation(m, b);
     String symbol = OmegaEnvelope.text(b, "symbol");
-    if (!props.sectors().containsKey(symbol)) {
+    if (!props.trackB() && !props.sectors().containsKey(symbol)) {
       throw new Refused("UNKNOWN_SYMBOL");
     }
     String text = OmegaEnvelope.text(b, "weight");
@@ -571,18 +620,18 @@ class OmegaLinkService {
       throw new Refused("RECOMMENDATION_CONFLICT");
     }
     Instant now = clock.instant();
-    long account = props.fixtureAccountId();
-    // Nothing is qualified, so only the labelled test account may act, and only on test output.
-    boolean fixture =
+    long account = account();
+    // Nothing is qualified. In Track A only the labelled test account may act, and only on test
+    // output; in Track B only the account its owner activated, as research paper trading.
+    boolean traded =
         account > 0
-            && trading.paperTestEligible(account)
-            && "SYNTHETIC".equals(b.get("provenance"));
+            && (props.trackB()
+                || trading.paperTestEligible(account) && "SYNTHETIC".equals(b.get("provenance")));
     String state;
     String reason;
     Long order = null;
     // The earlier of Omega's two times: a message made before a reset never trades after it,
-    // whenever
-    // it is delivered, retried or replayed.
+    // however late it is delivered, retried or replayed.
     Instant issued = OmegaEnvelope.instant(OmegaEnvelope.text(b, "created_at"));
     if (m.createdAt().isBefore(issued)) {
       issued = m.createdAt();
@@ -590,7 +639,7 @@ class OmegaLinkService {
     if (now.isAfter(validUntil)) {
       state = "EXPIRED";
       reason = "arrived after its validity ended";
-    } else if (!fixture) {
+    } else if (!traded) {
       state = "RESEARCH_ONLY";
       reason = "not qualified: no strategy evidence supports trading it";
     } else if (trading.predatesReset(account, issued)) {
@@ -602,7 +651,9 @@ class OmegaLinkService {
               account,
               symbol,
               weight,
-              "SYNTHETIC FIXTURE, not qualified. Omega " + m.correlationId().substring(0, 12));
+              (props.trackB() ? "TRACK B RESEARCH" : "SYNTHETIC FIXTURE")
+                  + ", not qualified. Omega "
+                  + m.correlationId().substring(0, 12));
       order = proposal.orderId();
       state = order == null ? "BLOCKED" : "PROPOSED";
       reason =
@@ -624,10 +675,12 @@ class OmegaLinkService {
         .param(
             "created", Timestamp.from(OmegaEnvelope.instant(OmegaEnvelope.text(b, "created_at"))))
         .param("valid", Timestamp.from(validUntil))
-        .param("eligibility", fixture ? "PAPER_FIXTURE" : "RESEARCH_ONLY")
+        .param(
+            "eligibility",
+            !traded ? "RESEARCH_ONLY" : props.trackB() ? "PAPER_TRACK_B" : "PAPER_FIXTURE")
         .param("state", state)
         .param("reason", reason)
-        .param("account", fixture ? account : null, java.sql.Types.BIGINT)
+        .param("account", traded ? account : null, java.sql.Types.BIGINT)
         .param("order", order, java.sql.Types.BIGINT)
         .param("now", Timestamp.from(now))
         .update();
@@ -652,7 +705,7 @@ class OmegaLinkService {
         .param("at", Timestamp.from(clock.instant()))
         .param("id", r.id())
         .update();
-    if (!r.fixture()) {
+    if (!r.traded()) {
       if (r.state().equals("RESEARCH_ONLY")) {
         state(r.id(), "INVALIDATED", "Omega: " + why);
       }
@@ -716,6 +769,9 @@ class OmegaLinkService {
   // ---------------------------------------------------------------- outbox
 
   private void publishObservations() {
+    if (props.trackB()) {
+      return; // Track B fetches its own market data; nothing Track A may see mixes with it
+    }
     String provenance = props.fixtureAccountId() > 0 ? "SYNTHETIC" : "AURATRADE";
     Map<String, Object> config =
         Map.of("sectors", new TreeMap<>(props.sectors()), "provenance", provenance);
@@ -856,7 +912,7 @@ class OmegaLinkService {
       end(
           r,
           expired ? "EXPIRED" : "REJECTED",
-          expired ? "EXPIRED" : r.fixture() ? "ACCOUNT_RULES" : "UNQUALIFIED");
+          expired ? "EXPIRED" : r.traded() ? "ACCOUNT_RULES" : "UNQUALIFIED");
       return;
     }
     PaperRepository.Order entry = paper.order(r.entryOrderId()).orElse(null);
@@ -1027,7 +1083,8 @@ class OmegaLinkService {
     b.put("price", OmegaObservations.num(price));
     b.put("cost", OmegaObservations.num(cost));
     b.put("at", OmegaEnvelope.iso(at));
-    b.put("provenance", r.fixture() ? "SYNTHETIC" : "RESEARCH");
+    b.put(
+        "provenance", !r.traded() ? "RESEARCH" : props.trackB() ? TrackB.PROVENANCE : "SYNTHETIC");
     b.put("weight", OmegaObservations.num(weight));
     b.put("order_ref", order == null ? "none" : "paper-order-" + order);
     b.put("reason", reason);
@@ -1145,15 +1202,23 @@ class OmegaLinkService {
 
   Status status() {
     List<String> limits = new java.util.ArrayList<>();
-    limits.add(
-        "No recommendation is qualified, so none may trade outside the labelled test account.");
-    limits.add("Omega accepts market dates up to " + OmegaLinkProperties.LAST_ALLOWED + " only.");
+    if (props.trackB()) {
+      limits.add(
+          "Track B is operational research: nothing here is qualified, and it cannot qualify"
+              + " anything. A proposal reaches only the activated paper account and waits for"
+              + " a decision: yours, or the account's autonomy switch if you turned it on.");
+    } else {
+      limits.add(
+          "No recommendation is qualified, so none may trade outside the labelled test account.");
+      limits.add("Omega accepts market dates up to " + OmegaLinkProperties.LAST_ALLOWED + " only.");
+    }
     if (props.enabled() && props.assumedSpread() != null) {
       limits.add("The bid-ask spread sent to Omega is an assumption, not a measurement.");
     }
     return new Status(
         props.enabled(),
-        props.fixtureAccountId() > 0 ? props.fixtureAccountId() : null,
+        props.track(),
+        account() > 0 ? account() : null,
         props.to(),
         counts("omega_link_outbox", "ACCEPTED"),
         counts("omega_link_inbox", "APPLIED"),

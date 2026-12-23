@@ -28,8 +28,11 @@ class OmegaLinkController {
 
   private final OmegaLinkService link;
 
-  OmegaLinkController(OmegaLinkService link) {
+  private final TrackB trackB;
+
+  OmegaLinkController(OmegaLinkService link, TrackB trackB) {
     this.link = link;
+    this.trackB = trackB;
   }
 
   @PostMapping("/api/v1/omega-link/exchange")
@@ -55,6 +58,34 @@ class OmegaLinkController {
   List<OmegaLinkService.RecommendationView> recommendations(
       @RequestParam(defaultValue = "50") int limit) {
     return link.recommendations(Math.clamp(limit, 1, 200));
+  }
+
+  @GetMapping(OWNER + "/track-b")
+  Map<String, Object> trackB() {
+    Map<String, Object> out = new java.util.HashMap<>();
+    out.put("activation", trackB.activation().orElse(null));
+    out.put("forecasts", trackB.forecasts(30));
+    return out;
+  }
+
+  record Activate(long accountId, boolean active, String note) {}
+
+  /** The owner's switch for the one paper account that may receive Track B proposals. */
+  @PostMapping(OWNER + "/track-b")
+  TrackB.Activation activate(@org.springframework.web.bind.annotation.RequestBody Activate r) {
+    return trackB.set(r.accountId(), r.active(), r.note(), CurrentUser.username());
+  }
+
+  @org.springframework.web.bind.annotation.ExceptionHandler(IllegalStateException.class)
+  org.springframework.http.ProblemDetail conflict(IllegalStateException e) {
+    return org.springframework.http.ProblemDetail.forStatusAndDetail(
+        org.springframework.http.HttpStatus.CONFLICT, e.getMessage());
+  }
+
+  @org.springframework.web.bind.annotation.ExceptionHandler(IllegalArgumentException.class)
+  org.springframework.http.ProblemDetail badRequest(IllegalArgumentException e) {
+    return org.springframework.http.ProblemDetail.forStatusAndDetail(
+        org.springframework.http.HttpStatus.BAD_REQUEST, e.getMessage());
   }
 
   /** Every message about one recommendation, both ways, in order. */

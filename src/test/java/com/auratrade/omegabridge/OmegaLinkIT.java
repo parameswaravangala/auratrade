@@ -78,10 +78,11 @@ class OmegaLinkIT extends PostgresIntegrationTest {
   @BeforeEach
   void empty() {
     jdbc.sql(
-            "truncate omega_recommendation, omega_link_inbox, omega_link_outbox, omega_link_nonce,"
+            "truncate omega_recommendation, omega_top10_forecast, omega_link_inbox, omega_link_outbox, omega_link_nonce,"
                 + " omega_link_observed, omega_link_reconciliation")
         .update();
     jdbc.sql("update omega_link_stream set next_seq = 1").update();
+    jdbc.sql("delete from omega_link_track").update();
   }
 
   @Test
@@ -229,6 +230,25 @@ class OmegaLinkIT extends PostgresIntegrationTest {
   }
 
   @Test
+  void trackAStaysTrackA() throws Exception {
+    // A Track B recommendation, or a daily forecast, is refused here before it has any effect.
+    Map<String, Object> enter = new TreeMap<>(recommendation("ENTER", "SYN01", NONE, "d1"));
+    enter.put("provenance", TrackB.PROVENANCE);
+    String id = (String) enter.get("recommendation_id");
+    deliver(message(1, "ENTER", id, enter), message(2, "TOP10_FORECAST", id, Map.of("a", "b")));
+    assertThat(
+            jdbc.sql("select reason from omega_link_inbox order by seq").query(String.class).list())
+        .containsExactly("TRACK", "TRACK");
+    assertThat(count("select count(*) from omega_recommendation")).isZero();
+    assertThat(one("select track from omega_link_track")).isEqualTo("A");
+    // A database that belongs to Track B gives a Track A link nothing.
+    jdbc.sql("update omega_link_track set track = 'B'").update();
+    assertThat(
+            post(request("PULL", nonce(), Instant.now(), OMEGA.getPrivate(), pull())).statusCode())
+        .isEqualTo(401);
+  }
+
+  @Test
   void aLateRecommendationExpiresAndReconciliationNamesADifference() throws Exception {
     Map<String, Object> enter = new TreeMap<>(recommendation("ENTER", "SYN04", NONE, "d1"));
     enter.put("valid_until", OmegaEnvelope.iso(Instant.now().minusSeconds(60)));
@@ -270,7 +290,7 @@ class OmegaLinkIT extends PostgresIntegrationTest {
     return Map.of("after", "0", "results", Map.of());
   }
 
-  private static Map<String, Object> recommendation(
+  static Map<String, Object> recommendation(
       String action, String symbol, String parent, String decision) {
     Map<String, Object> b = new TreeMap<>();
     b.put("schema", "omega.cognition.paper-recommendation");
@@ -301,7 +321,7 @@ class OmegaLinkIT extends PostgresIntegrationTest {
     return b;
   }
 
-  private static Map<String, Object> message(
+  static Map<String, Object> message(
       long seq, String type, String correlation, Map<String, Object> payload) {
     return Map.of(
         "id", OmegaEnvelope.messageId(type, correlation, NONE, payload),
@@ -353,7 +373,7 @@ class OmegaLinkIT extends PostgresIntegrationTest {
             HttpResponse.BodyHandlers.ofByteArray());
   }
 
-  private static String nonce() {
+  static String nonce() {
     byte[] b = new byte[32];
     new java.security.SecureRandom().nextBytes(b);
     return HexFormat.of().formatHex(b);
@@ -374,7 +394,7 @@ class OmegaLinkIT extends PostgresIntegrationTest {
     return jdbc.sql(sql).query(Long.class).single();
   }
 
-  private static KeyPair pair() {
+  static KeyPair pair() {
     try {
       return KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
     } catch (java.security.NoSuchAlgorithmException e) {
@@ -383,7 +403,7 @@ class OmegaLinkIT extends PostgresIntegrationTest {
   }
 
   /** Raw base64 DER is accepted like PEM; owner-only where the file system has permissions. */
-  private static String write(Path dir, String name, byte[] der) {
+  static String write(Path dir, String name, byte[] der) {
     try {
       Path f = Files.writeString(dir.resolve(name), Base64.getEncoder().encodeToString(der));
       f.toFile().deleteOnExit();
