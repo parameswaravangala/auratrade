@@ -33,6 +33,8 @@ class TrackB {
   static final String PROVENANCE = "PROSPECTIVE";
   private static final String LABEL = "RESEARCH ONLY / NOT SCIENTIFICALLY VALIDATED";
   private static final Set<String> ISSUED = Set.of("PUBLISHED", "DEGRADED");
+  private static final Set<String> OUTCOMES =
+      Set.of("PUBLISHED", "DEGRADED", "UNAVAILABLE", "MISSED", "UNRESOLVED");
   private static final Set<String> FORECAST_KEYS =
       Set.of(
           "schema",
@@ -257,7 +259,10 @@ class TrackB {
     Instant scored = OmegaEnvelope.instant(OmegaEnvelope.text(b, "scored_at"));
     String hits = OmegaEnvelope.text(b, "hits");
     Map<String, Object> top = new TreeMap<>(OmegaEnvelope.map(b, "top"));
-    if (!hits.matches("[0-9]|10")
+    String status = OmegaEnvelope.text(b, "status");
+    if (!OUTCOMES.contains(status)
+        || status.equals("UNRESOLVED") && !top.isEmpty()
+        || !hits.matches("[0-9]|10")
         || top.size() > 10
         || !List.copyOf(top.keySet()).equals(ranks(top.size()))
         || !scored.isAfter(session.atTime(LocalTime.of(10, 0)).toInstant(ZoneOffset.UTC))) {
@@ -271,7 +276,7 @@ class TrackB {
                 where forecast_id = :id and outcome_message_id is null and contract_sha256 = :contract
                 """)
             .param("message", messageId)
-            .param("status", OmegaEnvelope.text(b, "status"))
+            .param("status", status)
             .param("scored", Timestamp.from(scored))
             .param("hits", Integer.parseInt(hits))
             .param("ndcg", decimal(b, "ndcg"))

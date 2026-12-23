@@ -157,8 +157,12 @@ class OmegaTrackBIT extends PostgresIntegrationTest {
         .hasMessageContaining("never changed");
 
     CLOCK.now = Instant.parse("2026-12-16T13:06:00Z");
-    deliver(message(3, "TOP10_OUTCOME", correlation(sent.get(1)), payload(sent.get(1))));
-    assertThat(reason(3)).isNull();
+    Map<String, Object> wrong = new TreeMap<>(payload(sent.get(1)));
+    wrong.put("status", "WON");
+    deliver(message(3, "TOP10_OUTCOME", correlation(sent.get(1)), wrong));
+    assertThat(reason(3)).isEqualTo("OUTCOME");
+    deliver(message(4, "TOP10_OUTCOME", correlation(sent.get(1)), payload(sent.get(1))));
+    assertThat(reason(4)).isNull();
     f = trackB.forecasts(5).getFirst();
     assertThat(f.hits()).isEqualTo(2);
     assertThat(f.model()).isEqualTo("synthetic");
@@ -228,6 +232,31 @@ class OmegaTrackBIT extends PostgresIntegrationTest {
     enter(2, "new", Instant.parse("2026-12-15T14:31:00Z"));
     assertThat(state("old")).isEqualTo("BLOCKED");
     assertThat(state("new")).isEqualTo("PROPOSED");
+  }
+
+  /** The reset itself is covered by PortfolioResetsIT; here its effect on the link. */
+  @Test
+  void aResetEndsALiveRecommendationOnceAndTellsOmega() throws Exception {
+    share();
+    long account = account("reset-live");
+    trackB.set(account, true, "on", "owner");
+    String id = enter(1, "live", Instant.parse("2026-12-15T14:44:00Z"));
+    assertThat(state("live")).isEqualTo("PROPOSED");
+    jdbc.sql("delete from paper_order where account_id = :a").param("a", account).update();
+    jdbc.sql("update paper_account set reset_epoch = reset_epoch + 1, last_reset_at = :at")
+        .param("at", Timestamp.from(CLOCK.now))
+        .update();
+    pull();
+    pull();
+    assertThat(state("live")).isEqualTo("DECLINED");
+    assertThat(
+            jdbc.sql("select payload from omega_link_outbox where type = 'FEEDBACK'")
+                .query(String.class)
+                .list())
+        .singleElement()
+        .asString()
+        .contains(id, "\"state\":\"REJECTED\"", "ACCOUNT_RESET");
+    assertThat(count("select count(*) from paper_order")).isZero();
   }
 
   @Test
