@@ -26,6 +26,7 @@ Results are in `target/omega-link-e2e`: `summary.txt`, `events.txt`, `bridge.log
 | `sectors.<SYMBOL>` | the 4 to 40 shares to send, each with its sector |
 | `from`, `to` | sessions to send; `to` may not be after 2019-12-31 (Omega's policy) |
 | `assumed-spread` | stated bid-ask spread; without it Omega proposes nothing |
+| `track` | `A` (default) or `B`; see `operations-administration.md` for B |
 | `fixture-account-id` | acceptance only: the marked paper-test account |
 
 Never commit keys. The request guard still limits the endpoint to local callers.

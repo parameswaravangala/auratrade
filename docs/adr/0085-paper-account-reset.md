@@ -1,6 +1,6 @@
 # ADR 0085: Resetting a paper account's portfolio
 
-- Status: Accepted (owner decision 2026-12-04)
+- Status: Accepted (owner decision 2026-12-04); the reset call is superseded by ADR 0090
 - Date: 2026-12-04
 
 ## Context

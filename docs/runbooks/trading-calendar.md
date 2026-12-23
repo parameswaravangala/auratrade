@@ -19,6 +19,9 @@ without checking each row against that page.
 
 ## Add a new year (every December)
 
+Normally import the circular in Operations Center, Administration (`operations-administration.md`); it needs
+no deployment. The steps below change the packaged file instead.
+
 1. Open the official page for the new year, product "Equities", tab "Trading Holidays".
 2. On a branch, add a comment block with the source URL and the date you read it, then:
    - one `HOLIDAY,yyyy-mm-dd,description` row per weekday holiday;
@@ -52,7 +55,7 @@ were reconciled this way on 2026-11-26.
 ## Urgent change (holiday announced at short notice)
 
 NSE can declare a holiday by circular a few days ahead (for example the 15 Jan 2026 election
-holiday). If the normal PR and deploy cannot land in time:
+holiday). If the normal PR and deploy cannot land in time, amend the year in Administration. Without the app:
 
 1. Copy the current CSV to the server, add the new `HOLIDAY` row, and set
    `auratrade.marketdata.calendar-file=file:/path/to/that/copy`.

@@ -9,14 +9,17 @@ from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
-BASE = "http://127.0.0.1:5173"
+BASE = os.environ.get("E2E_BASE", "http://127.0.0.1:5173")
+# CI uses the compose project; a local run can name its own disposable container instead.
+DB = os.environ.get("E2E_DB_CONTAINER")
 OUT = Path("browser-evidence")
 OUT.mkdir(exist_ok=True)
 
 
 def sql(statement):
     return subprocess.run(
-        ["docker", "compose", "-p", "aura-browser-test", "exec", "-T", "db",
+        [*(["docker", "exec", "-i", DB] if DB
+           else ["docker", "compose", "-p", "aura-browser-test", "exec", "-T", "db"]),
          "psql", "-X", "-v", "ON_ERROR_STOP=1", "-U", "aura", "-d", "auratrade", "-At"],
         input=statement, text=True, check=True, capture_output=True,
     ).stdout.strip()
@@ -130,7 +133,7 @@ def login(context):
 def main():
     rec = seed()
     with sync_playwright() as p:
-        browser = p.chromium.launch()
+        browser = p.chromium.launch(channel=os.environ.get("E2E_CHANNEL"))
         context = browser.new_context(viewport={"width": 1600, "height": 900})
         page = context.new_page()
         context.tracing.start(screenshots=True, snapshots=True, sources=True)
