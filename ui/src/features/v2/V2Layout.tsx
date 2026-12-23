@@ -9,6 +9,7 @@ import { useInstrumentIds, useMe, useMarketOverview } from "@/api/queries";
 import { useInstrumentInterest, useRealtimePrice } from "@/features/realtime/realtime-context";
 import { todayPct } from "@/features/realtime/realtime-prices";
 import type { IndexQuote } from "@/api/schemas";
+import { istHm } from "@/lib/time";
 import { formatIndex, signedPct } from "./market-format";
 import { ScreenGuide } from "./ScreenGuide";
 import { workspaceNavigation } from "./navigation";
@@ -22,10 +23,13 @@ const TICKER = ["NIFTY", "BANKNIFTY", "INDIA VIX"];
 function TickerValue({ id, children }: { id: number | undefined; children: ReactNode }) {
   const live = useRealtimePrice(id);
   const pct = todayPct(live);
-  if (!live?.price || pct === null) return <>{children}</>;
+  if (!live?.price || !live.marketTime) return <>{children}</>;
+  const old = live.status !== "RECENT_UNVERIFIED";
   return (
-    <span title={live.status === "RECENT_UNVERIFIED" ? "Live" : "Last value received"}>
-      {formatIndex(live.price)} {pct >= 0 ? <em>{signedPct(pct)}</em> : <strong>{signedPct(pct)}</strong>}
+    <span title={old ? "No longer updating: the last value received" : "Live"}>
+      {formatIndex(live.price)}{" "}
+      {pct === null ? null : pct >= 0 ? <em>{signedPct(pct)}</em> : <strong>{signedPct(pct)}</strong>}
+      {old && <small className="ic-ticker-eod"> at {istHm(new Date(live.marketTime))}</small>}
     </span>
   );
 }

@@ -36,12 +36,13 @@ describe("Omega top 10 on the Radar", () => {
     use({});
     const p = await panel();
     expect(p.getAllByRole("link").map((a) => a.textContent)).toEqual(PICKS);
-    expect(p.getByText(/This is an earlier list/)).toBeInTheDocument();
+    expect(p.getByText(/This is an earlier list/)).toBeVisible();
+    expect(p.getAllByRole("link")[0]).toBeVisible();
   });
 
   it("says why there are no picks", async () => {
     use({ status: "MISSED", picks: [], provenInTime: false });
-    expect((await panel()).getByText(/no forecast before 09:00/)).toBeInTheDocument();
+    expect((await panel()).getByText(/no forecast before 09:00/)).toBeVisible();
   });
 
   it("shows the outcome next to the picks", async () => {

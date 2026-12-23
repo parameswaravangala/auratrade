@@ -129,6 +129,7 @@ export function OpportunityRadar() {
             Intraday Opportunities
           </Link>
         </nav>
+        <OmegaPicksPanel />
         <CanonicalRecommendationsPanel key={horizon} style={horizon === "swing" ? "SWING" : "INTRADAY"} />
         <details className="rw-discovery">
           <summary>Explore discovery candidates and raw research signals</summary>
@@ -404,7 +405,6 @@ function SwingRadar() {
         </aside>
 
         <section className="or-center">
-          <OmegaPicksPanel />
           <div className="or-viewbar">
             <div>
               <button
