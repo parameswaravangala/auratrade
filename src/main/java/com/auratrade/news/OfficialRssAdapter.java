@@ -21,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.regex.Pattern;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
@@ -112,6 +113,7 @@ public final class OfficialRssAdapter {
               DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH)
                   .withResolverStyle(ResolverStyle.STRICT))
           .toList();
+  private static final Pattern BSE_CODE = Pattern.compile("[\\s,]*\\(\\d{5,7}\\)\\s*$");
   private static final int MAX_XML_LENGTH = 1_000_000;
   private static final int MAX_ITEMS = 500;
 
@@ -247,12 +249,16 @@ public final class OfficialRssAdapter {
         .toString();
   }
 
+  /** The company an exchange item is about: its title, without BSE's scrip code "(532722)". */
   private static String subject(Publisher publisher, String title) {
-    return switch (publisher) {
-      case NSE_RESULTS -> title;
-      case NSE_ACTIONS -> title.split(" - Ex-Date:", 2)[0].strip();
-      default -> publisher.name;
-    };
+    String company =
+        switch (publisher) {
+          case NSE_ANNOUNCEMENTS, NSE_RESULTS -> title;
+          case NSE_ACTIONS -> title.split(" - Ex-Date:", 2)[0];
+          case BSE_ANNOUNCEMENTS -> BSE_CODE.matcher(title).replaceFirst("");
+          default -> publisher.name;
+        };
+    return company.isBlank() ? publisher.name : company.strip();
   }
 
   private static String officialLink(String text, Publisher publisher) {

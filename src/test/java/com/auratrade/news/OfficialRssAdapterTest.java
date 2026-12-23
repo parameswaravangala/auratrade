@@ -198,6 +198,36 @@ class OfficialRssAdapterTest {
   }
 
   @Test
+  void namesTheCompanyAnExchangeItemIsAboutAndThePublisherOtherwise() {
+    assertThat(subjectOf(Publisher.BSE_ANNOUNCEMENTS, "Example Works Ltd (532722)"))
+        .isEqualTo("Example Works Ltd");
+    assertThat(subjectOf(Publisher.BSE_ANNOUNCEMENTS, "Example Works Ltd, (973143)"))
+        .isEqualTo("Example Works Ltd");
+    assertThat(subjectOf(Publisher.BSE_ANNOUNCEMENTS, "Example (India) Ltd"))
+        .isEqualTo("Example (India) Ltd");
+    assertThat(subjectOf(Publisher.BSE_ANNOUNCEMENTS, "(532722)"))
+        .isEqualTo("BSE Corporate Announcements");
+    assertThat(subjectOf(Publisher.NSE_ANNOUNCEMENTS, "Example Works Limited"))
+        .isEqualTo("Example Works Limited");
+    assertThat(subjectOf(Publisher.RBI, "Policy statement")).isEqualTo("Reserve Bank of India");
+  }
+
+  private static String subjectOf(Publisher publisher, String title) {
+    String host =
+        switch (publisher) {
+          case BSE_ANNOUNCEMENTS -> "www.bseindia.com";
+          case RBI -> "www.rbi.org.in";
+          default -> "nsearchives.nseindia.com";
+        };
+    String xml =
+        "<rss><channel><item><title>%s</title><link>https://%s/x.pdf</link></item></channel></rss>";
+    return OfficialRssAdapter.parse(publisher, xml.formatted(title, host), RECEIVED, null)
+        .getFirst()
+        .event()
+        .subjectName();
+  }
+
+  @Test
   void rejectsDoctypeAndOffDomainLinks() {
     assertThatThrownBy(() ->
             OfficialRssAdapter.parse(
