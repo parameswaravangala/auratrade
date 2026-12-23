@@ -303,7 +303,7 @@ export const useBackfillRequests = () =>
   useQuery({
     queryKey: [...adminKey, "backfills"],
     queryFn: ({ signal }) => getJson(`${MARKET}/backfills`, z.array(BackfillRequest), { signal }),
-    refetchInterval: (q) => (q.state.data?.some((b) => b.pending > 0) ? 10_000 : 60_000),
+    refetchInterval: (q) => (q.state.data?.some((b) => b.pending > 0) ? 10_000 : 30_000),
     retry: false,
   });
 
@@ -313,6 +313,7 @@ export const useReconciliation = (id: number | null) =>
     queryFn: ({ signal }) =>
       getJson(`${MARKET}/backfills/${String(id)}/reconciliation`, Reconciliation, { signal }),
     enabled: id !== null,
+    refetchInterval: (q) => ((q.state.data?.outstanding ?? 0) > 0 ? 10_000 : 30_000),
     retry: false,
   });
 
@@ -320,6 +321,7 @@ export const useCalendarVersions = () =>
   useQuery({
     queryKey: [...adminKey, "calendar"],
     queryFn: ({ signal }) => getJson(`${MARKET}/calendar/versions`, z.array(CalendarVersion), { signal }),
+    refetchInterval: 30_000,
     retry: false,
   });
 
@@ -338,6 +340,7 @@ export const useTrackB = () =>
   useQuery({
     queryKey: [...adminKey, "track-b"],
     queryFn: ({ signal }) => getJson(TRACK_B, TrackBView, { signal }),
+    refetchInterval: 30_000,
     retry: false,
   });
 

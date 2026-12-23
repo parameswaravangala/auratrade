@@ -1,7 +1,7 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderApp } from "@/test/render";
 import { server } from "@/test/server";
 import { parseEntries, type BackfillPlan, type ResetOperation } from "./administration-api";
@@ -84,6 +84,10 @@ beforeEach(() => {
       HttpResponse.json({ activation: null, forecasts: [] }),
     ),
   );
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("Administration", () => {
@@ -387,6 +391,44 @@ describe("Administration", () => {
     await user.click(screen.getByRole("button", { name: "Activate" }));
     expect(await screen.findByText(/On for rs-paper/)).toBeInTheDocument();
     expect(sent).toEqual([{ accountId: 1, active: true, note: "try it" }]);
+  });
+
+  it("shows a new Track B forecast within 30 seconds, without a reload", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    let picks: string[] = [];
+    server.use(
+      http.get("*/api/v1/owner/omega-link/track-b", () =>
+        HttpResponse.json({
+          activation: null,
+          forecasts: picks.length
+            ? [
+                {
+                  session: "2026-12-23",
+                  status: "PUBLISHED",
+                  reason: "ok",
+                  receivedAt: "2026-12-23T03:00:00Z",
+                  provenInTime: true,
+                  model: "synthetic",
+                  picks,
+                  outcomeStatus: null,
+                  hits: null,
+                  ndcg: null,
+                  top: [],
+                },
+              ]
+            : [],
+        }),
+      ),
+    );
+    renderApp(PAGE);
+    fireEvent.click(await screen.findByRole("button", { name: "Track B research" }));
+    expect(await screen.findByText("Off: proposals are kept as research only.")).toBeInTheDocument();
+    expect(screen.queryByText(/SYN09/)).not.toBeInTheDocument();
+    picks = ["SYN09"];
+    act(() => {
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(await screen.findByText(/SYN09/)).toBeInTheDocument();
   });
 
   it("is closed to an account user", async () => {
