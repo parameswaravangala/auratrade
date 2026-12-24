@@ -2280,3 +2280,9 @@ a.or-analysis {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.or-kept {
+  margin: 18px 0 4px;
+  border-top: 1px solid var(--line);
+  padding: 14px 10px 0;
+  font-size: 13px;
+}

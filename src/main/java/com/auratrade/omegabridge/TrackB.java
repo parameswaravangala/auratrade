@@ -214,7 +214,8 @@ class TrackB {
       Instant madeAt,
       Instant receivedAt,
       List<LivePick> picks,
-      List<Dropped> dropped) {}
+      List<Dropped> dropped,
+      List<Dropped> left) {}
 
   private final JdbcClient jdbc;
   private final PaperRepository paper;
@@ -631,6 +632,21 @@ class TrackB {
     }
   }
 
+  /**
+   * Why each share left the list that session; the last time counts when it left more than once.
+   */
+  private List<Dropped> left(LocalDate session) {
+    return jdbc.sql(
+            """
+            select distinct on (d.key) d.key, d.value
+            from omega_live_list l, jsonb_each_text(l.dropped) d
+            where l.session = :session order by d.key, l.made_at desc
+            """)
+        .param("session", session)
+        .query((rs, row) -> new Dropped(rs.getString(1), rs.getString(2)))
+        .list();
+  }
+
   /** The newest version of the newest session that has one. */
   Optional<LiveList> liveList() {
     return jdbc.sql(
@@ -641,14 +657,16 @@ class TrackB {
         .query((rs, row) -> {
           Map<String, Object> items = new TreeMap<>(OmegaEnvelope.parse(rs.getString(4)));
           Map<String, Object> dropped = new TreeMap<>(OmegaEnvelope.parse(rs.getString(5)));
+          LocalDate session = rs.getObject(1, LocalDate.class);
           return new LiveList(
-              rs.getObject(1, LocalDate.class),
+              session,
               rs.getTimestamp(2).toInstant(),
               rs.getTimestamp(3).toInstant(),
               items.keySet().stream().map(p -> livePick(OmegaEnvelope.map(items, p))).toList(),
               dropped.keySet().stream()
                   .map(s -> new Dropped(s, OmegaEnvelope.text(dropped, s)))
-                  .toList());
+                  .toList(),
+              left(session));
         })
         .optional();
   }

@@ -235,6 +235,7 @@ export const LiveList = z.object({
     }),
   ),
   dropped: z.array(z.object({ symbol: text, reason: text })),
+  left: z.array(z.object({ symbol: text, reason: text })).default([]),
 });
 export const LiveNews = z.object({
   asOf: text,

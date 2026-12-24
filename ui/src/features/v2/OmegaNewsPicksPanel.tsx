@@ -37,7 +37,9 @@ function Picks({ view }: { view: View }) {
   const live = view.liveList && (!morning || view.liveList.session >= morning.session) ? view.liveList : null;
   const list = live ?? morning;
   const picks: Pick[] = live?.picks ?? morning?.picks ?? [];
-  const ids = useInstrumentIds(picks.map((p) => p.symbol));
+  // The morning list never changes, so it is shown beside the live one of the same session.
+  const kept = morning?.session === live?.session ? morning : undefined;
+  const ids = useInstrumentIds([...new Set([...picks, ...(kept?.picks ?? [])].map((p) => p.symbol))]);
   useInstrumentInterest([...ids.values()]);
   const isToday = list?.session === istDate(now);
   return (
@@ -73,45 +75,90 @@ function Picks({ view }: { view: View }) {
         <p className="or-panel-note">This is an earlier list. No list for today has been received.</p>
       )}
       {list && (
-        <table aria-label="OMEGA recommendations list">
-          <thead>
-            <tr>
-              <th>Share</th>
-              <th>Price now</th>
-              <th>Why</th>
-              <th>Added</th>
-              <th>Place in OMEGA&apos;s ranking</th>
-            </tr>
-          </thead>
-          <tbody>
-            {picks.map((p) => (
-              <tr key={p.symbol}>
-                <td>
-                  <Link to="/v2/stocks/$symbol" params={{ symbol: p.symbol }}>
-                    {p.symbol}
-                  </Link>
-                </td>
-                <td>
-                  <LivePrice instrumentId={ids.get(p.symbol)} />
-                </td>
-                <td>
-                  {p.headline ?? "No notable news; from the ranking alone"}
-                  {p.headline && (
-                    <>
-                      <br />
-                      <small className="dd-muted">
-                        {p.source?.replaceAll("_", " ")} · {p.reason}
-                      </small>
-                    </>
-                  )}
-                </td>
-                <td>{added(p)}</td>
-                <td>{p.rank}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <PickTable
+          label="OMEGA recommendations list"
+          picks={picks}
+          ids={ids}
+          head="Added"
+          cell={(p) => added(p)}
+        />
+      )}
+      {live && kept && (
+        <>
+          <h3 className="or-kept">Morning list, as made at {istHm(new Date(kept.madeAt))} IST</h3>
+          <p className="or-panel-note">
+            This stays as it was before the market opened, so you can see what OMEGA said first.
+            {!kept.provenInTime &&
+              ` AuraTrade received it at ${istHm(new Date(kept.receivedAt))} IST, after 09:00, so only OMEGA's own record shows it was in time.`}
+          </p>
+          <PickTable
+            label="OMEGA morning list"
+            picks={kept.picks}
+            ids={ids}
+            head="Now"
+            cell={(p) => {
+              if (picks.some((x) => x.symbol === p.symbol)) return "Still recommended";
+              const why = live.left.find((d) => d.symbol === p.symbol)?.reason;
+              return why ? `Removed: ${why}` : "Removed during the day";
+            }}
+          />
+        </>
       )}
     </section>
+  );
+}
+
+function PickTable({
+  label,
+  picks,
+  ids,
+  head,
+  cell,
+}: {
+  label: string;
+  picks: Pick[];
+  ids: ReturnType<typeof useInstrumentIds>;
+  head: string;
+  cell: (p: Pick) => string;
+}) {
+  return (
+    <table aria-label={label}>
+      <thead>
+        <tr>
+          <th>Share</th>
+          <th>Price now</th>
+          <th>Why</th>
+          <th>{head}</th>
+          <th>Place in OMEGA&apos;s ranking</th>
+        </tr>
+      </thead>
+      <tbody>
+        {picks.map((p) => (
+          <tr key={p.symbol}>
+            <td>
+              <Link to="/v2/stocks/$symbol" params={{ symbol: p.symbol }}>
+                {p.symbol}
+              </Link>
+            </td>
+            <td>
+              <LivePrice instrumentId={ids.get(p.symbol)} />
+            </td>
+            <td>
+              {p.headline ?? "No notable news; from the ranking alone"}
+              {p.headline && (
+                <>
+                  <br />
+                  <small className="dd-muted">
+                    {p.source?.replaceAll("_", " ")} · {p.reason}
+                  </small>
+                </>
+              )}
+            </td>
+            <td>{cell(p)}</td>
+            <td>{p.rank}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
