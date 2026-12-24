@@ -122,6 +122,21 @@ class TrackB {
   private static final Set<String> NEWS_PICK_KEYS =
       Set.of("symbol", "rank", "headline", "source", "reason");
 
+  private static final Set<String> LIVE_KEYS =
+      Set.of(
+          "schema",
+          "version",
+          "session",
+          "list_id",
+          "made_at",
+          "items",
+          "dropped",
+          "provenance",
+          "label",
+          "actionable");
+  private static final Set<String> LIVE_PICK_KEYS =
+      Set.of("symbol", "rank", "headline", "source", "reason", "added_at", "moved");
+
   record Activation(
       long accountId, String account, boolean active, String note, String by, Instant at) {}
 
@@ -170,6 +185,30 @@ class TrackB {
       Instant receivedAt,
       boolean provenInTime,
       List<NewsPick> picks) {}
+
+  /**
+   * {@code movedBefore} is the share's change that day before Omega added it: null when it is not
+   * known, and always null for a share of the morning list ({@code morning}).
+   */
+  record LivePick(
+      String symbol,
+      int rank,
+      String headline,
+      String source,
+      String reason,
+      Instant addedAt,
+      boolean morning,
+      BigDecimal movedBefore) {}
+
+  record Dropped(String symbol, String reason) {}
+
+  /** The list of a session as it stands now; {@code dropped} left it with this version. */
+  record LiveList(
+      LocalDate session,
+      Instant madeAt,
+      Instant receivedAt,
+      List<LivePick> picks,
+      List<Dropped> dropped) {}
 
   private final JdbcClient jdbc;
   private final PaperRepository paper;
@@ -516,6 +555,112 @@ class TrackB {
               items.keySet().stream().map(p -> newsPick(OmegaEnvelope.map(items, p))).toList());
         })
         .list();
+  }
+
+  /** One version of the list during its session. Runs in the inbox transaction. */
+  void liveList(String messageId, String correlation, Instant receivedAt, Map<String, Object> b) {
+    if (!b.keySet().equals(LIVE_KEYS)) {
+      throw new Refused("PAYLOAD_FIELDS");
+    }
+    if (!PROVENANCE.equals(b.get("provenance"))) {
+      throw new Refused("TRACK");
+    }
+    LocalDate session = session(b);
+    String madeAt = OmegaEnvelope.text(b, "made_at");
+    Instant made = OmegaEnvelope.instant(madeAt);
+    Map<String, Object> items = new TreeMap<>(OmegaEnvelope.map(b, "items"));
+    Map<String, Object> dropped = new TreeMap<>(OmegaEnvelope.map(b, "dropped"));
+    if (!"omega.gainers.live-list".equals(b.get("schema"))
+        || !"1".equals(b.get("version"))
+        || !LABEL.equals(b.get("label"))
+        || !"false".equals(b.get("actionable"))
+        || !correlation.equals(b.get("list_id"))
+        || !correlation.equals(
+            OmegaEnvelope.digest(List.of("live-list", session.toString(), madeAt)))
+        || !made.isAfter(cutoff(session))
+        || made.isAfter(session.atTime(LocalTime.of(10, 0)).toInstant(ZoneOffset.UTC))
+        || !List.copyOf(items.keySet()).equals(ranks(10))) {
+      throw new Refused("LIVE_LIST");
+    }
+    Set<String> symbols = new HashSet<>();
+    for (String place : items.keySet()) {
+      Map<String, Object> pick = OmegaEnvelope.map(items, place);
+      if (!pick.keySet().equals(LIVE_PICK_KEYS)) {
+        throw new Refused("LIVE_LIST");
+      }
+      Instant added = OmegaEnvelope.instant(OmegaEnvelope.text(pick, "added_at"));
+      if (!symbols.add(OmegaEnvelope.text(pick, "symbol"))
+          || !OmegaEnvelope.text(pick, "rank").matches("[1-9][0-9]{0,4}")
+          || OmegaEnvelope.text(pick, "headline").isBlank()
+          || OmegaEnvelope.text(pick, "source").isBlank()
+          || OmegaEnvelope.text(pick, "reason").isBlank()
+          || added.isAfter(made)
+          || added.isBefore(session.atTime(LocalTime.of(3, 0)).toInstant(ZoneOffset.UTC))
+          || !OmegaEnvelope.text(pick, "moved")
+              .matches("none|unknown|-?[0-9]{1,12}\\.[0-9]{8}")) {
+        throw new Refused("LIVE_LIST");
+      }
+    }
+    for (String symbol : dropped.keySet()) {
+      if (symbols.contains(symbol) || OmegaEnvelope.text(dropped, symbol).isBlank()) {
+        throw new Refused("LIVE_LIST");
+      }
+    }
+    int added =
+        jdbc.sql(
+                """
+                insert into omega_live_list (message_id, session, made_at, received_at, items, dropped)
+                values (:message, :session, :made, :received, cast(:items as jsonb),
+                    cast(:dropped as jsonb))
+                on conflict do nothing
+                """)
+            .param("message", messageId)
+            .param("session", session)
+            .param("made", Timestamp.from(made))
+            .param("received", Timestamp.from(receivedAt))
+            .param("items", OmegaCanonical.of(items))
+            .param("dropped", OmegaCanonical.of(dropped))
+            .update();
+    if (added != 1) {
+      throw new Refused("LIVE_LIST_FROZEN");
+    }
+  }
+
+  /** The newest version of the newest session that has one. */
+  Optional<LiveList> liveList() {
+    return jdbc.sql(
+            """
+            select session, made_at, received_at, items::text, dropped::text
+            from omega_live_list order by session desc, made_at desc limit 1
+            """)
+        .query((rs, row) -> {
+          Map<String, Object> items = new TreeMap<>(OmegaEnvelope.parse(rs.getString(4)));
+          Map<String, Object> dropped = new TreeMap<>(OmegaEnvelope.parse(rs.getString(5)));
+          return new LiveList(
+              rs.getObject(1, LocalDate.class),
+              rs.getTimestamp(2).toInstant(),
+              rs.getTimestamp(3).toInstant(),
+              items.keySet().stream().map(p -> livePick(OmegaEnvelope.map(items, p))).toList(),
+              dropped.keySet().stream()
+                  .map(s -> new Dropped(s, OmegaEnvelope.text(dropped, s)))
+                  .toList());
+        })
+        .optional();
+  }
+
+  private static LivePick livePick(Map<String, Object> pick) {
+    NewsPick p = newsPick(pick);
+    String moved = OmegaEnvelope.text(pick, "moved");
+    boolean morning = moved.equals("none");
+    return new LivePick(
+        p.symbol(),
+        p.rank(),
+        p.headline(),
+        p.source(),
+        p.reason(),
+        OmegaEnvelope.instant(OmegaEnvelope.text(pick, "added_at")),
+        morning,
+        morning || moved.equals("unknown") ? null : new BigDecimal(moved));
   }
 
   private static NewsPick newsPick(Map<String, Object> pick) {

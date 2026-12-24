@@ -8,6 +8,17 @@ import { istDate, istHm } from "@/lib/time";
 import { type TrackBView, useTrackB } from "./administration-api";
 
 type View = z.infer<typeof TrackBView>;
+type Pick = NonNullable<View["newsPicks"]>[number]["picks"][number] &
+  Partial<NonNullable<View["liveList"]>["picks"][number]>;
+
+/** When a share joined the list, and how far it had already moved that day. */
+function added(p: Pick) {
+  if (!p.addedAt || p.morning) return "This morning";
+  const at = `${istHm(new Date(p.addedAt))} IST`;
+  if (p.movedBefore === null || p.movedBefore === undefined) return `${at} · earlier move not known`;
+  const pct = `${Math.abs(p.movedBefore * 100).toFixed(1)}%`;
+  return `${at} · already ${p.movedBefore < 0 ? "down" : "up"} ${pct}`;
+}
 
 /** Omega's one list on the Radar: its ranking among shares with notable news. Research; it places no order. */
 export function OmegaNewsPicksPanel() {
@@ -20,27 +31,15 @@ function Loaded() {
   return q.data ? <Picks view={q.data} /> : null;
 }
 
-/** Hits of both lists in every session that has a result for both. */
-function compared(view: View) {
-  return (view.newsPicks ?? []).flatMap((list) => {
-    const official = view.forecasts.find((f) => f.session === list.session);
-    if (!official || official.top.length === 0 || official.picks.length === 0) return [];
-    const hits = (symbols: string[]) => symbols.filter((s) => official.top.includes(s)).length;
-    return [
-      { session: list.session, news: hits(list.picks.map((p) => p.symbol)), official: hits(official.picks) },
-    ];
-  });
-}
-
 function Picks({ view }: { view: View }) {
   const now = useNow(60_000);
-  const list = view.newsPicks?.[0];
-  const ids = useInstrumentIds(list?.picks.map((p) => p.symbol) ?? []);
+  const morning = view.newsPicks?.[0];
+  const live = view.liveList && (!morning || view.liveList.session >= morning.session) ? view.liveList : null;
+  const list = live ?? morning;
+  const picks: Pick[] = live?.picks ?? morning?.picks ?? [];
+  const ids = useInstrumentIds(picks.map((p) => p.symbol));
   useInstrumentInterest([...ids.values()]);
   const isToday = list?.session === istDate(now);
-  const top = view.forecasts.find((f) => f.session === list?.session)?.top ?? [];
-  const results = compared(view);
-  const total = (key: "news" | "official") => results.reduce((sum, r) => sum + r[key], 0);
   return (
     <section className="or-panel or-compare" aria-label="OMEGA recommendations">
       <header>
@@ -52,21 +51,26 @@ function Picks({ view }: { view: View }) {
         any places left.
       </p>
       {!list && <p className="or-panel-note">No recommendations have been received from OMEGA yet.</p>}
-      {list && (
+      {live && (
         <p className="or-panel-note">
-          Fixed by OMEGA at {istHm(new Date(list.madeAt))} IST.
-          {!list.provenInTime &&
-            ` AuraTrade received it at ${istHm(new Date(list.receivedAt))} IST, after 09:00, so only OMEGA's own record shows it was in time.`}
+          Last changed at {istHm(new Date(live.madeAt))} IST. OMEGA changes it when news comes in, until
+          15:30. A share added during the day may already have risen on its news.
+        </p>
+      )}
+      {live && live.dropped.length > 0 && (
+        <p className="or-panel-note">
+          Left the list: {live.dropped.map((d) => `${d.symbol} (${d.reason})`).join("; ")}.
+        </p>
+      )}
+      {!live && morning && (
+        <p className="or-panel-note">
+          Made by OMEGA at {istHm(new Date(morning.madeAt))} IST. It changes when news comes in, until 15:30.
+          {!morning.provenInTime &&
+            ` AuraTrade received it at ${istHm(new Date(morning.receivedAt))} IST, after 09:00, so only OMEGA's own record shows it was in time.`}
         </p>
       )}
       {list && !isToday && (
         <p className="or-panel-note">This is an earlier list. No list for today has been received.</p>
-      )}
-      {results.length > 0 && (
-        <p className="or-panel-note">
-          In the day&apos;s top 10, over {results.length} {results.length === 1 ? "session" : "sessions"}:
-          these lists {total("news")}, the same ranking without news {total("official")}.
-        </p>
       )}
       {list && (
         <table aria-label="OMEGA recommendations list">
@@ -75,12 +79,12 @@ function Picks({ view }: { view: View }) {
               <th>Share</th>
               <th>Price now</th>
               <th>Why</th>
+              <th>Added</th>
               <th>Place in OMEGA&apos;s ranking</th>
-              {top.length > 0 && <th>In the actual top 10</th>}
             </tr>
           </thead>
           <tbody>
-            {list.picks.map((p) => (
+            {picks.map((p) => (
               <tr key={p.symbol}>
                 <td>
                   <Link to="/v2/stocks/$symbol" params={{ symbol: p.symbol }}>
@@ -101,8 +105,8 @@ function Picks({ view }: { view: View }) {
                     </>
                   )}
                 </td>
+                <td>{added(p)}</td>
                 <td>{p.rank}</td>
-                {top.length > 0 && <td>{top.includes(p.symbol) ? "yes" : "no"}</td>}
               </tr>
             ))}
           </tbody>
