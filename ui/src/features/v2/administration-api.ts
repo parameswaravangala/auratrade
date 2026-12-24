@@ -237,6 +237,27 @@ export const LiveList = z.object({
   dropped: z.array(z.object({ symbol: text, reason: text })),
   left: z.array(z.object({ symbol: text, reason: text })).default([]),
 });
+const Reviewed = z.object({
+  symbol: text,
+  change: z.number(),
+  headline: text.nullable(),
+  why: text.nullable(),
+});
+/** OMEGA's own review of its list of one session. `result` is after costs, `market` before. */
+export const SelfReview = z.object({
+  session: day,
+  madeAt: text,
+  receivedAt: text,
+  using: text,
+  result: z.number().nullable(),
+  market: z.number(),
+  picks: z.array(Reviewed),
+  missed: z.array(Reviewed),
+  sessions: int,
+  nextLook: int,
+  tried: z.array(z.object({ rule: text, result: z.number().nullable(), lead: z.number().nullable() })),
+  change: z.object({ day, rule: text, why: text }).nullable(),
+});
 export const LiveNews = z.object({
   asOf: text,
   receivedAt: text.nullable(),
@@ -272,6 +293,7 @@ export const TrackBView = z.object({
   news: NewsWatch.nullish(),
   newsPicks: z.array(NewsPicks).nullish(),
   liveList: LiveList.nullish(),
+  reviews: z.array(SelfReview).default([]),
   forecasts: z.array(
     z.object({
       session: day,

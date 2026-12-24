@@ -70,6 +70,7 @@ class OmegaLinkController {
     out.put("forecasts", trackB.forecasts(30));
     out.put("newsPicks", trackB.newsPicks(30));
     out.put("liveList", trackB.liveList().orElse(null));
+    out.put("reviews", trackB.selfReviews(60));
     out.put("news", trackB.latestNews().orElse(null));
     return out;
   }

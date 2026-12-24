@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Orbit } from "lucide-react";
 import { useMe, useOmegaHealth, useOmegaRun, useOmegaSubmit } from "@/api/queries";
+import { OmegaReviewPanel } from "./OmegaReviewPanel";
 
 /** The one experiment the runner allows; the form only fills its parameters. */
 const EXPERIMENT = "power.required_n";
@@ -24,10 +25,11 @@ export function OmegaWorkspace() {
       <header>
         <Orbit size={34} />
         <div>
-          <small>RESEARCH / SYNTHETIC ONLY</small>
+          <small>RESEARCH ONLY / NO ORDERS</small>
           <h1>Omega Research</h1>
         </div>
       </header>
+      <OmegaReviewPanel />
       <OmegaHandoffPanel />
     </main>
   );

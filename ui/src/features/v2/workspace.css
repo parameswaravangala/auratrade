@@ -365,3 +365,43 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+.omega-review h3 {
+  margin: 26px 0 8px;
+  font-size: 15px;
+}
+.omega-review progress {
+  width: 100%;
+  height: 8px;
+  accent-color: #64e6cc;
+}
+.omega-review-scroll {
+  overflow-x: auto;
+}
+.omega-review table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.omega-review :is(th, td) {
+  padding: 8px 12px 8px 0;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid #22334a;
+}
+.omega-review a,
+.omega-review-day {
+  color: #64e6cc;
+}
+.omega-review-day {
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+}
+.omega-review-day[aria-pressed="true"] {
+  font-weight: 700;
+  text-decoration: underline;
+}
+.omegaCard + .omegaCard {
+  margin-top: 20px;
+}
