@@ -4,6 +4,7 @@ import com.auratrade.paperbroker.HoldingSuggestionService;
 import com.auratrade.paperbroker.HoldingSuggestionService.Suggestion;
 import com.auratrade.paperbroker.PaperRepository;
 import com.auratrade.paperbroker.PaperRepository.Account;
+import com.auratrade.platform.news.CorrectedNews;
 import com.auratrade.platform.time.MarketZones;
 import java.sql.Timestamp;
 import java.sql.Types;
@@ -175,9 +176,11 @@ class LiveNews {
     Map<String, Draft> drafts = new LinkedHashMap<>();
     jdbc.sql(
             """
-            select headline, link, at, source, symbol, reason, effect, grave from omega_share_news
-            where at > :since and at <= :now order by at, message_id, place
-            """)
+            select headline, link, at, source, symbol, reason, effect, grave from omega_share_news n
+            where at > :since and at <= :now and
+            """
+                + CorrectedNews.NOT_CORRECTED
+                + " order by at, message_id, place")
         .param("since", Timestamp.from(since))
         .param("now", Timestamp.from(now))
         .query(rs -> {

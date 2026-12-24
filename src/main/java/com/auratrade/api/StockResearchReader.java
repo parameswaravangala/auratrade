@@ -1,5 +1,6 @@
 package com.auratrade.api;
 
+import com.auratrade.platform.news.CorrectedNews;
 import com.auratrade.platform.time.MarketZones;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -203,9 +204,10 @@ class StockResearchReader {
         jdbc.sql(
                 """
                 select distinct on (at, headline) at, headline, link, source, reason, effect
-                from omega_share_news where symbol = :symbol
-                order by at desc, headline, made_at limit :limit
-                """)
+                from omega_share_news n where symbol = :symbol and
+                """
+                    + CorrectedNews.NOT_CORRECTED
+                    + " order by at desc, headline, made_at limit :limit")
             .param("symbol", symbol)
             .param("limit", stories)
             .query((rs, n) ->

@@ -323,6 +323,23 @@ class OmegaTrackBIT extends PostgresIntegrationTest {
         .extracting(s -> s.symbol() + " " + s.effect() + " " + s.grave() + " " + s.action())
         .containsExactly(
             "SYN42 good false BUY", "SYN43 bad true AVOID", "SYN44 unclear false WATCH");
+    jdbc.sql(
+            """
+            insert into omega_share_news (message_id, place, made_at, received_at, symbol, at,
+                headline, link, source, reason, effect, grave)
+            select message_id, '99', made_at + interval '1 second', received_at, symbol, at,
+                'Correction, too small to matter: ' || headline, link, source, reason, 'unclear',
+                false
+            from omega_share_news where symbol = 'SYN43'
+            """)
+        .update();
+    assertThat(liveNews.view().stories())
+        .filteredOn(s -> s.shares().getFirst().symbol().equals("SYN43"))
+        .singleElement()
+        .satisfies(s -> {
+          assertThat(s.headline()).startsWith("Correction, ");
+          assertThat(s.shares().getFirst().effect()).isEqualTo("unclear");
+        });
     LiveNews.Share first = view.stories().getFirst().shares().getFirst();
     assertThat(first.listed()).isTrue();
     assertThat(first.held()).isFalse();

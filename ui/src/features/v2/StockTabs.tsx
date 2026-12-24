@@ -111,7 +111,8 @@ export function NewsTab({ symbol }: { symbol: string }) {
       <Box title="News and filings" note="NSE, BSE and OMEGA's news reader · Indian time">
         <NewsList symbol={symbol} />
         <p className="sd-note">
-          Positive or negative is read from the words of the headline only. It is not a price forecast.
+          Positive or negative is read by fixed rules from the headline or the filing. It is not a price
+          forecast.
         </p>
       </Box>
       <Box title="Dividends, bonuses and splits" note="Upstox">
