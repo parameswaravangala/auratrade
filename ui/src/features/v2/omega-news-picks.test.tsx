@@ -75,6 +75,7 @@ describe("OMEGA recommendations on the Radar", () => {
           first,
         ],
         dropped: [{ symbol: "SYN42", reason: "bad news: Synthetic order cancelled" }],
+        left: [{ symbol: "SYN42", reason: "it fell sharply: 5.1% down" }],
       },
     });
     expect(p.getByText("10:30 IST · already up 5.3%")).toBeVisible();
@@ -83,7 +84,15 @@ describe("OMEGA recommendations on the Radar", () => {
     expect(p.getByText("This morning")).toBeVisible();
     expect(p.getByText(/Last changed at 10:30 IST/)).toBeVisible();
     expect(p.getByText(/Left the list: SYN42 \(bad news: Synthetic order cancelled\)/)).toBeVisible();
-    expect(p.queryByRole("link", { name: "SYN42" })).toBeNull();
+    const now = within(p.getByRole("table", { name: "OMEGA recommendations list" }));
+    expect(now.queryByRole("link", { name: "SYN42" })).toBeNull();
+
+    expect(p.getByRole("heading", { name: "Morning list, as made at 08:51 IST" })).toBeVisible();
+    const kept = within(p.getByRole("table", { name: "OMEGA morning list" }));
+    expect(kept.getAllByRole("link").map((l) => l.textContent)).toEqual(["SYN42", "SYN01"]);
+    expect(kept.getByText("Removed: it fell sharply: 5.1% down")).toBeVisible();
+    expect(kept.getByText("Still recommended")).toBeVisible();
+    expect(kept.queryByRole("link", { name: "SYN77" })).toBeNull();
   });
 
   it("does not show an old session's changes on a new morning list", async () => {
@@ -99,6 +108,7 @@ describe("OMEGA recommendations on the Radar", () => {
     });
     expect(p.getByRole("link", { name: "SYN42" })).toBeVisible();
     expect(p.queryByText(/Last changed/)).toBeNull();
+    expect(p.queryByRole("table", { name: "OMEGA morning list" })).toBeNull(); // one list is enough
   });
 
   it("says when it arrived after 09:00 and claims no result before the close", async () => {

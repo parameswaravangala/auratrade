@@ -372,6 +372,10 @@ class OmegaTrackBIT extends PostgresIntegrationTest {
     assertThat(deliver(sent.get(1))).containsEntry("2", "STORED");
     TrackB.LiveList now = trackB.liveList().orElseThrow();
     assertThat(now.madeAt()).isEqualTo("2026-12-16T06:00:00Z");
+    assertThat(now.left())
+        .as("why a share left stays known after the next version")
+        .containsAll(first.dropped())
+        .containsAll(now.dropped());
     assertThat(now.picks().getLast().morning()).isFalse();
     assertThat(now.picks().getLast().movedBefore()).as("not known").isNull();
     assertThat(count("select count(*) from omega_live_list")).isEqualTo(2);
