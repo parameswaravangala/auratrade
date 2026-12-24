@@ -169,11 +169,13 @@ public final class StrategyRunService {
   }
 
   /**
-   * True when at least one currently registered daily strategy has no completed run for the
-   * session.
+   * True when at least one currently registered daily strategy has no completed run for the session
+   * and could still get one. Once a newer list of shares has replaced the session's own (the
+   * morning refresh), another run can only fail closed, and it would hide the stored result.
    */
   public boolean hasMissingStrategyRuns(LocalDate session) {
     return eodStrategies().stream()
+        .filter(s -> !universes.replacedAfter(s.descriptor().defaultUniverse(), session))
         .anyMatch(strategy -> !runs.latestRunCompleted(strategy.id(), strategy.version(), session));
   }
 

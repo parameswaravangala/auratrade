@@ -29,6 +29,7 @@ class StrategyRunPersistenceIT extends PostgresIntegrationTest {
   @Autowired MarketIntelligenceTraceService traces;
   @Autowired com.auratrade.platform.jobs.JobRunRepository jobRuns;
   @Autowired PlatformTransactionManager transactions;
+  @Autowired StrategyRunService service;
 
   @Test
   void exactIdempotencyKeyCannotCreateDuplicateRun() {
@@ -107,6 +108,31 @@ class StrategyRunPersistenceIT extends PostgresIntegrationTest {
     assertThat(repository.latestRunCompleted("test-run", "1.0.0", session)).isFalse();
     insertRun("3".repeat(64), "COMPLETED");
     assertThat(repository.latestRunCompleted("test-run", "1.0.0", session)).isTrue();
+  }
+
+  @Test
+  @Transactional
+  void aSessionIsNotRetriedOnceANewerListOfSharesReplacedItsOwn() {
+    LocalDate session = LocalDate.of(2099, 1, 5);
+    long instrument =
+        jdbc.sql(
+                """
+                insert into instrument
+                  (exchange, trading_symbol, isin, series, segment, instrument_type, tick_size,
+                   lot_size, first_seen_on, last_seen_on)
+                values ('NSE', 'RETRYFIXTURE', 'INE00000A022', 'EQ', 'EQ', 'EQ', 0.05,
+                        1, '2099-01-05', '2099-01-05')
+                returning id
+                """)
+            .query(Long.class)
+            .single();
+    assertThat(service.hasMissingStrategyRuns(session)).as("the same evening").isTrue();
+
+    jdbc.sql("update instrument set last_seen_on = '2099-01-06' where id = :id")
+        .param("id", instrument)
+        .update();
+    assertThat(service.hasMissingStrategyRuns(session)).as("the next morning").isFalse();
+    assertThat(service.hasMissingStrategyRuns(session.plusDays(1))).as("the new session").isTrue();
   }
 
   @Test
