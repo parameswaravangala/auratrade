@@ -1,5 +1,7 @@
 package com.auratrade.omegabridge;
 
+import com.auratrade.paperbroker.HoldingSuggestionService;
+import com.auratrade.paperbroker.HoldingSuggestionService.Suggestion;
 import com.auratrade.paperbroker.PaperRepository;
 import com.auratrade.paperbroker.PaperRepository.Account;
 import com.auratrade.platform.time.MarketZones;
@@ -9,7 +11,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -17,7 +21,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.stream.Collectors;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
@@ -50,10 +53,23 @@ class LiveNews {
           "ET_WORLD",
           "HINDU_WORLD");
 
-  record Share(String symbol, String reason, boolean held, boolean listed) {}
+  /**
+   * @param effect what the story may mean for this share: good, bad or unclear
+   * @param action what the fixed rules suggest for the share as a whole, from its newest news
+   */
+  record Share(
+      String symbol,
+      String reason,
+      boolean held,
+      boolean listed,
+      String effect,
+      boolean grave,
+      String action,
+      String advice) {}
 
   /**
-   * @param effect good, bad or unclear for the shares named; null when nothing was read into it
+   * @param at when it was published, as its publisher says
+   * @param receivedAt when it first arrived here, by our clock
    * @param publishers how many carry it, when Omega counted; else 0
    */
   record Story(
@@ -61,24 +77,35 @@ class LiveNews {
       String headline,
       String link,
       Instant at,
+      Instant receivedAt,
       String sources,
       boolean world,
-      String effect,
-      boolean grave,
       int publishers,
       List<Share> shares) {}
+
+  private record Advice(String action, String text) {}
+
+  /** The most pressing first, for a share held in more than one account. */
+  private static final List<String> PRESSING = List.of("EXIT", "REDUCE", "REVIEW", "ADD", "HOLD");
 
   record View(Instant asOf, Instant receivedAt, List<Story> stories) {}
 
   private final JdbcClient jdbc;
   private final TrackB trackB;
   private final PaperRepository paper;
+  private final HoldingSuggestionService suggestions;
   private final Clock clock;
 
-  LiveNews(JdbcClient jdbc, TrackB trackB, PaperRepository paper, Clock clock) {
+  LiveNews(
+      JdbcClient jdbc,
+      TrackB trackB,
+      PaperRepository paper,
+      HoldingSuggestionService suggestions,
+      Clock clock) {
     this.jdbc = jdbc;
     this.trackB = trackB;
     this.paper = paper;
+    this.suggestions = suggestions;
     this.clock = clock;
   }
 
@@ -104,8 +131,7 @@ class LiveNews {
                   rs.getString(2),
                   rs.getTimestamp(3).toInstant());
           d.sources.add(source);
-          d.shares.putIfAbsent(symbol, rs.getString(6));
-          d.read(rs.getString(7), rs.getBoolean(8));
+          d.read(symbol, rs.getString(6), rs.getString(7), rs.getBoolean(8));
         });
     trackB.latestNews().stream()
         .flatMap(n -> n.items().stream())
@@ -121,10 +147,8 @@ class LiveNews {
                   i.link(),
                   i.at());
           d.sources.addAll(sources);
-          i.shares().forEach(s -> d.shares.putIfAbsent(s.symbol(), s.reason()));
-          if (d.effect == null) {
-            d.read(i.tone(), false);
-          }
+          // Only a theme or a name links these; what that means for the share was not read.
+          i.shares().forEach(s -> d.shares.putIfAbsent(s.symbol(), Read.linked(s.reason())));
         });
     trackB.latestBreaking().items().stream()
         .filter(i -> i.at().isAfter(since) && !i.at().isAfter(now))
@@ -134,11 +158,13 @@ class LiveNews {
           d.publishers = i.publishers();
         });
 
-    Set<String> held = held();
     Set<String> listed = listed(now);
+    Map<String, Advice> held = held();
+    Map<String, Read> latest = latest(drafts.values());
+    Map<String, Instant> arrived = arrived(since);
     List<Story> stories =
         drafts.entrySet().stream()
-            .map(e -> e.getValue().story(e.getKey(), held, listed))
+            .map(e -> e.getValue().story(e.getKey(), held, listed, latest, arrived))
             .sorted(Comparator.comparing(Story::at).reversed().thenComparing(Story::id))
             .limit(MOST)
             .toList();
@@ -161,9 +187,7 @@ class LiveNews {
     private final String link;
     private final Instant at;
     private final Set<String> sources = new TreeSet<>();
-    private final Map<String, String> shares = new LinkedHashMap<>();
-    private String effect;
-    private boolean grave;
+    private final Map<String, Read> shares = new LinkedHashMap<>();
     private int publishers;
 
     private Draft(String headline, String link, Instant at) {
@@ -172,44 +196,126 @@ class LiveNews {
       this.at = at;
     }
 
-    /** Two different readings of one story make it unclear. */
-    private void read(String next, boolean serious) {
-      effect = effect == null || effect.equals(next) ? next : "unclear";
-      grave |= serious;
-      if (grave) {
-        effect = "bad";
-      }
+    private void read(String symbol, String reason, String effect, boolean grave) {
+      shares.merge(symbol, new Read(reason, effect, grave, true), Read::and);
     }
 
-    private Story story(String id, Set<String> held, Set<String> listed) {
+    private Story story(
+        String id,
+        Map<String, Advice> held,
+        Set<String> listed,
+        Map<String, Read> latest,
+        Map<String, Instant> arrived) {
       List<Share> marked = new ArrayList<>();
-      shares.forEach(
-          (s, reason) -> marked.add(new Share(s, reason, held.contains(s), listed.contains(s))));
+      shares.forEach((s, r) -> {
+        Advice a = held.get(s);
+        if (a == null) {
+          a = notHeld(latest.get(s), listed.contains(s));
+        }
+        marked.add(
+            new Share(
+                s,
+                r.reason,
+                held.containsKey(s),
+                listed.contains(s),
+                r.effect,
+                r.grave,
+                a.action,
+                a.text));
+      });
       marked.sort(Comparator.comparing((Share s) -> !s.held()).thenComparing(s -> !s.listed()));
       return new Story(
           id,
           headline,
           link,
           at,
+          arrived.get(at + " " + headline),
           String.join(", ", sources),
           WORLD.containsAll(sources),
-          shares.isEmpty() ? null : effect,
-          grave,
           publishers,
           marked);
     }
+  }
+
+  /**
+   * What a story was read to mean for one share.
+   *
+   * @param own whether it is about the company itself, so that its meaning was read at all
+   */
+  private record Read(String reason, String effect, boolean grave, boolean own) {
+    static Read linked(String reason) {
+      return new Read(reason, "unclear", false, false);
+    }
+
+    /** Two different readings make it unclear; a serious one stays bad. */
+    Read and(Read o) {
+      if (!own || !o.own) {
+        return own ? this : o;
+      }
+      boolean serious = grave || o.grave;
+      String both = serious ? "bad" : effect.equals(o.effect) ? effect : "unclear";
+      return new Read(reason, both, serious, true);
+    }
+  }
+
+  /** Each share's newest news about the company itself; serious news counts all day. */
+  private static Map<String, Read> latest(Collection<Draft> drafts) {
+    Map<String, Read> out = new HashMap<>();
+    drafts.stream()
+        .sorted(Comparator.comparing((Draft d) -> d.at))
+        .forEach(d ->
+            d.shares.forEach((s, r) -> {
+              Read before = out.get(s);
+              if (before == null || r.own && (r.grave || !before.grave)) {
+                out.put(s, r);
+              }
+            }));
+    return out;
+  }
+
+  /**
+   * Fixed rules for a share nobody holds. BUY means worth considering; the reader's price decides.
+   */
+  private static Advice notHeld(Read r, boolean listed) {
+    String pick = listed ? "It is one of OMEGA's picks, but " : "";
+    if (r.grave) {
+      return new Advice("AVOID", pick + "there is serious bad news about the company.");
+    }
+    return switch (r.effect) {
+      case "bad" -> new Advice("AVOID", pick + "the newest news about the company is bad.");
+      case "good" ->
+          listed
+              ? new Advice("BUY", "Good news, and one of OMEGA's picks.")
+              : new Advice("WATCH", "Good news, but not one of OMEGA's picks.");
+      default ->
+          new Advice(
+              "WATCH",
+              pick
+                  + (r.own
+                      ? "the news could go either way."
+                      : "the news is not about the company itself."));
+    };
   }
 
   private static List<String> split(String sources) {
     return Arrays.stream(sources.split(",")).map(String::strip).toList();
   }
 
-  private Set<String> held() {
-    return paper.accounts().stream()
-        .filter(Account::active)
-        .flatMap(a -> paper.positions(a.id()).stream())
-        .map(PaperRepository.Position::symbol)
-        .collect(Collectors.toCollection(HashSet::new));
+  /** The shares held in active accounts, each with the suggestion shown under "Your holdings". */
+  private Map<String, Advice> held() {
+    Map<String, Advice> out = new HashMap<>();
+    for (Account a : paper.accounts()) {
+      if (!a.active() || paper.positions(a.id()).isEmpty()) {
+        continue;
+      }
+      for (Suggestion s : suggestions.view(a.id()).suggestions()) {
+        out.merge(
+            s.symbol(),
+            new Advice(s.action(), s.reason()),
+            (x, y) -> PRESSING.indexOf(x.action) <= PRESSING.indexOf(y.action) ? x : y);
+      }
+    }
+    return out;
   }
 
   /** The shares on Omega's list for today: its newest version, else the morning one. */
@@ -225,6 +331,30 @@ class LiveNews {
                 trackB.newsPicks(1).stream()
                     .filter(l -> l.session().equals(today))
                     .forEach(l -> l.picks().forEach(p -> out.add(p.symbol()))));
+    return out;
+  }
+
+  /** When each headline first arrived in any of the three kinds of news. */
+  private Map<String, Instant> arrived(Instant since) {
+    Map<String, Instant> out = new HashMap<>();
+    jdbc.sql(
+            """
+            select at, headline, min(received_at) from (
+              select at, headline, received_at from omega_share_news
+              union all
+              select (v ->> 'at')::timestamptz, v ->> 'headline', received_at
+              from omega_news_watch, jsonb_each(items) as e(k, v) where received_at > :since
+              union all
+              select (v ->> 'at')::timestamptz, v ->> 'headline', received_at
+              from omega_breaking_news, jsonb_each(items) as e(k, v) where received_at > :since
+            ) x where at > :since group by at, headline
+            """)
+        .param("since", Timestamp.from(since))
+        .query(rs -> {
+          out.put(
+              rs.getTimestamp(1).toInstant() + " " + rs.getString(2),
+              rs.getTimestamp(3).toInstant());
+        });
     return out;
   }
 

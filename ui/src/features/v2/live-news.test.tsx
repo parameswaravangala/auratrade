@@ -8,16 +8,24 @@ import { seenNews, warnedNews } from "./news-memory";
 
 // Synthetic symbols only.
 const minutes = (n: number) => new Date(Date.now() - n * 60_000 - 5_000).toISOString();
-const share = { symbol: "SYN01", reason: "named in the headline", held: false, listed: false };
+const share = {
+  symbol: "SYN01",
+  reason: "named in the headline",
+  held: false,
+  listed: false,
+  effect: "good",
+  grave: false,
+  action: "WATCH",
+  advice: "Good news, but not one of OMEGA's picks.",
+};
 const story = {
   id: "a",
   headline: "Synthetic order won",
   link: "https://news.example/a",
   at: minutes(2),
+  receivedAt: minutes(1),
   sources: "ET_INDUSTRY",
   world: false,
-  effect: "good",
-  grave: false,
   publishers: 0,
   shares: [share],
 };
@@ -29,7 +37,6 @@ const world = {
   at: minutes(70),
   sources: "BBC_WORLD, OILPRICE",
   world: true,
-  effect: null,
   publishers: 7,
   shares: [],
 };
@@ -49,7 +56,15 @@ beforeEach(() => {
 
 describe("Live news", () => {
   it("shows the feed on the Radar and filters it", async () => {
-    use([{ ...story, shares: [{ ...share, held: true }] }, world]);
+    use([
+      {
+        ...story,
+        shares: [
+          { ...share, held: true, action: "HOLD", advice: "Good news, but there is not enough free cash." },
+        ],
+      },
+      world,
+    ]);
     renderApp("/v2/opportunities");
     const p = within(await screen.findByRole("region", { name: "Live news" }));
     expect(await p.findByRole("link", { name: "Synthetic order won" })).toHaveAttribute(
@@ -58,9 +73,12 @@ describe("Live news", () => {
     );
     expect(p.getByText("2 min ago")).toBeVisible();
     expect(p.getByText("1 hour ago")).toBeVisible();
+    expect(p.getAllByText(/^Published .* · Received .* IST$/)).toHaveLength(2);
     expect(p.getAllByText("New")).toHaveLength(2);
     expect(p.getByText("You hold it")).toBeVisible();
-    expect(p.getByText("Looks good")).toBeVisible();
+    expect(p.getByText("▲ Positive")).toBeVisible();
+    expect(p.getByText("Hold")).toBeVisible();
+    expect(p.getByText(/not enough free cash/)).toBeVisible();
     expect(p.getByText(/7 publishers/)).toBeVisible();
     expect(p.getByText(/can be wrong/)).toBeVisible();
     await userEvent.click(p.getByRole("button", { name: "World" }));
@@ -89,19 +107,33 @@ describe("Live news", () => {
   });
 
   it("warns once, and only about recent news that matters to a held or listed share", async () => {
-    const bad = { ...story, effect: "bad" };
+    const bad = { ...share, effect: "bad" };
     use([
-      { ...bad, id: "1", headline: "Held and bad", shares: [{ ...share, held: true }] },
-      { ...bad, id: "2", headline: "Listed and serious", grave: true, shares: [{ ...share, listed: true }] },
-      { ...bad, id: "3", headline: "Listed and bad", shares: [{ ...share, listed: true }] },
-      { ...bad, id: "4", headline: "Serious elsewhere", grave: true },
-      { ...bad, id: "5", headline: "Held but old", at: minutes(150), shares: [{ ...share, held: true }] },
+      { ...story, id: "1", headline: "Held and bad", shares: [{ ...bad, held: true }] },
+      { ...story, id: "2", headline: "Listed and serious", shares: [{ ...bad, grave: true, listed: true }] },
+      { ...story, id: "3", headline: "Listed and bad", shares: [{ ...bad, listed: true }] },
+      { ...story, id: "4", headline: "Serious elsewhere", shares: [{ ...bad, grave: true }] },
+      { ...story, id: "5", headline: "Held but old", at: minutes(150), shares: [{ ...bad, held: true }] },
     ]);
     renderApp("/v2/decision-desk");
     expect(await screen.findByText("SYN01: Held and bad")).toBeInTheDocument();
     expect(await screen.findByText("SYN01: Listed and serious")).toBeInTheDocument();
     expect(screen.queryByText(/Listed and bad|Serious elsewhere|Held but old/)).toBeNull();
     expect([...warnedNews.read()].sort()).toEqual(["1", "2", "5"]);
+  });
+
+  it("does not suggest buying without a live price", async () => {
+    use([
+      {
+        ...story,
+        shares: [{ ...share, listed: true, action: "BUY", advice: "Good news, and one of OMEGA's picks." }],
+      },
+    ]);
+    renderApp("/v2/opportunities");
+    const p = within(await screen.findByRole("region", { name: "Live news" }));
+    expect(await p.findByText("Wait")).toBeVisible();
+    expect(p.getByText(/no live price to check/)).toBeVisible();
+    expect(p.queryByText("Consider buying")).toBeNull();
   });
 
   it("says so when nothing has been received", async () => {

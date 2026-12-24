@@ -5,7 +5,8 @@ import { toast } from "sonner";
 import { useInstrumentIds, useMe } from "@/api/queries";
 import { useNow } from "@/features/paper/account";
 import { LivePrice } from "@/features/realtime/TodayChange";
-import { useInstrumentInterest } from "@/features/realtime/realtime-context";
+import { useInstrumentInterest, useRealtimePrice } from "@/features/realtime/realtime-context";
+import { todayPct } from "@/features/realtime/realtime-prices";
 import { istDayMonth, istHm } from "@/lib/time";
 import { type LiveStory, useLiveNews } from "./administration-api";
 import { seenNews, useSeenNews, warnedNews } from "./news-memory";
@@ -35,7 +36,56 @@ const EMPTY: Record<Filter, string> = {
   India: "No news from India in the last 24 hours.",
   World: "No world news in the last 24 hours.",
 };
-const LOOKS = { good: "Looks good", bad: "Looks bad", unclear: "Unclear" } as const;
+type Share = LiveStory["shares"][number];
+const EFFECT = { good: "▲ Positive", bad: "▼ Negative", unclear: "Unclear" } as const;
+const ADVICE: Record<Share["action"], string> = {
+  BUY: "Consider buying",
+  WATCH: "Watch",
+  AVOID: "Don't buy now",
+  ADD: "Consider adding",
+  HOLD: "Hold",
+  REDUCE: "Consider selling half",
+  EXIT: "Consider selling all",
+  REVIEW: "Read and decide",
+};
+/** A share already up this much today is not bought after the news; the same limit as for adding to a holding. */
+const RISEN_PCT = 5;
+
+/** One share of a story: its price, what the news may mean for it, and what the fixed rules suggest. */
+function ShareRow({ share: x, id }: { share: Share; id: number | undefined }) {
+  const price = useRealtimePrice(id);
+  const pct = todayPct(price);
+  let label = ADVICE[x.action];
+  let why = x.advice;
+  if (x.action === "BUY" && (pct === null || price?.status !== "RECENT_UNVERIFIED")) {
+    label = "Wait";
+    why += " There is no live price to check it against.";
+  } else if (x.action === "BUY" && pct !== null && pct >= RISEN_PCT) {
+    label = "Wait";
+    why += ` It is already up ${pct.toFixed(1)}% today.`;
+  }
+  return (
+    <div className="ln-share">
+      <div>
+        <Link to="/v2/stocks/$symbol" params={{ symbol: x.symbol }}>
+          {x.symbol}
+        </Link>{" "}
+        <LivePrice instrumentId={id} />
+        {x.held && <b className="ln-mark">You hold it</b>}
+        {x.listed && <b className="ln-mark">OMEGA pick</b>}
+      </div>
+      <div>
+        <b className={`ln-${x.effect}`}>
+          {EFFECT[x.effect]}
+          {x.grave && " · serious"}
+        </b>
+        {" → "}
+        <b>{label}</b>
+        <small>{why}</small>
+      </div>
+    </div>
+  );
+}
 
 function ago(at: Date, now: Date) {
   const minutes = Math.max(0, Math.floor((now.getTime() - at.getTime()) / 60_000));
@@ -43,6 +93,12 @@ function ago(at: Date, now: Date) {
   if (minutes < 60) return `${String(minutes)} min ago`;
   const hours = Math.floor(minutes / 60);
   return hours === 1 ? "1 hour ago" : `${String(hours)} hours ago`;
+}
+
+/** When it was published and when it reached AuraTrade; the date is shown when it is not today's. */
+function times(at: Date, receivedAt: string | null, now: Date) {
+  const clock = (d: Date) => (istDayMonth(d) === istDayMonth(now) ? "" : `${istDayMonth(d)} `) + istHm(d);
+  return `Published ${clock(at)}${receivedAt ? ` · Received ${clock(new Date(receivedAt))}` : ""} IST`;
 }
 
 /** The feed itself, on the Radar and in the side view. Reading matter; it proposes nothing. */
@@ -108,32 +164,23 @@ function Feed() {
                 <small title={s.sources.replaceAll("_", " ")}>
                   {s.publishers > 1 ? `${String(s.publishers)} publishers` : s.sources.replaceAll("_", " ")}
                 </small>
+                <small>{times(at, s.receivedAt, now)}</small>
               </div>
               {s.shares.length > 0 && (
                 <div className="ln-shares">
                   {s.shares.slice(0, MAX_SHARES).map((x) => (
-                    <div key={x.symbol} title={x.reason}>
-                      <Link to="/v2/stocks/$symbol" params={{ symbol: x.symbol }}>
-                        {x.symbol}
-                      </Link>{" "}
-                      <LivePrice instrumentId={ids.get(x.symbol)} />
-                      {x.held && <b className="ln-mark">You hold it</b>}
-                      {x.listed && <b className="ln-mark">On OMEGA&apos;s list</b>}
-                    </div>
+                    <ShareRow key={x.symbol} share={x} id={ids.get(x.symbol)} />
                   ))}
                   {s.shares.length > MAX_SHARES && <small>and {s.shares.length - MAX_SHARES} more</small>}
                 </div>
               )}
-              <span className={`ln-looks ln-${s.effect ?? "none"}`}>
-                {s.grave ? "Serious" : s.effect ? LOOKS[s.effect] : ""}
-              </span>
             </li>
           );
         })}
       </ol>
       <p className="ln-note">
-        What a story may mean is read from the words of its headline and can be wrong. Open the story to
-        check.
+        Positive or negative is read from the words of a headline and can be wrong. The suggestions follow
+        fixed rules, are not proven, and place no order. Open the story to check. check.
       </p>
     </>
   );
@@ -154,7 +201,8 @@ export function LiveNewsPanel() {
 }
 
 /** Serious news about a share someone holds or OMEGA lists, or any bad news about a held share. */
-const matters = (s: LiveStory) => (s.grave && (held(s) || listed(s))) || (s.effect === "bad" && held(s));
+const matters = (s: LiveStory) =>
+  s.shares.some((x) => (x.grave && (x.held || x.listed)) || (x.effect === "bad" && x.held));
 
 /** The button on every screen: how much is unread, the feed in a side view, and the warnings. */
 export function LiveNewsButton({ className }: { className?: string }) {

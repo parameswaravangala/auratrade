@@ -247,10 +247,20 @@ export const LiveNews = z.object({
       at: text,
       sources: text,
       world: z.boolean(),
-      effect: z.enum(["good", "bad", "unclear"]).nullable(),
-      grave: z.boolean(),
+      receivedAt: text.nullable(),
       publishers: int,
-      shares: z.array(z.object({ symbol: text, reason: text, held: z.boolean(), listed: z.boolean() })),
+      shares: z.array(
+        z.object({
+          symbol: text,
+          reason: text,
+          held: z.boolean(),
+          listed: z.boolean(),
+          effect: z.enum(["good", "bad", "unclear"]),
+          grave: z.boolean(),
+          action: z.enum(["BUY", "WATCH", "AVOID", "ADD", "HOLD", "REDUCE", "EXIT", "REVIEW"]),
+          advice: text,
+        }),
+      ),
     }),
   ),
 });

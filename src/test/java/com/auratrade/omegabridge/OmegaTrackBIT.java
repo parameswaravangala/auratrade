@@ -318,12 +318,17 @@ class OmegaTrackBIT extends PostgresIntegrationTest {
     LiveNews.View view = liveNews.view();
     assertThat(view.receivedAt()).isEqualTo(CLOCK.now);
     assertThat(view.stories())
-        .extracting(s -> s.shares().getFirst().symbol() + " " + s.effect() + " " + s.grave())
-        .containsExactly("SYN42 good false", "SYN43 bad true", "SYN44 unclear false");
+        .extracting(s -> s.shares().getFirst())
+        .extracting(s -> s.symbol() + " " + s.effect() + " " + s.grave() + " " + s.action())
+        .containsExactly(
+            "SYN42 good false BUY", "SYN43 bad true AVOID", "SYN44 unclear false WATCH");
     LiveNews.Share first = view.stories().getFirst().shares().getFirst();
     assertThat(first.listed()).isTrue();
     assertThat(first.held()).isFalse();
     assertThat(view.stories()).noneMatch(LiveNews.Story::world);
+    assertThat(view.stories())
+        .as("published by its own clock, received by ours")
+        .allSatisfy(s -> assertThat(s.receivedAt()).isEqualTo(CLOCK.now).isAfter(s.at()));
 
     CLOCK.now = Instant.parse("2026-12-17T04:45:00Z");
     assertThat(liveNews.view().stories())

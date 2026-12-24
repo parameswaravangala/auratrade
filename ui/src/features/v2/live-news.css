@@ -1,7 +1,6 @@
 /* The screen area below the top bar, with its own scroller. */
 .v2-screen {
   grid-column: 2;
-  grid-row: 2;
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -58,7 +57,7 @@
 }
 .ln-list > li {
   display: grid;
-  grid-template-columns: 96px minmax(0, 1.6fr) minmax(0, 1.2fr) 84px;
+  grid-template-columns: 96px minmax(0, 1fr) minmax(0, 1fr);
   gap: 12px;
   padding: 9px 10px;
   border-top: 1px solid var(--line);
@@ -93,9 +92,8 @@
   color: #ffad35;
   font-size: 11px;
 }
-.ln-looks {
-  font-size: 12px;
-  text-align: right;
+.ln-share + .ln-share {
+  margin-top: 8px;
 }
 .ln-good {
   color: #00b87c;
@@ -135,13 +133,9 @@
     grid-template-columns: 74px minmax(0, 1fr);
   }
   .ln-panel .ln-list .ln-wide,
-  .ln-panel .ln-shares,
-  .ln-panel .ln-looks {
+  .ln-panel .ln-shares {
     grid-column: 2;
     text-align: left;
-  }
-  .ln-panel .ln-looks:empty {
-    display: none;
   }
 }
 .ln-side {
@@ -173,22 +167,20 @@
   max-height: none;
 }
 .ln-side .ln-list > li {
-  grid-template-columns: 84px minmax(0, 1fr) 76px;
+  grid-template-columns: 84px minmax(0, 1fr);
 }
 .ln-side .ln-list .ln-wide {
   grid-column: 2;
 }
 .ln-side .ln-shares {
   grid-column: 2;
-  grid-row: 2;
 }
 @media (max-width: 760px) {
   .ln-list > li {
     grid-template-columns: 84px minmax(0, 1fr);
   }
   .ln-list .ln-wide,
-  .ln-shares,
-  .ln-looks {
+  .ln-shares {
     grid-column: 2;
     text-align: left;
   }

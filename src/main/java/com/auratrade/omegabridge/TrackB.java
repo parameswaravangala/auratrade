@@ -77,7 +77,7 @@ class TrackB {
   private static final String NEWS_LABEL = "NEWS TO WATCH / RESEARCH ONLY / NOT A RECOMMENDATION";
   private static final int MAX_STORIES = 15;
   private static final String FLASH_LABEL = "HEADLINES / NOT A RECOMMENDATION";
-  private static final int MAX_HEADLINES = 8;
+  private static final int MAX_HEADLINES = 30;
   private static final String LINK = "none|https?://\\S{1,500}";
   private static final int MAX_SHARE_STORIES = 40;
   private static final Set<String> SHARE_NEWS_KEYS =
