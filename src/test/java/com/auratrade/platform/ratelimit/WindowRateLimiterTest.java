@@ -101,6 +101,21 @@ class WindowRateLimiterTest {
   }
 
   @Test
+  void aBulkCallerIsToldWhenItsNextPermitIsFree() {
+    var limiter = limiter(new Limit(5, Duration.ofSeconds(1)), new Limit(8, Duration.ofMinutes(1)));
+    assertThat(limiter.acquireBulk(50)).isZero();
+    time.now = time.now.plusMillis(300);
+    assertThat(limiter.acquireBulk(50)).isZero();
+    assertThat(limiter.acquireBulk(50)).isEqualTo(Duration.ofMillis(700));
+    time.now = time.now.plusMillis(700);
+    assertThat(limiter.acquireBulk(50)).isZero();
+    time.now = time.now.plusSeconds(1);
+    assertThat(limiter.acquireBulk(50)).isZero(); // four of the eight a minute
+    time.now = time.now.plusSeconds(1);
+    assertThat(limiter.acquireBulk(50)).isEqualTo(Duration.ofSeconds(57)); // the first one leaves
+  }
+
+  @Test
   void aLongRunStaysUnderEveryLimit() {
     var limiter =
         limiter(new Limit(5, Duration.ofSeconds(1)), new Limit(12, Duration.ofSeconds(10)));

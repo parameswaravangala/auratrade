@@ -18,7 +18,8 @@ import java.util.Set;
  * <p>ERROR codes: NON_POSITIVE_PRICE, OHLC_INCONSISTENT, NEGATIVE_VOLUME, DUPLICATE_TIMESTAMP,
  * OUT_OF_ORDER, NOT_TRADING_DAY, OUTSIDE_SESSION, DAY_NOT_AT_MIDNIGHT. WARNING codes:
  * MISSING_TRADING_DAY (DAY only), PLACEHOLDER_BAR_DROPPED (from {@link #dropPlaceholderBars}),
- * EXTREME_MOVE, STALE_PRICE (DAY only).
+ * CLOSING_AUCTION_BAR_DROPPED (from {@link #dropClosingAuctionBars}), EXTREME_MOVE, STALE_PRICE
+ * (DAY only).
  *
  * <p>An EXTREME_MOVE is expected around splits and bonuses until corporate-action adjustment exists
  * (see the backlog), so it is a warning, not an error. Throws CalendarNotCoveredException if the
@@ -73,6 +74,39 @@ public final class CandleValidator {
                       + copies.size()
                       + " identical copies)"));
         }
+      } else {
+        kept.add(c);
+      }
+    }
+    return new Cleaned(List.copyOf(kept), List.copyOf(dropped));
+  }
+
+  /** NSE's closing auction runs 15:30 to 15:40 IST from this date; before it, no bar is dropped. */
+  static final LocalDate CLOSING_AUCTION_FROM = LocalDate.of(2026, 12, 7);
+
+  static final java.time.LocalTime CLOSING_AUCTION_END = java.time.LocalTime.of(15, 40);
+
+  /**
+   * Removes intraday bars of the closing auction (15:30 to 15:40 IST) on an ordinary trading day
+   * from {@link #CLOSING_AUCTION_FROM}. Upstox sends them for the shares that have the auction. Our
+   * intraday series is continuous trading, 09:15 to 15:30; the daily bar carries the official
+   * close. Any other bar outside the session is kept, so {@link #validate} still refuses it.
+   */
+  public Cleaned dropClosingAuctionBars(Interval interval, List<Candle> candles) {
+    if (!interval.isIntraday()) {
+      return new Cleaned(candles, List.of());
+    }
+    List<Candle> kept = new ArrayList<>(candles.size());
+    List<QualityIssue> dropped = new ArrayList<>();
+    for (Candle c : candles) {
+      java.time.LocalTime t = c.ts().atZone(MarketZones.IST).toLocalTime();
+      LocalDate date = c.tradingDate();
+      if (!date.isBefore(CLOSING_AUCTION_FROM)
+          && !t.isBefore(TradingCalendar.SESSION_CLOSE)
+          && t.isBefore(CLOSING_AUCTION_END)
+          && calendar.isTradingDay(date)
+          && !calendar.isSpecialSession(date)) {
+        dropped.add(warning("CLOSING_AUCTION_BAR_DROPPED", c.ts(), "closing auction bar left out"));
       } else {
         kept.add(c);
       }

@@ -36,6 +36,46 @@ class CandleValidatorTest {
     assertThat(report.isClean()).as(report.issues().toString()).isTrue();
   }
 
+  private static Candle minute(String date, String time) {
+    var p = new BigDecimal("100");
+    return new Candle(
+        LocalDate.parse(date)
+            .atTime(java.time.LocalTime.parse(time))
+            .atZone(java.time.ZoneId.of("Asia/Kolkata"))
+            .toInstant(),
+        p,
+        p,
+        p,
+        p,
+        0);
+  }
+
+  @Test
+  void closingAuctionBarsAreLeftOutAndAnyOtherLateBarIsStillRefused() {
+    var bars =
+        List.of(
+            minute("2026-12-07", "15:29"),
+            minute("2026-12-07", "15:30"),
+            minute("2026-12-07", "15:39"));
+    var cleaned = validator.dropClosingAuctionBars(Interval.MINUTE_1, bars);
+    assertThat(cleaned.kept()).containsExactly(bars.getFirst());
+    assertThat(cleaned.dropped())
+        .extracting(QualityIssue::code)
+        .containsOnly("CLOSING_AUCTION_BAR_DROPPED")
+        .hasSize(2);
+    assertThat(validator.validate(Interval.MINUTE_1, cleaned.kept()).hasErrors()).isFalse();
+
+    var refused =
+        List.of(
+            minute("2026-12-04", "15:30"), // before the auction moved to 15:30
+            minute("2026-12-05", "15:30"), // a Saturday
+            minute("2026-12-07", "09:14"),
+            minute("2026-12-07", "15:40"));
+    var other = validator.dropClosingAuctionBars(Interval.MINUTE_1, refused);
+    assertThat(other.kept()).isEqualTo(refused);
+    assertThat(validator.validate(Interval.MINUTE_1, other.kept()).issues()).hasSize(4);
+  }
+
   @Test
   void theSameSeedGivesTheSameSeries() {
     var a = SyntheticCandles.daily(calendar, LocalDate.parse("2026-01-05"), 10, 42L);

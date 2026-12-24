@@ -79,3 +79,16 @@ Before this change `candle` was one plain table of 812 MB, and the live feed alr
   day, like its daily history (ADR 0068). Until that is checked, do not mix minute bars from
   different download dates around an ex-date.
 - Dividends are not adjusted, as for daily bars.
+
+## Addendum, 2026-12-24
+
+- **Closing auction.** From 2026-12-07 Upstox returns minute bars from 15:30 to 15:39 for shares in
+  NSE's closing auction, and the session check refused the whole month of each such share. Those
+  bars are now left out, with a warning in the item's evidence. Any other bar outside the session is
+  still refused. The auction hours come from secondary sources and from the bars themselves, not
+  from an NSE circular.
+- **Pace.** A bulk call that finds its share of the second or minute limit used now waits (at most
+  65 seconds) instead of ending the batch. Before, a night loaded 281 shares instead of about 2,800.
+  The limits and the 50% bulk share are unchanged.
+- **New sessions.** `auratrade.jobs.minute-history.enabled` (default false) queues the sessions
+  since the last whole-market minute request, overnight and only when none is open.

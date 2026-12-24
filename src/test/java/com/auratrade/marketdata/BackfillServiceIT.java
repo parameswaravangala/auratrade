@@ -518,6 +518,28 @@ class BackfillServiceIT extends PostgresIntegrationTest {
   }
 
   @Test
+  void newMinuteSessionsAreQueuedOnceAfterTheEarlierRequestAndOnlyOvernight() {
+    var night = serviceAt(Instant.parse("2026-02-01T20:00:00Z")); // Monday 2 February, 01:30 IST
+    assertThat(night.queueNewMinuteSessions(List.of("EQ"))).isEmpty(); // nobody asked for minutes
+
+    service.createIntraday(Interval.MINUTE_1, FROM, LocalDate.parse("2026-01-28"), List.of("EQ"));
+    assertThat(night.queueNewMinuteSessions(List.of("EQ"))).isEmpty(); // still open
+    while (service.runBatch(10).isPresent()) {}
+
+    var evening = serviceAt(Instant.parse("2026-02-01T14:00:00Z"));
+    assertThat(evening.queueNewMinuteSessions(List.of("EQ"))).isEmpty();
+    assertThat(night.queueNewMinuteSessions(List.of("EQ")))
+        .singleElement()
+        .satisfies(s -> {
+          assertThat(s.from()).isEqualTo(LocalDate.parse("2026-01-29"));
+          assertThat(s.to()).isEqualTo(LocalDate.parse("2026-01-30"));
+          assertThat(s.pending()).isEqualTo(3);
+        });
+    while (night.runBatch(10).isPresent()) {}
+    assertThat(night.queueNewMinuteSessions(List.of("EQ"))).isEmpty(); // up to date
+  }
+
+  @Test
   void capacityDeferralPreservesPendingItemsAndAttempts() {
     var request = service.create(FROM, TO, List.of("EQ"));
     provider.deferBulk = true;
