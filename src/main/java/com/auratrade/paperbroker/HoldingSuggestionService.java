@@ -16,6 +16,7 @@ import com.auratrade.paperbroker.PaperLiveValuationService.PositionValuation;
 import com.auratrade.paperbroker.PaperRepository.Account;
 import com.auratrade.paperbroker.PaperRepository.Order;
 import com.auratrade.paperbroker.PaperRepository.Position;
+import com.auratrade.platform.news.CorrectedNews;
 import com.auratrade.platform.notifications.NotificationKind;
 import com.auratrade.platform.notifications.Notifications;
 import com.auratrade.platform.time.MarketZones;
@@ -278,9 +279,10 @@ public class HoldingSuggestionService {
     return jdbc
         .sql(
             """
-            select symbol, at, headline, link, source, effect, grave from omega_share_news
-            where symbol in (:symbols) and at > :since and at <= :now
-            """)
+            select symbol, at, headline, link, source, effect, grave from omega_share_news n
+            where symbol in (:symbols) and at > :since and at <= :now and
+            """
+                + CorrectedNews.NOT_CORRECTED)
         .param("symbols", symbols)
         .param("since", Timestamp.from(now.minus(NEWS_WINDOW)))
         .param("now", Timestamp.from(now))

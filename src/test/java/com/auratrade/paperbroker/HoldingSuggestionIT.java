@@ -186,6 +186,27 @@ class HoldingSuggestionIT extends PostgresIntegrationTest {
   }
 
   @Test
+  void aCorrectedStoryNoLongerCounts() {
+    tick("101");
+    news("bad", true, "2026-12-07T05:30:00Z");
+    assertThat(only().action()).isEqualTo("EXIT");
+    jdbc.sql(
+            """
+            insert into omega_share_news (message_id, place, made_at, received_at, symbol, at,
+                headline, link, source, reason, effect, grave)
+            select message_id, '02', made_at + interval '1 second', received_at, symbol, at,
+                'Correction, too small to matter: ' || headline, link, source, reason, 'unclear',
+                false
+            from omega_share_news
+            """)
+        .update();
+    assertThat(only().action()).isEqualTo("REVIEW");
+    assertThat(only().headline()).startsWith("Correction, too small to matter: Synthetic bad");
+    news("bad", false, "2026-12-07T05:31:00Z");
+    assertThat(only().action()).as("another story is not corrected by it").isEqualTo("REDUCE");
+  }
+
+  @Test
   void anAccountWithoutHoldingsHasNoSuggestions() {
     jdbc.sql("delete from paper_position").update();
     HoldingSuggestionService.View view = suggestions.view(account);

@@ -185,14 +185,23 @@ export function filingText(f: Filing): string {
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : f.title;
 }
 
-/** Filings and Omega's stories, newest first; a filing that Omega also read is shown once, with its effect. */
+const JUDGED = /^(Official order|Correction, too small)/;
+
+/** Filings and Omega's stories, newest first; a filing that Omega also read is shown once, with its effect and what it read in it. */
 export function newsRows(filings: Filing[], stories: Omega["stories"]): NewsRow[] {
-  const read = new Map(stories.filter((s) => s.link).map((s) => [s.link, s]));
+  const read = new Map<string | null, Omega["stories"][number]>();
+  for (const s of stories) {
+    if (s.link && (!read.has(s.link) || JUDGED.test(s.headline))) read.set(s.link, s);
+  }
+  const judged = (link: string | null) => {
+    const said = read.get(link)?.headline;
+    return said && JUDGED.test(said) ? said : null;
+  };
   const links = new Set(filings.map((f) => f.link));
   return [
     ...filings.map((f) => ({
       at: f.at,
-      headline: filingText(f),
+      headline: judged(f.link) ?? filingText(f),
       source: f.source,
       link: f.link,
       effect: f.link ? (read.get(f.link)?.effect ?? null) : null,

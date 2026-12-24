@@ -426,6 +426,20 @@
 }
 
 /* Row 2: why */
+.sd-a-why {
+  container-type: inline-size;
+}
+@container (max-width: 620px) {
+  .sd-root .sd-a-why .sd-why {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sd-root .sd-a-why .sd-donut-wrap {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    border-left: 0;
+    padding-left: 0;
+  }
+}
 .sd-why {
   display: grid;
   grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
@@ -1190,7 +1204,7 @@
 .sd-tabs {
   position: sticky;
   top: 0;
-  z-index: 4;
+  z-index: 2; /* under the top bar, which holds the news panel */
   flex-wrap: nowrap;
   overflow-x: auto;
   scrollbar-width: thin;
