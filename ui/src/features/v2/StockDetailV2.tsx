@@ -273,6 +273,7 @@ function Overview({ o, initialRange }: { o: StockOverview; initialRange: ChartRa
       <ScoreCard
         o={o}
         rank={rank}
+        found={found != null}
         discovery={discovery.data}
         pending={discovery.isPending || ranks.isPending}
       />
@@ -297,11 +298,13 @@ function Overview({ o, initialRange }: { o: StockOverview; initialRange: ChartRa
 function ScoreCard({
   o,
   rank,
+  found,
   discovery,
   pending,
 }: {
   o: StockOverview;
   rank: number | null;
+  found: boolean;
   discovery: DiscoveryView | undefined;
   pending: boolean;
 }) {
@@ -313,8 +316,8 @@ function ScoreCard({
         <b className="sd-huge">{rank == null ? "—" : `#${rank}`}</b>
         <small>
           {rank != null
-            ? discovery
-              ? `(of ${discovery.discovered} discovered)`
+            ? found
+              ? `(of ${discovery?.discovered ?? "—"} discovered)`
               : `By discovery score, ${o.asOf}`
             : pending
               ? "Loading discovery…"

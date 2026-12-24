@@ -1457,3 +1457,25 @@
     display: none;
   }
 }
+.sd-newslist,
+.sd-a-price {
+  container-type: inline-size;
+}
+@container (max-width: 420px) {
+  .sd-newslist li {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 2px 12px;
+  }
+  .sd-newslist li time {
+    flex-basis: auto;
+  }
+  .sd-newslist li span {
+    order: 1;
+    flex: 1 0 100%;
+  }
+  /* The same price and change are in the page's heading. */
+  .sd-price-box {
+    display: none;
+  }
+}
