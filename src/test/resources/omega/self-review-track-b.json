@@ -1,0 +1,68 @@
+[
+ {
+  "seq": "1",
+  "id": "7381165c0622510fec2e028e677c7a0cf829eea35192a5de67be05743fdf3ead",
+  "type": "SELF_REVIEW",
+  "correlation_id": "af2689c607e42e67be9276f9d8f35101bfdfea8128e197baa8c907a7670331b8",
+  "causation_id": "none",
+  "created_at": "2026-12-16T13:00:00Z",
+  "payload": {
+   "schema": "omega.gainers.self-review",
+   "version": "1",
+   "session": "2026-12-16",
+   "review_id": "af2689c607e42e67be9276f9d8f35101bfdfea8128e197baa8c907a7670331b8",
+   "made_at": "2026-12-16T13:00:00Z",
+   "using": "plain",
+   "market": "0.00120000",
+   "results": {
+    "plain": "-0.01150000",
+    "no_jumpers": "-0.00350000",
+    "fresh_only": "0.00210000",
+    "company_only": "-0.00400000",
+    "no_jumpers+fresh_only": "0.00320000",
+    "no_jumpers+company_only": "none",
+    "fresh_only+company_only": "0.00100000",
+    "no_jumpers+fresh_only+company_only": "0.00440000"
+   },
+   "picks": {
+    "01": {
+     "symbol": "SYN42",
+     "result": "-0.08000000",
+     "headline": "Synthetic Works wins an order",
+     "why": "it had already jumped the session before; a session had already traded on its news"
+    },
+    "02": {
+     "symbol": "SYN43",
+     "result": "0.02100000",
+     "headline": "none",
+     "why": "none"
+    }
+   },
+   "missed": {
+    "01": {
+     "symbol": "SYN50",
+     "gain": "0.15000000",
+     "why": "its news came during the session"
+    }
+   },
+   "sessions": "1",
+   "next_look": "40",
+   "leads": {
+    "no_jumpers": "0.00800000",
+    "fresh_only": "0.01360000",
+    "company_only": "0.00750000",
+    "no_jumpers+fresh_only": "0.01470000",
+    "fresh_only+company_only": "0.01250000",
+    "no_jumpers+fresh_only+company_only": "0.01590000"
+   },
+   "change": {
+    "day": "none",
+    "rule": "none",
+    "why": "none"
+   },
+   "provenance": "PROSPECTIVE",
+   "label": "RESEARCH ONLY / NOT SCIENTIFICALLY VALIDATED",
+   "actionable": "false"
+  }
+ }
+]

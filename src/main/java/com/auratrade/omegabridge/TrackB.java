@@ -143,6 +143,56 @@ class TrackB {
   private static final Set<String> LIVE_PICK_KEYS =
       Set.of("symbol", "rank", "headline", "source", "reason", "added_at", "moved");
 
+  private static final Set<String> REVIEW_KEYS =
+      Set.of(
+          "schema",
+          "version",
+          "session",
+          "review_id",
+          "made_at",
+          "using",
+          "market",
+          "results",
+          "picks",
+          "missed",
+          "sessions",
+          "next_look",
+          "leads",
+          "change",
+          "provenance",
+          "label",
+          "actionable");
+
+  /** The plain list, and the fixed changes Omega may make to it. */
+  private static final String CHANGE =
+      "no_jumpers(\\+fresh_only)?(\\+company_only)?|fresh_only(\\+company_only)?|company_only";
+
+  private static final String RATE = "-?[0-9]{1,12}\\.[0-9]{8}";
+  private static final String COUNT = "0|[1-9][0-9]{0,4}";
+
+  /** A pick and its result from the open to the close, or a share that was missed and its gain. */
+  record Reviewed(String symbol, BigDecimal change, String headline, String why) {}
+
+  /** How one change would have done that day, and its average lead over the plain list so far. */
+  record Tried(String rule, BigDecimal result, BigDecimal lead) {}
+
+  record Decided(LocalDate day, String rule, String why) {}
+
+  /** Omega's review of its list of a session; {@code result} is after costs, {@code market} not. */
+  record SelfReview(
+      LocalDate session,
+      Instant madeAt,
+      Instant receivedAt,
+      String using,
+      BigDecimal result,
+      BigDecimal market,
+      List<Reviewed> picks,
+      List<Reviewed> missed,
+      int sessions,
+      int nextLook,
+      List<Tried> tried,
+      Decided change) {}
+
   record Activation(
       long accountId, String account, boolean active, String note, String by, Instant at) {}
 
@@ -703,6 +753,144 @@ class TrackB {
   /** 09:00 IST. */
   private static Instant cutoff(LocalDate session) {
     return session.atTime(LocalTime.of(3, 30)).toInstant(ZoneOffset.UTC);
+  }
+
+  /** Omega's review of its own list, once per session. Runs in the inbox transaction. */
+  void selfReview(String messageId, String correlation, Instant receivedAt, Map<String, Object> b) {
+    if (!b.keySet().equals(REVIEW_KEYS)) {
+      throw new Refused("PAYLOAD_FIELDS");
+    }
+    if (!PROVENANCE.equals(b.get("provenance"))) {
+      throw new Refused("TRACK");
+    }
+    LocalDate session = session(b);
+    Instant made = OmegaEnvelope.instant(OmegaEnvelope.text(b, "made_at"));
+    Map<String, Object> results = OmegaEnvelope.map(b, "results");
+    Map<String, Object> leads = OmegaEnvelope.map(b, "leads");
+    Map<String, Object> change = OmegaEnvelope.map(b, "change");
+    if (!"omega.gainers.self-review".equals(b.get("schema"))
+        || !"1".equals(b.get("version"))
+        || !LABEL.equals(b.get("label"))
+        || !"false".equals(b.get("actionable"))
+        || !correlation.equals(b.get("review_id"))
+        || !correlation.equals(OmegaEnvelope.digest(List.of("self-review", session.toString())))
+        || !made.isAfter(session.atTime(LocalTime.of(10, 0)).toInstant(ZoneOffset.UTC))
+        || !OmegaEnvelope.text(b, "using").matches("plain|" + CHANGE)
+        || !results.containsKey("plain")
+        || !results.containsKey(OmegaEnvelope.text(b, "using"))
+        || !results.keySet().stream().allMatch(r -> r.matches("plain|" + CHANGE))
+        || !results.keySet().stream()
+            .allMatch(r -> OmegaEnvelope.text(results, r).matches("none|" + RATE))
+        || !results.keySet().containsAll(leads.keySet())
+        || leads.containsKey("plain")
+        || !leads.keySet().stream().allMatch(r -> OmegaEnvelope.text(leads, r).matches(RATE))
+        || !OmegaEnvelope.text(b, "market").matches(RATE)
+        || !OmegaEnvelope.text(b, "sessions").matches(COUNT)
+        || !OmegaEnvelope.text(b, "next_look").matches(COUNT)
+        || !change.keySet().equals(Set.of("day", "rule", "why"))
+        || !validChange(change)
+        || !reviewed(b, "picks", "result", Set.of("symbol", "result", "headline", "why"))
+        || !reviewed(b, "missed", "gain", Set.of("symbol", "gain", "why"))) {
+      throw new Refused("SELF_REVIEW");
+    }
+    int added =
+        jdbc.sql(
+                """
+                insert into omega_self_review (message_id, session, made_at, received_at, body)
+                values (:message, :session, :made, :received, cast(:body as jsonb))
+                on conflict (session) do nothing
+                """)
+            .param("message", messageId)
+            .param("session", session)
+            .param("made", Timestamp.from(made))
+            .param("received", Timestamp.from(receivedAt))
+            .param("body", OmegaCanonical.of(b))
+            .update();
+    if (added != 1) {
+      throw new Refused("SELF_REVIEW_FROZEN");
+    }
+  }
+
+  private static boolean validChange(Map<String, Object> change) {
+    String day = OmegaEnvelope.text(change, "day");
+    String rule = OmegaEnvelope.text(change, "rule");
+    if (day.equals("none") || rule.equals("none")) {
+      return day.equals(rule);
+    }
+    session(Map.of("session", day));
+    return rule.matches("plain|" + CHANGE);
+  }
+
+  private static boolean reviewed(
+      Map<String, Object> b, String list, String value, Set<String> keys) {
+    Map<String, Object> rows = new TreeMap<>(OmegaEnvelope.map(b, list));
+    return rows.size() <= 10
+        && List.copyOf(rows.keySet()).equals(ranks(rows.size()))
+        && rows.keySet().stream()
+            .map(place -> OmegaEnvelope.map(rows, place))
+            .allMatch(x ->
+                x.keySet().equals(keys)
+                    && OmegaEnvelope.text(x, value).matches(RATE)
+                    && keys.stream().noneMatch(k -> OmegaEnvelope.text(x, k).isBlank()));
+  }
+
+  /** The newest reviews first. */
+  List<SelfReview> selfReviews(int limit) {
+    return jdbc.sql(
+            """
+            select session, made_at, received_at, body::text
+            from omega_self_review order by session desc limit :limit
+            """)
+        .param("limit", limit)
+        .query((rs, row) -> {
+          Map<String, Object> b = OmegaEnvelope.parse(rs.getString(4));
+          Map<String, Object> results = OmegaEnvelope.map(b, "results");
+          Map<String, Object> leads = OmegaEnvelope.map(b, "leads");
+          Map<String, Object> change = OmegaEnvelope.map(b, "change");
+          String using = OmegaEnvelope.text(b, "using");
+          String day = OmegaEnvelope.text(change, "day");
+          return new SelfReview(
+              rs.getObject(1, LocalDate.class),
+              rs.getTimestamp(2).toInstant(),
+              rs.getTimestamp(3).toInstant(),
+              using,
+              rate(results, using),
+              rate(b, "market"),
+              reviewedRows(b, "picks", "result"),
+              reviewedRows(b, "missed", "gain"),
+              Integer.parseInt(OmegaEnvelope.text(b, "sessions")),
+              Integer.parseInt(OmegaEnvelope.text(b, "next_look")),
+              new TreeMap<>(results)
+                  .keySet().stream()
+                      .map(r -> new Tried(r, rate(results, r), rate(leads, r)))
+                      .toList(),
+              day.equals("none")
+                  ? null
+                  : new Decided(
+                      LocalDate.parse(day),
+                      OmegaEnvelope.text(change, "rule"),
+                      OmegaEnvelope.text(change, "why")));
+        })
+        .list();
+  }
+
+  private static BigDecimal rate(Map<String, Object> b, String key) {
+    return !b.containsKey(key) || "none".equals(b.get(key))
+        ? null
+        : new BigDecimal(OmegaEnvelope.text(b, key));
+  }
+
+  private static List<Reviewed> reviewedRows(Map<String, Object> b, String list, String value) {
+    Map<String, Object> rows = new TreeMap<>(OmegaEnvelope.map(b, list));
+    return rows.keySet().stream()
+        .map(place -> OmegaEnvelope.map(rows, place))
+        .map(x ->
+            new Reviewed(
+                OmegaEnvelope.text(x, "symbol"),
+                rate(x, value),
+                x.containsKey("headline") ? given(x, "headline") : null,
+                given(x, "why")))
+        .toList();
   }
 
   /** The current breaking headlines. Runs in the inbox transaction. */

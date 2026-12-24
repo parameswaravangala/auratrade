@@ -128,7 +128,7 @@ class OmegaTrackBIT extends PostgresIntegrationTest {
     CLOCK.now = Instant.parse("2026-12-15T14:45:00Z"); // 20:15 IST, after the session
     jdbc.sql(
             "truncate news_shown, omega_recommendation, omega_top10_forecast, omega_news_watch,"
-                + " omega_news_picks, omega_live_list, omega_share_news,"
+                + " omega_news_picks, omega_live_list, omega_share_news, omega_self_review,"
                 + " omega_breaking_news, omega_link_inbox,"
                 + " omega_link_outbox, omega_link_nonce, omega_link_observed,"
                 + " omega_link_reconciliation, omega_track_b_activation, omega_link_track,"
@@ -304,6 +304,55 @@ class OmegaTrackBIT extends PostgresIntegrationTest {
     assertThat(reason(seq)).isEqualTo("SHARE_NEWS");
     assertThat(count("select count(*) from omega_share_news")).isEqualTo(3);
     assertThatThrownBy(() -> jdbc.sql("delete from omega_share_news").update())
+        .hasMessageContaining("never changed");
+    assertThat(count("select count(*) from paper_order")).isZero();
+  }
+
+  @Test
+  void omegasReviewOfItselfIsKeptOncePerSessionAndNeverBecomesAnOrder() throws Exception {
+    Map<String, Object> sent = fromOmega("self-review-track-b").getFirst();
+    CLOCK.now = Instant.parse("2026-12-16T13:01:00Z");
+    assertThat(trackB.selfReviews(5)).isEmpty();
+    int seq = 1;
+    for (Map.Entry<String, Object> bad :
+        Map.<String, Object>of(
+                "using", "buy_everything",
+                "made_at", "2026-12-16T09:59:00Z",
+                "market", "up",
+                "sessions", "-1",
+                "actionable", "true",
+                "leads", Map.of("plain", "0.00100000"),
+                "change", Map.of("day", "2026-12-16", "rule", "none", "why", "x"),
+                "missed", Map.of("02", Map.of("symbol", "A", "gain", "0.10000000", "why", "x")))
+            .entrySet()) {
+      Map<String, Object> b = new TreeMap<>(payload(sent));
+      b.put(bad.getKey(), bad.getValue());
+      deliver(message(seq, "SELF_REVIEW", correlation(sent), b));
+      assertThat(reason(seq++)).as(bad.getKey()).isEqualTo("SELF_REVIEW");
+    }
+    assertThat(count("select count(*) from omega_self_review")).isZero();
+    deliver(message(seq++, "SELF_REVIEW", correlation(sent), payload(sent)));
+
+    TrackB.SelfReview r = trackB.selfReviews(5).getFirst();
+    assertThat(r.session()).hasToString("2026-12-16");
+    assertThat(r.result()).isEqualByComparingTo("-0.0115");
+    assertThat(r.market()).isEqualByComparingTo("0.0012");
+    assertThat(r.sessions()).isEqualTo(1);
+    assertThat(r.nextLook()).isEqualTo(40);
+    assertThat(r.change()).isNull();
+    assertThat(r.picks()).extracting(TrackB.Reviewed::symbol).containsExactly("SYN42", "SYN43");
+    assertThat(r.picks().getFirst().why()).startsWith("it had already jumped");
+    assertThat(r.picks().get(1).headline()).isNull();
+    assertThat(r.missed().getFirst().why()).isEqualTo("its news came during the session");
+    assertThat(r.tried()).hasSize(8).filteredOn(t -> t.result() == null).hasSize(1);
+
+    Map<String, Object> second = new TreeMap<>(payload(sent));
+    second.put("made_at", "2026-12-16T13:00:30Z");
+    second.put(
+        "change", Map.of("day", "2026-12-16", "rule", "no_jumpers+fresh_only", "why", "better"));
+    deliver(message(seq, "SELF_REVIEW", correlation(sent), second));
+    assertThat(reason(seq)).isEqualTo("SELF_REVIEW_FROZEN");
+    assertThatThrownBy(() -> jdbc.sql("delete from omega_self_review").update())
         .hasMessageContaining("never changed");
     assertThat(count("select count(*) from paper_order")).isZero();
   }
