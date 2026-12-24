@@ -47,7 +47,7 @@ Replaces the one-call reset of ADR 0085, which now answers 410.
 - The first exchange pins the database to its track for good. The other track is refused.
 - An activated account receives PROPOSED orders under its own risk rules. Protected, paused and scoped accounts cannot be activated.
 - A top-10 forecast is stored once per session and a trigger refuses changes; only its outcome is added. **Our own receipt time decides whether it was made in time**, not the time in the message. It is never an order.
-- Track B also carries news (V96): `NEWS_WATCH`, a session's reading list; `BREAKING_NEWS`, headlines several publishers carry; and `NEWS_PICKS`, an experimental second list made with news, once per session, beside the forecast and never instead of it. They are stored as received, shown to the owner, and never reach an order or a forecast.
+- Track B also carries news (V96): `NEWS_WATCH`, a session's reading list; `BREAKING_NEWS`, headlines several publishers carry; and `NEWS_PICKS`, an experimental second list made with news, once per session, beside the forecast and never instead of it. They are stored as received, shown to the owner, and never reach an order or a forecast. By the owner's decision of 2026-12-24 the Radar shows `NEWS_PICKS` as its only OMEGA list; the forecast is still received and is the measure it is compared with.
 - Track B results are research. Nothing here can mark a strategy as qualified.
 
 ## Alternatives

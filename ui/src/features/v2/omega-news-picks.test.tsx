@@ -41,11 +41,11 @@ const panel = async (body: object) => {
     ),
   );
   renderApp("/v2/opportunities");
-  return within(await screen.findByRole("region", { name: "OMEGA picks with news" }));
+  return within(await screen.findByRole("region", { name: "OMEGA recommendations" }));
 };
 
-describe("OMEGA picks with news on the Radar", () => {
-  it("shows the experimental list with its reasons and both lists' results", async () => {
+describe("OMEGA recommendations on the Radar", () => {
+  it("shows one list with its reasons and results", async () => {
     const p = await panel({ newsPicks: [LIST], forecasts: [FORECAST] });
     expect(p.getByRole("link", { name: "SYN42" })).toHaveAttribute("href", "/v2/stocks/SYN42");
     expect(p.getByText("Synthetic order")).toBeVisible();
@@ -53,7 +53,10 @@ describe("OMEGA picks with news on the Radar", () => {
     expect(p.getByText(/No notable news/)).toBeVisible();
     expect(p.getByText(/Experiment · not validated · no orders/)).toBeVisible();
     expect(p.getByText(/Fixed by OMEGA at 08:51 IST/)).toBeVisible();
-    expect(p.getByText(/over 1 session: with news 2, official 1/)).toBeVisible();
+    expect(p.getByText(/over 1 session: these lists 2, the same ranking without news 1/)).toBeVisible();
+    expect(p.getAllByText("yes")).toHaveLength(2);
+    expect(p.getByText(/This is an earlier list/)).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Omega top 10" })).toBeNull();
     expect(p.queryByText(/after 09:00/)).toBeNull();
   });
 
@@ -67,6 +70,6 @@ describe("OMEGA picks with news on the Radar", () => {
   });
 
   it("says so when there is no list", async () => {
-    expect((await panel({})).getByText(/No list made with news has been received/)).toBeVisible();
+    expect((await panel({})).getByText(/No recommendations have been received/)).toBeVisible();
   });
 });
