@@ -66,7 +66,7 @@ describe("dossier", () => {
   });
 
   it("charts stored candles and summarises them", async () => {
-    server.use(http.get("*/dev/marketdata/candles", () => HttpResponse.json(candles(5))));
+    server.use(http.get("*/api/v1/market/stocks/:symbol/candles", () => HttpResponse.json(candles(5))));
     renderApp("/dossier?symbol=ACME&range=1M");
     expect(await screen.findByTestId("candle-chart")).toHaveTextContent("5 bars");
     expect(screen.getByText(/5 day bars, 2026-11-02 to 2026-11-06/)).toBeInTheDocument();

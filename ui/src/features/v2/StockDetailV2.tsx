@@ -55,6 +55,8 @@ import {
   todaysChanges,
   type FactorRow,
 } from "./stock-detail";
+import { useCompany, useRanks } from "./stock-research";
+import { FundamentalsTab, IntelligenceTab, NewsList, NewsTab, OptionsTab, PeersTab } from "./StockTabs";
 import { PaperBuyButton } from "./PaperBuyButton";
 import { WatchlistToggle } from "./WatchlistToggle";
 import "./stock-detail-v2.css";
@@ -65,15 +67,16 @@ const route = getRouteApi("/v2-layout/v2/stocks/$symbol");
 const DISCOVERY_LIMIT = 100;
 
 const TABS = [
-  { label: "Overview", ready: true },
-  { label: "Intelligence", ready: false },
-  { label: "Strategy Signals", ready: true },
-  { label: "Fundamentals", ready: false },
-  { label: "News & Events", ready: false },
-  { label: "Peer Comparison", ready: false },
-  { label: "Options View", ready: false },
+  "Overview",
+  "Intelligence",
+  "Strategy Signals",
+  "Fundamentals",
+  "News & Events",
+  "Peer Comparison",
+  "Options View",
 ] as const;
-type Tab = (typeof TABS)[number]["label"];
+type Tab = (typeof TABS)[number];
+const tabId = (t: Tab) => `stock-tab-${t.toLowerCase().replace(/[^a-z]+/g, "-")}`;
 
 /** Icon and colour per discovery factor id (selection.DiscoveryScorer). */
 const FACTOR_STYLE: Record<string, { icon: typeof Activity; color: string }> = {
@@ -97,88 +100,111 @@ const inr = (v: number) =>
 
 export function StockDetailV2() {
   const { symbol } = route.useParams();
+  // A new share starts on its first tab, with nothing of the share before.
+  return <StockPage key={symbol} symbol={symbol} />;
+}
+
+function StockPage({ symbol }: { symbol: string }) {
   const { range } = route.useSearch();
   const overview = useStockOverview(symbol);
-  useInstrumentInterest(overview.data ? [overview.data.instrumentId] : []);
+  const o = overview.data;
+  useInstrumentInterest(o ? [o.instrumentId] : []);
   const [tab, setTab] = useState<Tab>("Overview");
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const panel = () => {
+    switch (tab) {
+      case "Intelligence":
+        return <IntelligenceTab symbol={symbol} o={o} />;
+      case "Fundamentals":
+        return <FundamentalsTab symbol={symbol} />;
+      case "News & Events":
+        return <NewsTab symbol={symbol} />;
+      case "Peer Comparison":
+        return <PeersTab symbol={symbol} />;
+      case "Options View":
+        return <OptionsTab symbol={symbol} />;
+      default:
+        // These two are computed from stored prices; the others also work without them.
+        if (o) {
+          return tab === "Overview" ? (
+            <Overview o={o} initialRange={range ?? "6M"} />
+          ) : (
+            <StrategySignals o={o} />
+          );
+        }
+        return overview.error ? (
+          <div className="sd-card sd-error" role="alert">
+            <b>Could not load {symbol}</b>
+            <p>{overview.error.message}</p>
+          </div>
+        ) : (
+          <p className="sd-note">Loading {symbol}…</p>
+        );
+    }
+  };
 
   return (
     <div className="sd-root">
       <Link to="/v2/opportunities" className="sd-back">
         <ChevronLeft size={13} /> Back to Opportunity Radar
       </Link>
-      {overview.isPending && <p className="sd-note">Loading {symbol}…</p>}
-      {overview.error instanceof ApiError && overview.error.code === "FEATURE_DISABLED" && !overview.data ? (
+      {overview.error instanceof ApiError && overview.error.code === "FEATURE_DISABLED" && !o ? (
         <StoredStock symbol={symbol} />
       ) : (
-        overview.error && (
-          <div className="sd-card sd-error" role="alert">
-            <b>Could not load {symbol}</b>
-            <p>{overview.error.message}</p>
-          </div>
-        )
-      )}
-      {overview.data && (
         <>
-          <Header o={overview.data} />
+          {o ? (
+            <Header o={o} />
+          ) : (
+            <header className="sd-header">
+              <div className="sd-title">
+                <h1>{symbol}</h1>
+              </div>
+            </header>
+          )}
           <nav
             className="sd-tabs"
             role="tablist"
             aria-label="Stock detail sections"
             onKeyDown={(e) => {
-              if (e.key !== "ArrowRight" && e.key !== "ArrowLeft" && e.key !== "Home" && e.key !== "End") {
-                return;
-              }
-              const enabled = TABS.map((t, index) => ({ t, index })).filter(({ t }) => t.ready);
-              const currentIndex = enabled.findIndex(({ t }) => t.label === tab);
-              const nextIndex =
-                e.key === "Home"
-                  ? 0
-                  : e.key === "End"
-                    ? enabled.length - 1
-                    : (currentIndex + (e.key === "ArrowRight" ? 1 : enabled.length - 1)) % enabled.length;
-              const next = enabled[nextIndex];
-              if (!next) return;
+              const last = TABS.length - 1;
+              const at = TABS.indexOf(tab);
+              const to = {
+                Home: 0,
+                End: last,
+                ArrowRight: at === last ? 0 : at + 1,
+                ArrowLeft: at === 0 ? last : at - 1,
+              }[e.key];
+              const next = to === undefined ? undefined : TABS[to];
+              if (to === undefined || !next) return;
               e.preventDefault();
-              setTab(next.t.label);
-              tabRefs.current[next.index]?.focus();
+              setTab(next);
+              tabRefs.current[to]?.focus();
             }}
           >
             {TABS.map((t, index) => (
               <button
-                key={t.label}
+                key={t}
                 ref={(el) => {
                   tabRefs.current[index] = el;
                 }}
                 type="button"
                 role="tab"
-                id={`stock-tab-${t.label.toLowerCase().replaceAll(" ", "-")}`}
+                id={tabId(t)}
                 aria-controls="stock-detail-panel"
-                className={t.label === tab ? "active" : ""}
-                aria-selected={t.label === tab}
-                tabIndex={t.label === tab ? 0 : -1}
-                disabled={!t.ready}
-                title={t.ready ? undefined : "No data source connected yet"}
+                className={t === tab ? "active" : ""}
+                aria-selected={t === tab}
+                tabIndex={t === tab ? 0 : -1}
                 onClick={() => {
-                  setTab(t.label);
+                  setTab(t);
                 }}
               >
-                {t.label}
+                {t}
               </button>
             ))}
           </nav>
-          <div
-            id="stock-detail-panel"
-            role="tabpanel"
-            aria-labelledby={`stock-tab-${tab.toLowerCase().replaceAll(" ", "-")}`}
-            tabIndex={0}
-          >
-            {tab === "Strategy Signals" ? (
-              <StrategySignals o={overview.data} />
-            ) : (
-              <Overview o={overview.data} initialRange={range ?? "6M"} />
-            )}
+          <div id="stock-detail-panel" role="tabpanel" aria-labelledby={tabId(tab)} tabIndex={0}>
+            {panel()}
           </div>
         </>
       )}
@@ -234,26 +260,36 @@ function Header({ o }: { o: StockOverview }) {
 
 function Overview({ o, initialRange }: { o: StockOverview; initialRange: ChartRange }) {
   const discovery = useDiscovery(DISCOVERY_LIMIT);
-  const rank = discoveryRank(discovery.data, o.symbol);
+  const found = discoveryRank(discovery.data, o.symbol);
   const factors = useMemo(() => factorRows(o), [o]);
+  // Discovery on request and the language model exist only with the developer tools.
+  const tools = !(discovery.error instanceof ApiError && discovery.error.code === "FEATURE_DISABLED");
+  const ranks = useRanks(o.symbol);
+  const stored = ranks.data?.find((r) => r.session === o.asOf)?.rank ?? null;
+  const rank = found ?? stored;
 
   return (
-    <div className="sd-grid">
-      <ScoreCard o={o} rank={rank} discovery={discovery.data} pending={discovery.isPending} />
+    <div className={tools ? "sd-grid" : "sd-grid sd-live-grid"}>
+      <ScoreCard
+        o={o}
+        rank={rank}
+        discovery={discovery.data}
+        pending={discovery.isPending || ranks.isPending}
+      />
       <RegimeCard o={o} />
-      <SectorCard />
+      <SectorCard symbol={o.symbol} />
       <WhyCard o={o} rank={rank} factors={factors} />
       <ChangedCard o={o} rank={rank} />
-      <SummaryCard o={o} rank={rank} />
-      <AuraCard o={o} rank={rank} peer={similar(discovery.data, o, 1)[0]?.symbol} />
+      {tools && <SummaryCard o={o} rank={rank} />}
+      {tools && <AuraCard o={o} rank={rank} peer={similar(discovery.data, o, 1)[0]?.symbol} />}
       <PriceCard o={o} initialRange={initialRange} />
       <MetricsCard o={o} />
       <RiskCard o={o} />
       <AgreementCard o={o} />
       <ChecklistCard o={o} />
       <SignalsCard o={o} />
-      <SimilarCard o={o} discovery={discovery.data} />
-      <NewsCard />
+      {tools && <SimilarCard o={o} discovery={discovery.data} />}
+      <NewsCard symbol={o.symbol} />
     </div>
   );
 }
@@ -277,10 +313,14 @@ function ScoreCard({
         <b className="sd-huge">{rank == null ? "—" : `#${rank}`}</b>
         <small>
           {rank != null
-            ? `(of ${discovery?.discovered ?? "—"} discovered)`
+            ? discovery
+              ? `(of ${discovery.discovered} discovered)`
+              : `By discovery score, ${o.asOf}`
             : pending
               ? "Loading discovery…"
-              : `Not in the top ${DISCOVERY_LIMIT}`}
+              : discovery
+                ? `Not in the top ${DISCOVERY_LIMIT}`
+                : "Not scored that day"}
         </small>
       </div>
       <div className="sd-stat">
@@ -330,19 +370,20 @@ function RegimeCard({ o }: { o: StockOverview }) {
   );
 }
 
-function SectorCard() {
+function SectorCard({ symbol }: { symbol: string }) {
+  const company = useCompany(symbol);
   return (
-    <section className="sd-card sd-a-sector" aria-label="Sector position">
-      <span className="sd-label">
-        Sector Position <Info size={11} />
-      </span>
+    <section className="sd-card sd-a-sector" aria-label="Sector">
+      <span className="sd-label">Sector</span>
       <div className="sd-sector">
         <i>
           <Flame size={20} />
         </i>
         <span>
-          <b className="sd-big">—</b>
-          <small>No sector data source yet</small>
+          <b>{company.data?.sector ?? "—"}</b>
+          <small>
+            {company.isPending ? "Loading…" : company.data?.sector ? "From Upstox" : "Sector not available"}
+          </small>
         </span>
       </div>
     </section>
@@ -427,7 +468,7 @@ function ChangedCard({ o, rank }: { o: StockOverview; rank: number | null }) {
         <small className="sd-rank-note">
           {rank == null
             ? "Rank unavailable for this discovery run."
-            : "Daily rank history is not stored yet."}
+            : "Earlier days are on the Intelligence tab."}
         </small>
       </div>
       <ul className="sd-changes">
@@ -933,13 +974,10 @@ function Sparkline({ symbol }: { symbol: string }) {
   );
 }
 
-function NewsCard() {
+function NewsCard({ symbol }: { symbol: string }) {
   return (
     <Card className="sd-a-news" title="Latest News & Events">
-      <p className="sd-note">
-        No news source is connected yet. The news context ledger exists, but no adapter fills it, so this
-        panel stays empty rather than showing made-up headlines.
-      </p>
+      <NewsList symbol={symbol} limit={4} />
     </Card>
   );
 }

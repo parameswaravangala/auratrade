@@ -1366,3 +1366,94 @@
       "news";
   }
 }
+
+/* ---------- Tabs with company data ---------- */
+.sd-tabgrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.sd-scroll {
+  overflow-x: auto;
+}
+.sd-self td {
+  background: color-mix(in srgb, var(--blue) 13%, transparent);
+}
+.sd-newslist {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sd-newslist li {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.sd-newslist time {
+  flex: 0 0 96px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.sd-newslist span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sd-newslist small {
+  display: block;
+}
+.sd-newslist em {
+  flex: none;
+  font-size: 11px;
+  font-style: normal;
+}
+.sd-optionhead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.sd-optionhead select {
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel2);
+  color: var(--text);
+}
+@media (max-width: 900px) {
+  .sd-tabgrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Without the developer tools the summary, the assistant and the similar shares are not there. */
+.sd-live-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-areas:
+    "score regime sector"
+    "why why changed"
+    "price price metrics"
+    "risk agree check"
+    "signals news news";
+}
+@media (max-width: 1000px) {
+  .sd-live-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "score" "regime" "sector" "why" "changed" "price" "metrics" "risk" "agree" "check" "signals" "news";
+  }
+}
+/* The three figures need more room than a third of the row on ordinary laptops. */
+.sd-a-score {
+  container-type: inline-size;
+}
+@container (max-width: 400px) {
+  .sd-score-ring {
+    display: none;
+  }
+}
