@@ -43,7 +43,7 @@ export const STATUS_LABEL: Record<JobStatusName, string> = {
   SUCCEEDED: "Succeeded",
   PARTIAL: "Partial",
   FAILED: "Failed",
-  SKIPPED: "Skipped",
+  SKIPPED: "Paused",
   WAITING_ON_LOCK: "Waiting on lock",
   DISABLED: "Schedules off",
   NEVER_RAN: "Never ran",

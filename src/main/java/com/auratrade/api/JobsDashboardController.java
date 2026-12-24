@@ -1,6 +1,7 @@
 package com.auratrade.api;
 
 import com.auratrade.marketdata.BackfillService;
+import com.auratrade.operations.JobHistory;
 import com.auratrade.operations.JobsDashboard;
 import com.auratrade.operations.JobsDashboardService;
 import com.auratrade.platform.audit.AuditLog;
@@ -8,7 +9,9 @@ import com.auratrade.platform.jobs.ExecutionJobService;
 import com.auratrade.platform.jobs.JobRunRepository.Trigger;
 import com.auratrade.platform.jobs.JobRunner;
 import com.auratrade.platform.jobs.ScheduledJob;
+import com.auratrade.platform.time.MarketZones;
 import java.security.Principal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -23,7 +26,9 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -45,6 +50,7 @@ class JobsDashboardController {
   private final Map<String, ScheduledJob> jobs;
   private final BackfillService backfills;
   private final ExecutionJobService executions;
+  private final JobReruns reruns;
 
   JobsDashboardController(
       JobsDashboardService dashboard,
@@ -52,8 +58,10 @@ class JobsDashboardController {
       List<ScheduledJob> jobs,
       BackfillService backfills,
       ExecutionJobService executions,
-      AuditLog audit) {
+      AuditLog audit,
+      JobReruns reruns) {
     this.audit = audit;
+    this.reruns = reruns;
     this.dashboard = dashboard;
     this.runner = runner;
     this.jobs = jobs.stream().collect(Collectors.toMap(ScheduledJob::name, Function.identity()));
@@ -64,6 +72,52 @@ class JobsDashboardController {
   @GetMapping("/dashboard")
   JobsDashboard dashboard() {
     return dashboard.dashboard();
+  }
+
+  /**
+   * {@code actions}: who ran, paused or resumed the job in the period, from the audit log. {@code
+   * rerun}: whether it can be run again for past dates, and what that does.
+   */
+  record History(JobHistory history, List<AuditLog.Entry> actions, JobReruns.Option rerun) {}
+
+  record Rerun(LocalDate from, LocalDate to) {}
+
+  record RerunStarted(String message) {}
+
+  /** Runs the job again for past IST dates. 400 if it has none, 409 if it cannot start now. */
+  @PostMapping("/{name}/rerun")
+  @ResponseStatus(HttpStatus.ACCEPTED)
+  RerunStarted rerun(@PathVariable String name, @RequestBody Rerun r, Principal principal) {
+    if (r.from() == null || r.to() == null) {
+      throw new IllegalArgumentException("Choose both dates.");
+    }
+    String actor = principal == null ? "system" : principal.getName();
+    return new RerunStarted(reruns.start(name, r.from(), r.to(), actor));
+  }
+
+  @ExceptionHandler(IllegalStateException.class)
+  ProblemDetail notNow(IllegalStateException e) {
+    return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
+  }
+
+  /** The job's runs and audited actions between two IST dates, both included. */
+  @GetMapping("/{name}/history")
+  History history(
+      @PathVariable String name,
+      @RequestParam LocalDate from,
+      @RequestParam LocalDate to,
+      @RequestParam(required = false) String outcome,
+      @RequestParam(defaultValue = "100") int limit) {
+    JobHistory history = dashboard.history(name, from, to, outcome, limit);
+    return new History(
+        history,
+        audit.forTarget(
+            "JOB",
+            name,
+            from.atStartOfDay(MarketZones.IST).toInstant(),
+            to.plusDays(1).atStartOfDay(MarketZones.IST).toInstant(),
+            200),
+        JobReruns.option(name));
   }
 
   /**

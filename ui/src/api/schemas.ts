@@ -1896,6 +1896,40 @@ export const AuditEntry = z.object({
   details: z.record(z.string(), z.unknown()),
 });
 export type AuditEntry = z.infer<typeof AuditEntry>;
+
+/** com.auratrade.api.JobsDashboardController.History (GET /api/v1/jobs/{name}/history) */
+export const JobHistory = z.object({
+  history: z.object({
+    job: z.string(),
+    from: isoDate,
+    to: isoDate,
+    summary: z.object({
+      runs: z.number(),
+      succeeded: z.number(),
+      partial: z.number(),
+      failed: z.number(),
+      running: z.number(),
+      itemsOk: z.number(),
+      itemsFailed: z.number(),
+      typicalSeconds: z.number().nullable(),
+      longestSeconds: z.number().nullable(),
+    }),
+    days: z.array(
+      z.object({
+        day: isoDate,
+        succeeded: z.number(),
+        partial: z.number(),
+        failed: z.number(),
+        running: z.number(),
+      }),
+    ),
+    matching: z.number(),
+    runs: z.array(JobRunView),
+  }),
+  actions: z.array(AuditEntry),
+  rerun: z.object({ possible: z.boolean(), maxDays: z.number(), note: z.string() }),
+});
+export type JobHistory = z.infer<typeof JobHistory>;
 export const AuditEntries = z.array(AuditEntry);
 export const PaperActivityHealth = z.object({
   accountStatus: z.string(),

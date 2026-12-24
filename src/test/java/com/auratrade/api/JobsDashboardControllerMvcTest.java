@@ -66,7 +66,8 @@ class JobsDashboardControllerMvcTest {
                     List.of(JOB),
                     backfills,
                     executions,
-                    mock(com.auratrade.platform.audit.AuditLog.class)))
+                    mock(com.auratrade.platform.audit.AuditLog.class),
+                    mock(JobReruns.class)))
             .build();
   }
 

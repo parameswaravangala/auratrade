@@ -111,6 +111,26 @@ public class AuditLog {
         .list();
   }
 
+  /** What was done to one target in [since, until), newest first. */
+  public List<Entry> forTarget(
+      String targetType, String targetId, Instant since, Instant until, int limit) {
+    return jdbc.sql(
+            """
+            select id, at, actor, action, target_type, target_id, account_id, details::text
+              from audit_event
+             where target_type = :type and target_id = :target and at >= :since and at < :until
+             order by at desc, id desc
+             limit :limit
+            """)
+        .param("type", targetType)
+        .param("target", targetId)
+        .param("since", Timestamp.from(since))
+        .param("until", Timestamp.from(until))
+        .param("limit", Math.max(1, Math.min(limit, 500)))
+        .query(AuditLog::entry)
+        .list();
+  }
+
   public java.util.Optional<Entry> latestPaperEvaluation(long accountId, Instant asOf) {
     return jdbc.sql(
             """

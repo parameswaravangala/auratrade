@@ -3,6 +3,7 @@ package com.auratrade.operations;
 import com.auratrade.operations.JobsDashboard.Owed;
 import com.auratrade.operations.JobsDashboardCalculator.JobInput;
 import com.auratrade.platform.jobs.ExecutionJobService;
+import com.auratrade.platform.jobs.JobRunRepository;
 import com.auratrade.platform.jobs.JobRunRepository.JobRun;
 import com.auratrade.platform.jobs.JobRunner;
 import com.auratrade.platform.jobs.ScheduledJob;
@@ -89,6 +90,53 @@ public class JobsDashboardService {
         repository.openBackfills(hourAgo),
         repository.recentBackfills(RECENT_BACKFILLS, hourAgo),
         repository.finishedSince(hourAgo));
+  }
+
+  /** Longest period one history request may cover, in days. */
+  static final int MAX_HISTORY_DAYS = 366;
+
+  static final int MAX_HISTORY_RUNS = 1000;
+
+  /**
+   * What a job did in a period of IST days, both inclusive.
+   *
+   * @param outcome SUCCEEDED, PARTIAL, FAILED or RUNNING; null for every run
+   * @throws IllegalArgumentException for an unknown job or outcome, or a bad period or limit
+   */
+  public JobHistory history(String job, LocalDate from, LocalDate to, String outcome, int limit) {
+    if (jobs.stream().noneMatch(j -> j.name().equals(job))) {
+      throw new IllegalArgumentException("unknown job '" + job + "'");
+    }
+    if (to.isBefore(from)) throw new IllegalArgumentException("the period ends before it starts");
+    if (java.time.temporal.ChronoUnit.DAYS.between(from, to) >= MAX_HISTORY_DAYS) {
+      throw new IllegalArgumentException("ask for at most " + MAX_HISTORY_DAYS + " days");
+    }
+    if (limit < 1 || limit > MAX_HISTORY_RUNS) {
+      throw new IllegalArgumentException("limit must be 1 to " + MAX_HISTORY_RUNS);
+    }
+    var status = outcome == null ? null : JobRunRepository.Status.valueOf(outcome);
+    Instant since = from.atStartOfDay(IST).toInstant();
+    Instant until = to.plusDays(1).atStartOfDay(IST).toInstant();
+    Instant now = clock.instant();
+    JobHistory.Summary s = repository.summary(job, since, until);
+    long matching =
+        switch (status) {
+          case null -> s.runs();
+          case SUCCEEDED -> s.succeeded();
+          case PARTIAL -> s.partial();
+          case FAILED -> s.failed();
+          case RUNNING -> s.running();
+        };
+    return new JobHistory(
+        job,
+        from,
+        to,
+        s,
+        repository.days(job, since, until),
+        matching,
+        repository.runs(job, since, until, status, limit).stream()
+            .map(r -> JobsDashboardCalculator.run(now, r))
+            .toList());
   }
 
   /** The job's own plan, which is read-only (ScheduledJob#plan). */

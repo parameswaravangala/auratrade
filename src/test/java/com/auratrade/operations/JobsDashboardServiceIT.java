@@ -261,4 +261,57 @@ class JobsDashboardServiceIT extends PostgresIntegrationTest {
       release.countDown();
     }
   }
+
+  @Test
+  void historyCoversWholeIstDaysAndCountsEveryRunWhateverIsListed() {
+    // 1 December IST starts at 18:30 UTC on 30 November.
+    run("eod-candles", "FAILED", at("2026-11-30T18:29:59Z"), at("2026-11-30T18:30:10Z"), "before");
+    run("eod-candles", "SUCCEEDED", at("2026-11-30T18:30:00Z"), at("2026-11-30T18:30:10Z"), "a");
+    run("eod-candles", "FAILED", at("2026-12-01T10:00:00Z"), at("2026-12-01T10:00:30Z"), "b");
+    run("eod-candles", "PARTIAL", at("2026-12-02T18:29:59Z"), at("2026-12-02T18:31:59Z"), "c");
+    run(
+        "eod-candles",
+        "SUCCEEDED",
+        at("2026-12-02T18:30:00Z"),
+        at("2026-12-02T18:31:00Z"),
+        "after");
+    run("backfill", "FAILED", at("2026-12-01T10:00:00Z"), at("2026-12-01T10:00:30Z"), "other job");
+    var from = java.time.LocalDate.parse("2026-12-01");
+    var to = java.time.LocalDate.parse("2026-12-02");
+
+    var all = service.history("eod-candles", from, to, null, 2);
+    assertThat(all.matching()).isEqualTo(3);
+    assertThat(all.runs()).extracting(JobsDashboard.RunView::detail).containsExactly("c", "b");
+    assertThat(all.summary()).isEqualTo(new JobHistory.Summary(3, 1, 1, 1, 0, 15, 0, 30L, 120L));
+    assertThat(all.days())
+        .containsExactly(new JobHistory.Day(from, 1, 0, 1, 0), new JobHistory.Day(to, 0, 1, 0, 0));
+
+    var failed = service.history("eod-candles", from, to, "FAILED", 100);
+    assertThat(failed.matching()).isEqualTo(1);
+    assertThat(failed.runs()).extracting(JobsDashboard.RunView::detail).containsExactly("b");
+    assertThat(failed.summary().runs()).isEqualTo(3);
+
+    var quiet = service.history("price-adjustments", from, to, null, 100);
+    assertThat(quiet.runs()).isEmpty();
+    assertThat(quiet.summary().typicalSeconds()).isNull();
+  }
+
+  @Test
+  void historyRefusesWhatItCannotAnswer() {
+    var day = java.time.LocalDate.parse("2026-12-01");
+    for (org.assertj.core.api.ThrowableAssert.ThrowingCallable bad :
+        List.<org.assertj.core.api.ThrowableAssert.ThrowingCallable>of(
+            () -> service.history("nope", day, day, null, 100),
+            () -> service.history("eod-candles", day, day.minusDays(1), null, 100),
+            () -> service.history("eod-candles", day, day.plusDays(366), null, 100),
+            () -> service.history("eod-candles", day, day, "SKIPPED", 100),
+            () -> service.history("eod-candles", day, day, null, 1001))) {
+      org.assertj.core.api.Assertions.assertThatThrownBy(bad)
+          .isInstanceOf(IllegalArgumentException.class);
+    }
+  }
+
+  private static Instant at(String text) {
+    return Instant.parse(text);
+  }
 }

@@ -305,3 +305,57 @@
   align-items: start;
   font-size: 13px;
 }
+.jd-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.jd-filters label {
+  display: grid;
+  gap: 4px;
+  color: #8fa4be;
+  font-size: 12px;
+}
+.jd-filters select,
+.jd-filters input {
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 1px solid rgba(130, 160, 200, 0.35);
+  border-radius: 8px;
+  background: #0c182b;
+  color: #dce7f7;
+  color-scheme: dark;
+}
+.jd-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  margin: 0 0 14px;
+}
+.jd-totals dt {
+  color: #8fa4be;
+  font-size: 12px;
+}
+.jd-totals dd {
+  margin: 0;
+  font-size: 18px;
+}
+.jd-days {
+  max-width: 480px;
+}
+.jd-sub {
+  margin: 18px 0 8px;
+  font-size: 14px;
+}
+.jd-rerun {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 14px;
+}
+.jd-rerun p {
+  margin: 0;
+}

@@ -63,6 +63,87 @@ class JobsDashboardRepository {
         .list();
   }
 
+  private static final String IN_PERIOD =
+      " from job_run where job_name = :job and started_at >= :since and started_at < :until";
+
+  private JdbcClient.StatementSpec inPeriod(String sql, String job, Instant since, Instant until) {
+    return jdbc.sql(sql)
+        .param("job", job)
+        .param("since", Timestamp.from(since))
+        .param("until", Timestamp.from(until));
+  }
+
+  /** Runs of one job started in [since, until), newest first; every outcome when it is null. */
+  List<JobRun> runs(String job, Instant since, Instant until, Status status, int limit) {
+    return inPeriod(
+            "select id, job_name, trigger_type, window_from, window_to, status, items_ok,"
+                + " items_failed, detail, started_at, finished_at"
+                + IN_PERIOD
+                + " and (cast(:status as text) is null or status = :status)"
+                + " order by started_at desc, id desc limit :limit",
+            job,
+            since,
+            until)
+        .param("status", status == null ? null : status.name())
+        .param("limit", limit)
+        .query(JobsDashboardRepository::run)
+        .list();
+  }
+
+  JobHistory.Summary summary(String job, Instant since, Instant until) {
+    String seconds = "extract(epoch from finished_at - started_at)";
+    return inPeriod(
+            "select count(*), count(*) filter (where status = 'SUCCEEDED'),"
+                + " count(*) filter (where status = 'PARTIAL'),"
+                + " count(*) filter (where status = 'FAILED'),"
+                + " count(*) filter (where status = 'RUNNING'),"
+                + " coalesce(sum(items_ok), 0), coalesce(sum(items_failed), 0),"
+                + " round(percentile_cont(0.5) within group (order by "
+                + seconds
+                + "))::bigint, round(max("
+                + seconds
+                + "))::bigint"
+                + IN_PERIOD,
+            job,
+            since,
+            until)
+        .query((rs, n) ->
+            new JobHistory.Summary(
+                rs.getLong(1),
+                rs.getLong(2),
+                rs.getLong(3),
+                rs.getLong(4),
+                rs.getLong(5),
+                rs.getLong(6),
+                rs.getLong(7),
+                rs.getObject(8, Long.class),
+                rs.getObject(9, Long.class)))
+        .single();
+  }
+
+  /** Outcomes per IST day, oldest first. */
+  List<JobHistory.Day> days(String job, Instant since, Instant until) {
+    return inPeriod(
+            "select (started_at at time zone 'Asia/Kolkata')::date,"
+                + " count(*) filter (where status = 'SUCCEEDED'),"
+                + " count(*) filter (where status = 'PARTIAL'),"
+                + " count(*) filter (where status = 'FAILED'),"
+                + " count(*) filter (where status = 'RUNNING')"
+                + IN_PERIOD
+                + " group by 1 order by 1",
+            job,
+            since,
+            until)
+        .query((rs, n) ->
+            new JobHistory.Day(
+                rs.getObject(1, LocalDate.class),
+                rs.getLong(2),
+                rs.getLong(3),
+                rs.getLong(4),
+                rs.getLong(5)))
+        .list();
+  }
+
   /** End of the latest SUCCEEDED or PARTIAL window per job (what plan() is given). */
   Map<String, LocalDate> coveredThrough() {
     Map<String, LocalDate> out = new HashMap<>();

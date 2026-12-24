@@ -94,7 +94,21 @@ class JobsDashboardCalculatorTest {
             null,
             new LastTrigger(
                 Trigger.SCHEDULE, Result.NOTHING_DUE, NOW.minusSeconds(60), "nothing due"));
-    assertThat(view(true, skipped).status()).isEqualTo(JobStatus.SKIPPED);
+    assertThat(view(true, skipped).status()).isEqualTo(JobStatus.SUCCEEDED);
+    assertThat(view(true, skipped).statusDetail()).isEqualTo("Last check found nothing to do.");
+    var failedBefore =
+        input(
+            List.of(run(1, Status.FAILED, NOW.minusSeconds(7200), NOW.minusSeconds(7000))),
+            null,
+            new LastTrigger(
+                Trigger.SCHEDULE, Result.NOTHING_DUE, NOW.minusSeconds(60), "nothing due"));
+    assertThat(view(true, failedBefore).status()).isEqualTo(JobStatus.FAILED);
+    var paused =
+        input(
+            List.of(done),
+            null,
+            new LastTrigger(Trigger.SCHEDULE, Result.PAUSED, NOW.minusSeconds(60), "Maintenance"));
+    assertThat(view(true, paused).status()).isEqualTo(JobStatus.SKIPPED);
 
     var locked =
         input(
