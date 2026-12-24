@@ -42,6 +42,24 @@ class DailyInputWindowTest {
         .isInstanceOf(CalendarNotCoveredException.class);
   }
 
+  @Test
+  void aShareIsTooNewOnlyWhenEveryMissingDayIsBeforeItsListing() {
+    List<LocalDate> before = List.of(MONDAY.minusDays(4), MONDAY.minusDays(3));
+    List<Candle> since = List.of(candle(MONDAY));
+
+    assertThat(DailyInputWindow.listedTooLate(MONDAY, before, since)).isTrue();
+    assertThat(DailyInputWindow.listedTooLate(MONDAY.minusDays(3), before, since))
+        .as("a day missing after the listing is a real gap")
+        .isFalse();
+    assertThat(DailyInputWindow.listedTooLate(null, before, since))
+        .as("no known listing date")
+        .isFalse();
+    assertThat(DailyInputWindow.listedTooLate(MONDAY, before, List.of(candle(MONDAY.minusDays(2)))))
+        .as("a price older than the listing contradicts it")
+        .isFalse();
+    assertThat(DailyInputWindow.listedTooLate(MONDAY, List.of(), since)).isFalse();
+  }
+
   private static Candle candle(LocalDate date) {
     return Candle.daily(date, BigDecimal.TEN, BigDecimal.TEN, BigDecimal.TEN, BigDecimal.TEN, 1);
   }

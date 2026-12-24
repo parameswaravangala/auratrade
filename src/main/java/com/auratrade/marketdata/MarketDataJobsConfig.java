@@ -181,6 +181,7 @@ class MarketDataJobsConfig {
     private final JobRunner runner;
     private final InstrumentMasterJob instruments;
     private final Nifty500SubscriptionManager nifty500;
+    private final NseListingRefresh listings;
     private final EodCandleJob eod;
     private final BackfillJob backfill;
     private final HistoricalGapJob historicalGap;
@@ -193,6 +194,7 @@ class MarketDataJobsConfig {
         JobRunner runner,
         InstrumentMasterJob instruments,
         Nifty500SubscriptionManager nifty500,
+        NseListingRefresh listings,
         EodCandleJob eod,
         BackfillJob backfill,
         HistoricalGapJob historicalGap,
@@ -207,6 +209,7 @@ class MarketDataJobsConfig {
       this.clock = clock;
       this.instruments = instruments;
       this.nifty500 = nifty500;
+      this.listings = listings;
       this.eod = eod;
       this.backfill = backfill;
       this.historicalGap = historicalGap;
@@ -235,6 +238,7 @@ class MarketDataJobsConfig {
     void instrumentMaster() {
       runner.run(instruments, Trigger.SCHEDULE);
       nifty500.refresh();
+      listings.refresh();
     }
 
     @Scheduled(cron = EodCandleJob.CRON, zone = "Asia/Kolkata")
@@ -258,6 +262,7 @@ class MarketDataJobsConfig {
             try {
               runner.run(instruments, Trigger.STARTUP);
               nifty500.refresh();
+              listings.refresh();
               runner.run(eod, Trigger.STARTUP);
               runner.run(adjustments, Trigger.STARTUP);
               events.publishEvent(new RegimeSnapshotRequested(Trigger.STARTUP));

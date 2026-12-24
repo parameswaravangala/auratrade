@@ -53,6 +53,10 @@ public final class StrategyRunService {
 
   private static final Logger log = LoggerFactory.getLogger(StrategyRunService.class);
   private static final BigDecimal COVERAGE_THRESHOLD = new BigDecimal("90.00");
+
+  /** Coverage is judged over the shares listed on NSE long enough for the check (ADR 0093). */
+  private static final String COVERAGE_RULE = "LISTED_LONG_ENOUGH_V1";
+
   private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(2);
 
   public record Summary(int completed, int partial, int failedClosed, int failures, String detail) {
@@ -150,7 +154,9 @@ public final class StrategyRunService {
                 + run.evaluationCount()
                 + ", "
                 + run.coveragePct()
-                + "%)");
+                + "%"
+                + (run.tooNewCount() == 0 ? "" : "; " + run.tooNewCount() + " too new to NSE")
+                + ")");
       } catch (RuntimeException failure) {
         // Infrastructure failures roll back only this strategy's transaction; preserve peer runs
         // and report the failure through the enclosing JobRunner outcome.
@@ -301,6 +307,7 @@ public final class StrategyRunService {
       }
     }
     final String gateDetail = globalFailureDetail;
+    Map<Long, LocalDate> listedOn = universes.listedOn();
     StrategyContext context = new StrategyContext(session, benchmark);
 
     var digest = sha256();
@@ -335,7 +342,8 @@ public final class StrategyRunService {
                     context,
                     session,
                     gateDetail,
-                    methodologyDates));
+                    methodologyDates,
+                    listedOn.get(member.instrumentId())));
           });
     }
 
@@ -356,7 +364,8 @@ public final class StrategyRunService {
                 context,
                 session,
                 gateDetail,
-                methodologyDates));
+                methodologyDates,
+                listedOn.get(member.instrumentId())));
       }
     }
     evaluationRows.sort(Comparator.comparingLong(o -> o.row().instrumentId()));
@@ -364,7 +373,8 @@ public final class StrategyRunService {
       throw new IllegalStateException("strategy outcome count does not match the frozen universe");
     }
 
-    update(digest, "schema", "strategy-run-input-v1");
+    update(digest, "schema", "strategy-run-input-v2");
+    update(digest, "coverageRule", COVERAGE_RULE);
     update(digest, "strategy", strategy.id() + "@" + strategy.version());
     update(digest, "descriptor", descriptorJson);
     update(digest, "parameters", parametersJson);
@@ -386,6 +396,11 @@ public final class StrategyRunService {
       update(digest, "instrument", member.instrumentId() + "|" + member.symbol());
       update(digest, "instrumentCandles", perInstrumentCandleHashes.get(member.instrumentId()));
     }
+    for (EvaluationOutcomeRow outcome : evaluationRows) {
+      if (outcome.tooNew()) {
+        update(digest, "tooNew", Long.toString(outcome.row().instrumentId()));
+      }
+    }
     String universeHash = hashUniverse(universe.members());
     String inputHash = finish(digest);
     String idempotencyKey =
@@ -404,11 +419,13 @@ public final class StrategyRunService {
 
     var counts = countOutcomes(evaluationRows);
     int universeCount = universe.members().size();
+    int tooNew = (int) evaluationRows.stream().filter(EvaluationOutcomeRow::tooNew).count();
+    int oldEnough = universeCount - tooNew;
     BigDecimal coverage =
-        universeCount == 0
+        oldEnough == 0
             ? ZERO
             : BigDecimal.valueOf(counts.covered() * 100L)
-                .divide(BigDecimal.valueOf(universeCount), 2, java.math.RoundingMode.HALF_UP);
+                .divide(BigDecimal.valueOf(oldEnough), 2, java.math.RoundingMode.HALF_UP);
     String status;
     String failureCode = globalFailureCode;
     String failureDetail = globalFailureDetail;
@@ -431,7 +448,9 @@ public final class StrategyRunService {
     }
 
     Map<String, Object> canonicalInputs = new TreeMap<>();
-    canonicalInputs.put("schema", "strategy-run-input-v1");
+    canonicalInputs.put("schema", "strategy-run-input-v2");
+    canonicalInputs.put("coverageRule", COVERAGE_RULE);
+    canonicalInputs.put("tooNewCount", tooNew);
     canonicalInputs.put("strategyRef", strategy.id() + "@" + strategy.version());
     canonicalInputs.put("descriptor", canonicalDescriptor);
     canonicalInputs.put("parameters", stringParameters(version.parameters()));
@@ -497,7 +516,7 @@ public final class StrategyRunService {
     runs.insertEvaluations(
         runId, evaluationRows.stream().map(EvaluationOutcomeRow::row).toList(), eventCutoff);
     return new StrategyRunRepository.RunRow(
-        runId, status, evaluationRows.size(), counts.covered(), coverage);
+        runId, status, evaluationRows.size(), counts.covered(), coverage, tooNew);
   }
 
   private EvaluationOutcomeRow evaluateOne(
@@ -510,7 +529,8 @@ public final class StrategyRunService {
       StrategyContext context,
       LocalDate session,
       String globalFailureDetail,
-      List<LocalDate> expectedDates) {
+      List<LocalDate> expectedDates,
+      LocalDate listedOn) {
     if (globalFailureDetail != null) {
       return row(
           member,
@@ -525,7 +545,15 @@ public final class StrategyRunService {
     }
     List<LocalDate> missing = DailyInputWindow.missing(expectedDates, share.candles());
     if (!missing.isEmpty()) {
-      String detail = "Missing expected daily sessions: " + missing;
+      boolean tooNew = DailyInputWindow.listedTooLate(listedOn, missing, share.candles());
+      String detail =
+          tooNew
+              ? "Too new to NSE: listed on "
+                  + listedOn
+                  + ", but this check needs daily prices from "
+                  + expectedDates.getFirst()
+                  + "."
+              : "Missing expected daily sessions: " + missing;
       ConditionResult condition =
           ConditionResult.unavailable(
               "complete_session_window", "Complete daily methodology input window", true, detail);
@@ -540,7 +568,8 @@ public final class StrategyRunService {
               ZERO,
               detail,
               Optional.empty());
-      return fromEvaluation(member, unknown);
+      EvaluationOutcomeRow outcome = fromEvaluation(member, unknown);
+      return new EvaluationOutcomeRow(outcome.row(), outcome.status(), tooNew);
     }
     if (descriptor.regimePolicy() instanceof RegimePolicy.Pinned pinned) {
       PinnedSnapshot snapshot =
@@ -603,7 +632,8 @@ public final class StrategyRunService {
 
   // Wrapper to keep evaluation result and row together while the outer method builds outcome
   // counts.
-  private record EvaluationOutcomeRow(StrategyRunRepository.EvaluationInsert row, String status) {}
+  private record EvaluationOutcomeRow(
+      StrategyRunRepository.EvaluationInsert row, String status, boolean tooNew) {}
 
   private EvaluationOutcomeRow fromEvaluation(
       StrategyUniverseRepository.Member member, StrategyEvaluation evaluation) {
@@ -636,7 +666,8 @@ public final class StrategyRunService {
             writeJson(conditions),
             plan == null ? null : writeJson(plan),
             error),
-        status);
+        status,
+        false);
   }
 
   private PinnedSnapshot findPinnedSnapshot(

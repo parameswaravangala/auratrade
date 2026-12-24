@@ -101,16 +101,16 @@ final class Nifty500ConstituentFeed {
     throw new IOException("NIFTY 500 CSV is missing required column " + String.join("/", names));
   }
 
-  private static String normalize(String value) {
+  static String normalize(String value) {
     return value.replace("\uFEFF", "").replaceAll("[^A-Za-z]", "").toLowerCase(Locale.ROOT);
   }
 
-  private static String cell(List<String> row, int index) {
+  static String cell(List<String> row, int index) {
     return index < row.size() ? row.get(index).trim() : "";
   }
 
   /** Small RFC-4180 reader; supports quoted commas, escaped quotes and embedded newlines. */
-  private static List<List<String>> parseRows(String csv) throws IOException {
+  static List<List<String>> parseRows(String csv) throws IOException {
     List<List<String>> rows = new ArrayList<>();
     List<String> row = new ArrayList<>();
     StringBuilder cell = new StringBuilder();
@@ -141,7 +141,7 @@ final class Nifty500ConstituentFeed {
         cell.append(c);
       }
     }
-    if (quoted) throw new IOException("unterminated quoted field in NIFTY 500 CSV");
+    if (quoted) throw new IOException("unterminated quoted field in NSE CSV");
     if (!row.isEmpty() || !cell.isEmpty()) {
       row.add(cell.toString());
       rows.add(List.copyOf(row));
