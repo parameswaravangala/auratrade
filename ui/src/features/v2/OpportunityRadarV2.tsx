@@ -21,7 +21,6 @@ import { PaperBuyButton } from "./PaperBuyButton";
 import { OmegaLinkPanel } from "./OmegaLinkPanel";
 import { OmegaNewsPanel } from "./OmegaNewsPanel";
 import { OmegaNewsPicksPanel } from "./OmegaNewsPicksPanel";
-import { OmegaPicksPanel } from "./OmegaPicksPanel";
 import { ScreenVsRadarPanel } from "./ScreenVsRadarPanel";
 import { WatchlistToggle } from "./WatchlistToggle";
 import "./opportunity-radar-v2.css";
@@ -131,7 +130,6 @@ export function OpportunityRadar() {
             Intraday Opportunities
           </Link>
         </nav>
-        <OmegaPicksPanel />
         <OmegaNewsPicksPanel />
         <OmegaNewsPanel />
         <CanonicalRecommendationsPanel key={horizon} style={horizon === "swing" ? "SWING" : "INTRADAY"} />

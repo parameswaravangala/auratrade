@@ -9,7 +9,7 @@ import { type TrackBView, useTrackB } from "./administration-api";
 
 type View = z.infer<typeof TrackBView>;
 
-/** Omega's experimental second list, made with news, beside the official one. It places no order. */
+/** Omega's one list on the Radar: its ranking among shares with notable news. Research; it places no order. */
 export function OmegaNewsPicksPanel() {
   const owner = useMe().data?.role === "OWNER";
   return owner ? <Loaded /> : null;
@@ -38,19 +38,20 @@ function Picks({ view }: { view: View }) {
   const ids = useInstrumentIds(list?.picks.map((p) => p.symbol) ?? []);
   useInstrumentInterest([...ids.values()]);
   const isToday = list?.session === istDate(now);
+  const top = view.forecasts.find((f) => f.session === list?.session)?.top ?? [];
   const results = compared(view);
   const total = (key: "news" | "official") => results.reduce((sum, r) => sum + r[key], 0);
   return (
-    <section className="or-panel or-compare" aria-label="OMEGA picks with news">
+    <section className="or-panel or-compare" aria-label="OMEGA recommendations">
       <header>
-        <b>OMEGA picks with news {list ? (isToday ? "today" : `for ${list.session}`) : ""}</b>
+        <b>OMEGA recommendations {list ? (isToday ? "for today" : `for ${list.session}`) : ""}</b>
         <span className="or-panel-note">Experiment · not validated · no orders</span>
       </header>
       <p className="or-panel-note">
-        Shares with notable news come first, in the order of OMEGA&apos;s own ranking. The official list above
-        does not use news.
+        Shares with notable news come first, in the order of OMEGA&apos;s own ranking. The ranking alone fills
+        any places left.
       </p>
-      {!list && <p className="or-panel-note">No list made with news has been received from OMEGA yet.</p>}
+      {!list && <p className="or-panel-note">No recommendations have been received from OMEGA yet.</p>}
       {list && (
         <p className="or-panel-note">
           Fixed by OMEGA at {istHm(new Date(list.madeAt))} IST.
@@ -58,20 +59,24 @@ function Picks({ view }: { view: View }) {
             ` AuraTrade received it at ${istHm(new Date(list.receivedAt))} IST, after 09:00, so only OMEGA's own record shows it was in time.`}
         </p>
       )}
+      {list && !isToday && (
+        <p className="or-panel-note">This is an earlier list. No list for today has been received.</p>
+      )}
       {results.length > 0 && (
         <p className="or-panel-note">
           In the day&apos;s top 10, over {results.length} {results.length === 1 ? "session" : "sessions"}:
-          with news {total("news")}, official {total("official")}.
+          these lists {total("news")}, the same ranking without news {total("official")}.
         </p>
       )}
       {list && (
-        <table aria-label="Picks with news">
+        <table aria-label="OMEGA recommendations list">
           <thead>
             <tr>
               <th>Share</th>
               <th>Price now</th>
               <th>Why</th>
               <th>Place in OMEGA&apos;s ranking</th>
+              {top.length > 0 && <th>In the actual top 10</th>}
             </tr>
           </thead>
           <tbody>
@@ -97,6 +102,7 @@ function Picks({ view }: { view: View }) {
                   )}
                 </td>
                 <td>{p.rank}</td>
+                {top.length > 0 && <td>{top.includes(p.symbol) ? "yes" : "no"}</td>}
               </tr>
             ))}
           </tbody>
