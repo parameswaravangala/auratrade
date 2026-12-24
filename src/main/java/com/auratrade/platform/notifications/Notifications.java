@@ -28,7 +28,7 @@ public class Notifications {
   /** Severity reflects the committed research event, never message text or execution advice. */
   static Severity severity(NotificationKind kind, String state, String reason) {
     return switch (kind) {
-      case PLATFORM_AUTONOMY_OFF, ACCOUNT_PAUSED, ACCOUNT_CLOSED -> Severity.HIGH;
+      case PLATFORM_AUTONOMY_OFF, ACCOUNT_PAUSED, ACCOUNT_CLOSED, HOLDING_AT_RISK -> Severity.HIGH;
       case HOLDING_BELOW_STOP -> Severity.CRITICAL;
       case RECOMMENDATION_NEWS_RISK, RECOMMENDATION_REGIME_CHANGED -> Severity.HIGH;
       case RECOMMENDATION_REVISED -> {

@@ -30,9 +30,12 @@ class OmegaLinkController {
 
   private final TrackB trackB;
 
-  OmegaLinkController(OmegaLinkService link, TrackB trackB) {
+  private final LiveNews liveNews;
+
+  OmegaLinkController(OmegaLinkService link, TrackB trackB, LiveNews liveNews) {
     this.link = link;
     this.trackB = trackB;
+    this.liveNews = liveNews;
   }
 
   @PostMapping("/api/v1/omega-link/exchange")
@@ -71,10 +74,10 @@ class OmegaLinkController {
     return out;
   }
 
-  /** Headlines several publishers carry; {@code madeAt} is null until Omega has sent some. */
-  @GetMapping(OWNER + "/breaking")
-  TrackB.Breaking breaking() {
-    return trackB.latestBreaking();
+  /** The last day's news in one feed, newest first. */
+  @GetMapping(OWNER + "/live-news")
+  LiveNews.View liveNews() {
+    return liveNews.view();
   }
 
   record Activate(long accountId, boolean active, String note) {}

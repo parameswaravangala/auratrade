@@ -159,6 +159,35 @@ class PaperTradingConfig {
         clock);
   }
 
+  /** What news, price and limits suggest for the shares an account holds (ADR 0090). */
+  @Bean
+  HoldingSuggestionService holdingSuggestionService(
+      JdbcClient jdbc,
+      PaperRepository repo,
+      PaperLiveValuationService valuations,
+      PaperTradingService trading,
+      com.auratrade.marketdata.LiveQuoteCache quotes,
+      CandleSeriesReader reader,
+      MarketDataProvider candleProvider,
+      TradingCalendar calendar,
+      Notifications notifications,
+      PlatformTransactionManager transactions,
+      Clock clock) {
+    return new HoldingSuggestionService(
+        jdbc,
+        repo,
+        valuations,
+        trading,
+        quotes,
+        reader,
+        candleProvider,
+        calendar,
+        CostModel.zerodhaDelivery(),
+        notifications,
+        new TransactionTemplate(transactions),
+        clock);
+  }
+
   @Bean
   AutonomyReactions autonomyReactions(
       JdbcClient jdbc, Notifications notifications, AuditLog audit) {

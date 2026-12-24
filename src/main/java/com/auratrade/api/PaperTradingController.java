@@ -7,6 +7,7 @@ import com.auratrade.paperbroker.AccountSettings;
 import com.auratrade.paperbroker.AccountSettingsService;
 import com.auratrade.paperbroker.DecisionBrief;
 import com.auratrade.paperbroker.DecisionBriefService;
+import com.auratrade.paperbroker.HoldingSuggestionService;
 import com.auratrade.paperbroker.PaperActivityHealth;
 import com.auratrade.paperbroker.PaperLiveValuationService;
 import com.auratrade.paperbroker.PaperPerformance;
@@ -47,6 +48,7 @@ class PaperTradingController {
   private final PaperRepository repo;
   private final PaperLiveValuationService liveValuation;
   private final DecisionBriefService briefs;
+  private final HoldingSuggestionService suggestions;
   private final PaperPerformanceService performance;
   private final AccountAccess access;
   private final AutonomySwitches switches;
@@ -62,6 +64,7 @@ class PaperTradingController {
       PaperRepository repo,
       PaperLiveValuationService liveValuation,
       DecisionBriefService briefs,
+      HoldingSuggestionService suggestions,
       PaperPerformanceService performance,
       AccountAccess access,
       AutonomySwitches switches,
@@ -81,6 +84,7 @@ class PaperTradingController {
     this.repo = repo;
     this.liveValuation = liveValuation;
     this.briefs = briefs;
+    this.suggestions = suggestions;
     this.performance = performance;
     this.access = access;
     this.switches = switches;
@@ -165,6 +169,13 @@ class PaperTradingController {
   DecisionBrief.Brief decisionBrief(@PathVariable long id) {
     access.require(id, AccountAccess.Action.VIEW);
     return briefs.brief(id);
+  }
+
+  /** Add, hold, reduce, exit or review, per holding, from news, price and limits. Read-only. */
+  @GetMapping("/accounts/{id}/suggestions")
+  HoldingSuggestionService.View suggestions(@PathVariable long id) {
+    access.require(id, AccountAccess.Action.VIEW);
+    return suggestions.view(id);
   }
 
   /** Equity against Nifty 50, drawdowns, trade statistics and go-live progress (B-046). */

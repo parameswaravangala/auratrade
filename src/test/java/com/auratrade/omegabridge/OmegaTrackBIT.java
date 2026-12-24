@@ -101,6 +101,7 @@ class OmegaTrackBIT extends PostgresIntegrationTest {
   @Autowired JdbcClient jdbc;
   @Autowired OmegaLinkService link;
   @Autowired TrackB trackB;
+  @Autowired LiveNews liveNews;
   @Autowired PaperRepository repo;
   @Autowired PaperTradingService trading;
   @Autowired TradingCalendar calendar;
@@ -126,7 +127,8 @@ class OmegaTrackBIT extends PostgresIntegrationTest {
     CLOCK.now = Instant.parse("2026-12-15T14:45:00Z"); // 20:15 IST, after the session
     jdbc.sql(
             "truncate omega_recommendation, omega_top10_forecast, omega_news_watch,"
-                + " omega_news_picks, omega_live_list, omega_breaking_news, omega_link_inbox,"
+                + " omega_news_picks, omega_live_list, omega_share_news,"
+                + " omega_breaking_news, omega_link_inbox,"
                 + " omega_link_outbox, omega_link_nonce, omega_link_observed,"
                 + " omega_link_reconciliation, omega_track_b_activation, omega_link_track,"
                 + " paper_test_eligibility, paper_order, paper_position, paper_trade, paper_equity,"
@@ -261,6 +263,78 @@ class OmegaTrackBIT extends PostgresIntegrationTest {
         .hasMessageContaining("never changed");
     assertThat(trackB.forecasts(5)).as("it never stands in for the forecast").isEmpty();
     assertThat(count("select count(*) from paper_order")).isZero();
+  }
+
+  @Test
+  void newsByCompanyIsKeptAsReceivedAndNeverBecomesAnOrder() throws Exception {
+    Map<String, Object> sent = fromOmega("share-news-track-b").getFirst();
+    CLOCK.now = Instant.parse("2026-12-16T05:01:00Z");
+    assertThat(deliver(sent)).containsEntry("1", "STORED");
+    assertThat(
+            jdbc.sql(
+                    "select symbol || ' ' || effect || ' ' || grave from omega_share_news"
+                        + " order by place")
+                .query(String.class)
+                .list())
+        .containsExactly("SYN42 good false", "SYN43 bad true", "SYN44 unclear false");
+    assertThat(count("select count(*) from omega_share_news where link is null")).isEqualTo(2);
+
+    Map<String, Object> story =
+        new TreeMap<>(OmegaEnvelope.map(OmegaEnvelope.map(payload(sent), "items"), "01"));
+    int seq = 2;
+    for (Map.Entry<String, String> bad :
+        Map.of(
+                "effect", "buy",
+                "grave", "true",
+                "at", "2026-12-16T05:00:01Z",
+                "link", "javascript:alert(1)",
+                "symbol", " ")
+            .entrySet()) {
+      Map<String, Object> changed = new TreeMap<>(story);
+      changed.put(bad.getKey(), bad.getValue());
+      Map<String, Object> b = new TreeMap<>(payload(sent));
+      b.put("items", Map.of("01", changed));
+      deliver(message(seq, "SHARE_NEWS", correlation(sent), b));
+      assertThat(reason(seq++)).as(bad.getKey()).isEqualTo("SHARE_NEWS");
+    }
+    Map<String, Object> order = new TreeMap<>(payload(sent));
+    order.put("actionable", "true");
+    deliver(message(seq, "SHARE_NEWS", correlation(sent), order));
+    assertThat(reason(seq)).isEqualTo("SHARE_NEWS");
+    assertThat(count("select count(*) from omega_share_news")).isEqualTo(3);
+    assertThatThrownBy(() -> jdbc.sql("delete from omega_share_news").update())
+        .hasMessageContaining("never changed");
+    assertThat(count("select count(*) from paper_order")).isZero();
+  }
+
+  @Test
+  void theLiveFeedJoinsWhatWasSentAndMarksWhatIsListed() throws Exception {
+    assertThat(liveNews.view().receivedAt()).isNull();
+    CLOCK.now = Instant.parse("2026-12-16T05:01:00Z");
+    deliver(fromOmega("share-news-track-b").getFirst());
+    Map<String, Object> list = fromOmega("live-list-track-b").getFirst();
+    deliver(message(2, "LIVE_LIST", correlation(list), payload(list)));
+
+    LiveNews.View view = liveNews.view();
+    assertThat(view.receivedAt()).isEqualTo(CLOCK.now);
+    assertThat(view.stories())
+        .extracting(s -> s.shares().getFirst())
+        .extracting(s -> s.symbol() + " " + s.effect() + " " + s.grave() + " " + s.action())
+        .containsExactly(
+            "SYN42 good false BUY", "SYN43 bad true AVOID", "SYN44 unclear false WATCH");
+    LiveNews.Share first = view.stories().getFirst().shares().getFirst();
+    assertThat(first.listed()).isTrue();
+    assertThat(first.held()).isFalse();
+    assertThat(view.stories()).noneMatch(LiveNews.Story::world);
+    assertThat(view.stories())
+        .as("published by its own clock, received by ours")
+        .allSatisfy(s -> assertThat(s.receivedAt()).isEqualTo(CLOCK.now).isAfter(s.at()));
+
+    CLOCK.now = Instant.parse("2026-12-17T04:45:00Z");
+    assertThat(liveNews.view().stories())
+        .as("a day later only the newest is left, and yesterday's list no longer counts")
+        .singleElement()
+        .satisfies(s -> assertThat(s.shares().getFirst().listed()).isFalse());
   }
 
   @Test
@@ -502,9 +576,9 @@ class OmegaTrackBIT extends PostgresIntegrationTest {
     owner.signIn(name, "track password");
     assertThat(owner.postJson(path, body).statusCode()).isEqualTo(200);
     assertThat(owner.get(path).body()).contains("\"active\":true", name);
-    String breaking = "/api/v1/owner/omega-link/breaking";
-    assertThat(owner.get(breaking).body()).contains("\"items\":[]");
-    assertThat(visitor.get(breaking).statusCode()).isEqualTo(403);
+    String news = "/api/v1/owner/omega-link/live-news";
+    assertThat(owner.get(news).body()).contains("\"stories\":[]");
+    assertThat(visitor.get(news).statusCode()).isEqualTo(403);
     assertThat(owner.postJson(path, body.replace("\"go\"", "\"\"")).statusCode()).isEqualTo(400);
   }
 

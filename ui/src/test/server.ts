@@ -152,7 +152,9 @@ export const handlers = [
     }),
   ),
   http.get("*/dev/screener/screens", () => HttpResponse.json(SCREENS)),
-  http.get("*/api/v1/owner/omega-link/breaking", () => HttpResponse.json({ madeAt: null, items: [] })),
+  http.get("*/api/v1/owner/omega-link/live-news", () =>
+    HttpResponse.json({ asOf: "2026-12-02T06:00:00Z", receivedAt: null, stories: [] }),
+  ),
   http.get("*/api/v1/owner/omega-link/status", () =>
     HttpResponse.json({
       enabled: false,
@@ -235,6 +237,14 @@ export const handlers = [
   http.get("*/api/v1/paper/accounts", () => HttpResponse.json([PAPER_ACCOUNT])),
   http.get("*/api/v1/paper/accounts/:id", () => HttpResponse.json(PAPER_VIEW)),
   http.get("*/api/v1/paper/accounts/:id/orders", () => HttpResponse.json([...PROPOSED, ...DECIDED])),
+  http.get("*/api/v1/paper/accounts/:id/suggestions", ({ params }) =>
+    HttpResponse.json({
+      accountId: Number(params.id),
+      asOf: "2026-12-02T06:00:00Z",
+      newsReceivedAt: null,
+      suggestions: [],
+    }),
+  ),
   http.get("*/api/v1/paper/accounts/:id/trades", () => HttpResponse.json(PAPER_TRADES)),
   http.get("*/api/v1/paper/accounts/:id/signal-snapshots", () => HttpResponse.json([])),
   http.get("*/api/v1/paper/accounts/:id/watchlist", ({ params }) =>
