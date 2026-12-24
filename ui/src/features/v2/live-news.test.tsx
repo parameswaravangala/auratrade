@@ -66,10 +66,10 @@ describe("Live news", () => {
     await userEvent.click(p.getByRole("button", { name: "World" }));
     expect(p.queryByText("Synthetic order won")).toBeNull();
     expect(p.getByText("Synthetic truce extended")).toBeVisible();
-    await userEvent.click(p.getByRole("button", { name: "My holdings" }));
+    await userEvent.click(p.getByRole("button", { name: "News on my shares" }));
     expect(p.getByText("Synthetic order won")).toBeVisible();
-    await userEvent.click(p.getByRole("button", { name: "OMEGA's list" }));
-    expect(p.getByText(/No news in the last 24 hours for/)).toBeVisible();
+    await userEvent.click(p.getByRole("button", { name: "News on OMEGA's picks" }));
+    expect(p.getByText(/on OMEGA's picks\./)).toBeVisible();
     expect(screen.queryByRole("region", { name: "Breaking news" })).toBeNull();
   });
 

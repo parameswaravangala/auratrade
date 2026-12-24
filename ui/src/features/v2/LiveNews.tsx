@@ -11,7 +11,7 @@ import { type LiveStory, useLiveNews } from "./administration-api";
 import { seenNews, useSeenNews, warnedNews } from "./news-memory";
 import "./live-news.css";
 
-const FILTERS = ["All", "My holdings", "OMEGA's list", "India", "World"] as const;
+const FILTERS = ["All", "News on my shares", "News on OMEGA's picks", "India", "World"] as const;
 type Filter = (typeof FILTERS)[number];
 /** The instruments endpoint answers for at most 50 shares; the newest stories matter most. */
 const MAX_LIVE = 50;
@@ -23,10 +23,17 @@ const held = (s: LiveStory) => s.shares.some((x) => x.held);
 const listed = (s: LiveStory) => s.shares.some((x) => x.listed);
 const SHOWS: Record<Filter, (s: LiveStory) => boolean> = {
   All: () => true,
-  "My holdings": held,
-  "OMEGA's list": listed,
+  "News on my shares": held,
+  "News on OMEGA's picks": listed,
   India: (s) => !s.world,
   World: (s) => s.world,
+};
+const EMPTY: Record<Filter, string> = {
+  All: "No news in the last 24 hours.",
+  "News on my shares": "No news in the last 24 hours on the shares you hold.",
+  "News on OMEGA's picks": "No news in the last 24 hours on OMEGA's picks.",
+  India: "No news from India in the last 24 hours.",
+  World: "No world news in the last 24 hours.",
 };
 const LOOKS = { good: "Looks good", bad: "Looks bad", unclear: "Unclear" } as const;
 
@@ -78,11 +85,7 @@ function Feed() {
       </div>
       {stories.length === 0 && (
         <p className="ln-note">
-          {q.data.receivedAt === null
-            ? "No news has been received from OMEGA yet."
-            : filter === "All"
-              ? "No news in the last 24 hours."
-              : `No news in the last 24 hours for “${filter}”.`}
+          {q.data.receivedAt === null ? "No news has been received from OMEGA yet." : EMPTY[filter]}
         </p>
       )}
       <ol className="ln-list">
