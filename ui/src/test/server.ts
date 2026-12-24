@@ -152,6 +152,7 @@ export const handlers = [
     }),
   ),
   http.get("*/dev/screener/screens", () => HttpResponse.json(SCREENS)),
+  http.post("*/api/v1/owner/omega-link/live-news/shown", () => HttpResponse.json({ added: 0 })),
   http.get("*/api/v1/owner/omega-link/live-news", () =>
     HttpResponse.json({ asOf: "2026-12-02T06:00:00Z", receivedAt: null, stories: [] }),
   ),

@@ -8,7 +8,8 @@ Status: accepted. Replaces the breaking news strip and the "News to watch" panel
   theme, carried by several publishers) for the last 24 hours, newest first, at most 100 stories. No new message and no
   new table.
 - Omega sends the big stories of twelve hours and every other story of the last three, at most 30.
-- Each story shows when it was published and when it first arrived here.
+- Each story shows when it was published, first arrived here and first appeared in the feed on an open screen. The last
+  is kept in `news_shown`, once per story, so that delays can be studied; a story below the visible part counts too.
 - A story with the same words is shown once. Company filings repeat their wording, so there the company and the day are
   part of what makes one the same. Two different readings of one story make it "unclear"; a serious one stays "bad".
 - Each share is marked when an active paper account holds it or Omega's list for today has it.

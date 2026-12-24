@@ -80,6 +80,14 @@ class OmegaLinkController {
     return liveNews.view();
   }
 
+  record Shown(List<String> ids) {}
+
+  /** The stories now on the owner's screen; the first time of each is kept. */
+  @PostMapping(OWNER + "/live-news/shown")
+  Map<String, Integer> newsShown(@org.springframework.web.bind.annotation.RequestBody Shown shown) {
+    return Map.of("added", liveNews.shown(shown.ids()));
+  }
+
   record Activate(long accountId, boolean active, String note) {}
 
   /** The owner's switch for the one paper account that may receive Track B proposals. */

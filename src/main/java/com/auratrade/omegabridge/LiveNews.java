@@ -6,6 +6,7 @@ import com.auratrade.paperbroker.PaperRepository;
 import com.auratrade.paperbroker.PaperRepository.Account;
 import com.auratrade.platform.time.MarketZones;
 import java.sql.Timestamp;
+import java.sql.Types;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -70,6 +71,7 @@ class LiveNews {
   /**
    * @param at when it was published, as its publisher says
    * @param receivedAt when it first arrived here, by our clock
+   * @param shownAt when it first appeared in the live news on a screen, or null
    * @param publishers how many carry it, when Omega counted; else 0
    */
   record Story(
@@ -78,6 +80,7 @@ class LiveNews {
       String link,
       Instant at,
       Instant receivedAt,
+      Instant shownAt,
       String sources,
       boolean world,
       int publishers,
@@ -109,8 +112,65 @@ class LiveNews {
     this.clock = clock;
   }
 
+  /**
+   * Records that these stories are on a screen now. Only the first time counts, and an unknown id
+   * is ignored. Returns how many were new.
+   */
+  int shown(List<String> ids) {
+    if (ids == null || ids.size() > MOST) {
+      throw new IllegalArgumentException("at most " + MOST + " stories");
+    }
+    Instant now = clock.instant();
+    Map<String, Draft> drafts = drafts(now);
+    Map<String, Instant> arrived = arrived(now.minus(WINDOW));
+    int added = 0;
+    for (String id : new HashSet<>(ids)) {
+      Draft d = id == null ? null : drafts.get(id);
+      if (d == null) {
+        continue;
+      }
+      Instant received = arrived.get(d.at + " " + d.headline);
+      added +=
+          jdbc.sql(
+                  """
+                  insert into news_shown (story_id, headline, published_at, received_at, shown_at)
+                  values (:id, :headline, :published, :received, :shown) on conflict do nothing
+                  """)
+              .param("id", id)
+              .param("headline", d.headline)
+              .param("published", Timestamp.from(d.at))
+              .param(
+                  "received", received == null ? null : Timestamp.from(received), Types.TIMESTAMP)
+              .param("shown", Timestamp.from(now))
+              .update();
+    }
+    return added;
+  }
+
   View view() {
     Instant now = clock.instant();
+    Instant since = now.minus(WINDOW);
+    Map<String, Draft> drafts = drafts(now);
+    Set<String> listed = listed(now);
+    Map<String, Advice> held = held();
+    Map<String, Read> latest = latest(drafts.values());
+    Map<String, Instant> arrived = arrived(since);
+    Map<String, Instant> shown = new HashMap<>();
+    jdbc.sql("select story_id, shown_at from news_shown where published_at > :since")
+        .param("since", Timestamp.from(since))
+        .query(rs -> {
+          shown.put(rs.getString(1), rs.getTimestamp(2).toInstant());
+        });
+    List<Story> stories =
+        drafts.entrySet().stream()
+            .map(e -> e.getValue().story(e.getKey(), held, listed, latest, arrived, shown))
+            .sorted(Comparator.comparing(Story::at).reversed().thenComparing(Story::id))
+            .limit(MOST)
+            .toList();
+    return new View(now, received(), stories);
+  }
+
+  private Map<String, Draft> drafts(Instant now) {
     Instant since = now.minus(WINDOW);
     Map<String, Draft> drafts = new LinkedHashMap<>();
     jdbc.sql(
@@ -158,17 +218,7 @@ class LiveNews {
           d.publishers = i.publishers();
         });
 
-    Set<String> listed = listed(now);
-    Map<String, Advice> held = held();
-    Map<String, Read> latest = latest(drafts.values());
-    Map<String, Instant> arrived = arrived(since);
-    List<Story> stories =
-        drafts.entrySet().stream()
-            .map(e -> e.getValue().story(e.getKey(), held, listed, latest, arrived))
-            .sorted(Comparator.comparing(Story::at).reversed().thenComparing(Story::id))
-            .limit(MOST)
-            .toList();
-    return new View(now, received(), stories);
+    return drafts;
   }
 
   private static Draft draft(
@@ -205,7 +255,8 @@ class LiveNews {
         Map<String, Advice> held,
         Set<String> listed,
         Map<String, Read> latest,
-        Map<String, Instant> arrived) {
+        Map<String, Instant> arrived,
+        Map<String, Instant> shown) {
       List<Share> marked = new ArrayList<>();
       shares.forEach((s, r) -> {
         Advice a = held.get(s);
@@ -230,6 +281,7 @@ class LiveNews {
           link,
           at,
           arrived.get(at + " " + headline),
+          shown.get(id),
           String.join(", ", sources),
           WORLD.containsAll(sources),
           publishers,
