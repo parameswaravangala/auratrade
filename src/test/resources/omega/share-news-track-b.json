@@ -1,0 +1,51 @@
+[
+ {
+  "seq": "1",
+  "id": "f15eaa8382f730b09fe409c4ead48d49d380ceb33cc385caca0e92fad5dea586",
+  "type": "SHARE_NEWS",
+  "correlation_id": "a0368df7349b699982c3d791924c74f566dffa5bd15ed732149c78685771e382",
+  "causation_id": "none",
+  "created_at": "2026-12-16T05:00:00Z",
+  "payload": {
+   "schema": "omega.gainers.share-news",
+   "version": "1",
+   "share_id": "a0368df7349b699982c3d791924c74f566dffa5bd15ed732149c78685771e382",
+   "made_at": "2026-12-16T05:00:00Z",
+   "items": {
+    "01": {
+     "symbol": "SYN42",
+     "headline": "Bagging/Receiving of orders/contracts",
+     "link": "none",
+     "at": "2026-12-16T04:50:00Z",
+     "source": "NSE",
+     "reason": "its own filing",
+     "effect": "good",
+     "grave": "false"
+    },
+    "02": {
+     "symbol": "SYN43",
+     "headline": "Synthetic Works under forensic audit",
+     "link": "https://example.com/a",
+     "at": "2026-12-16T04:40:00Z",
+     "source": "ET_INDUSTRY",
+     "reason": "named in the headline",
+     "effect": "bad",
+     "grave": "true"
+    },
+    "03": {
+     "symbol": "SYN44",
+     "headline": "Synthetic Tools to raise up to Rs 200 crore",
+     "link": "none",
+     "at": "2026-12-16T04:30:00Z",
+     "source": "NSE",
+     "reason": "its own filing",
+     "effect": "unclear",
+     "grave": "false"
+    }
+   },
+   "provenance": "PROSPECTIVE",
+   "label": "NEWS TO WATCH / RESEARCH ONLY / NOT A RECOMMENDATION",
+   "actionable": "false"
+  }
+ }
+]

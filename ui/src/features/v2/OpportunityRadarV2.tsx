@@ -20,6 +20,7 @@ import { istDate, istHm } from "@/lib/time";
 import { PaperBuyButton } from "./PaperBuyButton";
 import { OmegaLinkPanel } from "./OmegaLinkPanel";
 import { OmegaNewsPanel } from "./OmegaNewsPanel";
+import { HoldingSuggestionsPanel } from "./HoldingSuggestionsPanel";
 import { OmegaNewsPicksPanel } from "./OmegaNewsPicksPanel";
 import { ScreenVsRadarPanel } from "./ScreenVsRadarPanel";
 import { WatchlistToggle } from "./WatchlistToggle";
@@ -130,6 +131,7 @@ export function OpportunityRadar() {
             Intraday Opportunities
           </Link>
         </nav>
+        <HoldingSuggestionsPanel />
         <OmegaNewsPicksPanel />
         <OmegaNewsPanel />
         <CanonicalRecommendationsPanel key={horizon} style={horizon === "swing" ? "SWING" : "INTRADAY"} />

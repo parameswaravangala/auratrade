@@ -79,7 +79,7 @@ class OmegaLinkIT extends PostgresIntegrationTest {
   void empty() {
     jdbc.sql(
             "truncate omega_recommendation, omega_top10_forecast, omega_news_watch, omega_news_picks,"
-                + " omega_live_list,"
+                + " omega_live_list, omega_share_news,"
                 + " omega_breaking_news, omega_link_inbox, omega_link_outbox, omega_link_nonce,"
                 + " omega_link_observed, omega_link_reconciliation")
         .update();

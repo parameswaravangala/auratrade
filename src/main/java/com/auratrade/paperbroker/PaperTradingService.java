@@ -2403,6 +2403,15 @@ public class PaperTradingService {
         ATR_PERIOD);
   }
 
+  /**
+   * Whether the account's own market filter, if it uses one, allows new entries on the last bar.
+   */
+  boolean marketAllowsEntries(Account a) {
+    String source = provider.name();
+    return !a.regimeFilter()
+        || reader.latestDate(source, Interval.DAY).map(d -> regimeAllows(source, d)).orElse(false);
+  }
+
   /** Nifty 50 above its 200-session average on {@code d}; false without enough history. */
   private boolean regimeAllows(String source, LocalDate d) {
     return reader

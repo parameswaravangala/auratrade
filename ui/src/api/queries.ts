@@ -59,6 +59,7 @@ import {
   DecisionBrief,
   PaperPerformance,
   PaperAccountView,
+  HoldingSuggestions,
   PaperLiveValuation,
   PaperOrder,
   ManualBuyPreview,
@@ -388,6 +389,17 @@ export function useInstrumentIds(symbols: readonly string[]) {
     retry: false,
   });
   return useMemo(() => new Map((query.data ?? []).map((r) => [r.symbol, r.instrumentId])), [query.data]);
+}
+
+/** What news, price and limits suggest for each holding of one account. */
+export function useHoldingSuggestions(id: number) {
+  return useQuery({
+    queryKey: ["paper", "suggestions", id] as const,
+    queryFn: ({ signal }) =>
+      getJson(`${PAPER}/accounts/${String(id)}/suggestions`, HoldingSuggestions, { signal }),
+    refetchInterval: 30_000,
+    retry: false,
+  });
 }
 
 export function usePaperLiveValuation(id: number | undefined) {

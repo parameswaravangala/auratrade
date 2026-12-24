@@ -79,6 +79,12 @@ class TrackB {
   private static final String FLASH_LABEL = "HEADLINES / NOT A RECOMMENDATION";
   private static final int MAX_HEADLINES = 8;
   private static final String LINK = "none|https?://\\S{1,500}";
+  private static final int MAX_SHARE_STORIES = 40;
+  private static final Set<String> SHARE_NEWS_KEYS =
+      Set.of(
+          "schema", "version", "share_id", "made_at", "items", "provenance", "label", "actionable");
+  private static final Set<String> SHARE_STORY_KEYS =
+      Set.of("symbol", "headline", "link", "at", "source", "reason", "effect", "grave");
   private static final Set<String> FLASH_KEYS =
       Set.of(
           "schema",
@@ -596,8 +602,7 @@ class TrackB {
           || OmegaEnvelope.text(pick, "reason").isBlank()
           || added.isAfter(made)
           || added.isBefore(session.atTime(LocalTime.of(3, 0)).toInstant(ZoneOffset.UTC))
-          || !OmegaEnvelope.text(pick, "moved")
-              .matches("none|unknown|-?[0-9]{1,12}\\.[0-9]{8}")) {
+          || !OmegaEnvelope.text(pick, "moved").matches("none|unknown|-?[0-9]{1,12}\\.[0-9]{8}")) {
         throw new Refused("LIVE_LIST");
       }
     }
@@ -683,6 +688,71 @@ class TrackB {
   }
 
   /** The current breaking headlines. Runs in the inbox transaction. */
+  /** News by company: what the holding suggestions read. Runs in the inbox transaction. */
+  void shareNews(String messageId, String correlation, Instant receivedAt, Map<String, Object> b) {
+    if (!b.keySet().equals(SHARE_NEWS_KEYS)) {
+      throw new Refused("PAYLOAD_FIELDS");
+    }
+    if (!PROVENANCE.equals(b.get("provenance"))) {
+      throw new Refused("TRACK");
+    }
+    String madeAt = OmegaEnvelope.text(b, "made_at");
+    Instant made = OmegaEnvelope.instant(madeAt);
+    Map<String, Object> items = new TreeMap<>(OmegaEnvelope.map(b, "items"));
+    if (!"omega.gainers.share-news".equals(b.get("schema"))
+        || !"1".equals(b.get("version"))
+        || !NEWS_LABEL.equals(b.get("label"))
+        || !"false".equals(b.get("actionable"))
+        || !correlation.equals(b.get("share_id"))
+        || !correlation.equals(OmegaEnvelope.digest(List.of("share-news", madeAt)))
+        || items.isEmpty()
+        || items.size() > MAX_SHARE_STORIES
+        || !List.copyOf(items.keySet()).equals(ranks(items.size()))) {
+      throw new Refused("SHARE_NEWS");
+    }
+    for (String place : items.keySet()) {
+      Map<String, Object> story = OmegaEnvelope.map(items, place);
+      if (!story.keySet().equals(SHARE_STORY_KEYS)) {
+        throw new Refused("SHARE_NEWS");
+      }
+      String effect = OmegaEnvelope.text(story, "effect");
+      String grave = OmegaEnvelope.text(story, "grave");
+      String link = OmegaEnvelope.text(story, "link");
+      Instant at = OmegaEnvelope.instant(OmegaEnvelope.text(story, "at"));
+      if (OmegaEnvelope.text(story, "symbol").isBlank()
+          || OmegaEnvelope.text(story, "headline").isBlank()
+          || OmegaEnvelope.text(story, "source").isBlank()
+          || OmegaEnvelope.text(story, "reason").isBlank()
+          || !link.matches(LINK)
+          || !Set.of("good", "bad", "unclear").contains(effect)
+          || !Set.of("true", "false").contains(grave)
+          || grave.equals("true") && !effect.equals("bad")
+          || at.isAfter(made)) {
+        throw new Refused("SHARE_NEWS");
+      }
+      jdbc.sql(
+              """
+              insert into omega_share_news (message_id, place, made_at, received_at, symbol, at,
+                  headline, link, source, reason, effect, grave)
+              values (:message, :place, :made, :received, :symbol, :at, :headline, :link, :source,
+                  :reason, :effect, :grave)
+              """)
+          .param("message", messageId)
+          .param("place", place)
+          .param("made", Timestamp.from(made))
+          .param("received", Timestamp.from(receivedAt))
+          .param("symbol", OmegaEnvelope.text(story, "symbol"))
+          .param("at", Timestamp.from(at))
+          .param("headline", OmegaEnvelope.text(story, "headline"))
+          .param("link", link.equals("none") ? null : link)
+          .param("source", OmegaEnvelope.text(story, "source"))
+          .param("reason", OmegaEnvelope.text(story, "reason"))
+          .param("effect", effect)
+          .param("grave", grave.equals("true"))
+          .update();
+    }
+  }
+
   void breaking(String messageId, String correlation, Instant receivedAt, Map<String, Object> b) {
     if (!b.keySet().equals(FLASH_KEYS)) {
       throw new Refused("PAYLOAD_FIELDS");

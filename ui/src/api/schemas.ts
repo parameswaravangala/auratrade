@@ -462,6 +462,31 @@ export const PaperLiveValuation = z.object({
 });
 export type PaperLiveValuation = z.infer<typeof PaperLiveValuation>;
 
+/** com.auratrade.paperbroker.HoldingSuggestionService.View */
+export const HoldingSuggestions = z.object({
+  accountId: z.number(),
+  asOf: instant,
+  newsReceivedAt: instant.nullable(),
+  suggestions: z.array(
+    z.object({
+      instrumentId: z.number(),
+      symbol: z.string(),
+      action: z.enum(["ADD", "HOLD", "REDUCE", "EXIT", "REVIEW"]),
+      quantity: z.number().int(),
+      held: z.number().int(),
+      price: z.number().nullable(),
+      live: z.boolean(),
+      dayChange: z.number().nullable(),
+      reason: z.string(),
+      headline: z.string().nullable(),
+      link: z.string().nullable(),
+      source: z.string().nullable(),
+      newsAt: instant.nullable(),
+    }),
+  ),
+});
+export type HoldingSuggestions = z.infer<typeof HoldingSuggestions>;
+
 /** com.auratrade.paperbroker.PaperRepository.Trade, a closed round trip in the journal. */
 export const PaperTrade = z.object({
   id: z.number(),
@@ -1830,6 +1855,7 @@ export const NotificationKind = z.enum([
   "STRATEGY_VERSION_AVAILABLE",
   "ACCOUNT_RESET",
   "HOLDING_BELOW_STOP",
+  "HOLDING_AT_RISK",
   "RECOMMENDATION_REVISED",
   "RECOMMENDATION_ENTRY_NEAR",
   "RECOMMENDATION_NEWS_RISK",
