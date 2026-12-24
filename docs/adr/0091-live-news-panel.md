@@ -10,7 +10,7 @@ Status: accepted. Replaces the breaking news strip and the "News to watch" panel
 - A story with the same words is shown once. Company filings repeat their wording, so there the company and the day are
   part of what makes one the same. Two different readings of one story make it "unclear"; a serious one stays "bad".
 - Each share is marked when an active paper account holds it or Omega's list for today has it.
-- The Radar shows the feed; a button on every screen shows the unread count and opens the same feed at the side.
+- The Radar shows the feed beside the holdings and Omega's list, or below them on a narrow screen; a button on every screen shows the unread count and opens the same feed at the side.
 - A pop-up appears once per browser for news under two hours old: bad or serious about a held share, or serious about a
   listed one.
 

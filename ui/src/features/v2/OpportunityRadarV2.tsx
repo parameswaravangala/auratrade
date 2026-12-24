@@ -131,9 +131,15 @@ export function OpportunityRadar() {
             Intraday Opportunities
           </Link>
         </nav>
-        <LiveNewsPanel />
-        <HoldingSuggestionsPanel />
-        <OmegaNewsPicksPanel />
+        <div className="or-beside-news">
+          <div className="or-beside-news-grid">
+            <div>
+              <HoldingSuggestionsPanel />
+              <OmegaNewsPicksPanel />
+            </div>
+            <LiveNewsPanel />
+          </div>
+        </div>
         <CanonicalRecommendationsPanel key={horizon} style={horizon === "swing" ? "SWING" : "INTRADAY"} />
         <details className="rw-discovery">
           <summary>Explore discovery candidates and raw research signals</summary>
