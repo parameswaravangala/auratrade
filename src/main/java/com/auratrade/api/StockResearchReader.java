@@ -222,7 +222,8 @@ class StockResearchReader {
   private LocalDate newest(String table) {
     return jdbc.sql("select max(session) from " + table)
         .query((rs, n) -> rs.getObject(1, LocalDate.class))
-        .single();
+        .list()
+        .getFirst();
   }
 
   private Instant madeAt(String table, LocalDate day) {
@@ -232,7 +233,8 @@ class StockResearchReader {
           Timestamp at = rs.getTimestamp(1);
           return at == null ? null : at.toInstant();
         })
-        .single();
+        .list()
+        .getFirst();
   }
 
   /** The share's place on the newest version of a list. */
