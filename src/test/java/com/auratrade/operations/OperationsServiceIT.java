@@ -94,7 +94,7 @@ class OperationsServiceIT extends PostgresIntegrationTest {
         .param("now", Timestamp.from(NOW))
         .update();
 
-    var coverage = service.historicalCoverage();
+    var coverage = service.countCoverage();
     assertThat(coverage.years()).hasSize(6);
     assertThat(coverage.years().getFirst().year()).isEqualTo(2014);
     assertThat(coverage.years().getFirst().observedSessions()).isZero();

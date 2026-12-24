@@ -90,6 +90,30 @@ class CandleSeriesReaderIT extends PostgresIntegrationTest {
     assertThat(reader.latestDate("NOSUCH", Interval.DAY)).isEmpty();
   }
 
+  @Test
+  void theStampOfASessionChangesOnlyWithItsOwnCandles() {
+    LocalDate day = LocalDate.parse("2026-01-08");
+    String before = reader.stamp("TESTSRC", Interval.DAY, day);
+    assertThat(before).doesNotStartWith("0 ");
+    assertThat(reader.stamp("NOSUCH", Interval.DAY, day)).startsWith("0 ");
+
+    touch("2026-01-07");
+    assertThat(reader.stamp("TESTSRC", Interval.DAY, day)).isEqualTo(before);
+    touch("2026-01-08");
+    assertThat(reader.stamp("TESTSRC", Interval.DAY, day)).isNotEqualTo(before);
+  }
+
+  private void touch(String day) {
+    jdbc.sql(
+            """
+            update candle set ingested_at = ingested_at + interval '1 minute'
+            where source = 'TESTSRC' and bar_interval = 'DAY'
+              and (ts at time zone 'Asia/Kolkata')::date = cast(:day as date)
+            """)
+        .param("day", day)
+        .update();
+  }
+
   private void adjustment(String symbol, String exDate, String factor, String status) {
     jdbc.sql(
             """

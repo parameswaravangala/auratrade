@@ -28,6 +28,7 @@ public class OperationsService {
   static final int RUNS_TODAY = 500;
   static final Duration OLLAMA_TIMEOUT = Duration.ofMillis(800);
   static final Duration OLLAMA_CACHE = Duration.ofSeconds(30);
+  static final Duration COVERAGE_CACHE = Duration.ofHours(1);
 
   private final JobsDashboardService jobs;
   private final JobsDashboardRepository repository;
@@ -43,6 +44,7 @@ public class OperationsService {
 
   private Service ollamaCached;
   private Instant ollamaAt;
+  private HistoricalCoverage coverage;
 
   OperationsService(
       JobsDashboardService jobs,
@@ -130,7 +132,17 @@ public class OperationsService {
    * Development-period observation coverage, not historical security eligibility. Separate from the
    * frequently polled overview so the aggregate is only queried on explicit request.
    */
-  public HistoricalCoverage historicalCoverage() {
+  /** Old years rarely change and counting them takes seconds, so the answer is kept for an hour. */
+  public synchronized HistoricalCoverage historicalCoverage() {
+    HistoricalCoverage c = coverage;
+    if (c == null || !clock.instant().isBefore(c.generatedAt().plus(COVERAGE_CACHE))) {
+      c = countCoverage();
+      coverage = c;
+    }
+    return c;
+  }
+
+  HistoricalCoverage countCoverage() {
     var rows = new ArrayList<AnnualCoverage>();
     for (int year = 2014; year <= 2019; year++) {
       var from = java.time.LocalDate.of(year, 1, 1);
