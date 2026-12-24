@@ -406,11 +406,14 @@ public class CandleIngestionService {
     if (!malformed) {
       // Normalization runs only after the raw checks: identical copies collapse, placeholders go.
       CandleValidator.Cleaned cleaned = validator.dropPlaceholderBars(interval, raw);
+      CandleValidator.Cleaned continuous =
+          validator.dropClosingAuctionBars(interval, cleaned.kept());
       CandleValidator.Cleaned collapsed =
-          validator.collapseExactDuplicates(interval, cleaned.kept());
+          validator.collapseExactDuplicates(interval, continuous.kept());
       fetched = collapsed.kept();
       removed = raw.size() - fetched.size();
       all.addAll(cleaned.dropped());
+      all.addAll(continuous.dropped());
       all.addAll(collapsed.dropped());
       java.util.Set<String> reportedAlready = new java.util.HashSet<>();
       preflight.forEach(i -> reportedAlready.add(i.code()));

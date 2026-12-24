@@ -96,7 +96,9 @@ Dumps are `.\backups\auratrade-YYYY-MM-DD.dump` (custom format). They leave out 
 1-minute candle partitions (`candle_m1_*`) and of `candle_quality` (ADR 0078). After a restore,
 1-minute history is empty: load it again with
 `POST /dev/marketdata/backfills/intraday?interval=MINUTE_1&from=2022-01-01&to=<yesterday>` (about
-two days unattended). Live-feed bars of the restored days are lost. Check the newest:
+two days unattended). With `AURATRADE_JOBS_MINUTE_HISTORY_ENABLED=true` each new session is then
+queued by itself after midnight, once no other minute request is open; loading runs 00:00 to 06:00
+IST. It adds about 4 GB a month. Live-feed bars of the restored days are lost. Check the newest:
 
 ```powershell
 docker compose logs --tail 5 backup

@@ -162,6 +162,25 @@ public class BackfillService {
     return created;
   }
 
+  /**
+   * Queues the one-minute history of the sessions completed since the last request, once that
+   * request is finished. Never starts a history nobody asked for: without an earlier request it
+   * does nothing. Outside the overnight window it also does nothing, so a session is asked for only
+   * after the provider has its history.
+   */
+  public List<Status> queueNewMinuteSessions(List<String> series) {
+    var now = clock.instant().atZone(com.auratrade.platform.time.MarketZones.IST);
+    if (!now.toLocalTime().isBefore(java.time.LocalTime.of(6, 0))) return List.of();
+    String source = ingestion.providerName();
+    if (repository.openRequest(source, Interval.MINUTE_1).isPresent()) return List.of();
+    var last = repository.lastRequestedSession(source, Interval.MINUTE_1);
+    if (last.isEmpty()) return List.of();
+    LocalDate to = calendar.previousTradingDay(now.toLocalDate());
+    LocalDate from = last.get().plusDays(1);
+    if (from.isAfter(to)) return List.of();
+    return createIntraday(Interval.MINUTE_1, from, to, series);
+  }
+
   private void checkRange(LocalDate from, LocalDate to) {
     if (to.isBefore(from)) {
       throw new IllegalArgumentException("to " + to + " is before from " + from);

@@ -306,6 +306,20 @@ class BackfillRepository {
   }
 
   /**
+   * The last session any whole-market request of this interval asked for. A cancelled request
+   * counts: its owner decided against those days.
+   */
+  Optional<LocalDate> lastRequestedSession(String source, Interval interval) {
+    return jdbc.sql(
+            "select date_to from backfill_request where source = :source"
+                + " and bar_interval = :interval and mode = 'REPLACE' order by date_to desc limit 1")
+        .param("source", source)
+        .param("interval", interval.name())
+        .query(LocalDate.class)
+        .optional();
+  }
+
+  /**
    * The request to work on next: open DAY requests first (the EOD correction must not wait behind
    * days of intraday history, ADR 0078), then the oldest.
    */

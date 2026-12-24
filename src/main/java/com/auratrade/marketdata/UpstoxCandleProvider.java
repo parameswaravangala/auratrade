@@ -106,6 +106,9 @@ final class UpstoxCandleProvider implements MarketDataProvider, SessionBarProvid
   static final java.time.Duration MAX_RATE_LIMIT_PAUSE = java.time.Duration.ofMinutes(10);
   static final int RATE_LIMIT_RETRIES = 3;
 
+  /** Longest time one bulk call waits for its share of the request limits. */
+  static final java.time.Duration MAX_BULK_WAIT = java.time.Duration.ofSeconds(65);
+
   static java.time.Duration pauseFor(ProviderException.RateLimited e) {
     return e.retryAfter()
         .map(d -> d.plus(RETRY_AFTER_MARGIN))
@@ -284,6 +287,28 @@ final class UpstoxCandleProvider implements MarketDataProvider, SessionBarProvid
     }
   }
 
+  /**
+   * Waits up to {@link #MAX_BULK_WAIT} in all for a low-priority permit. A full second or minute
+   * window clears within that time; a batch that gave up there would end after a few shares. A
+   * pause the provider asked for, or a full 30-minute window, defers the batch instead.
+   */
+  private void awaitBulkPermit() {
+    java.time.Duration waited = java.time.Duration.ZERO;
+    while (!clock.instant().isBefore(bulkResumeAt.get())) {
+      java.time.Duration wait = limiter.acquireBulk(bulkPercent);
+      if (wait.isZero()) return;
+      waited = waited.plus(wait);
+      if (waited.compareTo(MAX_BULK_WAIT) > 0) break;
+      try {
+        sleeper.sleep(wait);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        break;
+      }
+    }
+    throw new ProviderException.CapacityDeferred(NAME);
+  }
+
   private <T> T fetchOnce(
       String key,
       java.util.function.Function<String, T> parser,
@@ -291,9 +316,7 @@ final class UpstoxCandleProvider implements MarketDataProvider, SessionBarProvid
       String uriTemplate,
       Object... uriVariables) {
     if (bulk) {
-      if (clock.instant().isBefore(bulkResumeAt.get()) || !limiter.tryAcquireBulk(bulkPercent)) {
-        throw new ProviderException.CapacityDeferred(NAME);
-      }
+      awaitBulkPermit();
     } else {
       limiter.acquire();
     }

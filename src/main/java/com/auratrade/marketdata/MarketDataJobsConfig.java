@@ -184,6 +184,9 @@ class MarketDataJobsConfig {
     private final NseListingRefresh listings;
     private final EodCandleJob eod;
     private final BackfillJob backfill;
+    private final BackfillService backfills;
+    private final boolean minuteHistory;
+    private final List<String> minuteSeries;
     private final HistoricalGapJob historicalGap;
     private final PriceAdjustmentJob adjustments;
     private final TradingCalendar calendar;
@@ -197,11 +200,17 @@ class MarketDataJobsConfig {
         NseListingRefresh listings,
         EodCandleJob eod,
         BackfillJob backfill,
+        BackfillService backfills,
+        @Value("${auratrade.jobs.minute-history.enabled:false}") boolean minuteHistory,
+        @Value("${auratrade.jobs.minute-history.series:EQ}") List<String> minuteSeries,
         HistoricalGapJob historicalGap,
         PriceAdjustmentJob adjustments,
         TradingCalendar calendar,
         Clock clock,
         org.springframework.context.ApplicationEventPublisher events) {
+      this.backfills = backfills;
+      this.minuteHistory = minuteHistory;
+      this.minuteSeries = minuteSeries;
       this.runner = runner;
       this.events = events;
       this.adjustments = adjustments;
@@ -223,9 +232,20 @@ class MarketDataJobsConfig {
       CalendarCoverageCheck.alerts(calendar, today).forEach(calendarAlerts::warn);
     }
 
-    /** Takes the next batch of any open backfill; does nothing when none is open. */
+    /**
+     * Takes the next batch of any open backfill; does nothing when none is open. With {@code
+     * auratrade.jobs.minute-history.enabled} it first queues the one-minute history of new
+     * sessions.
+     */
     @Scheduled(cron = BackfillJob.CRON, zone = "Asia/Kolkata")
     void backfill() {
+      if (minuteHistory) {
+        try {
+          backfills.queueNewMinuteSessions(minuteSeries);
+        } catch (RuntimeException e) {
+          log.warn("New one-minute history was not queued: {}", e.getMessage());
+        }
+      }
       runner.run(backfill, Trigger.SCHEDULE);
     }
 

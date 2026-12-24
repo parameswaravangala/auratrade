@@ -96,7 +96,16 @@ public final class WindowRateLimiter {
    * Nonblocking low-priority acquisition. Reserve at least the specified fraction of every shared
    * window for ordinary callers; all grants count toward the same limits.
    */
-  public synchronized boolean tryAcquireBulk(int percent) {
+  public boolean tryAcquireBulk(int percent) {
+    return acquireBulk(percent).isZero();
+  }
+
+  /**
+   * As {@link #tryAcquireBulk}, but says how long to wait when no low-priority permit is free.
+   *
+   * @return zero if a permit was granted, otherwise the time until one can be free
+   */
+  public synchronized Duration acquireBulk(int percent) {
     if (percent < 1 || percent >= 100) {
       throw new IllegalArgumentException("bulk share must be between 1 and 99 percent");
     }
@@ -104,18 +113,23 @@ public final class WindowRateLimiter {
     while (!granted.isEmpty() && !granted.peekFirst().isAfter(now.minus(longest))) {
       granted.pollFirst();
     }
+    Duration wait = Duration.ZERO;
     for (Limit limit : limits) {
       int cap = (int) ((long) limit.permits() * percent / 100);
+      if (cap == 0) return longest;
       int used = 0;
       Instant start = now.minus(limit.window());
       for (var it = granted.descendingIterator(); it.hasNext(); ) {
         if (!it.next().isAfter(start)) break;
         used++;
       }
-      if (used >= cap) return false;
+      if (used >= cap) {
+        Duration w = Duration.between(now, nthNewest(cap).plus(limit.window()));
+        if (w.compareTo(wait) > 0) wait = w;
+      }
     }
-    granted.addLast(now);
-    return true;
+    if (wait.isZero()) granted.addLast(now);
+    return wait;
   }
 
   /** The n-th most recent grant (n = 1 is the newest). */

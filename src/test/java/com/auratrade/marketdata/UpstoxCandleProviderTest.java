@@ -151,7 +151,55 @@ class UpstoxCandleProviderTest {
         .isInstanceOf(ProviderException.CapacityDeferred.class);
     assertThat(provider.candles(KEY, Interval.DAY, date, date)).hasSize(1);
     server.verify();
-    assertThat(pauses).isEmpty();
+    // It waited for a permit (the clock stands still here), but never for longer than the bound.
+    assertThat(pauses.stream().reduce(Duration.ZERO, Duration::plus))
+        .isPositive()
+        .isLessThanOrEqualTo(UpstoxCandleProvider.MAX_BULK_WAIT);
+  }
+
+  @Test
+  void bulkCallsWaitOutAFullSecondInsteadOfEndingTheBatch() {
+    RestClient.Builder builder = RestClient.builder().baseUrl(BASE);
+    server = MockRestServiceServer.bindTo(builder).build();
+    var now =
+        new java.util.concurrent.atomic.AtomicReference<>(Instant.parse("2026-11-26T14:00:00Z"));
+    Clock moving =
+        new Clock() {
+          @Override
+          public java.time.ZoneId getZone() {
+            return ZoneOffset.UTC;
+          }
+
+          @Override
+          public Clock withZone(java.time.ZoneId zone) {
+            return Clock.fixed(now.get(), zone);
+          }
+
+          @Override
+          public Instant instant() {
+            return now.get();
+          }
+        };
+    WindowRateLimiter.Sleeper sleeper =
+        d -> {
+          pauses.add(d);
+          now.updateAndGet(t -> t.plus(d));
+        };
+    var limiter =
+        new WindowRateLimiter(
+            List.of(new Limit(5, Duration.ofSeconds(1)), new Limit(60, Duration.ofMinutes(1))),
+            moving,
+            sleeper);
+    provider = new UpstoxCandleProvider(builder.build(), "test-token", limiter, moving, sleeper);
+    String day = url("days", 1, "2026-11-20", "2026-11-20");
+    server
+        .expect(org.springframework.test.web.client.ExpectedCount.times(40), requestTo(day))
+        .andRespond(withSuccess(ONE_DAY, MediaType.APPLICATION_JSON));
+    LocalDate date = LocalDate.parse("2026-11-20");
+    for (int i = 0; i < 40; i++) {
+      assertThat(provider.bulkCandles(KEY, Interval.DAY, date, date)).hasSize(1);
+    }
+    server.verify();
   }
 
   @Test
