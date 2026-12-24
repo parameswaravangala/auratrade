@@ -126,7 +126,7 @@ class OmegaTrackBIT extends PostgresIntegrationTest {
     CLOCK.now = Instant.parse("2026-12-15T14:45:00Z"); // 20:15 IST, after the session
     jdbc.sql(
             "truncate omega_recommendation, omega_top10_forecast, omega_news_watch,"
-                + " omega_news_picks, omega_breaking_news, omega_link_inbox,"
+                + " omega_news_picks, omega_live_list, omega_breaking_news, omega_link_inbox,"
                 + " omega_link_outbox, omega_link_nonce, omega_link_observed,"
                 + " omega_link_reconciliation, omega_track_b_activation, omega_link_track,"
                 + " paper_test_eligibility, paper_order, paper_position, paper_trade, paper_equity,"
@@ -260,6 +260,51 @@ class OmegaTrackBIT extends PostgresIntegrationTest {
     assertThatThrownBy(() -> jdbc.sql("delete from omega_news_picks").update())
         .hasMessageContaining("never changed");
     assertThat(trackB.forecasts(5)).as("it never stands in for the forecast").isEmpty();
+    assertThat(count("select count(*) from paper_order")).isZero();
+  }
+
+  @Test
+  void theListDuringTheSessionShowsItsNewestVersionAndKeepsEveryOne() throws Exception {
+    assertThat(trackB.liveList()).isEmpty();
+    List<Map<String, Object>> sent = fromOmega("live-list-track-b");
+    CLOCK.now = Instant.parse("2026-12-16T05:01:00Z");
+    assertThat(deliver(sent.get(0))).containsEntry("1", "STORED");
+    TrackB.LiveList first = trackB.liveList().orElseThrow();
+    assertThat(first.picks()).hasSize(10);
+    TrackB.LivePick added = first.picks().getFirst();
+    assertThat(added.symbol()).isEqualTo("SYN42");
+    assertThat(added.movedBefore()).isEqualByComparingTo("0.0525");
+    assertThat(added.morning()).isFalse();
+    assertThat(first.picks().getLast().morning()).isTrue();
+    assertThat(first.dropped())
+        .containsExactly(new TrackB.Dropped("SYN10", "other shares with news rank higher"));
+
+    CLOCK.now = Instant.parse("2026-12-16T06:01:00Z");
+    assertThat(deliver(sent.get(1))).containsEntry("2", "STORED");
+    TrackB.LiveList now = trackB.liveList().orElseThrow();
+    assertThat(now.madeAt()).isEqualTo("2026-12-16T06:00:00Z");
+    assertThat(now.picks().getLast().morning()).isFalse();
+    assertThat(now.picks().getLast().movedBefore()).as("not known").isNull();
+    assertThat(count("select count(*) from omega_live_list")).isEqualTo(2);
+
+    int seq = 3;
+    for (Map.Entry<String, Object> bad :
+        Map.<String, Object>of(
+                "actionable", "true",
+                "label", "BUY",
+                "made_at", "2026-12-16T03:30:00Z",
+                "session", "2026-12-17",
+                "dropped", Map.of("SYN01", "still listed"),
+                "items", Map.of())
+            .entrySet()) {
+      Map<String, Object> b = new TreeMap<>(payload(sent.get(1)));
+      b.put(bad.getKey(), bad.getValue());
+      deliver(message(seq, "LIVE_LIST", correlation(sent.get(1)), b));
+      assertThat(reason(seq++)).as(bad.getKey()).isEqualTo("LIVE_LIST");
+    }
+    assertThatThrownBy(() -> jdbc.sql("delete from omega_live_list").update())
+        .hasMessageContaining("never changed");
+    assertThat(trackB.newsPicks(5)).as("it never stands in for the morning list").isEmpty();
     assertThat(count("select count(*) from paper_order")).isZero();
   }
 

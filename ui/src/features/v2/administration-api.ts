@@ -218,6 +218,24 @@ export const NewsPicks = z.object({
     }),
   ),
 });
+export const LiveList = z.object({
+  session: day,
+  madeAt: text,
+  receivedAt: text,
+  picks: z.array(
+    z.object({
+      symbol: text,
+      rank: int,
+      headline: text.nullable(),
+      source: text.nullable(),
+      reason: text.nullable(),
+      addedAt: text,
+      morning: z.boolean(),
+      movedBefore: z.number().nullable(),
+    }),
+  ),
+  dropped: z.array(z.object({ symbol: text, reason: text })),
+});
 export const BreakingNews = z.object({
   madeAt: text.nullable(),
   items: z.array(
@@ -228,6 +246,7 @@ export const TrackBView = z.object({
   activation: Activation.nullable(),
   news: NewsWatch.nullish(),
   newsPicks: z.array(NewsPicks).nullish(),
+  liveList: LiveList.nullish(),
   forecasts: z.array(
     z.object({
       session: day,

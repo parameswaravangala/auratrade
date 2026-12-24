@@ -1,0 +1,228 @@
+[
+ {
+  "seq": "1",
+  "id": "69934a4ce4861108132eb028836d188be854b4ff70468439a90fa34ad8169729",
+  "type": "LIVE_LIST",
+  "correlation_id": "5c20efb569343ff44caccdfd20e76a36fb01cdb7a788780ae51777c192acffd7",
+  "causation_id": "none",
+  "created_at": "2026-12-16T05:00:00Z",
+  "payload": {
+   "schema": "omega.gainers.live-list",
+   "version": "1",
+   "session": "2026-12-16",
+   "list_id": "5c20efb569343ff44caccdfd20e76a36fb01cdb7a788780ae51777c192acffd7",
+   "made_at": "2026-12-16T05:00:00Z",
+   "items": {
+    "01": {
+     "headline": "Rs 900 crore order",
+     "source": "NSE",
+     "reason": "its own filing",
+     "symbol": "SYN42",
+     "rank": "42",
+     "added_at": "2026-12-16T05:00:00Z",
+     "moved": "0.05250000"
+    },
+    "02": {
+     "headline": "none",
+     "source": "none",
+     "reason": "none",
+     "symbol": "SYN01",
+     "rank": "1",
+     "added_at": "2026-12-16T03:21:00Z",
+     "moved": "none"
+    },
+    "03": {
+     "headline": "none",
+     "source": "none",
+     "reason": "none",
+     "symbol": "SYN02",
+     "rank": "2",
+     "added_at": "2026-12-16T03:21:00Z",
+     "moved": "none"
+    },
+    "04": {
+     "headline": "none",
+     "source": "none",
+     "reason": "none",
+     "symbol": "SYN03",
+     "rank": "3",
+     "added_at": "2026-12-16T03:21:00Z",
+     "moved": "none"
+    },
+    "05": {
+     "headline": "none",
+     "source": "none",
+     "reason": "none",
+     "symbol": "SYN04",
+     "rank": "4",
+     "added_at": "2026-12-16T03:21:00Z",
+     "moved": "none"
+    },
+    "06": {
+     "headline": "none",
+     "source": "none",
+     "reason": "none",
+     "symbol": "SYN05",
+     "rank": "5",
+     "added_at": "2026-12-16T03:21:00Z",
+     "moved": "none"
+    },
+    "07": {
+     "headline": "none",
+     "source": "none",
+     "reason": "none",
+     "symbol": "SYN06",
+     "rank": "6",
+     "added_at": "2026-12-16T03:21:00Z",
+     "moved": "none"
+    },
+    "08": {
+     "headline": "none",
+     "source": "none",
+     "reason": "none",
+     "symbol": "SYN07",
+     "rank": "7",
+     "added_at": "2026-12-16T03:21:00Z",
+     "moved": "none"
+    },
+    "09": {
+     "headline": "none",
+     "source": "none",
+     "reason": "none",
+     "symbol": "SYN08",
+     "rank": "8",
+     "added_at": "2026-12-16T03:21:00Z",
+     "moved": "none"
+    },
+    "10": {
+     "headline": "none",
+     "source": "none",
+     "reason": "none",
+     "symbol": "SYN09",
+     "rank": "9",
+     "added_at": "2026-12-16T03:21:00Z",
+     "moved": "none"
+    }
+   },
+   "dropped": {
+    "SYN10": "other shares with news rank higher"
+   },
+   "provenance": "PROSPECTIVE",
+   "label": "RESEARCH ONLY / NOT SCIENTIFICALLY VALIDATED",
+   "actionable": "false"
+  }
+ },
+ {
+  "seq": "2",
+  "id": "faffd3d55b547a59d2eb2676363470932368d8ae353cb3471c6ff288f9839abe",
+  "type": "LIVE_LIST",
+  "correlation_id": "ebd8dcd2dc728cbd4ce6140528104d66e377060c9e1e34540f2ca4dbb9cfaa20",
+  "causation_id": "none",
+  "created_at": "2026-12-16T06:00:00Z",
+  "payload": {
+   "schema": "omega.gainers.live-list",
+   "version": "1",
+   "session": "2026-12-16",
+   "list_id": "ebd8dcd2dc728cbd4ce6140528104d66e377060c9e1e34540f2ca4dbb9cfaa20",
+   "made_at": "2026-12-16T06:00:00Z",
+   "items": {
+    "01": {
+     "headline": "none",
+     "source": "none",
+     "reason": "none",
+     "symbol": "SYN01",
+     "rank": "1",
+     "added_at": "2026-12-16T03:21:00Z",
+     "moved": "none"
+    },
+    "02": {
+     "headline": "none",
+     "source": "none",
+     "reason": "none",
+     "symbol": "SYN02",
+     "rank": "2",
+     "added_at": "2026-12-16T03:21:00Z",
+     "moved": "none"
+    },
+    "03": {
+     "headline": "none",
+     "source": "none",
+     "reason": "none",
+     "symbol": "SYN03",
+     "rank": "3",
+     "added_at": "2026-12-16T03:21:00Z",
+     "moved": "none"
+    },
+    "04": {
+     "headline": "none",
+     "source": "none",
+     "reason": "none",
+     "symbol": "SYN04",
+     "rank": "4",
+     "added_at": "2026-12-16T03:21:00Z",
+     "moved": "none"
+    },
+    "05": {
+     "headline": "none",
+     "source": "none",
+     "reason": "none",
+     "symbol": "SYN05",
+     "rank": "5",
+     "added_at": "2026-12-16T03:21:00Z",
+     "moved": "none"
+    },
+    "06": {
+     "headline": "none",
+     "source": "none",
+     "reason": "none",
+     "symbol": "SYN06",
+     "rank": "6",
+     "added_at": "2026-12-16T03:21:00Z",
+     "moved": "none"
+    },
+    "07": {
+     "headline": "none",
+     "source": "none",
+     "reason": "none",
+     "symbol": "SYN07",
+     "rank": "7",
+     "added_at": "2026-12-16T03:21:00Z",
+     "moved": "none"
+    },
+    "08": {
+     "headline": "none",
+     "source": "none",
+     "reason": "none",
+     "symbol": "SYN08",
+     "rank": "8",
+     "added_at": "2026-12-16T03:21:00Z",
+     "moved": "none"
+    },
+    "09": {
+     "headline": "none",
+     "source": "none",
+     "reason": "none",
+     "symbol": "SYN09",
+     "rank": "9",
+     "added_at": "2026-12-16T03:21:00Z",
+     "moved": "none"
+    },
+    "10": {
+     "headline": "none",
+     "source": "none",
+     "reason": "none",
+     "symbol": "SYN10",
+     "rank": "10",
+     "added_at": "2026-12-16T06:00:00Z",
+     "moved": "unknown"
+    }
+   },
+   "dropped": {
+    "SYN42": "bad news: Synthetic order cancelled"
+   },
+   "provenance": "PROSPECTIVE",
+   "label": "RESEARCH ONLY / NOT SCIENTIFICALLY VALIDATED",
+   "actionable": "false"
+  }
+ }
+]

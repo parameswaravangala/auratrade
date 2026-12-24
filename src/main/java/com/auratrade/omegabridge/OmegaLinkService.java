@@ -63,11 +63,18 @@ class OmegaLinkService {
           "TOP10_OUTCOME",
           "NEWS_WATCH",
           "NEWS_PICKS",
+          "LIVE_LIST",
           "BREAKING_NEWS");
 
   /** Types only a Track B database accepts. */
   private static final Set<String> TRACK_B_ONLY =
-      Set.of("TOP10_FORECAST", "TOP10_OUTCOME", "NEWS_WATCH", "NEWS_PICKS", "BREAKING_NEWS");
+      Set.of(
+          "TOP10_FORECAST",
+          "TOP10_OUTCOME",
+          "NEWS_WATCH",
+          "NEWS_PICKS",
+          "LIVE_LIST",
+          "BREAKING_NEWS");
 
   private static final Set<String> MESSAGE_KEYS =
       Set.of("id", "seq", "type", "correlation_id", "causation_id", "created_at", "payload");
@@ -564,6 +571,7 @@ class OmegaLinkService {
       case "TOP10_OUTCOME" -> trackB.outcome(m.id(), m.correlationId(), body);
       case "NEWS_WATCH" -> trackB.news(m.id(), m.correlationId(), receivedAt(m), body);
       case "NEWS_PICKS" -> trackB.newsPicks(m.id(), m.correlationId(), receivedAt(m), body);
+      case "LIVE_LIST" -> trackB.liveList(m.id(), m.correlationId(), receivedAt(m), body);
       case "BREAKING_NEWS" -> trackB.breaking(m.id(), m.correlationId(), receivedAt(m), body);
       default -> {
         requireKeys(body, ABSTENTION_KEYS); // kept as evidence; there is nothing to do
