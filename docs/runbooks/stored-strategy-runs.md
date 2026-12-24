@@ -31,7 +31,9 @@ before that refresh; input corrections create a new run that links to its prior 
 Every available frozen-universe member receives one evaluation row. A per-instrument data gap in
 the exact methodology lookback creates `NOT_EVALUATED`, with a required UNKNOWN condition listing
 the missing expected NSE sessions. Missing expected benchmark sessions fail the strategy closed.
-The 90% run-coverage gate applies to assessed members only; gaps are not filled, inferred, tolerated,
+The 90% run-coverage gate is judged over the members listed on NSE long enough for the check (ADR 0093):
+a member is left out of the count only when every session it lacks is before the listing date NSE gives.
+It still gets its `NOT_EVALUATED` row. Gaps are not filled, inferred, tolerated,
 or served from a different provider. Scores and diagnostics come from the shared
 `StrategyEvaluator` contract.
 
@@ -119,4 +121,4 @@ not proof of reconstructible source data or executable version provenance. The m
 query checks observed EOD window ends only; it cannot prove exchange-calendar coverage or that every
 registered strategy was evaluated. Compare before/after storage and job attempts from controlled
 representative runs to establish growth and recovery; do not infer those from a single snapshot.
-Report discrepancies and attach reviewed evidence to AT-20. Keep the 90% existing gate unchanged.
+Report discrepancies and attach reviewed evidence to AT-20. Keep the 90% threshold unchanged.

@@ -2,7 +2,9 @@ package com.auratrade.intelligence;
 
 import com.auratrade.strategy.UniverseScope;
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /** Captures the exact company-share membership used by a strategy run. */
@@ -35,6 +37,20 @@ final class StrategyUniverseRepository {
             : "select max(snapshot_date) > :session from index_constituent"
                 + " where index_code = 'NIFTY500'";
     return jdbc.sql(latest).param("session", session).query(Boolean.class).optional().orElse(false);
+  }
+
+  /** The day each share was listed on NSE, for the shares NSE's own list gives one. */
+  Map<Long, LocalDate> listedOn() {
+    Map<Long, LocalDate> dates = new HashMap<>();
+    jdbc.sql(
+            """
+            select i.id, l.listed_on from instrument_live i join nse_listing l on l.isin = i.isin
+            where i.exchange = 'NSE' and i.segment = 'EQ'
+            """)
+        .query(rs -> {
+          dates.put(rs.getLong(1), rs.getObject(2, LocalDate.class));
+        });
+    return dates;
   }
 
   private Snapshot allEquities(List<String> series, LocalDate session) {

@@ -30,6 +30,9 @@ class StrategyRunPersistenceIT extends PostgresIntegrationTest {
   @Autowired com.auratrade.platform.jobs.JobRunRepository jobRuns;
   @Autowired PlatformTransactionManager transactions;
   @Autowired StrategyRunService service;
+  @Autowired com.auratrade.platform.jobs.JobRunner jobRunner;
+  @Autowired com.auratrade.marketdata.TradingCalendar calendar;
+  @Autowired com.auratrade.marketdata.MarketDataProvider provider;
 
   @Test
   void exactIdempotencyKeyCannotCreateDuplicateRun() {
@@ -133,6 +136,92 @@ class StrategyRunPersistenceIT extends PostgresIntegrationTest {
         .update();
     assertThat(service.hasMissingStrategyRuns(session)).as("the next morning").isFalse();
     assertThat(service.hasMissingStrategyRuns(session.plusDays(1))).as("the new session").isTrue();
+  }
+
+  @Test
+  @Transactional
+  void sharesTooNewToNseDoNotCountAgainstCoverageButRealGapsDo() {
+    LocalDate session = LocalDate.of(2026, 12, 16);
+    LocalDate listed = LocalDate.of(2026, 12, 10);
+    List<LocalDate> days = DailyInputWindow.expectedSessions(calendar, session, 210);
+    List<LocalDate> sinceListing = days.stream().filter(d -> !d.isBefore(listed)).toList();
+    jdbc.sql("update instrument set last_seen_on = '2026-01-01', first_seen_on = '2026-01-01'")
+        .update();
+    for (int i = 0; i < 9; i++) share("FULL" + i, i, session, LocalDate.of(2010, 1, 4), days);
+    share("NEW1", 10, session, listed, sinceListing);
+    share("NEW2", 11, session, listed, sinceListing);
+    share("GAP", 12, session, LocalDate.of(2010, 1, 4), days.subList(200, 210));
+    var now = Instant.now();
+    assertThat(
+            jobRuns.tryLock(
+                StoredStrategyRunJob.NAME, jobRunner.owner(), now, Duration.ofMinutes(5)))
+        .isTrue();
+
+    // 9 of the 10 shares that are old enough: 90%. Over all 12 it would have been 75%.
+    assertThat(service.run(session).detail())
+        .contains("pullback-20ema=COMPLETED (9/12, 90.00%; 2 too new to NSE)");
+    assertThat(explanation("NEW1")).startsWith("Too new to NSE: listed on 2026-12-10");
+    assertThat(explanation("GAP")).startsWith("Missing expected daily sessions");
+
+    // Listed after the check's first day, but a day since then is missing as well: a real gap.
+    share("NEWGAP", 13, session, listed, sinceListing.subList(1, sinceListing.size()));
+    assertThat(service.run(session).detail())
+        .contains("pullback-20ema=PARTIAL (9/13, 81.82%; 2 too new to NSE)");
+    assertThat(explanation("NEWGAP")).startsWith("Missing expected daily sessions");
+  }
+
+  private String explanation(String symbol) {
+    return jdbc.sql(
+            """
+            select e.explanation from strategy_evaluation e join strategy_run r on r.id = e.run_id
+            where e.symbol = :symbol and r.strategy_id = 'pullback-20ema' order by r.id desc limit 1
+            """)
+        .param("symbol", symbol)
+        .query(String.class)
+        .single();
+  }
+
+  private void share(
+      String symbol, int number, LocalDate seen, LocalDate listedOn, List<LocalDate> days) {
+    String isin = "INE%05dZ01%d".formatted(number, number % 10);
+    long id =
+        jdbc.sql(
+                """
+                insert into instrument
+                  (exchange, trading_symbol, isin, series, segment, instrument_type, tick_size,
+                   lot_size, first_seen_on, last_seen_on)
+                values ('NSE', :symbol, :isin, 'EQ', 'EQ', 'EQ', 0.05, 1, :seen, :seen)
+                returning id
+                """)
+            .param("symbol", symbol)
+            .param("isin", isin)
+            .param("seen", seen)
+            .query(Long.class)
+            .single();
+    jdbc.sql(
+            """
+            insert into nse_listing (isin, symbol, listed_on, loaded_at, source_url)
+            values (:isin, :symbol, :listed, now(), 'fixture')
+            """)
+        .param("isin", isin)
+        .param("symbol", symbol)
+        .param("listed", listedOn)
+        .update();
+    for (LocalDate day : days) {
+      jdbc.sql(
+              """
+              insert into candle
+                (instrument_id, bar_interval, ts, open, high, low, close, volume, source, ingested_at)
+              values (:id, 'DAY', :ts, 100, 101, 99, 100, 1000, :source, now())
+              """)
+          .param("id", id)
+          .param(
+              "ts",
+              Timestamp.from(
+                  day.atStartOfDay(com.auratrade.platform.time.MarketZones.IST).toInstant()))
+          .param("source", provider.name())
+          .update();
+    }
   }
 
   @Test

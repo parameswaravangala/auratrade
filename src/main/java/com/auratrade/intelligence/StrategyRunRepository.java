@@ -13,7 +13,12 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 /** Persistence for immutable strategy versions, terminal runs, and per-instrument outcomes. */
 final class StrategyRunRepository {
   record RunRow(
-      long id, String status, int evaluationCount, int coveredCount, BigDecimal coveragePct) {}
+      long id,
+      String status,
+      int evaluationCount,
+      int coveredCount,
+      BigDecimal coveragePct,
+      int tooNewCount) {}
 
   record RunInsert(
       String strategyId,
@@ -111,12 +116,18 @@ final class StrategyRunRepository {
 
   Optional<RunRow> findByIdempotencyKey(String key) {
     return jdbc.sql(
-            "select id, status, evaluation_count, covered_count, coverage_pct "
+            "select id, status, evaluation_count, covered_count, coverage_pct,"
+                + " coalesce((canonical_inputs->>'tooNewCount')::int, 0) "
                 + "from strategy_run where idempotency_key = :key")
         .param("key", key)
         .query((rs, n) ->
             new RunRow(
-                rs.getLong(1), rs.getString(2), rs.getInt(3), rs.getInt(4), rs.getBigDecimal(5)))
+                rs.getLong(1),
+                rs.getString(2),
+                rs.getInt(3),
+                rs.getInt(4),
+                rs.getBigDecimal(5),
+                rs.getInt(6)))
         .optional();
   }
 

@@ -86,6 +86,19 @@ class MarketDataConfig {
   }
 
   @Bean
+  NseListingRefresh nseListingRefresh(
+      @Value("${auratrade.marketdata.nse-listing.url:" + NseListingFeed.DEFAULT_URL + "}") URI url,
+      JdbcClient jdbc,
+      PlatformTransactionManager transactions,
+      Clock clock) {
+    return new NseListingRefresh(
+        new NseListingFeed(url, Duration.ofSeconds(30)),
+        jdbc,
+        new TransactionTemplate(transactions),
+        clock);
+  }
+
+  @Bean
   Nifty500SubscriptionManager nifty500SubscriptionManager(
       Nifty500ConstituentFeed feed,
       InstrumentRepository instruments,

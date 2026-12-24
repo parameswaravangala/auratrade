@@ -21,6 +21,17 @@ final class DailyInputWindow {
     return List.copyOf(dates);
   }
 
+  /**
+   * Whether a share lacks the missing days only because it was not on NSE yet: every one of them is
+   * before its listing. An unknown listing date, or a price older than the listing, means no.
+   */
+  static boolean listedTooLate(LocalDate listedOn, List<LocalDate> missing, List<Candle> candles) {
+    return listedOn != null
+        && !missing.isEmpty()
+        && missing.stream().allMatch(day -> day.isBefore(listedOn))
+        && candles.stream().noneMatch(c -> c.tradingDate().isBefore(listedOn));
+  }
+
   static List<LocalDate> missing(List<LocalDate> expected, List<Candle> candles) {
     var present =
         candles.stream().map(Candle::tradingDate).collect(java.util.stream.Collectors.toSet());
