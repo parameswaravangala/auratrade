@@ -24,6 +24,7 @@ const story = {
   link: "https://news.example/a",
   at: minutes(2),
   receivedAt: minutes(1),
+  shownAt: null as string | null,
   sources: "ET_INDUSTRY",
   world: false,
   publishers: 0,
@@ -134,6 +135,23 @@ describe("Live news", () => {
     expect(await p.findByText("Wait")).toBeVisible();
     expect(p.getByText(/no live price to check/)).toBeVisible();
     expect(p.queryByText("Consider buying")).toBeNull();
+  });
+
+  it("reports what is on the screen for the first time and shows that time", async () => {
+    const sent: unknown[] = [];
+    server.use(
+      http.post("*/api/v1/owner/omega-link/live-news/shown", async ({ request }) => {
+        sent.push(await request.json());
+        return HttpResponse.json({ added: 1 });
+      }),
+    );
+    use([story, { ...world, shownAt: minutes(60) }]);
+    renderApp("/v2/opportunities");
+    const p = within(await screen.findByRole("region", { name: "Live news" }));
+    expect(await p.findByText(/· Displayed .* IST$/)).toBeVisible();
+    await waitFor(() => {
+      expect(sent).toEqual([{ ids: ["a"] }]);
+    });
   });
 
   it("says so when nothing has been received", async () => {

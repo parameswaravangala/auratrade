@@ -2,13 +2,14 @@ import { Link } from "@tanstack/react-router";
 import { Newspaper, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { z } from "zod";
 import { useInstrumentIds, useMe } from "@/api/queries";
 import { useNow } from "@/features/paper/account";
 import { LivePrice } from "@/features/realtime/TodayChange";
 import { useInstrumentInterest, useRealtimePrice } from "@/features/realtime/realtime-context";
 import { todayPct } from "@/features/realtime/realtime-prices";
 import { istDayMonth, istHm } from "@/lib/time";
-import { type LiveStory, useLiveNews } from "./administration-api";
+import { type LiveStory, sendNewsShown, useLiveNews } from "./administration-api";
 import { seenNews, useSeenNews, warnedNews } from "./news-memory";
 import "./live-news.css";
 
@@ -95,10 +96,11 @@ function ago(at: Date, now: Date) {
   return hours === 1 ? "1 hour ago" : `${String(hours)} hours ago`;
 }
 
-/** When it was published and when it reached AuraTrade; the date is shown when it is not today's. */
-function times(at: Date, receivedAt: string | null, now: Date) {
+/** When it was published, reached AuraTrade and first appeared on a screen; the date is shown when it is not today's. */
+function times(s: LiveStory, now: Date) {
   const clock = (d: Date) => (istDayMonth(d) === istDayMonth(now) ? "" : `${istDayMonth(d)} `) + istHm(d);
-  return `Published ${clock(at)}${receivedAt ? ` · Received ${clock(new Date(receivedAt))}` : ""} IST`;
+  const part = (name: string, iso: string | null) => (iso ? ` · ${name} ${clock(new Date(iso))}` : "");
+  return `Published ${clock(new Date(s.at))}${part("Received", s.receivedAt)}${part("Displayed", s.shownAt)} IST`;
 }
 
 /** The feed itself, on the Radar and in the side view. Reading matter; it proposes nothing. */
@@ -112,6 +114,19 @@ function Feed() {
     if (all) seenNews.add(all.map((s) => s.id));
   }, [all]);
   const stories = (all ?? []).filter(SHOWS[filter]);
+  const unshown = JSON.stringify(stories.filter((s) => s.shownAt === null).map((s) => s.id));
+  useEffect(() => {
+    const report = () => {
+      const ids = z.array(z.string()).parse(JSON.parse(unshown));
+      // A page in the background shows nothing. A failure is tried again with the next news.
+      if (ids.length > 0 && document.visibilityState === "visible") sendNewsShown(ids).catch(() => undefined);
+    };
+    report();
+    document.addEventListener("visibilitychange", report);
+    return () => {
+      document.removeEventListener("visibilitychange", report);
+    };
+  }, [unshown, q.dataUpdatedAt]);
   const symbols = [
     ...new Set(stories.flatMap((s) => s.shares.slice(0, MAX_SHARES).map((x) => x.symbol))),
   ].slice(0, MAX_LIVE);
@@ -164,7 +179,7 @@ function Feed() {
                 <small title={s.sources.replaceAll("_", " ")}>
                   {s.publishers > 1 ? `${String(s.publishers)} publishers` : s.sources.replaceAll("_", " ")}
                 </small>
-                <small>{times(at, s.receivedAt, now)}</small>
+                <small>{times(s, now)}</small>
               </div>
               {s.shares.length > 0 && (
                 <div className="ln-shares">

@@ -126,7 +126,7 @@ class OmegaTrackBIT extends PostgresIntegrationTest {
   void setUp() {
     CLOCK.now = Instant.parse("2026-12-15T14:45:00Z"); // 20:15 IST, after the session
     jdbc.sql(
-            "truncate omega_recommendation, omega_top10_forecast, omega_news_watch,"
+            "truncate news_shown, omega_recommendation, omega_top10_forecast, omega_news_watch,"
                 + " omega_news_picks, omega_live_list, omega_share_news,"
                 + " omega_breaking_news, omega_link_inbox,"
                 + " omega_link_outbox, omega_link_nonce, omega_link_observed,"
@@ -329,6 +329,20 @@ class OmegaTrackBIT extends PostgresIntegrationTest {
     assertThat(view.stories())
         .as("published by its own clock, received by ours")
         .allSatisfy(s -> assertThat(s.receivedAt()).isEqualTo(CLOCK.now).isAfter(s.at()));
+
+    String id = view.stories().getFirst().id();
+    Instant received = CLOCK.now;
+    CLOCK.now = received.plusSeconds(90);
+    assertThat(liveNews.shown(List.of(id, id, "no such story"))).isEqualTo(1);
+    CLOCK.now = received.plusSeconds(900);
+    assertThat(liveNews.shown(List.of(id))).as("only the first time counts").isZero();
+    assertThat(liveNews.view().stories())
+        .extracting(LiveNews.Story::shownAt)
+        .containsExactly(received.plusSeconds(90), null, null);
+    assertThatThrownBy(() -> jdbc.sql("update news_shown set shown_at = now()").update())
+        .hasMessageContaining("never changed");
+    assertThatThrownBy(() -> liveNews.shown(java.util.Collections.nCopies(101, id)))
+        .isInstanceOf(IllegalArgumentException.class);
 
     CLOCK.now = Instant.parse("2026-12-17T04:45:00Z");
     assertThat(liveNews.view().stories())
@@ -579,6 +593,8 @@ class OmegaTrackBIT extends PostgresIntegrationTest {
     String news = "/api/v1/owner/omega-link/live-news";
     assertThat(owner.get(news).body()).contains("\"stories\":[]");
     assertThat(visitor.get(news).statusCode()).isEqualTo(403);
+    assertThat(owner.postJson(news + "/shown", "{\"ids\":[]}").body()).contains("\"added\":0");
+    assertThat(visitor.postJson(news + "/shown", "{\"ids\":[]}").statusCode()).isEqualTo(403);
     assertThat(owner.postJson(path, body.replace("\"go\"", "\"\"")).statusCode()).isEqualTo(400);
   }
 

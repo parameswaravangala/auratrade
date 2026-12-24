@@ -23,7 +23,7 @@ grant usage on schema omega_market to omega_market_owner, omega_market_ro;
 grant select on public.instrument, public.instrument_live, public.instrument_provider_key, public.index_constituent,
   public.nifty500_observation, public.nifty500_observation_member, public.candle_day, public.candle_m1,
   public.price_adjustment, public.price_adjustment_observation, public.market_intelligence_source_document,
-  public.market_intelligence_event to omega_market_owner;
+  public.market_intelligence_event, public.news_shown to omega_market_owner;
 
 create view omega_market.instrument as
   select i.id, i.exchange, i.trading_symbol, i.series, i.segment, i.name, i.isin, i.tick_size, i.lot_size,
@@ -51,6 +51,9 @@ create view omega_market.news as
          d.ingestion_status, e.event_type, e.materiality, e.instrument_id, e.resolution_status, e.event_at
   from public.market_intelligence_source_document d
   left join public.market_intelligence_event e on e.source_document_id = d.id;
+-- How long news took to arrive here and to reach a screen.
+create view omega_market.news_shown as
+  select story_id, headline, published_at, received_at, shown_at from public.news_shown;
 
 do $$ declare v text; begin
   for v in select viewname from pg_views where schemaname = 'omega_market' loop

@@ -248,6 +248,7 @@ export const LiveNews = z.object({
       sources: text,
       world: z.boolean(),
       receivedAt: text.nullable(),
+      shownAt: text.nullable(),
       publishers: int,
       shares: z.array(
         z.object({
@@ -425,6 +426,9 @@ export const useTrackB = () =>
     retry: false,
   });
 
+/** Tells the server which stories are on the screen; it keeps the first time of each. */
+export const sendNewsShown = (ids: string[]) =>
+  post("/api/v1/owner/omega-link/live-news/shown", z.object({ added: int }), { ids });
 export const useLiveNews = (enabled: boolean) =>
   useQuery({
     queryKey: ["omega", "live-news"],
