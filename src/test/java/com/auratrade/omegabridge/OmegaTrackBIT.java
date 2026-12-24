@@ -101,6 +101,7 @@ class OmegaTrackBIT extends PostgresIntegrationTest {
   @Autowired JdbcClient jdbc;
   @Autowired OmegaLinkService link;
   @Autowired TrackB trackB;
+  @Autowired LiveNews liveNews;
   @Autowired PaperRepository repo;
   @Autowired PaperTradingService trading;
   @Autowired TradingCalendar calendar;
@@ -304,6 +305,31 @@ class OmegaTrackBIT extends PostgresIntegrationTest {
     assertThatThrownBy(() -> jdbc.sql("delete from omega_share_news").update())
         .hasMessageContaining("never changed");
     assertThat(count("select count(*) from paper_order")).isZero();
+  }
+
+  @Test
+  void theLiveFeedJoinsWhatWasSentAndMarksWhatIsListed() throws Exception {
+    assertThat(liveNews.view().receivedAt()).isNull();
+    CLOCK.now = Instant.parse("2026-12-16T05:01:00Z");
+    deliver(fromOmega("share-news-track-b").getFirst());
+    Map<String, Object> list = fromOmega("live-list-track-b").getFirst();
+    deliver(message(2, "LIVE_LIST", correlation(list), payload(list)));
+
+    LiveNews.View view = liveNews.view();
+    assertThat(view.receivedAt()).isEqualTo(CLOCK.now);
+    assertThat(view.stories())
+        .extracting(s -> s.shares().getFirst().symbol() + " " + s.effect() + " " + s.grave())
+        .containsExactly("SYN42 good false", "SYN43 bad true", "SYN44 unclear false");
+    LiveNews.Share first = view.stories().getFirst().shares().getFirst();
+    assertThat(first.listed()).isTrue();
+    assertThat(first.held()).isFalse();
+    assertThat(view.stories()).noneMatch(LiveNews.Story::world);
+
+    CLOCK.now = Instant.parse("2026-12-17T04:45:00Z");
+    assertThat(liveNews.view().stories())
+        .as("a day later only the newest is left, and yesterday's list no longer counts")
+        .singleElement()
+        .satisfies(s -> assertThat(s.shares().getFirst().listed()).isFalse());
   }
 
   @Test
@@ -545,9 +571,9 @@ class OmegaTrackBIT extends PostgresIntegrationTest {
     owner.signIn(name, "track password");
     assertThat(owner.postJson(path, body).statusCode()).isEqualTo(200);
     assertThat(owner.get(path).body()).contains("\"active\":true", name);
-    String breaking = "/api/v1/owner/omega-link/breaking";
-    assertThat(owner.get(breaking).body()).contains("\"items\":[]");
-    assertThat(visitor.get(breaking).statusCode()).isEqualTo(403);
+    String news = "/api/v1/owner/omega-link/live-news";
+    assertThat(owner.get(news).body()).contains("\"stories\":[]");
+    assertThat(visitor.get(news).statusCode()).isEqualTo(403);
     assertThat(owner.postJson(path, body.replace("\"go\"", "\"\"")).statusCode()).isEqualTo(400);
   }
 

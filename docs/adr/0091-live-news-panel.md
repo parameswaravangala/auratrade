@@ -1,0 +1,20 @@
+# ADR 0091: One live news feed in place of the moving strip
+
+Status: accepted. Replaces the breaking news strip and the "News to watch" panel on the Radar.
+
+## Decision
+
+- `GET /api/v1/owner/omega-link/live-news` joins the three kinds of news Omega already sends (by company, linked by
+  theme, carried by several publishers) for the last 24 hours, newest first, at most 100 stories. No new message and no
+  new table.
+- A story with the same words is shown once. Company filings repeat their wording, so there the company and the day are
+  part of what makes one the same. Two different readings of one story make it "unclear"; a serious one stays "bad".
+- Each share is marked when an active paper account holds it or Omega's list for today has it.
+- The Radar shows the feed; a button on every screen shows the unread count and opens the same feed at the side.
+- A pop-up appears once per browser for news under two hours old: bad or serious about a held share, or serious about a
+  listed one.
+
+## Limits
+
+The effect is read from the words of a headline and can be wrong; the panel says so and links to the story. What was
+read or warned about is remembered in the browser only. Nothing here proposes or places an order.

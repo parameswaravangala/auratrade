@@ -236,12 +236,25 @@ export const LiveList = z.object({
   ),
   dropped: z.array(z.object({ symbol: text, reason: text })),
 });
-export const BreakingNews = z.object({
-  madeAt: text.nullable(),
-  items: z.array(
-    z.object({ headline: text, link: text.nullable(), at: text, sources: text, publishers: int }),
+export const LiveNews = z.object({
+  asOf: text,
+  receivedAt: text.nullable(),
+  stories: z.array(
+    z.object({
+      id: text,
+      headline: text,
+      link: text.nullable(),
+      at: text,
+      sources: text,
+      world: z.boolean(),
+      effect: z.enum(["good", "bad", "unclear"]).nullable(),
+      grave: z.boolean(),
+      publishers: int,
+      shares: z.array(z.object({ symbol: text, reason: text, held: z.boolean(), listed: z.boolean() })),
+    }),
   ),
 });
+export type LiveStory = z.infer<typeof LiveNews>["stories"][number];
 export const TrackBView = z.object({
   activation: Activation.nullable(),
   news: NewsWatch.nullish(),
@@ -402,10 +415,10 @@ export const useTrackB = () =>
     retry: false,
   });
 
-export const useBreakingNews = (enabled: boolean) =>
+export const useLiveNews = (enabled: boolean) =>
   useQuery({
-    queryKey: ["omega", "breaking"],
-    queryFn: ({ signal }) => getJson("/api/v1/owner/omega-link/breaking", BreakingNews, { signal }),
+    queryKey: ["omega", "live-news"],
+    queryFn: ({ signal }) => getJson("/api/v1/owner/omega-link/live-news", LiveNews, { signal }),
     enabled,
     refetchInterval: 30_000,
     retry: false,

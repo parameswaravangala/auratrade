@@ -11,7 +11,7 @@ import { todayPct } from "@/features/realtime/realtime-prices";
 import type { IndexQuote } from "@/api/schemas";
 import { istHm } from "@/lib/time";
 import { formatIndex, signedPct } from "./market-format";
-import { BreakingStrip } from "./BreakingStrip";
+import { LiveNewsButton } from "./LiveNews";
 import { ScreenGuide } from "./ScreenGuide";
 import { workspaceNavigation } from "./navigation";
 import { CommandPalette } from "@/components/CommandPalette";
@@ -201,6 +201,7 @@ export function V2Layout() {
           </div>
           <TickerStrip />
           <ScreenGuide owner={owner} key={path} path={path} />
+          <LiveNewsButton className="ic-topicon" />
           <NotificationBell className="ic-topicon" />
           <button
             className="ic-topicon"
@@ -214,7 +215,6 @@ export function V2Layout() {
           <UserMenu className="ic-user" />
         </header>
         <div className="v2-screen">
-          <BreakingStrip />
           <div className="v2-route-content" data-screen={path.split("/").at(2)}>
             <Outlet />
           </div>
