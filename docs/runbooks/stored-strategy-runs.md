@@ -20,9 +20,11 @@ locks and validates that lease row until its complete run and evaluation batch c
 strategy transaction rolls back only that strategy. Previously committed peer strategies are
 retained. The job records a `PARTIAL` result, and a later evening trigger retries only while a
 currently registered strategy has no latest COMPLETED run for that session. Exact-key terminal runs
-are reused. After a missed evening window, inspect the job history and perform a controlled manual
-re-run using the existing job controls; input corrections create a new run that links to its prior
-run.
+are reused. Once the morning instrument-master refresh has replaced the session's list of shares, no
+trigger retries that session by itself: it could only fail closed with
+`UNIVERSE_SNAPSHOT_AFTER_SESSION`, and that newer run would hide the stored result. A session never
+tried in its own evening is still recorded once as `FAILED_CLOSED`. A manual re-run is useful only
+before that refresh; input corrections create a new run that links to its prior run.
 
 ## Completeness and safety
 

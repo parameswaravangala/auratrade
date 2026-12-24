@@ -27,6 +27,16 @@ final class StrategyUniverseRepository {
     return nifty500(session);
   }
 
+  /** Whether the only stored membership is newer than the session, so the session cannot use it. */
+  boolean replacedAfter(UniverseScope scope, LocalDate session) {
+    String latest =
+        scope == UniverseScope.ALL_EQ
+            ? "select max(last_seen_on) > :session from instrument_live where exchange = 'NSE'"
+            : "select max(snapshot_date) > :session from index_constituent"
+                + " where index_code = 'NIFTY500'";
+    return jdbc.sql(latest).param("session", session).query(Boolean.class).optional().orElse(false);
+  }
+
   private Snapshot allEquities(List<String> series, LocalDate session) {
     LocalDate latestMaster =
         jdbc.sql("select max(last_seen_on) from instrument_live where exchange = 'NSE'")
