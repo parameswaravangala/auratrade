@@ -826,7 +826,7 @@ export type SelectionView = z.infer<typeof SelectionView>;
 export type SelectionCandidate = z.infer<typeof SelectionCandidate>;
 export type SelectionEvaluation = z.infer<typeof SelectionEvaluation>;
 
-/** One share's overview from `/dev/stocks/{symbol}/overview` (strategies, scores, regime). */
+/** One share's overview from `/api/v1/market/stocks/{symbol}/overview` (strategies, scores, regime). */
 const OverviewBar = z.object({
   date: isoDate,
   open: z.number(),

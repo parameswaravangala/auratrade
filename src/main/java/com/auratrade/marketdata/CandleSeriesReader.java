@@ -86,6 +86,21 @@ public class CandleSeriesReader {
         .map(t -> t.toInstant().atZone(MarketZones.IST).toLocalDate());
   }
 
+  /** Changes whenever a candle of this session is added or stored again. */
+  public String stamp(String source, Interval interval, LocalDate date) {
+    return jdbc.sql(
+            """
+            select count(*) || ' ' || coalesce(max(ingested_at)::text, '') from candle
+            where source = :source and bar_interval = :interval and ts >= :from and ts < :to
+            """)
+        .param("source", source)
+        .param("interval", interval.name())
+        .param("from", Timestamp.from(date.atStartOfDay(MarketZones.IST).toInstant()))
+        .param("to", Timestamp.from(date.plusDays(1).atStartOfDay(MarketZones.IST).toInstant()))
+        .query(String.class)
+        .single();
+  }
+
   /** Number of active company shares in the same universe used by {@link #forEachShare}. */
   public int countShares(List<String> series) {
     return jdbc.sql(

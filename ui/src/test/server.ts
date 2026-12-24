@@ -110,9 +110,18 @@ export const handlers = [
     }
     return HttpResponse.json({ reason: `no NSE share matches '${name}'` });
   }),
-  http.get("*/dev/marketdata/candles", ({ request }) =>
-    new URL(request.url).searchParams.get("symbol") === "ACME" &&
-    new URL(request.url).searchParams.get("from") === "2026-11-26"
+  ...["filings", "ranks", "company"].map((part) =>
+    http.get(`*/api/v1/market/stocks/:symbol/${part}`, () =>
+      part === "company"
+        ? HttpResponse.json({ status: 502, detail: "not in this test" }, { status: 502 })
+        : HttpResponse.json([]),
+    ),
+  ),
+  http.get("*/api/v1/owner/stocks/:symbol/omega", () =>
+    HttpResponse.json({ status: 403, detail: "owner only" }, { status: 403 }),
+  ),
+  http.get("*/api/v1/market/stocks/:symbol/candles", ({ request, params }) =>
+    params.symbol === "ACME" && new URL(request.url).searchParams.get("from") === "2026-11-26"
       ? HttpResponse.json([
           { ts: "2026-11-25T18:30:00Z", open: 440, high: 455, low: 438, close: 450, volume: 1000 },
         ])

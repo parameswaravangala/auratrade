@@ -34,7 +34,8 @@ class SelectionDevController {
   /** For example /dev/selection?limit=10 (asOf defaults to the newest data). */
   @GetMapping("/selection")
   View run(@RequestParam Optional<LocalDate> asOf, @RequestParam(defaultValue = "10") int limit) {
-    StockSelectionService.Run run = selection.run(asOf, limit);
+    StockSelectionService.Run run =
+        asOf.isEmpty() && limit >= 1 ? selection.newest() : selection.run(asOf, limit);
     Selection.Result r = run.result();
     return new View(
         run.asOf(),
@@ -48,8 +49,8 @@ class SelectionDevController {
         r.evaluated(),
         r.passing(),
         r.skipped(),
-        r.shortlist().stream().map(SelectionDevController::candle).toList(),
-        r.almostQualified().stream().map(SelectionDevController::candle).toList());
+        r.shortlist().stream().limit(limit).map(SelectionDevController::candle).toList(),
+        r.almostQualified().stream().limit(limit).map(SelectionDevController::candle).toList());
   }
 
   @ExceptionHandler(IllegalArgumentException.class)

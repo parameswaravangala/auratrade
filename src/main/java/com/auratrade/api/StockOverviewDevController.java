@@ -39,6 +39,11 @@ class StockOverviewDevController {
             .orElseThrow(() ->
                 new ResponseStatusException(
                     HttpStatus.NOT_FOUND, "no active share with candles for " + symbol));
+    return view(o);
+  }
+
+  /** The same view serves the stock page outside the dev profile ({@link StockController}). */
+  static View view(StockOverviewService.Overview o) {
     return new View(
         o.asOf(),
         o.source(),

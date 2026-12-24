@@ -482,6 +482,11 @@ public class CandleIngestionService {
         issues);
   }
 
+  /** The provider whose stored candles this service reads. */
+  public String source() {
+    return provider.name();
+  }
+
   public List<Candle> stored(
       String tradingSymbol, Interval interval, LocalDate from, LocalDate to) {
     CandleRepository.Target target =

@@ -48,6 +48,9 @@ public class StockSelectionService {
   private final List<StrategyVersion> versions;
   private final StrategyRegistry registry;
   private final Set<String> approved;
+  private volatile Kept kept;
+
+  private record Kept(LocalDate date, String source, String stamp, Run run) {}
 
   public StockSelectionService(
       CandleSeriesReader reader,
@@ -103,6 +106,28 @@ public class StockSelectionService {
   /** Ranks one share on its own, which gives it the same combined score as a full run. */
   public Selection.Result rankOne(Selection.ShareEvaluations share) {
     return Selection.rank(List.of(share), 1, Map.of(), approved, profile());
+  }
+
+  /**
+   * The newest session's full list, kept until a candle of that session changes. A pass over every
+   * share takes about half a minute; concurrent callers wait for the same one.
+   */
+  public synchronized Run newest() {
+    String source = provider.name();
+    LocalDate date =
+        reader
+            .latestDate(source, Interval.DAY)
+            .orElseThrow(() -> new IllegalStateException("no candles from " + source + " yet"));
+    String stamp = reader.stamp(source, Interval.DAY, date);
+    Kept k = kept;
+    if (k == null
+        || !k.date().equals(date)
+        || !k.source().equals(source)
+        || !k.stamp().equals(stamp)) {
+      k = new Kept(date, source, stamp, run(Optional.of(date), Selection.MAX_SHORTLIST));
+      kept = k;
+    }
+    return k.run();
   }
 
   public Run run(Optional<LocalDate> asOf, int limit) {

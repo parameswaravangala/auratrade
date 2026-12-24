@@ -202,6 +202,6 @@ describe("Strategy Creation Studio", () => {
     await user.click(addConditionButton);
     expect(screen.getAllByText("RSI(14)").length).toBeGreaterThan(0);
     await user.click(screen.getByRole("button", { name: "Save local draft" }));
-    expect(screen.getByText(/not been persisted to the server/i)).toBeInTheDocument();
+    expect(screen.getByText(/draft saved in this browser/i)).toBeInTheDocument();
   });
 });

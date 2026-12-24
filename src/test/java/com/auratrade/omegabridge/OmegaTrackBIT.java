@@ -66,6 +66,7 @@ class OmegaTrackBIT extends PostgresIntegrationTest {
   private static final LocalDate DAY = LocalDate.parse("2026-12-15");
   private static final String NONE = "none";
   private static final MovedClock CLOCK = new MovedClock();
+  private static final JsonMapper JSON_PAGE = JsonMapper.builder().build();
 
   static final class MovedClock extends Clock {
     volatile Instant now = Instant.EPOCH;
@@ -596,6 +597,90 @@ class OmegaTrackBIT extends PostgresIntegrationTest {
     assertThat(owner.postJson(news + "/shown", "{\"ids\":[]}").body()).contains("\"added\":0");
     assertThat(visitor.postJson(news + "/shown", "{\"ids\":[]}").statusCode()).isEqualTo(403);
     assertThat(owner.postJson(path, body.replace("\"go\"", "\"\"")).statusCode()).isEqualTo(400);
+  }
+
+  @Test
+  void theStockPageShowsWhatIsHeldAboutOneShare() throws Exception {
+    share();
+    CLOCK.now = Instant.parse("2026-12-16T05:01:00Z");
+    deliver(fromOmega("share-news-track-b").getFirst());
+    Map<String, Object> list = fromOmega("live-list-track-b").getFirst();
+    deliver(message(2, "LIVE_LIST", correlation(list), payload(list)));
+    jdbc.sql("update instrument set trading_symbol = 'SYN42' where trading_symbol = 'ACME'")
+        .update();
+    jdbc.sql(
+            """
+            insert into instrument_provider_key (provider, provider_key, instrument_id,
+                first_seen_on, last_seen_on)
+            select :provider, 'NSE_EQ|' || isin, id, '2026-01-01', '2026-01-01' from instrument
+            """)
+        .param("provider", provider.name())
+        .update();
+    jdbc.sql(
+            """
+            with d as (
+              insert into market_intelligence_source_document (source_name, external_id,
+                  canonical_url, title, published_at, source_seen_at, licence_name, content_hash,
+                  raw_payload)
+              select 'NSE Corporate Announcements', 'page-' || n, u, 'SYN', '2026-12-16T04:00:00Z',
+                     '2026-12-16T04:01:00Z', 'test', repeat(n::text, 64),
+                     '{"description":"New plant"}'::jsonb
+              from (values (1, 'https://example.com/a.pdf'), (2, 'https://example.com/a.pdf'),
+                    (3, 'https://example.com/b.pdf')) v(n, u)
+              returning id)
+            insert into market_intelligence_event (source_document_id, event_type, materiality,
+                subject_name, resolution_status, instrument_id)
+            select d.id, 'CORPORATE_ANNOUNCEMENT', 'UNKNOWN', 'SYN', 'RESOLVED', i.id
+            from d, instrument i where i.trading_symbol = 'SYN42'
+            """)
+        .update();
+    jdbc.sql(
+            """
+            with n as (
+              insert into instrument (exchange, segment, trading_symbol, series, instrument_type,
+                  name, tick_size, lot_size, first_seen_on, last_seen_on)
+              values ('NSE', 'INDEX', 'NIFTY', 'INDEX', 'INDEX', 'Nifty 50', 0, 0,
+                      '2026-01-01', '2026-01-01')
+              returning id)
+            insert into candle (instrument_id, bar_interval, source, ts, open, high, low, close,
+                                volume, ingested_at)
+            select n.id, c.bar_interval, c.source, c.ts, c.open, c.high, c.low, c.close, 0,
+                   c.ingested_at
+            from n, candle c
+            """)
+        .update();
+    String name = "page-user-" + System.nanoTime();
+    TestSessions.createUser(users, name, "track password", Role.ACCOUNT_USER, false);
+    var visitor = new TestSessions.Browser(port);
+    visitor.signIn(name, "track password");
+    TestSessions.createUser(users, name + "-o", "track password", Role.OWNER, false);
+    var owner = new TestSessions.Browser(port);
+    owner.signIn(name + "-o", "track password");
+    String page = "/api/v1/market/stocks/syn42/";
+
+    JsonNode filings = JSON_PAGE.readTree(visitor.get(page + "filings").body());
+    assertThat(filings).as("the same document twice is one filing").hasSize(2);
+    assertThat(filings.toString())
+        .contains("https://example.com/a.pdf", "https://example.com/b.pdf", "New plant");
+    assertThat(
+            JSON_PAGE.readTree(visitor.get(page + "candles?from=2026-12-01&to=2026-12-15").body()))
+        .hasSizeGreaterThan(5);
+    assertThat(visitor.get(page + "ranks").body()).isEqualTo("[]");
+    var overview = visitor.get(page + "overview");
+    assertThat(overview.statusCode()).as(overview.body()).isEqualTo(200);
+    assertThat(overview.body()).contains("\"symbol\":\"SYN42\"");
+    for (String part : List.of("company", "peers", "options")) {
+      assertThat(visitor.get(page + part).statusCode()).as(part + ", fetches off").isEqualTo(503);
+    }
+    assertThat(visitor.get("/api/v1/market/stocks/NOPE/filings").statusCode()).isEqualTo(404);
+
+    String omega = "/api/v1/owner/stocks/SYN42/omega";
+    assertThat(visitor.get(omega).statusCode()).isEqualTo(403);
+    JsonNode view = JSON_PAGE.readTree(owner.get(omega).body());
+    assertThat(view.path("listSession").asString()).isEqualTo("2026-12-16");
+    assertThat(view.path("live").path("place").asInt()).isEqualTo(1);
+    assertThat(view.path("morning").isNull()).isTrue();
+    assertThat(view.path("stories").get(0).path("effect").asString()).isEqualTo("good");
   }
 
   // ---------------------------------------------------------------- fixtures

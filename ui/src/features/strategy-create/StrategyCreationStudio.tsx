@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { z } from "zod";
 import { Braces, Check, GitBranch, Plus, Save, Sparkles, Target, Trash2 } from "lucide-react";
 import { Panel } from "@/components/Panel";
 
@@ -8,17 +9,61 @@ const initial: Rule[] = [
   { id: 2, field: "Volume", operator: "is greater than", value: "1.5 × 20-day average", group: "entry" },
   { id: 3, field: "Close price", operator: "falls below", value: "2 × ATR(14) stop", group: "exit" },
 ];
+const KEY = "auratrade.strategy.draft";
+const draftSchema = z.object({
+  name: z.string(),
+  description: z.string(),
+  universe: z.string(),
+  horizon: z.string(),
+  risk: z.string(),
+  rules: z.array(
+    z.object({
+      id: z.number(),
+      field: z.string(),
+      operator: z.string(),
+      value: z.string(),
+      group: z.enum(["entry", "exit"]),
+    }),
+  ),
+});
+type Draft = z.infer<typeof draftSchema>;
+const blank: Draft = {
+  name: "New NIFTY 500 swing strategy",
+  description: "Capture high-conviction price expansion with volume confirmation.",
+  universe: "NIFTY 500",
+  horizon: "3–15 sessions",
+  risk: "0.5",
+  rules: initial,
+};
+function kept(): Draft {
+  try {
+    return draftSchema.parse(JSON.parse(localStorage.getItem(KEY) ?? "null"));
+  } catch {
+    return blank;
+  }
+}
+function keep(draft: Draft): boolean {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(draft));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function StrategyCreationStudio() {
-  const [name, setName] = useState("New NIFTY 500 swing strategy");
-  const [description, setDescription] = useState(
-    "Capture high-conviction price expansion with volume confirmation.",
-  );
-  const [universe, setUniverse] = useState("NIFTY 500");
-  const [horizon, setHorizon] = useState("3–15 sessions");
-  const [risk, setRisk] = useState("0.5");
-  const [rules, setRules] = useState(initial);
+  const [start] = useState(kept);
+  const [name, setName] = useState(start.name);
+  const [description, setDescription] = useState(start.description);
+  const [universe, setUniverse] = useState(start.universe);
+  const [horizon, setHorizon] = useState(start.horizon);
+  const [risk, setRisk] = useState(start.risk);
+  const [rules, setRules] = useState(start.rules);
   const [tab, setTab] = useState<"logic" | "risk" | "review">("logic");
-  const [saved, setSaved] = useState(false);
+  const draft = { name, description, universe, horizon, risk, rules };
+  const now = JSON.stringify(draft);
+  const [saved, setSaved] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const add = (group: "entry" | "exit") => {
     setRules((r) => [
       ...r,
@@ -61,7 +106,6 @@ export function StrategyCreationStudio() {
                   value={name}
                   onChange={(e) => {
                     setName(e.target.value);
-                    setSaved(false);
                   }}
                   className="rounded-lg border border-line2 bg-s2 px-3 py-2 text-sm text-tx"
                 />
@@ -72,7 +116,6 @@ export function StrategyCreationStudio() {
                   value={description}
                   onChange={(e) => {
                     setDescription(e.target.value);
-                    setSaved(false);
                   }}
                   rows={2}
                   className="rounded-lg border border-line2 bg-s2 px-3 py-2 text-sm text-tx"
@@ -202,22 +245,30 @@ export function StrategyCreationStudio() {
           </Panel>
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-s1 p-3">
             <span className="text-[11px] text-tx3">
-              Draft is held in this screen only; persistent versioning is not yet connected.
+              Saved drafts stay in this browser. They are not sent to the server and no strategy runs from
+              them.
             </span>
             <button
               type="button"
               className="btn btn-pri"
               onClick={() => {
-                setSaved(true);
+                const ok = keep(draft);
+                setSaved(ok ? now : null);
+                setFailed(!ok);
               }}
             >
               <Save size={14} /> Save local draft
             </button>
           </div>
-          {saved && (
+          {failed && (
+            <div role="alert" className="text-xs text-dn">
+              This browser did not allow the draft to be saved.
+            </div>
+          )}
+          {saved === now && (
             <div role="status" className="text-xs text-up">
-              <Check size={14} className="mr-1 inline" /> Draft state saved in this screen. It has not been
-              persisted to the server.
+              <Check size={14} className="mr-1 inline" /> Draft saved in this browser. It will be here when
+              you come back.
             </div>
           )}
         </div>

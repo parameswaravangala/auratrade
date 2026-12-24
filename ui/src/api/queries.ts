@@ -177,11 +177,9 @@ export function useResolve(name: string) {
 const candlesQuery = (symbol: string, from: string, to: string) => ({
   queryKey: keys.candles(symbol, from, to),
   queryFn: ({ signal }: { signal: AbortSignal }) =>
-    getJson(
-      `/dev/marketdata/candles?symbol=${encodeURIComponent(symbol)}&interval=DAY&from=${from}&to=${to}`,
-      Candles,
-      { signal },
-    ),
+    getJson(`/api/v1/market/stocks/${encodeURIComponent(symbol)}/candles?from=${from}&to=${to}`, Candles, {
+      signal,
+    }),
   enabled: symbol.length > 0,
   retry: false,
 });
@@ -774,7 +772,7 @@ export function useStockOverview(symbol: string) {
   return useQuery({
     queryKey: ["stock-overview", symbol] as const,
     queryFn: ({ signal }) =>
-      getJson(`/dev/stocks/${encodeURIComponent(symbol)}/overview`, StockOverview, { signal }),
+      getJson(`/api/v1/market/stocks/${encodeURIComponent(symbol)}/overview`, StockOverview, { signal }),
     enabled: symbol.length > 0,
     retry: false,
   });
