@@ -10,6 +10,9 @@ Design: ADR 0090 and 0094. Sign in as an owner and open Operations Center. Each 
   (`auratrade.marketdata.upstox.stream.enabled`).
 - Who changed what: Jobs, Who changed what; for sources and live prices Settings, Source changes.
 
+Home, Needs your attention, names a source that is on, whose last try failed and that brought nothing for two of its
+intervals. AuraTrade keeps trying. GDELT often refuses with "too many requests"; turn it off if the warning is not useful.
+
 ## Reset paper accounts (Settings, Paper account reset)
 
 1. Check that the backup folder is writable: `auratrade.paper.reset.backup-dir` (in Docker `./backups/paper-reset`, written by the non-root user `aura`).

@@ -60,6 +60,10 @@ public class GlobalCollector {
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
   private static final Duration TIMEOUT = Duration.ofSeconds(10);
+
+  /** GDELT took 13 seconds to answer on 2026-12-25, even to say no. */
+  private static final Duration GDELT_TIMEOUT = Duration.ofSeconds(30);
+
   private final HttpClient client =
       HttpClient.newBuilder()
           .connectTimeout(TIMEOUT)
@@ -106,7 +110,7 @@ public class GlobalCollector {
             Policy.class);
     var request =
         HttpRequest.newBuilder(endpoint(source, p))
-            .timeout(TIMEOUT)
+            .timeout(source == Source.GDELT ? GDELT_TIMEOUT : TIMEOUT)
             .header("Accept", "application/json")
             .build();
     try {

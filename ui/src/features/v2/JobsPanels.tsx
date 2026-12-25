@@ -297,7 +297,7 @@ function JobRow({
             )}
           </div>
         </td>
-        <td>
+        <td className="jd-when">
           {last ? (
             <>
               <span title={istWhen(last.finishedAt ?? last.startedAt)}>
@@ -366,7 +366,7 @@ function ScheduledJobs({
             <th>Job</th>
             <th>Status</th>
             <th>When (IST)</th>
-            <th>Last run</th>
+            <th className="jd-when">Last run</th>
             <th />
           </tr>
         </thead>

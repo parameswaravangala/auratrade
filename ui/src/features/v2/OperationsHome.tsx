@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { useRunJobNow, type useOpsExplain } from "@/api/queries";
 import type { OperationsOverview, OpsLevel } from "@/api/schemas";
 import { duration, fmt, istWhen, relative, statusWords } from "./jobs-format";
@@ -288,6 +289,11 @@ export function Attention({
               </div>
               {a.detail && <div className="oc-muted oc-mono oc-wrap">{a.detail}</div>}
               {a.at && <div className="oc-muted">{istWhen(a.at)}</div>}
+              {a.source === "sources" && (
+                <Link className="oc-link" to="/v2/operations" search={{ area: "data", panel: "sources" }}>
+                  See data sources
+                </Link>
+              )}
               {o.pipeline.some((p) => p.job === a.source) && (
                 <button
                   type="button"

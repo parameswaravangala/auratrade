@@ -109,6 +109,47 @@ class OperationsServiceIT extends PostgresIntegrationTest {
     assertThat(y.status()).isEqualTo("HISTORICAL_ELIGIBILITY_UNVERIFIED");
   }
 
+  private void feed(String id, String outcome, String attempt, String success) {
+    jdbc.sql(
+            """
+            update intelligence_feed_monitor
+            set enabled = true, interval_minutes = 30, last_outcome = :outcome,
+                last_attempt = now() - cast(:attempt as interval),
+                last_success = now() - cast(:success as interval)
+            where feed_id = :id
+            """)
+        .param("id", id)
+        .param("outcome", outcome)
+        .param("attempt", attempt)
+        .param("success", success)
+        .update();
+  }
+
+  @Test
+  @org.springframework.transaction.annotation.Transactional
+  void homeNamesSourcesThatStoppedAnsweringButNotOneMissedAnswer() {
+    feed("GDELT", "RATE_LIMITED", "5 minutes", null);
+    feed("SEBI", "FAILED", "5 minutes", "2 hours");
+    feed("RBI", "FAILED", "5 minutes", "35 minutes"); // the first miss
+    feed("PIB", "OK", "5 minutes", "5 minutes");
+    feed("WORLD_BANK", "FAILED", "5 minutes", null);
+    jdbc.sql("update intelligence_feed_monitor set enabled = false where feed_id = 'WORLD_BANK'")
+        .update();
+
+    OperationsOverview o = service.overview();
+
+    assertThat(o.alerts())
+        .filteredOn(a -> a.source().equals("sources"))
+        .extracting(OperationsOverview.Alert::title)
+        .containsExactlyInAnyOrder(
+            "GDELT DOC is not answering",
+            "Securities and Exchange Board of India is not answering");
+    assertThat(o.checks())
+        .filteredOn(c -> c.name().equals("News and data sources"))
+        .singleElement()
+        .satisfies(c -> assertThat(c.level()).isEqualTo(Level.WARN));
+  }
+
   @Test
   void countsTodaysRunsInIstAndReportsTheChainServicesAndResources() {
     run("eod-candles", "SUCCEEDED", "2026-12-02T14:00:00Z", null); // yesterday in IST

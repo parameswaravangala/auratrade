@@ -65,7 +65,8 @@ final class OperationsCalculator {
       List<Check> serviceChecks,
       List<Resource> resources,
       String calendarWarning,
-      String backfillJob) {}
+      String backfillJob,
+      List<Alert> sourceAlerts) {}
 
   static OperationsOverview build(Inputs in) {
     LocalDate day = in.now().atZone(in.zone()).toLocalDate();
@@ -370,6 +371,7 @@ final class OperationsCalculator {
               in.backfillJob(),
               null));
     }
+    out.addAll(in.sourceAlerts());
     for (Service s : in.services()) {
       // The calendar already has its own alert above.
       if ((s.level() == Level.FAIL || s.level() == Level.WARN)

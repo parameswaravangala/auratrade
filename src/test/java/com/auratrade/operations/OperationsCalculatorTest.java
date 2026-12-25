@@ -95,7 +95,8 @@ class OperationsCalculatorTest {
         List.of(new Check("Database", Level.OK, "reachable · 2 ms")),
         List.of(),
         calendarWarning,
-        "backfill");
+        "backfill",
+        List.of());
   }
 
   @Test

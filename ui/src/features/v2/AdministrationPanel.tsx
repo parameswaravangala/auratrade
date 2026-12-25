@@ -630,6 +630,36 @@ function Finish({ item }: { item: BackfillView | undefined }) {
   );
 }
 
+/** What went wrong, in words; the provider's own text stays one click away. */
+function Failures({ failed, texts }: { failed: number; texts: string[] }) {
+  if (texts.length === 0) return <>—</>;
+  const why = (text: string) =>
+    text.includes("missing requested daily history")
+      ? "No price was available for the day"
+      : /HTTP 4\d\d/.test(text)
+        ? "The provider refused the request"
+        : "Another problem";
+  const groups = new Map<string, string[]>();
+  for (const text of texts) {
+    const share = text.split(":", 1)[0] ?? text;
+    groups.set(why(text), [...(groups.get(why(text)) ?? []), share]);
+  }
+  return (
+    <>
+      {[...groups].map(([reason, shares]) => (
+        <div key={reason}>
+          {reason}: {shares.join(", ")}
+        </div>
+      ))}
+      {failed > texts.length && <div className="oc-muted">and {fmt(failed - texts.length)} more</div>}
+      <details>
+        <summary>Technical text</summary>
+        <div className="oc-muted oc-wrap">{texts.join("; ")}</div>
+      </details>
+    </>
+  );
+}
+
 function BackfillRequests() {
   const q = useBackfillRequests();
   const act = useBackfillAction();
@@ -650,7 +680,7 @@ function BackfillRequests() {
                 <th>Status</th>
                 <th>Progress</th>
                 <th className="adm-num">Candles stored</th>
-                <th>Errors</th>
+                <th>Problems</th>
                 <th>Actions</th>
               </tr>
             </thead>
@@ -669,7 +699,9 @@ function BackfillRequests() {
                       <Finish item={queue?.find((x) => x.id === b.id)} />
                     </td>
                     <td className="adm-num">{fmt(b.candlesStored)}</td>
-                    <td>{b.firstFailures.join("; ") || "—"}</td>
+                    <td>
+                      <Failures failed={b.failed} texts={b.firstFailures} />
+                    </td>
                     <td>
                       {live(b) && (
                         <button

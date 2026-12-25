@@ -3,7 +3,7 @@ import { useState } from "react";
 import { z } from "zod";
 import { ApiError, getJson } from "@/api/client";
 import { istDate } from "@/lib/time";
-import { istWhen } from "./jobs-format";
+import { delay, istWhen } from "./jobs-format";
 
 const eodLatencyStageNames = {
   EVENT_RELEASE_TO_RECOMMENDATION: "Validated release to recommendation",
@@ -294,7 +294,6 @@ export function EodIntelligenceReport() {
     enabled: Boolean(session) && session <= today,
     retry: false,
   });
-  const lag = (value: number | null) => (value === null ? "—" : value.toFixed(1));
 
   return (
     <>
@@ -363,9 +362,9 @@ export function EodIntelligenceReport() {
                 <th scope="col">Samples</th>
                 <th scope="col">Missing</th>
                 <th scope="col">Invalid</th>
-                <th scope="col">P50 (ms)</th>
-                <th scope="col">P95 (ms)</th>
-                <th scope="col">P99 (ms)</th>
+                <th scope="col">Usual</th>
+                <th scope="col">1 in 20 is slower than</th>
+                <th scope="col">1 in 100 is slower than</th>
               </tr>
             </thead>
             <tbody>
@@ -375,9 +374,9 @@ export function EodIntelligenceReport() {
                   <td>{stage.samples}</td>
                   <td>{stage.missing}</td>
                   <td>{stage.invalid}</td>
-                  <td>{lag(stage.p50Ms)}</td>
-                  <td>{lag(stage.p95Ms)}</td>
-                  <td>{lag(stage.p99Ms)}</td>
+                  <td>{delay(stage.p50Ms)}</td>
+                  <td>{delay(stage.p95Ms)}</td>
+                  <td>{delay(stage.p99Ms)}</td>
                 </tr>
               ))}
             </tbody>
