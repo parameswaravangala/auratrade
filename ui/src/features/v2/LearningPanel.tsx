@@ -74,7 +74,6 @@ export function LearningPanel({ configure, openJobs }: { configure: () => void; 
   return (
     <section className="jobTools workspace">
       <div className="jobLine">
-        <h2>Learning lab</h2>
         <button onClick={configure}>Configure training</button>
         <button onClick={openJobs}>Jobs &amp; history</button>
         <button
@@ -116,8 +115,7 @@ export function LearningPanel({ configure, openJobs }: { configure: () => void; 
               )}
               {p.autoTrain && q.data?.executionEnabled && (
                 <p>
-                  Checked hourly. Find shadow-learning under Jobs &amp; audit to inspect holds or run a due
-                  experiment.
+                  Checked hourly. Find shadow-learning under Jobs to switch it off or run a due experiment.
                 </p>
               )}
             </div>

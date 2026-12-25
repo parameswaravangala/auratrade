@@ -200,31 +200,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.jd-tabs {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-  margin-bottom: -1px;
-}
-.jd-tab {
-  padding: 9px 16px;
-  border: 1px solid transparent;
-  border-bottom: 0;
-  border-radius: 10px 10px 0 0;
-  background: transparent;
-  color: #9db0c8;
-  font-size: 13.5px;
-  cursor: pointer;
-}
-.jd-tab-on {
-  border-color: rgba(130, 160, 200, 0.2);
-  background: rgba(12, 24, 43, 0.72);
-  color: #e7f0ff;
-  font-weight: 600;
-}
-.jd-tabs + .jd-card {
-  border-top-left-radius: 0;
-}
 .jd-jobs {
   font-size: 13px;
 }

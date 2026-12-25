@@ -39,8 +39,9 @@ export const V2_NAVIGATION = [
   { group: "Workspace", icon: Users, label: "Accounts", to: "/v2/accounts" as const },
 ] as const;
 export function workspaceNavigation(owner: boolean) {
-  return V2_NAVIGATION.filter(
-    (item) =>
-      owner || (item.to !== "/v2/omega" && item.to !== "/v2/accounts" && item.to !== "/v2/operations"),
-  );
+  // An owner finds data health and the calendar under Operations, their one home (ADR 0094).
+  const elsewhere: string[] = owner
+    ? ["/v2/calendar", "/v2/dashboard"]
+    : ["/v2/omega", "/v2/accounts", "/v2/operations"];
+  return V2_NAVIGATION.filter((item) => !elsewhere.includes(item.to));
 }

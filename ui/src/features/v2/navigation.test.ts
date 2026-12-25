@@ -7,6 +7,8 @@ describe("Workspace navigation", () => {
     expect(routes).not.toContain("/v2/accounts");
     expect(routes).not.toContain("/v2/operations");
     expect(routes).toContain("/v2/paper");
+    expect(routes).toContain("/v2/calendar");
+    expect(routes).toContain("/v2/dashboard");
   });
   it("offers one destination per tool including Omega for owners", () => {
     const routes = workspaceNavigation(true).map((item) => item.to);
@@ -14,5 +16,8 @@ describe("Workspace navigation", () => {
     expect(routes).toContain("/v2/omega");
     expect(routes).toContain("/v2/accounts");
     expect(routes).toContain("/v2/operations");
+    // Their facts live in Operations for an owner (ADR 0094).
+    expect(routes).not.toContain("/v2/calendar");
+    expect(routes).not.toContain("/v2/dashboard");
   });
 });

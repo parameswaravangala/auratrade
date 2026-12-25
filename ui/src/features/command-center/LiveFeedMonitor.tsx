@@ -10,6 +10,7 @@ const stateTone: Record<string, string> = {
   CONNECTING: "tag tag-w",
   RECONNECTING: "tag tag-w",
   DISABLED: "tag",
+  SWITCHED_OFF: "tag",
   MISCONFIGURED: "tag tag-r",
   ERROR: "tag tag-r",
   DISCONNECTED: "tag tag-r",

@@ -49,6 +49,12 @@ export const STATUS_LABEL: Record<JobStatusName, string> = {
   NEVER_RAN: "Never ran",
 };
 
+/** Any run's status in words, also one this page does not know. */
+export const statusWords = (status: string) =>
+  status in STATUS_LABEL
+    ? STATUS_LABEL[status as JobStatusName]
+    : status.charAt(0) + status.slice(1).toLowerCase().replaceAll("_", " ");
+
 /** CSS tone class for a status word from any of the three job kinds. */
 export function tone(status: string): string {
   switch (status) {

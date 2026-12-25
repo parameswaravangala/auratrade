@@ -1,8 +1,16 @@
 # Operations Center administration
 
-Design: ADR 0090. Sign in as an owner, open Operations Center, then Administration.
+Design: ADR 0090 and 0094. Sign in as an owner and open Operations Center. Each heading below names the area and panel.
 
-## Reset paper accounts
+## Turn a job, a source or live prices off or on
+
+- A job: Jobs, All jobs, the switch beside the job. Choose until you turn it on again, or a pause.
+- A news or data source: Data, Data sources.
+- Live prices: Data, Data sources, first row. If the switch is grey, the server's own settings keep them off
+  (`auratrade.marketdata.upstox.stream.enabled`).
+- Who changed what: Jobs, Who changed what; for sources and live prices Settings, Source changes.
+
+## Reset paper accounts (Settings, Paper account reset)
 
 1. Check that the backup folder is writable: `auratrade.paper.reset.backup-dir` (in Docker `./backups/paper-reset`, written by the non-root user `aura`).
 2. Choose all or selected accounts and preview. Read the excluded accounts and the blockers.
@@ -16,11 +24,11 @@ Design: ADR 0090. Sign in as an owner, open Operations Center, then Administrati
 | The preview is stale | something changed; preview again |
 | Refused while the paper-test scope is on | end the rehearsal first (`paper-test-mode.md`); there is no bypass |
 
-## Fill missing candles
+## Fill missing candles (Data, Fill missing data)
 
 Needs the Upstox Analytics token, external fetches on and jobs on; otherwise the page shows the blocker. Choose the timeframe and dates, check coverage, then start. Progress, cancel, retry and reconcile are below. "Provider has no candle" means it was asked and answered with nothing.
 
-## Import an exchange year or an amendment
+## Import an exchange year or an amendment (Data, Trading calendar)
 
 1. Download the circular for the **Capital Market segment** (NSE/CMTR/…) from nseindia.com. The F&O circular is not enough.
 2. Enter the address, number, date and PDF, and one row per line. For an amendment start with **Amend from this version**.
@@ -43,6 +51,6 @@ Rows for 2027, read from NSE/CMTR/78111 of 2026-12-22 (`https://nsearchives.nsei
 
 The Muhurat session has no hours yet. Amend this version when NSE publishes them.
 
-## Track B
+## Track B (Strategies, OMEGA paper trades and forecasts)
 
-Settings: `auratrade.omega.link.track=B`, `key-id` and `peer-key-id` starting with `track-b-`, their own key files, and no `sectors`, `from`, `to` or `fixture-account-id`. Use a database that has never served Track A. Then choose the paper account under Administration, Track B research. Turning it off works at any time; orders already proposed still need a decision.
+Settings: `auratrade.omega.link.track=B`, `key-id` and `peer-key-id` starting with `track-b-`, their own key files, and no `sectors`, `from`, `to` or `fixture-account-id`. Use a database that has never served Track A. Then choose the paper account in that panel. Turning it off works at any time; orders already proposed still need a decision.

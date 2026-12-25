@@ -144,6 +144,14 @@ class JobControlHttpIT extends PostgresIntegrationTest {
         .andExpect(jsonPath("$.revision").value(3));
     mvc.perform(get(CONFIG).header("Host", HOST).param("before", "3"))
         .andExpect(jsonPath("$[0].settings.pipelineMinutes").value(7));
+    // This server streams no prices, so the owner's switch may turn them off but never on.
+    saveConfig("live-prices", 1, "\"settings\":{\"enabled\":false,\"more\":1}")
+        .andExpect(status().isBadRequest());
+    saveConfig("live-prices", 1, "\"settings\":{\"enabled\":false}")
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.actor").value("config-owner"));
+    saveConfig("live-prices", 2, "\"settings\":{\"enabled\":true}")
+        .andExpect(status().isConflict());
     String feed = "\"settings\":{\"enabled\":false,\"intervalMinutes\":45}";
     saveConfig("RBI", 1, feed.replace("false", "true")).andExpect(status().isConflict());
     saveConfig("RBI", 1, feed)

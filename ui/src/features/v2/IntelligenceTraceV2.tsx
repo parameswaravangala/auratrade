@@ -531,7 +531,6 @@ export function EventLineage() {
   const d = trace.data;
   return (
     <section className="jobTools workspace">
-      <h2>Event lineage</h2>
       <p>
         Follow a source document through review and downstream use. Showing up to 100 recent traces{" "}
         {day ? "for the selected day in IST" : "from the past 24 hours"}.

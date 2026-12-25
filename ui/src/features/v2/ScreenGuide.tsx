@@ -75,13 +75,13 @@ const guides: Record<string, [string, string, (typeof V2_NAVIGATION)[number]["to
   ],
   dashboard: [
     "Check coverage",
-    "Look for stale data and gaps in the feed. Use Operations Center to investigate failed jobs.",
-    "/v2/operations",
+    "Check the most recent session and feed status. Contact your workspace owner if the data is stale.",
+    "/v2/calendar",
   ],
   operations: [
-    "Investigate issues",
-    "Review service status and recent job failures. Check the intelligence trace for details of an individual run.",
-    "/v2/dashboard",
+    "Run the platform",
+    "Start on Home for anything that needs you. Jobs and Data have a switch for each job and source. Customise chooses the panels you see.",
+    "/v2/alerts",
   ],
   "intelligence-trace": [
     "Trace a run",
@@ -99,18 +99,11 @@ const guides: Record<string, [string, string, (typeof V2_NAVIGATION)[number]["to
     "/v2/stock-matrix",
   ],
 };
-export function ScreenGuide({ path, owner }: { path: string; owner: boolean }) {
+export function ScreenGuide({ path }: { path: string }) {
   const modal = useRef<HTMLDialogElement>(null);
   const guide = guides[path.startsWith("/v2/stocks/") ? "stocks" : (path.split("/").at(-1) ?? "")];
   if (!guide) return null;
-  const [title, text, to] =
-    !owner && path === "/v2/dashboard"
-      ? ([
-          "Check coverage",
-          "Check the most recent session and feed status. Contact your workspace owner if the data is stale.",
-          "/v2/calendar",
-        ] as const)
-      : guide;
+  const [title, text, to] = guide;
   return (
     <>
       <button className="guideBtn" aria-label="Screen guide" onClick={() => modal.current?.showModal()}>

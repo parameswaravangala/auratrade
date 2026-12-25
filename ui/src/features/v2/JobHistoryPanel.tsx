@@ -3,7 +3,7 @@ import { useJobHistory, useRerunJob } from "@/api/queries";
 import type { JobHistory, JobRunView } from "@/api/schemas";
 import { addDays, daysBetween, istDate } from "@/lib/time";
 import { AuditTable } from "./AuditTable";
-import { clip, duration, fmt, istWhen, tone } from "./jobs-format";
+import { clip, duration, fmt, istWhen, statusWords, tone } from "./jobs-format";
 
 const PAGE = 100;
 const PERIODS = [
@@ -47,7 +47,7 @@ export function RunTable({ runs, label }: { runs: JobRunView[]; label: string })
                 {istWhen(r.startedAt)}
                 <div className="jd-muted">{r.trigger.toLowerCase()}</div>
               </td>
-              <td className={tone(r.status)}>{r.status}</td>
+              <td className={tone(r.status)}>{statusWords(r.status)}</td>
               <td>{duration(r.seconds)}</td>
               <td>
                 {r.windowFrom}
@@ -107,7 +107,7 @@ export function JobHistoryPanel({ jobs }: { jobs: string[] }) {
                 key={p.label}
                 type="button"
                 aria-pressed={on}
-                className={on ? "jd-tab jd-tab-on" : "jd-tab"}
+                className={on ? "jd-chip jd-chip-on" : "jd-chip"}
                 onClick={() => {
                   period(start, today);
                 }}
@@ -216,7 +216,7 @@ function Rerun({
           </p>
           <button
             type="button"
-            className="jd-tab jd-tab-on"
+            className="ops-btn ops-btn-main"
             disabled={run.isPending}
             onClick={() => {
               run.mutate(
@@ -233,7 +233,7 @@ function Rerun({
           </button>
           <button
             type="button"
-            className="jd-tab"
+            className="ops-btn"
             disabled={run.isPending}
             onClick={() => {
               setAsking(false);
@@ -245,7 +245,7 @@ function Rerun({
       ) : (
         <button
           type="button"
-          className="jd-tab"
+          className="ops-btn"
           onClick={() => {
             run.reset();
             setAsking(true);
@@ -324,7 +324,7 @@ function Result({ data, more, full }: { data: JobHistory; more: () => void; full
               {full ? (
                 "Choose a shorter period to see the rest."
               ) : (
-                <button type="button" className="jd-tab" onClick={more}>
+                <button type="button" className="ops-btn" onClick={more}>
                   Show more
                 </button>
               )}

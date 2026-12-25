@@ -71,6 +71,14 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
         return t;
       });
   private final AtomicBoolean running = new AtomicBoolean();
+  private final AtomicBoolean checking = new AtomicBoolean();
+  private volatile boolean started;
+
+  /**
+   * The owner's switch ({@link LivePriceSwitch}). It can only stop what {@link #enabled} allows.
+   */
+  private volatile boolean switchedOn = true;
+
   private final AtomicBoolean connecting = new AtomicBoolean();
   private final AtomicLong receivedTicks = new AtomicLong();
   private final long[] tickBucketSeconds = new long[60];
@@ -129,6 +137,7 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
     String state;
     if (!enabled) state = "DISABLED";
     else if (accessToken.isBlank()) state = "MISCONFIGURED";
+    else if (!switchedOn) state = "SWITCHED_OFF";
     else if (connected && subscriptions.isEmpty()) state = "CONNECTED_UNSUBSCRIBED";
     else if (connected && lastTickAt == null) state = "CONNECTED_IDLE";
     else if (connected
@@ -215,8 +224,33 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
     }
   }
 
+  /**
+   * Connects or disconnects while the server runs. Off means off: the socket is closed, nothing
+   * reconnects, and prices keep the time of their last tick. Subscriptions are remembered.
+   */
+  public synchronized void switchTo(boolean on) {
+    if (switchedOn == on) return;
+    switchedOn = on;
+    if (on) {
+      if (started) start();
+      return;
+    }
+    if (!running.getAndSet(false)) return;
+    log.info("Upstox live feed turned off by the owner");
+    WebSocket ws = socket.getAndSet(null);
+    if (ws != null) {
+      ws.sendClose(WebSocket.NORMAL_CLOSURE, "Turned off")
+          .whenComplete((done, error) -> ws.abort());
+      lastDisconnectedAt = clock.instant();
+    }
+    sentSubscriptions = Set.of();
+    lastReconnectAt = null;
+    lastError = null;
+  }
+
   @Override
-  public void start() {
+  public synchronized void start() {
+    started = true;
     if (!enabled) {
       log.info("Upstox live feed is disabled (auratrade.marketdata.upstox.stream.enabled=false)");
       return;
@@ -226,13 +260,19 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
           "Upstox live feed enabled but UPSTOX_ACCESS_TOKEN is not configured; feed remains stopped");
       return;
     }
+    if (!switchedOn) {
+      log.info("Upstox live feed is turned off by the owner");
+      return;
+    }
     if (running.compareAndSet(false, true)) {
-      reconnect.scheduleWithFixedDelay(
-          this::checkConnection,
-          timing.pingEvery().toMillis(),
-          timing.pingEvery().toMillis(),
-          TimeUnit.MILLISECONDS);
-      connect();
+      if (checking.compareAndSet(false, true)) {
+        reconnect.scheduleWithFixedDelay(
+            this::checkConnection,
+            timing.pingEvery().toMillis(),
+            timing.pingEvery().toMillis(),
+            TimeUnit.MILLISECONDS);
+      }
+      reconnect.execute(this::connect); // authorisation can take seconds
     }
   }
 
@@ -278,6 +318,8 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
               lastError = safeError(error);
               log.warn("Upstox WebSocket connection failed: {}", error.toString());
               scheduleReconnect();
+            } else if (!running.get()) {
+              ws.abort(); // turned off while connecting
             } else {
               socket.set(ws);
               lastError = null;
@@ -378,6 +420,10 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
 
     @Override
     public void onOpen(WebSocket webSocket) {
+      if (!running.get()) {
+        webSocket.abort();
+        return;
+      }
       lastHeardAt = clock.instant();
       socket.set(webSocket);
       connecting.set(false);
@@ -400,6 +446,7 @@ public final class UpstoxMarketDataFeedClient implements SmartLifecycle {
 
     @Override
     public CompletionStage<?> onBinary(WebSocket webSocket, ByteBuffer data, boolean last) {
+      if (!running.get()) return null; // turned off: no later price is taken
       if (socket.get() == webSocket) lastHeardAt = clock.instant();
       byte[] bytes = new byte[data.remaining()];
       data.get(bytes);

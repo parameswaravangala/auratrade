@@ -1,6 +1,6 @@
 # ADR 0090: Reset, backfill and calendar as owner operations, and Track B on the Omega link
 
-- **Status:** Proposed (founder directives of 2026-12-23 on PR 257; independent review pending)
+- **Status:** Proposed (founder directives of 2026-12-23 on PR 257; independent review pending); page layout replaced by ADR 0094
 - **Date:** 2026-12-23
 - **Decision owners:** AuraTrade owner
 - **Scope:** Operations Center administration, paper accounts, market data, Omega link. Paper only.

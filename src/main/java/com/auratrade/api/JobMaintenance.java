@@ -28,8 +28,21 @@ import org.springframework.web.server.ResponseStatusException;
 class JobMaintenance {
   record Change(Long revision, Integer minutes, String reason) {}
 
+  /** {@code untilTurnedOn}: a hold without an end, which only an owner releases. */
   record Policy(
-      String name, long revision, Instant until, boolean active, String actor, String reason) {}
+      String name,
+      long revision,
+      Instant until,
+      boolean active,
+      boolean untilTurnedOn,
+      String actor,
+      String reason) {}
+
+  /** Asks for a hold without an end. */
+  static final int UNTIL_TURNED_ON = -1;
+
+  /** How a hold without an end is stored, so that the runner needs no second rule. */
+  static final Instant NO_END = Instant.parse("9999-12-31T00:00:00Z");
 
   private final JdbcClient jdbc;
   private final AuditLog audit;
@@ -58,16 +71,23 @@ class JobMaintenance {
         .query((rs, i) -> {
           Timestamp t = rs.getTimestamp("until_at");
           Instant until = t == null ? null : t.toInstant();
-          return new Policy(
+          return policy(
               name,
               rs.getLong("revision"),
               until,
-              until != null && until.isAfter(now),
+              now,
               rs.getString("changed_by"),
               rs.getString("reason"));
         })
         .optional()
-        .orElse(new Policy(name, 0, null, false, null, null));
+        .orElse(new Policy(name, 0, null, false, false, null, null));
+  }
+
+  private static Policy policy(
+      String name, long revision, Instant until, Instant now, String actor, String reason) {
+    boolean active = until != null && until.isAfter(now);
+    boolean endless = NO_END.equals(until);
+    return new Policy(name, revision, endless ? null : until, active, endless, actor, reason);
   }
 
   @GetMapping
@@ -77,11 +97,11 @@ class JobMaintenance {
         .query((rs, i) -> {
           Timestamp t = rs.getTimestamp("until_at");
           Instant until = t == null ? null : t.toInstant();
-          return new Policy(
+          return policy(
               rs.getString("job_name"),
               rs.getLong("revision"),
               until,
-              until != null && until.isAfter(clock.instant()),
+              clock.instant(),
               rs.getString("changed_by"),
               rs.getString("reason"));
         })
@@ -95,7 +115,7 @@ class JobMaintenance {
     String reason = input.reason() == null ? "" : input.reason().strip();
     if (input.revision() == null
         || input.minutes() == null
-        || !Set.of(0, 15, 60, 240).contains(input.minutes())
+        || !Set.of(UNTIL_TURNED_ON, 0, 15, 60, 240).contains(input.minutes())
         || reason.length() < 3
         || reason.length() > 240
         || reason.chars().anyMatch(Character::isISOControl))
@@ -106,7 +126,11 @@ class JobMaintenance {
       if (before.revision() != input.revision() || (input.minutes() == 0 && !before.active()))
         throw stale();
       Instant until =
-          input.minutes() == 0 ? null : clock.instant().plus(input.minutes(), ChronoUnit.MINUTES);
+          switch (input.minutes()) {
+            case 0 -> null;
+            case UNTIL_TURNED_ON -> NO_END;
+            default -> clock.instant().plus(input.minutes(), ChronoUnit.MINUTES);
+          };
       int saved =
           jdbc.sql(
                   """
@@ -126,7 +150,7 @@ class JobMaintenance {
       Policy after = read(name, false);
       audit.record(
           actor.getName(),
-          until == null ? "JOB_RESUMED" : "JOB_PAUSED",
+          until == null ? "JOB_RESUMED" : NO_END.equals(until) ? "JOB_TURNED_OFF" : "JOB_PAUSED",
           "JOB",
           name,
           null,
@@ -134,13 +158,17 @@ class JobMaintenance {
               "reason",
               reason,
               "previousUntil",
-              String.valueOf(before.until()),
+              end(before),
               "until",
-              String.valueOf(after.until()),
+              end(after),
               "revision",
               after.revision()));
       return after;
     });
+  }
+
+  private static String end(Policy p) {
+    return p.untilTurnedOn() ? "until turned on" : String.valueOf(p.until());
   }
 
   private static ResponseStatusException stale() {

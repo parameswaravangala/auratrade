@@ -201,10 +201,10 @@ function backend(data: JobsDashboard = DASHBOARD) {
   return posts;
 }
 
-describe("Jobs dashboard on Data Health", () => {
+describe("Jobs", () => {
   it("sums up, lists one row per job and shows details on demand", async () => {
     backend();
-    renderApp("/v2/dashboard");
+    renderApp("/v2/operations?area=jobs");
     const user = userEvent.setup();
 
     const summary = await screen.findByRole("group", { name: "Jobs summary" });
@@ -246,15 +246,8 @@ describe("Jobs dashboard on Data Health", () => {
     expect(within(pd).getByRole("table", { name: "Run history of paper-trading" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Details of eod-candles" })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: /History backfill/ }));
-    const open = screen.getByRole("table", { name: "Open backfills" });
-    expect(within(open).getByText(/390 done, 10 failed, 600 pending/)).toBeInTheDocument();
-    expect(within(open).getByText("SHARE9: validation: OHLC_INCONSISTENT")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("tab", { name: /Long runs/ }));
     const executions = screen.getByRole("table", { name: "Execution jobs" });
     expect(within(executions).getByText("2 of 5: Replay signals")).toBeInTheDocument();
-    expect(screen.getByText("SCHEDULES ON")).toBeInTheDocument();
   });
 
   it("asks for a look only at jobs with a problem now, not at one a later run made good", async () => {
@@ -279,15 +272,15 @@ describe("Jobs dashboard on Data Health", () => {
         job({ name: "trying-again", status: "RUNNING", history: [run(2, "RUNNING"), run(1, "FAILED")] }),
       ],
     });
-    renderApp("/v2/dashboard");
+    renderApp("/v2/operations?area=jobs");
     const summary = await screen.findByRole("group", { name: "Jobs summary" });
     expect(within(summary).getByText("still-partial, trying-again")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Needs attention (2)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Needs a look (2)" })).toBeInTheDocument();
   });
 
-  it("runs a job now and cancels a backfill and an execution job", async () => {
+  it("runs a job now and cancels an execution job", async () => {
     const posts = backend();
-    renderApp("/v2/dashboard");
+    renderApp("/v2/operations?area=jobs");
     const user = userEvent.setup();
     vi.spyOn(window, "confirm").mockReturnValue(true);
 
@@ -297,15 +290,6 @@ describe("Jobs dashboard on Data Health", () => {
       expect(posts).toContain("run eod-candles");
     });
 
-    await user.click(screen.getByRole("tab", { name: /History backfill/ }));
-    await user.click(
-      within(screen.getByRole("table", { name: "Open backfills" })).getByRole("button", { name: "Cancel" }),
-    );
-    await waitFor(() => {
-      expect(posts).toContain("cancel backfill 12");
-    });
-
-    await user.click(screen.getByRole("tab", { name: /Long runs/ }));
     await user.click(
       within(screen.getByRole("table", { name: "Execution jobs" })).getByRole("button", { name: "Cancel" }),
     );
@@ -330,19 +314,50 @@ describe("Jobs dashboard on Data Health", () => {
         recent: [],
       },
     });
-    renderApp("/v2/dashboard");
-    const user = userEvent.setup();
+    renderApp("/v2/operations?area=jobs");
 
-    expect(await screen.findByText("SCHEDULES OFF")).toBeInTheDocument();
+    expect(await screen.findByText(/Schedules are off on this server/)).toBeInTheDocument();
     expect(screen.getByText("schedules are off in this process")).toBeInTheDocument();
-    expect(screen.getByText("no open request")).toBeInTheDocument();
     // With job execution off, Run now is unavailable: the backend refuses it with 409.
     const eod = screen.getByRole("row", { name: "Job eod-candles" });
     expect(within(eod).getByRole("button", { name: "Run now" })).toBeDisabled();
-    await user.click(screen.getByRole("tab", { name: /History backfill/ }));
-    expect(screen.getByText(/Not measurable\. No open backfill request\./)).toBeInTheDocument();
-    await user.click(screen.getByRole("tab", { name: /Long runs/ }));
     expect(screen.getByText(/No execution job yet/)).toBeInTheDocument();
+  });
+
+  it("shows where an open request stands beside the queue's progress", async () => {
+    const posts = backend();
+    const request = {
+      id: 12,
+      source: "FAKE",
+      interval: "MINUTE_1",
+      from: "2026-11-01",
+      to: "2026-11-30",
+      status: "PENDING",
+      pending: 600,
+      done: 390,
+      failed: 0,
+      candlesStored: 99000,
+      firstFailures: ["SHARE9: OHLC_INCONSISTENT"],
+    };
+    server.use(
+      http.get("*/api/v1/owner/market-data/backfills", () => HttpResponse.json([request])),
+      http.post("*/api/v1/owner/market-data/backfills/12/:action", ({ params }) => {
+        posts.push(String(params.action));
+        return HttpResponse.json({});
+      }),
+    );
+    renderApp("/v2/operations?area=data&panel=fill");
+    const user = userEvent.setup();
+    expect(await screen.findByText(/Number 1 in the queue · finish about/)).toBeInTheDocument();
+    expect(await screen.findByRole("progressbar", { name: "Backfill queue" })).toBeInTheDocument();
+    const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await user.click(screen.getByRole("button", { name: "Cancel backfill 12" }));
+    expect(posts).toEqual([]);
+    ask.mockReturnValue(true);
+    await user.click(screen.getByRole("button", { name: "Cancel backfill 12" }));
+    await waitFor(() => {
+      expect(posts).toEqual(["cancel"]);
+    });
   });
 
   it("formats durations", () => {
@@ -353,37 +368,79 @@ describe("Jobs dashboard on Data Health", () => {
   });
 });
 
-it("requires a reason, sends the displayed revision and displays an active hold", async () => {
-  backend();
-  const user = userEvent.setup();
-  let saved = false;
-  const row = {
+describe("Job switches", () => {
+  const hold = (over: object) => ({
     name: "eod-candles",
     revision: 1,
     active: true,
-    until: "2027-01-01T01:00:00Z",
+    untilTurnedOn: true,
+    until: null,
     actor: "owner",
-    reason: "Vendor outage",
-  };
-  server.use(
-    http.get("*/api/v1/jobs/maintenance", () => HttpResponse.json(saved ? [row] : [])),
-    http.post("*/api/v1/jobs/maintenance/eod-candles", async ({ request }) => {
-      expect(await request.json()).toEqual({ minutes: 15, reason: "Vendor outage", revision: 0 });
-      saved = true;
-      return HttpResponse.json(row);
-    }),
-  );
-  renderApp("/v2/dashboard");
-  await user.click(await screen.findByRole("button", { name: "Schedule holds (0)" }));
-  const controls = within(screen.getByRole("region", { name: "Operator controls" }));
-  const pause = controls.getAllByRole("button", { name: "Pause schedule" })[0];
-  if (!pause) throw new Error("No schedule");
-  await user.click(pause);
-  expect(controls.getByText("Confirm pause")).toBeDisabled();
-  await user.type(controls.getByLabelText("Reason for audit"), "Vendor outage");
-  await user.click(controls.getByText("Confirm pause"));
-  expect(await controls.findByText(/Saved revision 1/)).toBeInTheDocument();
-  expect(controls.getByText("Schedule holds (1)")).toBeInTheDocument();
+    reason: "Not needed",
+    ...over,
+  });
+
+  it("turns a job off until it is turned on again, and on with the shown revision", async () => {
+    backend();
+    const user = userEvent.setup();
+    let current: object[] = [];
+    const sent: unknown[] = [];
+    server.use(
+      http.get("*/api/v1/jobs/maintenance", () => HttpResponse.json(current)),
+      http.post("*/api/v1/jobs/maintenance/eod-candles", async ({ request }) => {
+        const change = (await request.json()) as { minutes: number };
+        sent.push(change);
+        const next = hold(change.minutes === 0 ? { active: false, untilTurnedOn: false, revision: 2 } : {});
+        current = [next];
+        return HttpResponse.json(next);
+      }),
+    );
+    renderApp("/v2/operations?area=jobs");
+    const row = await screen.findByRole("row", { name: "Job eod-candles" });
+    const control = within(row).getByRole("switch", { name: "eod-candles" });
+    await waitFor(() => {
+      expect(control).toBeEnabled();
+    });
+    expect(control).toBeChecked();
+
+    await user.click(control);
+    expect(sent).toEqual([]);
+    expect(screen.getByLabelText("For how long")).toHaveDisplayValue("Until I turn it on again");
+    await user.type(screen.getByLabelText(/^Why/), "Not needed");
+    await user.click(screen.getByRole("button", { name: "Turn off" }));
+    expect(await within(row).findByText("turned off")).toBeInTheDocument();
+    expect(within(row).getByText("not until turned on")).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Run now" })).toBeEnabled();
+    expect(control).not.toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Turned off or paused (1)" }));
+    expect(screen.queryByRole("row", { name: "Job backfill" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("switch", { name: "eod-candles" }));
+    expect(screen.queryByLabelText("For how long")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Turn on" }));
+    expect(await screen.findByText("No job is off.")).toBeInTheDocument();
+    expect(sent).toEqual([
+      { minutes: -1, reason: "Not needed", revision: 0 },
+      { minutes: 0, reason: "Turned on in Operations Center", revision: 1 },
+    ]);
+  });
+
+  it("pauses for a while, and never shows a switch it could not read as on", async () => {
+    backend();
+    server.use(
+      http.get("*/api/v1/jobs/maintenance", () =>
+        HttpResponse.json([hold({ untilTurnedOn: false, until: "2099-01-01T01:00:00Z" })]),
+      ),
+    );
+    const first = renderApp("/v2/operations?area=jobs");
+    expect(await screen.findByText(/^paused until/)).toBeInTheDocument();
+    first.unmount();
+
+    server.use(http.get("*/api/v1/jobs/maintenance", () => new HttpResponse(null, { status: 500 })));
+    renderApp("/v2/operations?area=jobs");
+    expect(await screen.findByText(/The switches could not be read/)).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "eod-candles" })).toBeDisabled();
+  });
 });
 
 describe("Job history", () => {
@@ -453,9 +510,8 @@ describe("Job history", () => {
   }
 
   async function open(user: ReturnType<typeof userEvent.setup>, job: string) {
-    renderApp("/v2/dashboard");
-    await user.click(await screen.findByRole("tab", { name: "Job history" }));
-    await user.selectOptions(screen.getByLabelText("Job"), job);
+    renderApp("/v2/operations?area=jobs");
+    await user.selectOptions(await screen.findByLabelText("Job"), job);
     return screen.findByRole("table", { name: `Runs of ${job}` });
   }
 

@@ -1,6 +1,7 @@
-import { useState } from "react";
 import { clsx } from "clsx";
-import { useCalendarCoverage, useMe, useOwnerConsole } from "@/api/queries";
+import { useState } from "react";
+import { useCalendarCoverage, useJobsDashboard, useOwnerConsole } from "@/api/queries";
+import type { BackfillView } from "@/api/schemas";
 import {
   formatEntries,
   parseEntries,
@@ -29,22 +30,21 @@ import {
 import { fmt, istWhen } from "./jobs-format";
 import "./administration.css";
 
-const TABS = ["Account management", "Market data backfill", "Exchange calendar", "Track B research"] as const;
-
 const inr = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** The calendar day in India, days before today. */
 const istDay = (daysAgo: number) =>
   new Date(Date.now() - daysAgo * 86_400_000).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
-function Panel(props: { title: string; meta?: string; children: React.ReactNode }) {
+/** One part of an Operations panel. The server checks the role and every preview again. */
+function Part(props: { title: string; meta?: string; children: React.ReactNode }) {
   return (
-    <section className="oc-panel" aria-label={props.title}>
-      <header className="oc-panel-head">
-        <h2>{props.title}</h2>
+    <section className="ops-part adm" aria-label={props.title}>
+      <header>
+        <h3>{props.title}</h3>
         {props.meta && <span className="oc-meta">{props.meta}</span>}
       </header>
-      <div className="oc-panel-body">{props.children}</div>
+      {props.children}
     </section>
   );
 }
@@ -68,38 +68,6 @@ function Notes({ items, tone }: { items: string[]; tone: "fail" | "warn" | "info
   );
 }
 
-/** Owner only. The server checks the role, the scope guard and every preview again. */
-export function AdministrationPanel() {
-  const me = useMe();
-  const [tab, setTab] = useState<(typeof TABS)[number]>(TABS[0]);
-  if (me.data?.role !== "OWNER") {
-    return <p className="oc-muted">Only an owner can use Administration.</p>;
-  }
-  return (
-    <div className="adm">
-      <div className="adm-tabs" role="group" aria-label="Administration views">
-        {TABS.map((t) => (
-          <button
-            key={t}
-            type="button"
-            className={clsx("oc-btn", t !== tab && "oc-btn-quiet")}
-            aria-pressed={t === tab}
-            onClick={() => {
-              setTab(t);
-            }}
-          >
-            {t}
-          </button>
-        ))}
-      </div>
-      {tab === "Account management" && <ResetAdmin />}
-      {tab === "Market data backfill" && <BackfillAdmin />}
-      {tab === "Exchange calendar" && <CalendarAdmin />}
-      {tab === "Track B research" && <TrackBAdmin />}
-    </div>
-  );
-}
-
 // ------------------------------------------------------------------ transaction reset
 
 const COUNTS: [string, string][] = [
@@ -113,7 +81,7 @@ const OTHER = (counts: Record<string, number>) =>
     .filter(([k]) => !COUNTS.some(([c]) => c === k))
     .reduce((sum, [, n]) => sum + n, 0);
 
-function ResetAdmin() {
+export function ResetAdmin() {
   const accounts = useOwnerConsole();
   const preview = useResetPreview();
   const [all, setAll] = useState(false);
@@ -125,7 +93,7 @@ function ResetAdmin() {
   };
   return (
     <>
-      <Panel title="Transaction reset" meta="Paper accounts only">
+      <Part title="Transaction reset" meta="Paper accounts only">
         <p className="oc-muted">
           Clears orders, holdings, trades, profit and loss and pending decisions, and restores the starting
           capital. Settings, strategies, market data and the audit log stay. A backup is always taken first,
@@ -189,7 +157,7 @@ function ResetAdmin() {
             }}
           />
         )}
-      </Panel>
+      </Part>
       <ResetOperations />
     </>
   );
@@ -334,13 +302,13 @@ const RESET_STATUS: Record<string, string> = {
 function ResetOperations() {
   const q = useResetOperations();
   return (
-    <Panel title="Reset operations" meta="Newest first">
+    <Part title="Reset operations" meta="Newest first">
       <Problem error={q.error} />
       {q.data?.length === 0 && <p className="oc-muted">No reset has been run.</p>}
       {q.data?.map((o) => (
         <ResetRow key={o.id} o={o} />
       ))}
-    </Panel>
+    </Part>
   );
 }
 
@@ -404,7 +372,7 @@ function ResetRow({ o }: { o: ResetOperation }) {
 
 // ------------------------------------------------------------------ backfill
 
-function BackfillAdmin() {
+export function BackfillAdmin() {
   const plan = useBackfillPlan();
   const start = useStartBackfill();
   const [scope, setScope] = useState<BackfillScope>(() => ({
@@ -437,7 +405,7 @@ function BackfillAdmin() {
   );
   return (
     <>
-      <Panel title="Candle coverage" meta="Expected sessions from the exchange calendar">
+      <Part title="Candle coverage" meta="Expected sessions from the exchange calendar">
         <form
           className="adm-form"
           aria-label="Coverage scope"
@@ -522,7 +490,7 @@ function BackfillAdmin() {
             Queued {start.data.length} backfill request{start.data.length === 1 ? "" : "s"}.
           </p>
         )}
-      </Panel>
+      </Part>
       <BackfillRequests />
     </>
   );
@@ -650,14 +618,27 @@ function BackfillResult(props: { p: BackfillPlan; pending: boolean; onStart: (di
   );
 }
 
+/** Where an open request stands in the queue, when the server can tell. */
+function Finish({ item }: { item: BackfillView | undefined }) {
+  if (!item) return null;
+  return (
+    <div className="oc-muted">
+      {item.queuePosition !== null && `Number ${String(item.queuePosition)} in the queue · `}
+      {item.estimatedFinish ? `finish about ${istWhen(item.estimatedFinish)}` : "no estimate"} ·{" "}
+      {fmt(item.finishedLastHour)} done in the last hour
+    </div>
+  );
+}
+
 function BackfillRequests() {
   const q = useBackfillRequests();
   const act = useBackfillAction();
   const [open, setOpen] = useState<number | null>(null);
   const check = useReconciliation(open);
+  const queue = useJobsDashboard().data?.backfills.open;
   const live = (b: BackfillRequest) => b.pending > 0 && b.status !== "CANCELLED";
   return (
-    <Panel title="Backfill requests" meta="Newest first">
+    <Part title="Backfill requests" meta="Newest first">
       <Problem error={q.error ?? act.error} />
       {q.data?.length === 0 && <p className="oc-muted">No backfill has been requested.</p>}
       {q.data && q.data.length > 0 && (
@@ -685,6 +666,7 @@ function BackfillRequests() {
                     <td>
                       <progress max={Math.max(total, 1)} value={b.done + b.failed} /> {fmt(b.done)} done,{" "}
                       {fmt(b.failed)} failed, {fmt(b.pending)} left
+                      <Finish item={queue?.find((x) => x.id === b.id)} />
                     </td>
                     <td className="adm-num">{fmt(b.candlesStored)}</td>
                     <td>{b.firstFailures.join("; ") || "—"}</td>
@@ -696,7 +678,8 @@ function BackfillRequests() {
                           disabled={act.isPending}
                           aria-label={`Cancel backfill ${String(b.id)}`}
                           onClick={() => {
-                            act.mutate({ id: b.id, action: "cancel" });
+                            if (window.confirm(`Cancel backfill #${b.id}? Items not done yet are skipped.`))
+                              act.mutate({ id: b.id, action: "cancel" });
                           }}
                         >
                           Cancel
@@ -742,7 +725,7 @@ function BackfillRequests() {
           {check.data.errors.length > 0 && ` Errors: ${check.data.errors.join("; ")}`}
         </p>
       )}
-    </Panel>
+    </Part>
   );
 }
 
@@ -755,7 +738,8 @@ async function base64(file: File): Promise<string> {
   return btoa(binary);
 }
 
-function CalendarAdmin() {
+export function CalendarAdmin() {
+  const [importing, setImporting] = useState(false);
   const coverage = useCalendarCoverage();
   const versions = useCalendarVersions();
   const preview = useCalendarPreview();
@@ -804,19 +788,10 @@ function CalendarAdmin() {
   const p = preview.data;
   return (
     <>
-      <Panel title="Calendar coverage" meta="NSE cash segment · Asia/Kolkata">
-        <Problem error={coverage.error} />
-        {coverage.data && (
-          <p>
-            Covered: {coverage.data.coveredYears.join(", ")}.{" "}
-            {coverage.data.coverageWarning && (
-              <span className="oc-text-warn">{coverage.data.coverageWarning}</span>
-            )}
-          </p>
-        )}
+      <Part title="Imported circulars" meta="NSE cash segment · Asia/Kolkata">
         <p className="oc-muted">
-          Years up to 2026 are the verified file in the application. Imports below add to it and cannot change
-          a past session.
+          Years up to 2026 are the verified file in the application. Imports add to it and cannot change a
+          past session.
         </p>
         <Problem error={versions.error} />
         {versions.data?.length === 0 && <p className="oc-muted">No circular has been imported.</p>}
@@ -840,165 +815,177 @@ function CalendarAdmin() {
               onClick={() => {
                 change({ year: v.year });
                 setRows(formatEntries(v.entries));
+                setImporting(true);
               }}
             >
               Amend from this version
             </button>
           </details>
         ))}
-      </Panel>
-      <Panel title="Import an NSE circular" meta="Official source only">
-        <form
-          className="adm-form"
-          aria-label="Calendar import"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const full = { ...draft, entries: parsed.entries };
-            setSent(full);
-            preview.mutate(full);
-          }}
-        >
-          <label>
-            Year
-            <input
-              type="number"
-              required
-              value={draft.year}
-              onChange={(e) => {
-                change({ year: Number(e.target.value) });
-              }}
-            />
-          </label>
-          {field("sourceUrl", "Address on nseindia.com", "url", "https://nsearchives.nseindia.com/…")}
-          {field("circularId", "Circular number")}
-          {field("circularDate", "Circular date", "date")}
-          <label>
-            Circular PDF
-            <input
-              type="file"
-              accept="application/pdf"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (!file) {
-                  change({ documentName: "", document: "" });
-                  return;
-                }
-                void base64(file).then((document) => {
-                  change({ documentName: file.name, document });
-                });
-              }}
-            />
-          </label>
-          {field("note", "Note")}
-          <label className="adm-wide">
-            Holidays and announced special sessions, one per line
-            <textarea
-              value={rows}
-              placeholder={"YYYY-MM-DD, HOLIDAY, name\nYYYY-MM-DD, SPECIAL, name, HH:MM, HH:MM"}
-              onChange={(e) => {
-                setRows(e.target.value);
-                change({});
-              }}
-            />
-          </label>
-          <button
-            type="submit"
-            className="oc-btn"
-            disabled={
-              preview.isPending ||
-              !draft.document ||
-              parsed.entries.length === 0 ||
-              parsed.problems.length > 0
-            }
+      </Part>
+      <details
+        className="ops-more"
+        open={importing}
+        onToggle={(e) => {
+          setImporting(e.currentTarget.open);
+        }}
+      >
+        <summary>Import a new year or a correction</summary>
+        <Part title="Import an NSE circular" meta="Official source only">
+          <form
+            className="adm-form"
+            aria-label="Calendar import"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const full = { ...draft, entries: parsed.entries };
+              setSent(full);
+              preview.mutate(full);
+            }}
           >
-            {preview.isPending ? "Checking…" : "Check and compare"}
-          </button>
-        </form>
-        <Notes items={parsed.problems} tone="fail" />
-        <Problem error={preview.error} />
-        {p && (
-          <>
-            <p>
-              {p.unchanged
-                ? "This matches the calendar in use; nothing would change."
-                : `${String(p.year)} version ${String(p.nextVersion)}: ${fmt(p.tradingDaysAfter)} trading days (now ${fmt(p.tradingDaysBefore)}).`}{" "}
-              {p.documentSha256 && <span className="adm-hash oc-muted">PDF SHA-256 {p.documentSha256}</span>}
-            </p>
-            <Notes items={p.errors} tone="fail" />
-            <Notes items={p.warnings} tone="warn" />
-            {p.changes.length > 0 && (
-              <div className="adm-scroll">
-                <table className="adm-table" aria-label="Calendar changes">
-                  <thead>
-                    <tr>
-                      <th>Day</th>
-                      <th>Change</th>
-                      <th>Now</th>
-                      <th>After</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {p.changes.map((c) => (
-                      <tr key={c.day}>
-                        <td>{c.day}</td>
-                        <td>{c.change}</td>
-                        <td>{c.before ?? "—"}</td>
-                        <td>{c.after ?? "—"}</td>
+            <label>
+              Year
+              <input
+                type="number"
+                required
+                value={draft.year}
+                onChange={(e) => {
+                  change({ year: Number(e.target.value) });
+                }}
+              />
+            </label>
+            {field("sourceUrl", "Address on nseindia.com", "url", "https://nsearchives.nseindia.com/…")}
+            {field("circularId", "Circular number")}
+            {field("circularDate", "Circular date", "date")}
+            <label>
+              Circular PDF
+              <input
+                type="file"
+                accept="application/pdf"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) {
+                    change({ documentName: "", document: "" });
+                    return;
+                  }
+                  void base64(file).then((document) => {
+                    change({ documentName: file.name, document });
+                  });
+                }}
+              />
+            </label>
+            {field("note", "Note")}
+            <label className="adm-wide">
+              Holidays and announced special sessions, one per line
+              <textarea
+                value={rows}
+                placeholder={"YYYY-MM-DD, HOLIDAY, name\nYYYY-MM-DD, SPECIAL, name, HH:MM, HH:MM"}
+                onChange={(e) => {
+                  setRows(e.target.value);
+                  change({});
+                }}
+              />
+            </label>
+            <button
+              type="submit"
+              className="oc-btn"
+              disabled={
+                preview.isPending ||
+                !draft.document ||
+                parsed.entries.length === 0 ||
+                parsed.problems.length > 0
+              }
+            >
+              {preview.isPending ? "Checking…" : "Check and compare"}
+            </button>
+          </form>
+          <Notes items={parsed.problems} tone="fail" />
+          <Problem error={preview.error} />
+          {p && (
+            <>
+              <p>
+                {p.unchanged
+                  ? "This matches the calendar in use; nothing would change."
+                  : `${String(p.year)} version ${String(p.nextVersion)}: ${fmt(p.tradingDaysAfter)} trading days (now ${fmt(p.tradingDaysBefore)}).`}{" "}
+                {p.documentSha256 && (
+                  <span className="adm-hash oc-muted">PDF SHA-256 {p.documentSha256}</span>
+                )}
+              </p>
+              <Notes items={p.errors} tone="fail" />
+              <Notes items={p.warnings} tone="warn" />
+              {p.changes.length > 0 && (
+                <div className="adm-scroll">
+                  <table className="adm-table" aria-label="Calendar changes">
+                    <thead>
+                      <tr>
+                        <th>Day</th>
+                        <th>Change</th>
+                        <th>Now</th>
+                        <th>After</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            {p.errors.length === 0 && !p.unchanged && p.digest !== null && (
-              <div className="adm-form">
-                <label className="adm-check">
-                  <input
-                    type="checkbox"
-                    checked={attested}
-                    onChange={(e) => {
-                      setAttested(e.target.checked);
-                    }}
-                  />
-                  I compared every row with the official NSE circular
-                </label>
-                <button
-                  type="button"
-                  className="oc-btn"
-                  disabled={!attested || importIt.isPending || sent === null}
-                  onClick={() => {
-                    if (sent && p.digest)
-                      importIt.mutate(
-                        { draft: sent, digest: p.digest, attested },
-                        {
-                          onSuccess: () => {
-                            preview.reset();
-                            void coverage.refetch();
+                    </thead>
+                    <tbody>
+                      {p.changes.map((c) => (
+                        <tr key={c.day}>
+                          <td>{c.day}</td>
+                          <td>{c.change}</td>
+                          <td>{c.before ?? "—"}</td>
+                          <td>{c.after ?? "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {p.errors.length === 0 && !p.unchanged && p.digest !== null && (
+                <div className="adm-form">
+                  <label className="adm-check">
+                    <input
+                      type="checkbox"
+                      checked={attested}
+                      onChange={(e) => {
+                        setAttested(e.target.checked);
+                      }}
+                    />
+                    I compared every row with the official NSE circular
+                  </label>
+                  <button
+                    type="button"
+                    className="oc-btn"
+                    disabled={!attested || importIt.isPending || sent === null}
+                    onClick={() => {
+                      if (sent && p.digest)
+                        importIt.mutate(
+                          { draft: sent, digest: p.digest, attested },
+                          {
+                            onSuccess: () => {
+                              preview.reset();
+                              void coverage.refetch();
+                            },
                           },
-                        },
-                      );
-                  }}
-                >
-                  {importIt.isPending ? "Importing…" : `Import ${String(p.year)} calendar`}
-                </button>
-              </div>
-            )}
-          </>
-        )}
-        <Problem error={importIt.error} />
-        {importIt.isSuccess && (
-          <p role="status" className="oc-text-ok">
-            {importIt.data.year} version {importIt.data.version} is in use.
-          </p>
-        )}
-      </Panel>
+                        );
+                    }}
+                  >
+                    {importIt.isPending ? "Importing…" : `Import ${String(p.year)} calendar`}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+          <Problem error={importIt.error} />
+          {importIt.isSuccess && (
+            <p role="status" className="oc-text-ok">
+              {importIt.data.year} version {importIt.data.version} is in use.
+            </p>
+          )}
+        </Part>
+      </details>
     </>
   );
 }
 
 // ------------------------------------------------------------------ Track B
 
-function TrackBAdmin() {
+export function TrackBAdmin() {
   const q = useTrackB();
   const accounts = useOwnerConsole();
   const set = useSetTrackB();
@@ -1007,7 +994,7 @@ function TrackBAdmin() {
   const on = q.data?.activation?.active ? q.data.activation : null;
   return (
     <>
-      <Panel title="Track B paper activation" meta="Operational research, not qualified">
+      <Part title="Track B paper activation" meta="Operational research, not qualified">
         <p className="oc-muted">
           Omega&apos;s Track B may propose paper trades on one account you choose. The account&apos;s own risk
           rules size and refuse them, and each needs a decision before the open. No real orders.
@@ -1073,8 +1060,8 @@ function TrackBAdmin() {
             </button>
           </form>
         )}
-      </Panel>
-      <Panel title="Daily top-10 forecasts" meta="Frozen by 09:00 IST · research only">
+      </Part>
+      <Part title="Daily top-10 forecasts" meta="Frozen by 09:00 IST · research only">
         {q.data?.forecasts.length === 0 && (
           <p className="oc-muted">No forecast has been received from Omega.</p>
         )}
@@ -1110,7 +1097,7 @@ function TrackBAdmin() {
             </table>
           </div>
         )}
-      </Panel>
+      </Part>
     </>
   );
 }

@@ -1,5 +1,6 @@
 package com.auratrade.api;
 
+import com.auratrade.marketdata.LivePriceSwitch;
 import com.auratrade.news.FeedMonitoring;
 import com.auratrade.news.GlobalCollector;
 import com.auratrade.news.OfficialRssAdapter.Publisher;
@@ -50,13 +51,19 @@ class WorkspaceConfiguration {
   private final JdbcClient db;
   private final AuditLog audit;
   private final FeedMonitoring feeds;
+  private final LivePriceSwitch prices;
   private final TransactionTemplate tx;
 
   WorkspaceConfiguration(
-      JdbcClient db, AuditLog audit, FeedMonitoring feeds, PlatformTransactionManager manager) {
+      JdbcClient db,
+      AuditLog audit,
+      FeedMonitoring feeds,
+      LivePriceSwitch prices,
+      PlatformTransactionManager manager) {
     this.db = db;
     this.audit = audit;
     this.feeds = feeds;
+    this.prices = prices;
     this.tx = new TransactionTemplate(manager);
   }
 
@@ -72,7 +79,8 @@ class WorkspaceConfiguration {
 
   private static String publisher(String scope) {
     if (scope == null) throw invalid();
-    if (Set.of(MONITOR, "discovery", "backtests", "learning").contains(scope)) return null;
+    if (Set.of(MONITOR, "discovery", "backtests", "learning", LivePriceSwitch.SCOPE)
+        .contains(scope)) return null;
     if (FeedMonitoring.isGlobal(scope)) return scope;
     try {
       return Publisher.valueOf(scope).name();
@@ -122,6 +130,10 @@ class WorkspaceConfiguration {
       number(values, "holdoutPct", 15, 40);
       if ((Integer) values.get("minimumSamples") >= (Integer) values.get("lookbackDays"))
         throw invalid();
+      return;
+    }
+    if (LivePriceSwitch.SCOPE.equals(scope)) {
+      if (values.size() != 1 || !(values.get("enabled") instanceof Boolean)) throw invalid();
       return;
     }
     if (!MONITOR.equals(scope)) {
@@ -182,87 +194,95 @@ class WorkspaceConfiguration {
         || reason.chars().anyMatch(Character::isISOControl)
         || (change.restoreRevision() == null) == (change.settings() == null)) throw invalid();
     String scope = change.scope();
-    return tx.execute(status -> {
-      if (source == null) {
-        db.sql(
-                "select revision from workspace_config_revision where scope=:scope and revision=1 for update")
-            .param("scope", scope)
-            .query(Long.class)
-            .single();
-      } else {
-        db.sql("select feed_id from intelligence_feed_monitor where feed_id=:scope for update")
-            .param("scope", scope)
-            .query(String.class)
-            .single();
-      }
-      Revision head = read(scope, Long.MAX_VALUE, 1).getFirst();
-      if (head.revision() != change.expectedRevision()) throw conflict();
-      Long restore = change.restoreRevision();
-      Map<String, Object> values = change.settings();
-      if (restore != null) {
-        if (restore < 1 || restore >= head.revision()) throw invalid();
-        values =
-            read(scope, restore + 1, 1).stream()
-                .filter(r -> r.revision() == restore)
-                .findFirst()
-                .orElseThrow(WorkspaceConfiguration::invalid)
-                .settings();
-      }
-      validate(values, scope);
-      if (values.equals(head.settings()))
-        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No settings changed.");
-      long next = head.revision() + 1;
-      if (source == null) {
-        db.sql(
-                """
-                insert into workspace_config_revision(scope,revision,actor,reason,settings,restored_from)
-                values(:scope,:revision,:actor,:reason,cast(:settings as jsonb),:restore)
-                """)
-            .param("scope", scope)
-            .param("revision", next)
-            .param("actor", actor.getName())
-            .param("reason", reason)
-            .param("settings", JSON.writeValueAsString(values))
-            .param("restore", restore)
-            .update();
-      } else {
-        db.sql(
-                "select set_config('auratrade.config_reason',:reason,true),set_config('auratrade.config_restore',:restore,true)")
-            .param("reason", reason)
-            .param("restore", restore == null ? "" : restore.toString())
-            .query((r, i) -> r.getString(1))
-            .single();
-        try {
-          feeds.configureSource(
-              source,
-              (Boolean) values.get("enabled"),
-              (Integer) values.get("intervalMinutes"),
-              actor.getName());
-        } catch (IllegalStateException e) {
-          throw new ResponseStatusException(
-              HttpStatus.CONFLICT, "The source is not enabled for scheduling on this server.");
-        }
-      }
-      Revision saved = read(scope, Long.MAX_VALUE, 1).getFirst();
-      if (saved.revision() != next || !values.equals(saved.settings())) throw conflict();
-      audit.record(
-          actor.getName(),
-          restore == null ? "CONFIG_PUBLISHED" : "CONFIG_ROLLED_BACK",
-          "CONFIGURATION",
-          scope,
-          null,
-          AuditLog.details(
-              "revision",
-              next,
-              "reason",
-              reason,
-              "restoredFrom",
-              restore,
-              "before",
-              head.settings(),
-              "after",
-              values));
-      return saved;
-    });
+    Revision published =
+        tx.execute(status -> {
+          if (source == null) {
+            db.sql(
+                    "select revision from workspace_config_revision where scope=:scope and revision=1 for update")
+                .param("scope", scope)
+                .query(Long.class)
+                .single();
+          } else {
+            db.sql("select feed_id from intelligence_feed_monitor where feed_id=:scope for update")
+                .param("scope", scope)
+                .query(String.class)
+                .single();
+          }
+          Revision head = read(scope, Long.MAX_VALUE, 1).getFirst();
+          if (head.revision() != change.expectedRevision()) throw conflict();
+          Long restore = change.restoreRevision();
+          Map<String, Object> values = change.settings();
+          if (restore != null) {
+            if (restore < 1 || restore >= head.revision()) throw invalid();
+            values =
+                read(scope, restore + 1, 1).stream()
+                    .filter(r -> r.revision() == restore)
+                    .findFirst()
+                    .orElseThrow(WorkspaceConfiguration::invalid)
+                    .settings();
+          }
+          validate(values, scope);
+          if (values.equals(head.settings()))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No settings changed.");
+          if (LivePriceSwitch.SCOPE.equals(scope)
+              && Boolean.TRUE.equals(values.get("enabled"))
+              && !prices.available())
+            throw new ResponseStatusException(
+                HttpStatus.CONFLICT, "Live prices are off in this server's own settings.");
+          long next = head.revision() + 1;
+          if (source == null) {
+            db.sql(
+                    """
+                    insert into workspace_config_revision(scope,revision,actor,reason,settings,restored_from)
+                    values(:scope,:revision,:actor,:reason,cast(:settings as jsonb),:restore)
+                    """)
+                .param("scope", scope)
+                .param("revision", next)
+                .param("actor", actor.getName())
+                .param("reason", reason)
+                .param("settings", JSON.writeValueAsString(values))
+                .param("restore", restore)
+                .update();
+          } else {
+            db.sql(
+                    "select set_config('auratrade.config_reason',:reason,true),set_config('auratrade.config_restore',:restore,true)")
+                .param("reason", reason)
+                .param("restore", restore == null ? "" : restore.toString())
+                .query((r, i) -> r.getString(1))
+                .single();
+            try {
+              feeds.configureSource(
+                  source,
+                  (Boolean) values.get("enabled"),
+                  (Integer) values.get("intervalMinutes"),
+                  actor.getName());
+            } catch (IllegalStateException e) {
+              throw new ResponseStatusException(
+                  HttpStatus.CONFLICT, "The source is not enabled for scheduling on this server.");
+            }
+          }
+          Revision saved = read(scope, Long.MAX_VALUE, 1).getFirst();
+          if (saved.revision() != next || !values.equals(saved.settings())) throw conflict();
+          audit.record(
+              actor.getName(),
+              restore == null ? "CONFIG_PUBLISHED" : "CONFIG_ROLLED_BACK",
+              "CONFIGURATION",
+              scope,
+              null,
+              AuditLog.details(
+                  "revision",
+                  next,
+                  "reason",
+                  reason,
+                  "restoredFrom",
+                  restore,
+                  "before",
+                  head.settings(),
+                  "after",
+                  values));
+          return saved;
+        });
+    if (LivePriceSwitch.SCOPE.equals(scope)) prices.apply();
+    return published;
   }
 }
