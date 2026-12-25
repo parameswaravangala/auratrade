@@ -7,7 +7,10 @@ import { server } from "@/test/server";
 import { parseEntries, type BackfillPlan, type ResetOperation } from "./administration-api";
 
 // Synthetic values only (CLAUDE.md: fixtures are synthetic).
-const PAGE = "/v2/operations/administration";
+const PAGE = "/v2/operations/administration"; // the old address leads to Settings
+const FILL = "/v2/operations?area=data&panel=fill";
+const CALENDAR = "/v2/operations?area=data&panel=calendar";
+const TRACK_B = "/v2/operations?area=strategies&panel=omega";
 const account = (id: number, name: string) => ({
   id,
   name,
@@ -245,9 +248,8 @@ describe("Administration", () => {
         return HttpResponse.json([], { status: 202 });
       }),
     );
-    renderApp(PAGE);
+    renderApp(FILL);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Market data backfill" }));
     await user.type(await screen.findByLabelText(/Symbols/), "sample");
     fireEvent.change(screen.getByLabelText("From"), { target: { value: "2026-12-16" } });
     fireEvent.change(screen.getByLabelText("To"), { target: { value: "2026-12-18" } });
@@ -299,13 +301,10 @@ describe("Administration", () => {
         return HttpResponse.json({ detail: "The calendar changed since the preview." }, { status: 409 });
       }),
     );
-    renderApp(PAGE);
+    renderApp(CALENDAR);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Exchange calendar" }));
-    await user.type(
-      await screen.findByLabelText("Address on nseindia.com"),
-      "https://nseindia.com/sample.pdf",
-    );
+    await user.click(await screen.findByText("Import a new year or a correction"));
+    await user.type(screen.getByLabelText("Address on nseindia.com"), "https://nseindia.com/sample.pdf");
     await user.type(screen.getByLabelText("Circular number"), "NSE/TEST/1");
     fireEvent.change(screen.getByLabelText("Circular date"), { target: { value: "2030-12-10" } });
     await user.type(screen.getByLabelText("Note"), "synthetic");
@@ -381,9 +380,8 @@ describe("Administration", () => {
         return HttpResponse.json(activation());
       }),
     );
-    renderApp(PAGE);
+    renderApp(TRACK_B);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Track B research" }));
     expect(await screen.findByText(/not proven/)).toBeInTheDocument();
     expect(screen.getByText("not scored")).toBeInTheDocument();
     await user.selectOptions(await screen.findByLabelText("Paper account"), "1");
@@ -420,8 +418,7 @@ describe("Administration", () => {
         }),
       ),
     );
-    renderApp(PAGE);
-    fireEvent.click(await screen.findByRole("button", { name: "Track B research" }));
+    renderApp(TRACK_B);
     expect(await screen.findByText("Off: proposals are kept as research only.")).toBeInTheDocument();
     expect(screen.queryByText(/SYN09/)).not.toBeInTheDocument();
     picks = ["SYN09"];
@@ -444,6 +441,6 @@ describe("Administration", () => {
       ),
     );
     renderApp(PAGE);
-    expect(await screen.findByText("Only an owner can use Administration.")).toBeInTheDocument();
+    expect(await screen.findByText("Only an owner can use the Operations Center.")).toBeInTheDocument();
   });
 });

@@ -200,7 +200,7 @@ export function V2Layout() {
             </button>
           </div>
           <TickerStrip />
-          <ScreenGuide owner={owner} key={path} path={path} />
+          <ScreenGuide key={path} path={path} />
           <LiveNewsButton className="ic-topicon" />
           <NotificationBell className="ic-topicon" />
           <button

@@ -1,6 +1,6 @@
 # ADR 0082: Operations Center
 
-- Status: Accepted (owner request 2026-12-03; design mock-up approved the same day)
+- Status: Accepted (owner request 2026-12-03; design mock-up approved the same day); page layout replaced by ADR 0094
 - Date: 2026-12-03
 - Related: ADR 0017 (scheduled jobs), 0050 (execution jobs), 0018/0078 (backfill), 0080 (jobs
   dashboard)

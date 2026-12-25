@@ -112,59 +112,64 @@ const descriptions: Record<string, string> = {
     "Select a World Bank inflation series and a GDELT headline topic. Set each schedule separately. Records awaiting confirmation of source availability remain quarantined.",
   backtests:
     "Apply this preset in Backtest Studio before submitting a simulation. 20 tenths equals 2 ATR. 50 basis points equals 0.5%. Existing runs are unchanged.",
+  "live-prices":
+    "Live prices from Upstox. Where the server's own settings keep them off, they cannot be turned on here.",
   learning:
     "Train a research model on completed observations. The scheduler checks hourly when server jobs are enabled. Each policy can create one snapshot per day. No model is deployed.",
 };
 const label = (key: string) => fields[key]?.[0] ?? key;
 const fmt = (key: string, v: unknown) =>
   options[key]?.[String(v)] ?? (typeof v === "boolean" ? (v ? "On" : "Off") : String(v));
-export function WorkspacePanel({ initial }: { initial: string }) {
-  const [scope, setScope] = useState(initial);
+/** One group of settings: its values, a change with a reason, and every earlier version. */
+export function SettingsPanel({ scope }: { scope: string }) {
+  return (
+    <section className="jobTools workspace">
+      <Editor scope={scope} allowed setBusy={() => undefined} />
+    </section>
+  );
+}
+
+/** The switches of Data have the same history; here a schedule can be read back and restored. */
+export function SourceSchedules() {
+  const [scope, setScope] = useState("live-prices");
   const { inventory } = useIntelligenceFeeds();
   const sources = inventory.data?.filter((f) => f.intervalMinutes !== null && f.enabled !== null) ?? [];
   const [busy, setBusy] = useState(false);
   return (
     <section className="jobTools workspace">
-      <div className="jobLine">
-        <h2>Workspace configuration</h2>
+      <label>
+        Source
         <select
-          aria-label="Configuration area"
           disabled={busy}
-          title="Switch configuration area"
           value={scope}
           onChange={(e) => {
             setScope(e.target.value);
           }}
         >
-          <option value="monitoring">Monitoring thresholds</option>
-          <option value="discovery">Global discovery</option>
-          <option value="backtests">Backtest preset</option>
-          <option value="learning">Learning policy</option>
-          <optgroup label="Feed schedules">
-            {sources.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.name}
-              </option>
-            ))}
-          </optgroup>
+          <option value="live-prices">Live prices (Upstox)</option>
+          {sources.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.name}
+            </option>
+          ))}
         </select>
-      </div>
+      </label>
       {inventory.isError && (
         <p role="alert">
-          Feed schedules unavailable.{" "}
+          The list of sources is unavailable.{" "}
           <button
             onClick={() => {
               void inventory.refetch();
             }}
           >
-            Retry inventory
+            Try again
           </button>
         </p>
       )}
       <Editor
         key={scope}
         scope={scope}
-        allowed={sources.some((f) => f.id === scope && f.controllable)}
+        allowed={scope === "live-prices" || sources.some((f) => f.id === scope && f.controllable)}
         setBusy={setBusy}
       />
     </section>
@@ -222,6 +227,7 @@ function Editor({
         client.invalidateQueries({ queryKey: ["experiments"] }),
         client.invalidateQueries({ queryKey: ["backtest-preset"] }),
         client.invalidateQueries({ queryKey: ["operations", "intelligence-feeds"] }),
+        client.invalidateQueries({ queryKey: ["marketdata", "feed-status"] }),
       ]);
       reset();
     },
@@ -431,58 +437,60 @@ function Editor({
           )}
         </fieldset>
       </form>
-      <h3>Version history</h3>
-      <p>Rollback creates a new version and preserves the full history.</p>
-      {versions.map((v) => (
-        <div key={v.revision} className="jobEntry">
-          <div>
-            <strong>
-              v{v.revision}
-              {v.restoredFrom ? " · Restored v" + String(v.restoredFrom) : ""} · {v.reason}
-            </strong>
-            <p>
-              {v.actor} · {istWhen(v.changedAt)}
-            </p>
-            <details>
-              <summary>View settings</summary>
-              {Object.entries(v.settings).map(([k, val]) => (
-                <p key={k}>
-                  {label(k)} · {fmt(k, val)}
-                </p>
+      <details className="ops-more">
+        <summary>Earlier versions</summary>
+        <p>Rollback creates a new version and preserves the full history.</p>
+        {versions.map((v) => (
+          <div key={v.revision} className="jobEntry">
+            <div>
+              <strong>
+                v{v.revision}
+                {v.restoredFrom ? " · Restored v" + String(v.restoredFrom) : ""} · {v.reason}
+              </strong>
+              <p>
+                {v.actor} · {istWhen(v.changedAt)}
+              </p>
+              <details>
+                <summary>View settings</summary>
+                {Object.entries(v.settings).map(([k, val]) => (
+                  <p key={k}>
+                    {label(k)} · {fmt(k, val)}
+                  </p>
+                ))}
+              </details>
+            </div>
+            {v.revision !== head.revision &&
+              (Object.keys(head.settings).some((k) => !(k in v.settings)) ? (
+                <small>Earlier format · view only</small>
+              ) : (
+                <button
+                  disabled={!!base}
+                  onClick={(e) => {
+                    setBase(head);
+                    setDraft(v.settings);
+                    setRestore(v.revision);
+                    const form = e.currentTarget.closest("section")?.querySelector("form");
+                    if (typeof form?.scrollIntoView === "function") form.scrollIntoView({ block: "start" });
+                    setBusy(true);
+                    save.reset();
+                  }}
+                >
+                  Review v{v.revision}
+                </button>
               ))}
-            </details>
           </div>
-          {v.revision !== head.revision &&
-            (Object.keys(head.settings).some((k) => !(k in v.settings)) ? (
-              <small>Earlier format · view only</small>
-            ) : (
-              <button
-                disabled={!!base}
-                onClick={(e) => {
-                  setBase(head);
-                  setDraft(v.settings);
-                  setRestore(v.revision);
-                  const form = e.currentTarget.closest("section")?.querySelector("form");
-                  if (typeof form?.scrollIntoView === "function") form.scrollIntoView({ block: "start" });
-                  setBusy(true);
-                  save.reset();
-                }}
-              >
-                Review v{v.revision}
-              </button>
-            ))}
-        </div>
-      ))}
-      {history.hasNextPage && (
-        <button
-          disabled={history.isFetching}
-          onClick={() => {
-            void history.fetchNextPage();
-          }}
-        >
-          Older versions
-        </button>
-      )}
+        ))}
+        {history.hasNextPage && (
+          <button
+            disabled={history.isFetching}
+            onClick={() => {
+              void history.fetchNextPage();
+            }}
+          >
+            Older versions
+          </button>
+        )}
+      </details>
     </>
   );
 }

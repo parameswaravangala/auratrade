@@ -1,8 +1,6 @@
-import { useMe } from "@/api/queries";
 import { Link } from "@tanstack/react-router";
 import { Activity, ArrowUpRight, BrainCircuit, Radar, RefreshCw, ShieldCheck, Wifi } from "lucide-react";
 import { useFeedMonitorStatus, useFreshness, useSelection } from "@/api/queries";
-import { JobsDashboardPanel } from "./JobsDashboardPanel";
 
 function Metric({ label, value, detail }: { label: string; value: string; detail: string }) {
   return (
@@ -37,8 +35,8 @@ function State({ pending, error, children }: { pending: boolean; error: boolean;
     </span>
   );
 }
+/** Data Health for account users. An owner has the same facts, and the controls, in Operations. */
 export function V2Dashboard() {
-  const owner = useMe().data?.role === "OWNER";
   const selection = useSelection(500),
     freshness = useFreshness(),
     feed = useFeedMonitorStatus();
@@ -189,7 +187,6 @@ export function V2Dashboard() {
           </p>
         </article>
       </section>
-      {owner && <JobsDashboardPanel />}
       <h2 style={{ fontSize: 16, margin: "28px 0 12px" }}>Related tools</h2>
       <section
         style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 14 }}

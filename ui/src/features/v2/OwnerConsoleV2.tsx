@@ -333,7 +333,12 @@ function AccountRow(props: {
       </td>
       <td>
         <AccountStatusControl accountId={a.id} name={a.name} status={a.status} />
-        <Link className="dd-btn" to="/v2/operations/administration" aria-label={`Reset ${a.name}`}>
+        <Link
+          className="dd-btn"
+          to="/v2/operations"
+          search={{ area: "settings", panel: "reset" }}
+          aria-label={`Reset ${a.name}`}
+        >
           Reset…
         </Link>
       </td>

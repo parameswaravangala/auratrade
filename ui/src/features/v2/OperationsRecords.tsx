@@ -1,24 +1,11 @@
-import { LearningPanel } from "./LearningPanel";
-import { EventLineage } from "./IntelligenceTraceV2";
 import { z } from "zod";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError, getJson } from "@/api/client";
-import { WorkspacePanel } from "./WorkspacePanel";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import {
-  useOperationsOverview,
-  useJobsDashboard,
-  useStrategyHealth,
-  useIntelligenceFeeds,
-  useFreshness,
-  useFeedMonitorStatus,
-} from "@/api/queries";
-import { JobsDashboardPanel } from "./JobsDashboardPanel";
+import { useJobsDashboard, useStrategyHealth } from "@/api/queries";
 import { istWhen } from "./jobs-format";
 import "./job-controls.css";
-
-import type { Section } from "./operations-sections";
 
 const limits = z.object({
   feedHours: z.number().int().min(1).max(8760),
@@ -36,7 +23,8 @@ const defaults = {
   longRunMinutes: 120,
   attentionFirst: true,
 };
-function useLimits() {
+// eslint-disable-next-line react-refresh/only-export-components -- shared by the panels that flag records
+export function useLimits() {
   const q = useQuery({
     queryKey: ["thresholds"],
     queryFn: ({ signal }) =>
@@ -45,7 +33,8 @@ function useLimits() {
   });
   return { settings: q.data?.[0]?.settings ?? defaults, error: q.isError };
 }
-function minutesSince(value: string | null) {
+// eslint-disable-next-line react-refresh/only-export-components -- as above
+export function minutesSince(value: string | null) {
   return value ? (Date.now() - Date.parse(value)) / 60000 : 0;
 }
 type Row = {
@@ -180,64 +169,7 @@ function Listing({
     </section>
   );
 }
-function Sources() {
-  const { settings } = useLimits();
-  const { inventory: q } = useIntelligenceFeeds();
-  const market = useFeedMonitorStatus();
-  const fresh = useFreshness();
-  const m = market.data;
-  const rows: Row[] = (q.data ?? []).map((f) => ({
-    name: f.name,
-    url: f.sourceReference,
-    state: f.health,
-    attention:
-      f.quarantinedCount >= settings.quarantine ||
-      (f.enabled === true && minutesSince(f.lastSuccess) >= settings.feedHours * 60) ||
-      !!f.retryAt ||
-      !f.lastSuccess ||
-      /fail|error|limited|stale|degraded/i.test(f.health),
-    note: [f.region, f.type, f.readiness].join(" · "),
-    facts: {
-      "Feed ID": f.id,
-      Polling: f.enabled === null ? "Unknown" : f.enabled ? String(f.intervalMinutes ?? "—") + " min" : "Off",
-      "Last attempt": when(f.lastAttempt),
-      "Last success": when(f.lastSuccess),
-      "Last event": when(f.lastEventSeen),
-      Retry: f.retryAt ? when(f.retryAt) : "None reported",
-      Observed: f.observedCount,
-      New: f.newCount,
-      Stored: f.storedCount,
-      Quarantined: f.quarantinedCount,
-    },
-  }));
-  rows.unshift({
-    name: "Market prices",
-    state: m?.feed.state ?? "Unknown",
-    attention: !!m?.feed.lastError || !m || !!fresh.data?.sessionsBehind || !fresh.data,
-    note: m?.feed.lastError ?? "Live feed and end-of-day coverage",
-    facts: {
-      "Ticks received": m?.feed.receivedTicks,
-      "Last minute": m?.feed.ticksLastMinute,
-      "Sessions behind": fresh.data?.sessionsBehind,
-      "Last tick": when(m?.feed.lastTickAt),
-    },
-  });
-  return (
-    <Listing
-      description="Market monitor and registered intelligence feeds. Select a feed name for its source. Manage polling below."
-      pending={q.isFetching || market.isFetching || fresh.isFetching}
-      error={q.isError || market.isError || fresh.isError}
-      refresh={() => {
-        void q.refetch();
-        void market.refetch();
-        void fresh.refetch();
-      }}
-      rows={rows}
-    />
-  );
-}
-
-function StartupFlow() {
+export function StartupFlow() {
   const q = useJobsDashboard();
   const groups = [
     {
@@ -262,7 +194,6 @@ function StartupFlow() {
   ] as const;
   return (
     <section className="jobTools workspace">
-      <h2>Startup dependencies</h2>
       <p>
         The sequence shows how startup checks are triggered. Each card uses the latest startup record in
         recent job history. Records can come from different restarts.
@@ -312,41 +243,7 @@ function StartupFlow() {
     </section>
   );
 }
-function Pipeline() {
-  const { settings } = useLimits();
-  const q = useOperationsOverview();
-  return (
-    <>
-      <StartupFlow />
-      <Listing
-        description="Reported pipeline stages in service order. Review coverage before running dependent jobs."
-        pending={q.isFetching}
-        error={q.isError}
-        refresh={() => void q.refetch()}
-        rows={(q.data?.pipeline ?? []).map((p) => ({
-          name: p.job,
-          state: p.status,
-          note: p.purpose ?? "Purpose unavailable",
-          attention:
-            ["WARN", "FAIL"].includes(p.level) ||
-            !!p.lastItemsFailed ||
-            (p.lastSeconds ?? 0) >= settings.pipelineMinutes * 60,
-          facts: {
-            "Coverage through": p.coveredThrough,
-            "Last start": when(p.lastStartedAt),
-            "Duration (s)": p.lastSeconds,
-            Succeeded: p.lastItemsOk,
-            Failed: p.lastItemsFailed,
-            "Next scheduled": when(p.nextRun),
-            Schedule: p.schedule,
-            Detail: p.lastDetail,
-          },
-        }))}
-      />
-    </>
-  );
-}
-function Strategies() {
+export function Strategies() {
   const { settings } = useLimits();
   const q = useStrategyHealth();
   if (q.error instanceof ApiError && q.error.code === "FEATURE_DISABLED" && !q.data)
@@ -393,7 +290,7 @@ function Strategies() {
     </>
   );
 }
-function Backtests() {
+export function Backtests() {
   const { settings } = useLimits();
   const q = useJobsDashboard();
   return (
@@ -431,61 +328,6 @@ function Backtests() {
     </>
   );
 }
-export function OverviewExplorer({
-  section,
-  initial,
-  configure,
-  openJobs,
-}: {
-  section: Section;
-  initial: string;
-  configure: (id: string) => void;
-  openJobs: () => void;
-}) {
-  switch (section) {
-    case "Learning":
-      return (
-        <LearningPanel
-          configure={() => {
-            configure("learning");
-          }}
-          openJobs={openJobs}
-        />
-      );
-    case "Lineage":
-      return (
-        <>
-          <EventLineage />
-          <div className="jobTools jobLine">
-            <button
-              onClick={() => {
-                configure("discovery");
-              }}
-            >
-              Configure global discovery
-            </button>
-          </div>
-        </>
-      );
-    case "Reliability":
-      return <Reliability />;
-    case "Configuration":
-      return <WorkspacePanel initial={initial} />;
-    case "Jobs & audit":
-      return <JobsDashboardPanel />;
-    case "Data sources":
-      return <Sources />;
-    case "Ingestion":
-      return <Pipeline />;
-    case "Strategies":
-      return <Strategies />;
-    case "Backtests":
-      return <Backtests />;
-    default:
-      return null;
-  }
-}
-
 const review = z.array(
   z.object({
     job: z.string(),
@@ -500,7 +342,7 @@ const review = z.array(
     candidateError: z.number().nullable(),
   }),
 );
-function Reliability() {
+export function Reliability() {
   const result = useQuery({
     queryKey: ["reliability"],
     queryFn: ({ signal }) => getJson("/api/v1/operations/reliability", review, { signal }),
@@ -510,7 +352,6 @@ function Reliability() {
   return (
     <>
       <section className="jobTools">
-        <h2>Runtime experiments</h2>
         <p>
           Every minute while open, the platform fits a log-normal runtime model per job from up to 10,000
           recent completed runs across all jobs. It reserves the newest fifth for comparison with the training
@@ -518,7 +359,7 @@ function Reliability() {
         </p>
         <p>
           Lower mean absolute error is better. Slow runs exceed the configured log-runtime threshold. No model
-          is deployed. Adjust the sample and sensitivity in Configuration.
+          is deployed. Change the sample and sensitivity under Settings.
         </p>
       </section>
       <Listing

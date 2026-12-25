@@ -210,11 +210,6 @@
   --oc-muted: #a2b5cc;
   --oc-accent: #70dbcf;
 }
-.v2-app .v2-route-content .oc-top .oc-crumb {
-  color: #75d7c3;
-  letter-spacing: 0.15em;
-  font-size: 10px;
-}
 .v2-app .v2-route-content :is(.oc-panel-head, .rw-toolbar, .pt-header-actions) {
   flex-wrap: wrap;
   gap: 10px;
@@ -624,16 +619,4 @@ body .auth-card :is(input, button) {
   content: "";
   position: absolute;
   inset: 0;
-}
-
-.opsLinks {
-  display: flex;
-  gap: 16px;
-  flex-wrap: wrap;
-  margin-top: 10px;
-  color: #7de6cf;
-  font-size: 13px;
-}
-.opsLinks a:hover {
-  text-decoration: underline;
 }

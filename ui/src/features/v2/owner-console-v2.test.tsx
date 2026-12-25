@@ -119,7 +119,7 @@ describe("Owner console", () => {
     renderApp("/v2/accounts");
     expect(await screen.findByRole("link", { name: "Reset auto-swing" })).toHaveAttribute(
       "href",
-      "/v2/operations/administration",
+      "/v2/operations?area=settings&panel=reset",
     );
   });
 });

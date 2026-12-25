@@ -88,7 +88,7 @@ curl.exe -s http://localhost:8080/dev/jobs/runs
 docker compose logs --tail 50 app
 ```
 
-The Data Health screen in the UI shows the same job history.
+Operations Center, Jobs, shows the same job history.
 
 ## Backups and restore
 

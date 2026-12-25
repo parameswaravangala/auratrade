@@ -68,6 +68,59 @@ class UpstoxFeedReconnectTest {
     }
   }
 
+  @Test
+  @Timeout(20)
+  void theOwnersSwitchDisconnectsAndConnectsAgainWithoutARestart() throws Exception {
+    List<Socket> accepted = new CopyOnWriteArrayList<>();
+    try (ServerSocket server = new ServerSocket(0, 5, InetAddress.getLoopbackAddress())) {
+      Thread.ofVirtual()
+          .start(() -> {
+            try {
+              while (true) {
+                Socket s = server.accept();
+                handshake(s);
+                accepted.add(s);
+                Thread.ofVirtual().start(() -> answerPings(s));
+              }
+            } catch (Exception closed) {
+              // the test is over
+            }
+          });
+      var client =
+          new UpstoxMarketDataFeedClient(
+              "test",
+              true,
+              Clock.systemUTC(),
+              event -> {},
+              mock(MarketDataGapRegistry.class),
+              new UpstoxMarketDataFeedClient.Timing(
+                  Duration.ofMillis(50), Duration.ofMillis(100), Duration.ofMillis(600)),
+              () -> URI.create("ws://127.0.0.1:" + server.getLocalPort() + "/"));
+      client.switchTo(false);
+      client.start();
+      assertThat(client.status().state()).isEqualTo("SWITCHED_OFF");
+      try {
+        client.switchTo(true);
+        until(() -> client.status().connected());
+        client.switchTo(false);
+        assertThat(client.status().state()).isEqualTo("SWITCHED_OFF");
+        assertThat(client.status().connected()).isFalse();
+        Thread.sleep(1_000); // longer than the reconnect delay and the silence limit
+        assertThat(accepted).hasSize(1);
+        client.switchTo(true);
+        until(() -> client.status().connected());
+        assertThat(accepted).hasSize(2);
+      } finally {
+        client.stop();
+        for (Socket s : accepted) s.close();
+      }
+    }
+  }
+
+  private static void until(java.util.function.BooleanSupplier done) throws InterruptedException {
+    while (!done.getAsBoolean()) Thread.sleep(20); // the test's own timeout ends it
+  }
+
   private static void handshake(Socket s) throws Exception {
     StringBuilder head = new StringBuilder();
     while (!head.toString().endsWith("\r\n\r\n")) head.append((char) s.getInputStream().read());

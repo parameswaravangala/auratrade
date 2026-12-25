@@ -25,59 +25,71 @@ export function DataCalendar() {
 type Query<T> = { data: T | undefined; error: unknown; isPending: boolean; refetch: () => void };
 
 function FreshnessPanel({ query }: { query: Query<Freshness> }) {
-  const { data, error, isPending, refetch } = query;
   return (
-    <Panel title="Data freshness" badge={data && <span className="tag tag-b">{data.source}</span>}>
-      <div className="grid gap-4 p-4">
-        {isPending && <Loading label="Checking data freshness" />}
-        {error != null && <ErrorState error={error} onRetry={refetch} />}
-        {data && (
-          <>
-            <dl className="m-0 grid grid-cols-2 gap-3 text-sm">
-              <dt className="text-tx3">Expected session</dt>
-              <dd className="m-0 num text-tx" aria-label="expected session">
-                {data.expectedSession ?? "unknown"}
-              </dd>
-              <dt className="text-tx3">Latest session</dt>
-              <dd className="m-0 num text-tx" aria-label="latest session">
-                {data.latestSession ?? "none"}
-                {data.sessionsBehind !== null && ` · ${behindLabel(data.sessionsBehind)}`}
-              </dd>
-              <dt className="text-tx3">EOD cutoff</dt>
-              <dd className="m-0 num text-tx">{data.eodCutoff} IST</dd>
-            </dl>
-
-            <div>
-              <h3 className="m-0 mb-2 text-xs tracking-wide text-tx3 uppercase">
-                Shares ({data.shares.total})
-              </h3>
-              <p className="m-0 text-sm text-tx2" aria-label="share freshness">
-                {data.shares.current} current · {data.shares.behind["1"] ?? 0} one behind ·{" "}
-                {data.shares.behind["2-5"] ?? 0} two to five · {data.shares.behind["6+"] ?? 0} six or more ·{" "}
-                {data.shares.noData} with no data
-              </p>
-            </div>
-
-            {data.shares.mostBehind.length > 0 && (
-              <LagTable title="Most behind" rows={data.shares.mostBehind} />
-            )}
-            {data.benchmarks.length > 0 && <LagTable title="Benchmarks" rows={data.benchmarks} />}
-            {data.otherSources.length > 0 && (
-              <div>
-                <h3 className="m-0 mb-2 text-xs tracking-wide text-tx3 uppercase">Other sources</h3>
-                <ul className="m-0 grid list-none gap-1 p-0 text-sm text-tx2">
-                  {data.otherSources.map((s) => (
-                    <li key={s.source}>
-                      {s.source}: {s.latestSession ?? "no data"}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </>
-        )}
+    <Panel
+      title="Data freshness"
+      badge={query.data && <span className="tag tag-b">{query.data.source}</span>}
+    >
+      <div className="p-4">
+        <FreshnessView query={query} />
       </div>
     </Panel>
+  );
+}
+
+/** How far the stored daily prices reach, share by share. Also a panel of the Operations Center. */
+export function FreshnessView({ query }: { query: Query<Freshness> }) {
+  const { data, error, isPending, refetch } = query;
+  return (
+    <div className="grid gap-4">
+      {isPending && <Loading label="Checking data freshness" />}
+      {error != null && <ErrorState error={error} onRetry={refetch} />}
+      {data && (
+        <>
+          <dl className="m-0 grid grid-cols-2 gap-3 text-sm">
+            <dt className="text-tx3">Expected session</dt>
+            <dd className="m-0 num text-tx" aria-label="expected session">
+              {data.expectedSession ?? "unknown"}
+            </dd>
+            <dt className="text-tx3">Latest session</dt>
+            <dd className="m-0 num text-tx" aria-label="latest session">
+              {data.latestSession ?? "none"}
+              {data.sessionsBehind !== null && ` · ${behindLabel(data.sessionsBehind)}`}
+            </dd>
+            <dt className="text-tx3">EOD cutoff</dt>
+            <dd className="m-0 num text-tx">{data.eodCutoff} IST</dd>
+          </dl>
+
+          <div>
+            <h3 className="m-0 mb-2 text-xs tracking-wide text-tx3 uppercase">
+              Shares ({data.shares.total})
+            </h3>
+            <p className="m-0 text-sm text-tx2" aria-label="share freshness">
+              {data.shares.current} current · {data.shares.behind["1"] ?? 0} one behind ·{" "}
+              {data.shares.behind["2-5"] ?? 0} two to five · {data.shares.behind["6+"] ?? 0} six or more ·{" "}
+              {data.shares.noData} with no data
+            </p>
+          </div>
+
+          {data.shares.mostBehind.length > 0 && (
+            <LagTable title="Most behind" rows={data.shares.mostBehind} />
+          )}
+          {data.benchmarks.length > 0 && <LagTable title="Benchmarks" rows={data.benchmarks} />}
+          {data.otherSources.length > 0 && (
+            <div>
+              <h3 className="m-0 mb-2 text-xs tracking-wide text-tx3 uppercase">Other sources</h3>
+              <ul className="m-0 grid list-none gap-1 p-0 text-sm text-tx2">
+                {data.otherSources.map((s) => (
+                  <li key={s.source}>
+                    {s.source}: {s.latestSession ?? "no data"}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+    </div>
   );
 }
 

@@ -1,6 +1,6 @@
 # ADR 0080: Jobs dashboard read model
 
-- Status: Accepted
+- Status: Accepted; page layout replaced by ADR 0094
 - Date: 2026-12-03
 - Related: ADR 0017 (scheduled jobs), 0018 and 0078 (backfill), 0050 (execution jobs with SSE),
   0070 (computed read models for the UI)

@@ -1158,6 +1158,7 @@ export const FeedMonitorStatus = z.object({
     state: z.enum([
       "DISABLED",
       "MISCONFIGURED",
+      "SWITCHED_OFF",
       "CONNECTING",
       "CONNECTED_IDLE",
       "CONNECTED_UNSUBSCRIBED",

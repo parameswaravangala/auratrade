@@ -18,6 +18,8 @@ import { OpportunityRadar as OpportunityRadarV2 } from "@/features/v2/Opportunit
 import { DecisionDeskV2 } from "@/features/v2/DecisionDeskV2";
 import { AlertsCenterV2 } from "@/features/v2/AlertsCenterV2";
 import { MarketSimulationV2 } from "@/features/v2/MarketSimulationV2";
+import { OwnerInOperations } from "@/features/v2/OwnerInOperations";
+import { AREA_IDS } from "@/features/v2/operations-areas";
 import { OperationsCenterV2 } from "@/features/v2/OperationsCenterV2";
 import { IntelligenceTraceV2 } from "@/features/v2/IntelligenceTraceV2";
 import { OwnerConsoleV2 } from "@/features/v2/OwnerConsoleV2";
@@ -106,7 +108,11 @@ const portfolioRoute = createRoute({
 const v2DashboardRoute = createRoute({
   getParentRoute: () => v2LayoutRoute,
   path: "/v2/dashboard",
-  component: V2Dashboard,
+  component: () => (
+    <OwnerInOperations panel="sources">
+      <V2Dashboard />
+    </OwnerInOperations>
+  ),
 });
 const v2IndexRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -157,13 +163,26 @@ const v2AlertsRoute = createRoute({
 const v2OperationsRoute = createRoute({
   getParentRoute: () => v2LayoutRoute,
   path: "/v2/operations",
-  component: () => <OperationsCenterV2 />,
+  validateSearch: (s) =>
+    z
+      .object({
+        area: z.enum(AREA_IDS).optional().catch(undefined),
+        panel: z.string().max(40).optional().catch(undefined),
+      })
+      .parse(s),
+  component: OperationsPage,
 });
+
+// eslint-disable-next-line react-refresh/only-export-components -- Keep TanStack's typed search hook beside its route.
+function OperationsPage() {
+  return <OperationsCenterV2 {...v2OperationsRoute.useSearch()} />;
+}
 
 const v2AdministrationRoute = createRoute({
   getParentRoute: () => v2LayoutRoute,
   path: "/v2/operations/administration",
-  component: () => <OperationsCenterV2 key="administration" start="Administration" />,
+  beforeLoad: () =>
+    redirect({ to: "/v2/operations", search: { area: "settings", panel: "reset" }, replace: true }),
 });
 
 const v2IntelligenceTraceRoute = createRoute({
@@ -293,12 +312,14 @@ const v2CalendarRoute = createRoute({
   getParentRoute: () => v2LayoutRoute,
   path: "/v2/calendar",
   component: () => (
-    <V2FeatureFrame
-      title="Data & calendar"
-      description="Inspect market-data freshness and the calendar coverage the platform can safely rely on."
-    >
-      <DataCalendar />
-    </V2FeatureFrame>
+    <OwnerInOperations panel="calendar">
+      <V2FeatureFrame
+        title="Data & calendar"
+        description="Inspect market-data freshness and the calendar coverage the platform can safely rely on."
+      >
+        <DataCalendar />
+      </V2FeatureFrame>
+    </OwnerInOperations>
   ),
 });
 

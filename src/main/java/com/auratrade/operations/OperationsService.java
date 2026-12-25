@@ -259,6 +259,10 @@ public class OperationsService {
       if (!s.enabled()) {
         return new Service("Upstox live feed", Level.OFF, "off in this process", null);
       }
+      if ("SWITCHED_OFF".equals(s.state())) {
+        return new Service(
+            "Upstox live feed", Level.OFF, "turned off by the owner", "Turn it on under Data.");
+      }
       if (s.connected()) {
         return new Service(
             "Upstox live feed",

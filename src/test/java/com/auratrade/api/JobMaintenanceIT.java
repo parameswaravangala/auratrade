@@ -36,7 +36,10 @@ class JobMaintenanceIT extends PostgresIntegrationTest {
     try (var runner = new JobRunner(runs, now, Duration.ofHours(1), true);
         var later =
             new JobRunner(
-                runs, Clock.offset(now, Duration.ofMinutes(16)), Duration.ofHours(1), true)) {
+                runs, Clock.offset(now, Duration.ofMinutes(16)), Duration.ofHours(1), true);
+        var muchLater =
+            new JobRunner(
+                runs, Clock.offset(now, Duration.ofDays(400)), Duration.ofHours(1), true)) {
       var change = new JobMaintenance.Change(0L, 15, "Vendor repair");
       var saved = controller.update(job.name(), change, () -> "operator-test");
       assertThat(saved.active()).isTrue();
@@ -66,6 +69,27 @@ class JobMaintenanceIT extends PostgresIntegrationTest {
       controller.update(
           job.name(), new JobMaintenance.Change(2L, 15, "Expiry check"), () -> "operator-test");
       assertThat(later.run(job, JobRunRepository.Trigger.SCHEDULE))
+          .isEqualTo(JobRunner.Result.NOTHING_DUE);
+
+      var off =
+          controller.update(
+              job.name(),
+              new JobMaintenance.Change(3L, JobMaintenance.UNTIL_TURNED_ON, "Not needed"),
+              () -> "operator-test");
+      assertThat(off.active()).isTrue();
+      assertThat(off.untilTurnedOn()).isTrue();
+      assertThat(off.until()).isNull();
+      assertThat(controller.policies()).contains(off);
+      assertThat(muchLater.run(job, JobRunRepository.Trigger.SCHEDULE))
+          .isEqualTo(JobRunner.Result.PAUSED);
+      assertThat(muchLater.run(job, JobRunRepository.Trigger.MANUAL))
+          .isEqualTo(JobRunner.Result.NOTHING_DUE);
+      assertThat(log.recent(1, null, "operator-test"))
+          .extracting(AuditLog.Entry::action)
+          .containsExactly("JOB_TURNED_OFF");
+      controller.update(
+          job.name(), new JobMaintenance.Change(4L, 0, "Needed again"), () -> "operator-test");
+      assertThat(muchLater.run(job, JobRunRepository.Trigger.SCHEDULE))
           .isEqualTo(JobRunner.Result.NOTHING_DUE);
     } finally {
       jdbc.sql("delete from job_maintenance where job_name='eod-candles'").update();

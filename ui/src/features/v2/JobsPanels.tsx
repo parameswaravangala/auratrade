@@ -1,17 +1,16 @@
-import { JobControls } from "./JobControls";
+import { JobSwitch, useJobHolds, type JobHold } from "./JobControls";
 import { JobHistoryPanel, RunTable } from "./JobHistoryPanel";
 import { Fragment, useState } from "react";
-import { ChevronDown, ChevronRight, Cog } from "lucide-react";
-import { useCancelBackfillRequest, useCancelExecution, useJobsDashboard, useRunJobNow } from "@/api/queries";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { useCancelExecution, useJobsDashboard, useRunJobNow } from "@/api/queries";
 import type {
-  BackfillView,
   ExecutionJobView,
   JobRunView,
   JobsDashboard,
   JobsProgress,
   ScheduledJobView,
 } from "@/api/schemas";
-import { INTERVAL_LABEL, STATUS_LABEL, clip, duration, fmt, istWhen, relative, tone } from "./jobs-format";
+import { STATUS_LABEL, statusWords, clip, duration, fmt, istWhen, relative, tone } from "./jobs-format";
 import "./jobs-dashboard.css";
 
 function Bar({ percent, label }: { percent: number; label: string }) {
@@ -113,7 +112,7 @@ function Sparkline({ job }: { job: ScheduledJobView }) {
 function RunSummary({ run }: { run: JobRunView }) {
   return (
     <>
-      <span className={tone(run.status)}>{run.status}</span> · {istWhen(run.startedAt)} to{" "}
+      <span className={tone(run.status)}>{statusWords(run.status)}</span> · {istWhen(run.startedAt)} to{" "}
       {istWhen(run.finishedAt)} · {duration(run.seconds)} · {fmt(run.itemsOk)} ok
       {run.itemsFailed > 0 && <>, {fmt(run.itemsFailed)} failed</>} · window {run.windowFrom}
       {run.windowTo !== run.windowFrom && <> to {run.windowTo}</>} · {run.trigger.toLowerCase()}
@@ -239,14 +238,17 @@ function JobRow({
   open,
   onToggle,
   executionOn,
+  holds,
 }: {
   job: ScheduledJobView;
   open: boolean;
   onToggle: () => void;
   executionOn: boolean;
+  holds: ReturnType<typeof useJobHolds>;
 }) {
   const run = useRunJobNow();
   const last = job.lastRun;
+  const hold = holds.of(job.name);
   const failedBefore = !!lastErrorOf(job) || !!job.owed.error;
   return (
     <Fragment>
@@ -262,6 +264,11 @@ function JobRow({
             {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
           </button>
         </td>
+        {!holds.missing && (
+          <td>
+            <JobSwitch name={job.name} hold={hold} ready={holds.ready} />
+          </td>
+        )}
         <td>
           <div className="jd-name">{job.name}</div>
           <div className="jd-muted jd-oneline" title={job.purpose ?? undefined}>
@@ -270,38 +277,40 @@ function JobRow({
         </td>
         <td>
           <span className={`jd-badge ${tone(job.status)}`}>{STATUS_LABEL[job.status]}</span>
+          {job.progress.measurable && <MiniProgress p={job.progress} label={`Progress of ${job.name}`} />}
+          {hold?.active && <div className="jd-warn jd-small">{holdWords(hold)}</div>}
           {failedBefore && job.status !== "FAILED" && (
             <div className="jd-error jd-small">error in recent runs</div>
           )}
         </td>
-        <td>{job.schedule.words}</td>
         <td>
-          {job.schedule.nextRun ? (
-            <>
-              {upcoming(job.schedule.nextRun)}
-              <div className="jd-muted">{istWhen(job.schedule.nextRun)}</div>
-            </>
-          ) : (
-            <span className="jd-muted">{job.schedule.active ? "—" : "schedules off"}</span>
-          )}
+          {job.schedule.words}
+          <div className="jd-muted">
+            {hold?.active && hold.untilTurnedOn ? (
+              "not until turned on"
+            ) : job.schedule.nextRun ? (
+              <span title={istWhen(job.schedule.nextRun)}>next {upcoming(job.schedule.nextRun)}</span>
+            ) : job.schedule.active ? (
+              "—"
+            ) : (
+              "schedules off"
+            )}
+          </div>
         </td>
         <td>
           {last ? (
             <>
-              <span className={tone(last.status)}>
-                {last.status in STATUS_LABEL
-                  ? STATUS_LABEL[last.status as keyof typeof STATUS_LABEL]
-                  : last.status}
-              </span>{" "}
-              {relative(last.finishedAt ?? last.startedAt)}
+              <span title={istWhen(last.finishedAt ?? last.startedAt)}>
+                {relative(last.finishedAt ?? last.startedAt)}
+              </span>
+              {last.status !== job.status && (
+                <span className={tone(last.status)}> {statusWords(last.status).toLowerCase()}</span>
+              )}
               <div className="jd-muted">took {duration(last.seconds)}</div>
             </>
           ) : (
             <span className="jd-muted">never</span>
           )}
-        </td>
-        <td style={{ minWidth: 140 }}>
-          <MiniProgress p={job.progress} label={`Progress of ${job.name}`} />
         </td>
         <td>
           <button
@@ -325,7 +334,7 @@ function JobRow({
       </tr>
       {open && (
         <tr className="jd-details-row">
-          <td colSpan={8}>
+          <td colSpan={holds.missing ? 6 : 7}>
             <JobDetails job={job} />
           </td>
         </tr>
@@ -334,7 +343,18 @@ function JobRow({
   );
 }
 
-function ScheduledJobs({ jobs, executionOn }: { jobs: ScheduledJobView[]; executionOn: boolean }) {
+const holdWords = (hold: JobHold) =>
+  hold.untilTurnedOn ? "turned off" : `paused until ${hold.until ? istWhen(hold.until) : "later"}`;
+
+function ScheduledJobs({
+  jobs,
+  executionOn,
+  holds,
+}: {
+  jobs: ScheduledJobView[];
+  executionOn: boolean;
+  holds: ReturnType<typeof useJobHolds>;
+}) {
   const [openName, setOpenName] = useState<string | null>(null);
   return (
     <div className="jd-scroll">
@@ -342,12 +362,11 @@ function ScheduledJobs({ jobs, executionOn }: { jobs: ScheduledJobView[]; execut
         <thead>
           <tr>
             <th aria-label="Details" />
+            {!holds.missing && <th>On</th>}
             <th>Job</th>
             <th>Status</th>
-            <th>Schedule (IST)</th>
-            <th>Next run</th>
+            <th>When (IST)</th>
             <th>Last run</th>
-            <th>Progress</th>
             <th />
           </tr>
         </thead>
@@ -356,6 +375,7 @@ function ScheduledJobs({ jobs, executionOn }: { jobs: ScheduledJobView[]; execut
             <JobRow
               key={j.name}
               executionOn={executionOn}
+              holds={holds}
               job={j}
               open={openName === j.name}
               onToggle={() => {
@@ -439,7 +459,7 @@ function Executions({ items }: { items: ExecutionJobView[] }) {
                     <div className="jd-muted">{e.type}</div>
                   </td>
                   <td>
-                    <span className={`jd-badge ${tone(e.status)}`}>{e.status}</span>
+                    <span className={`jd-badge ${tone(e.status)}`}>{statusWords(e.status)}</span>
                   </td>
                   <td>
                     {e.stageNumber !== null
@@ -497,127 +517,6 @@ function Executions({ items }: { items: ExecutionJobView[] }) {
   );
 }
 
-function BackfillRow({ b, onCancel, busy }: { b: BackfillView; onCancel?: () => void; busy: boolean }) {
-  return (
-    <tr>
-      <td>
-        #{b.id}
-        {b.queuePosition !== null && <div className="jd-muted">{`#${b.queuePosition} in queue`}</div>}
-      </td>
-      <td>
-        {INTERVAL_LABEL[b.interval] ?? b.interval}
-        <div className="jd-muted">
-          {b.from} to {b.to} · {b.series}
-        </div>
-      </td>
-      <td>
-        <span className={`jd-badge ${tone(b.status)}`}>{b.status}</span>
-      </td>
-      <td style={{ minWidth: 150 }}>
-        <Bar percent={b.percent} label={`Backfill ${b.id}`} />
-        {b.percent.toFixed(1)}% · {fmt(b.done)} done, {fmt(b.failed)} failed, {fmt(b.pending)} pending
-        <div className="jd-muted">
-          {fmt(b.candlesStored)} bars · {fmt(b.finishedLastHour)} items in the last hour
-        </div>
-      </td>
-      <td>
-        {b.finishedAt
-          ? `finished ${istWhen(b.finishedAt)}`
-          : b.estimatedFinish
-            ? `about ${istWhen(b.estimatedFinish)}`
-            : "no estimate"}
-      </td>
-      <td className="jd-detail" title={b.lastError ?? undefined}>
-        {b.lastError ? <span className="jd-error">{clip(b.lastError, 120)}</span> : "—"}
-      </td>
-      <td>
-        {onCancel && (
-          <button type="button" className="jd-btn jd-btn-danger" disabled={busy} onClick={onCancel}>
-            Cancel
-          </button>
-        )}
-      </td>
-    </tr>
-  );
-}
-
-const OPEN_SHOWN = 5;
-
-function Backfills({ data }: { data: JobsDashboard["backfills"] }) {
-  const cancel = useCancelBackfillRequest();
-  const [all, setAll] = useState(false);
-  const shown = all ? data.open : data.open.slice(0, OPEN_SHOWN);
-  const head = (
-    <thead>
-      <tr>
-        <th>Request</th>
-        <th>Bars</th>
-        <th>Status</th>
-        <th>Items</th>
-        <th>Finish</th>
-        <th>Last error</th>
-        <th />
-      </tr>
-    </thead>
-  );
-  return (
-    <>
-      <div className="jd-overall">
-        <b>Whole queue</b>
-        <ProgressView p={data.overall} label="Backfill queue" />
-      </div>
-      {data.open.length > 0 && (
-        <div className="jd-scroll jd-section">
-          <table className="jd-table" aria-label="Open backfills">
-            {head}
-            <tbody>
-              {shown.map((b) => (
-                <BackfillRow
-                  key={b.id}
-                  b={b}
-                  busy={cancel.isPending}
-                  onCancel={() => {
-                    if (window.confirm(`Cancel backfill #${b.id}? Items not done yet are skipped.`)) {
-                      cancel.mutate(b.id);
-                    }
-                  }}
-                />
-              ))}
-            </tbody>
-          </table>
-          {data.open.length > OPEN_SHOWN && (
-            <button
-              type="button"
-              className="jd-btn jd-more"
-              onClick={() => {
-                setAll(!all);
-              }}
-            >
-              {all ? `Show the first ${OPEN_SHOWN}` : `Show all ${data.open.length} open requests`}
-            </button>
-          )}
-        </div>
-      )}
-      {cancel.isError && <p className="jd-error">{cancel.error.message}</p>}
-      {data.recent.length > 0 && (
-        <details className="jd-section">
-          <summary className="jd-text">Recently finished ({data.recent.length})</summary>
-          <div className="jd-scroll">
-            <table className="jd-table" aria-label="Finished backfills">
-              {head}
-              <tbody>
-                {data.recent.map((b) => (
-                  <BackfillRow key={b.id} b={b} busy={false} />
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </details>
-      )}
-    </>
-  );
-}
-
 const PROBLEM = new Set(["FAILED", "STALE", "PARTIAL", "WAITING_ON_LOCK"]);
 /** A problem now: an older failure that a later run made good is history, not something to act on. */
 function needsAttention(j: ScheduledJobView) {
@@ -625,10 +524,10 @@ function needsAttention(j: ScheduledJobView) {
   return PROBLEM.has(j.status) || !!j.owed.error || (!!latest && PROBLEM.has(latest.status));
 }
 
-/** Four answers at a glance: what runs now, what needs a look, what is next, how far the backfill is. */
 function upcoming(time: string) {
   return Date.parse(time) < Date.now() ? "Update overdue" : relative(time);
 }
+/** Four answers at a glance: what runs now, what needs a look, what is next, how far the backfill is. */
 function Summary({ d }: { d: JobsDashboard }) {
   const running = d.jobs.filter((j) => j.status === "RUNNING").map((j) => j.name);
   const runningExec = d.executions.filter((e) => ACTIVE_EXEC.has(e.status)).length;
@@ -636,7 +535,6 @@ function Summary({ d }: { d: JobsDashboard }) {
   const next = d.jobs
     .filter((j) => j.schedule.nextRun)
     .sort((a, b) => (a.schedule.nextRun ?? "").localeCompare(b.schedule.nextRun ?? ""))[0];
-  const o = d.backfills.overall;
   return (
     <div className="jd-summary" role="group" aria-label="Jobs summary">
       <div className="jd-tile">
@@ -678,106 +576,119 @@ function Summary({ d }: { d: JobsDashboard }) {
           </>
         )}
       </div>
-      <div className="jd-tile">
-        <span className="jd-tile-label">History backfill</span>
-        {o.measurable && o.percent !== null ? (
-          <>
-            <span className="jd-tile-value">{o.percent.toFixed(1)}%</span>
-            <span className="jd-muted">
-              {d.backfills.open.length} open
-              {o.estimatedFinish && <> · done {relative(o.estimatedFinish)}</>}
-            </span>
-          </>
-        ) : (
-          <>
-            <span className="jd-tile-value jd-off">—</span>
-            <span className="jd-muted">
-              {d.backfills.open.length === 0 ? "no open request" : "not measurable"}
-            </span>
-          </>
-        )}
-      </div>
     </div>
   );
 }
 
-type Tab = "scheduled" | "history" | "backfills" | "executions";
-
-/** Every job in one place (ADR 0080), from GET /api/v1/jobs/dashboard. Display only. */
-export function JobsDashboardPanel() {
+/** The queue's own progress, above the list of requests under Data. */
+export function BackfillQueue() {
   const q = useJobsDashboard();
-  const d = q.data;
-  const [tab, setTab] = useState<Tab>("scheduled");
-  const tabs: { id: Tab; label: string }[] = d
-    ? [
-        { id: "scheduled", label: `Scheduled jobs (${d.jobs.length})` },
-        { id: "history", label: "Job history" },
-        { id: "backfills", label: `History backfill (${d.backfills.open.length} open)` },
-        {
-          id: "executions",
-          label: `Long runs (${d.executions.filter((e) => ACTIVE_EXEC.has(e.status)).length} running)`,
-        },
-      ]
-    : [];
   return (
-    <section className="jd" aria-label="Jobs dashboard">
-      <div className="jd-head">
-        <h2>
-          <Cog size={16} style={{ display: "inline", verticalAlign: "middle", marginRight: 8 }} />
-          Jobs
-        </h2>
-        {d && (
-          <div className="jd-chips">
-            <span className={`jd-badge ${d.schedulesEnabled ? "jd-ok" : "jd-off"}`}>
-              {d.schedulesEnabled ? "SCHEDULES ON" : "SCHEDULES OFF"}
-            </span>
-            <span className="jd-muted">Updated {istWhen(d.generatedAt)}</span>
-          </div>
-        )}
-      </div>
-      {q.isPending && <p className="jd-text">Loading jobs…</p>}
-      {q.isError && <p className="jd-error">Jobs dashboard unavailable: {q.error.message}</p>}
-      {d && (
-        <>
-          {q.dataUpdatedAt - Date.parse(d.generatedAt) > 120000 && (
-            <p className="jd-error">
-              Job snapshot is over two minutes old. Refresh before acting on its timing estimates.{" "}
-              <button type="button" onClick={() => void q.refetch()}>
-                Refresh snapshot
-              </button>
-            </p>
-          )}
-          <Summary d={d} />
-          <JobControls jobs={d.jobs} issues={d.jobs.filter(needsAttention)} />
-          <div className="jd-tabs" role="tablist" aria-label="Job kinds">
-            {tabs.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={tab === t.id}
-                className={tab === t.id ? "jd-tab jd-tab-on" : "jd-tab"}
-                onClick={() => {
-                  setTab(t.id);
-                }}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-          <div className="jd-card" role="tabpanel" aria-label={tabs.find((t) => t.id === tab)?.label}>
-            {tab === "scheduled" && <ScheduledJobs jobs={d.jobs} executionOn={d.schedulesEnabled} />}
-            {tab === "history" && <JobHistoryPanel jobs={d.jobs.map((j) => j.name)} />}
-            {tab === "backfills" && <Backfills data={d.backfills} />}
-            {tab === "executions" && <Executions items={d.executions} />}
-          </div>
-          {d.notes.map((n) => (
-            <p key={n} className="jd-muted">
-              {n}
-            </p>
-          ))}
-        </>
+    <div className="jd-overall">
+      <b>Whole queue</b>
+      {q.data ? (
+        <ProgressView p={q.data.backfills.overall} label="Backfill queue" />
+      ) : (
+        <span className="jd-muted">{q.isError ? "Progress unavailable." : "Loading…"}</span>
       )}
-    </section>
+    </div>
   );
+}
+
+const SHOWN = ["all", "look", "off"] as const;
+
+/** Every job in one place (ADR 0080), each with its switch (ADR 0094). */
+export function AllJobs() {
+  const q = useJobsDashboard();
+  const holds = useJobHolds();
+  const [show, setShow] = useState<(typeof SHOWN)[number]>("all");
+  const [term, setTerm] = useState("");
+  const d = q.data;
+  if (!d)
+    return q.isError ? (
+      <p className="jd-error">Jobs unavailable: {q.error.message}</p>
+    ) : (
+      <p className="jd-text">Loading jobs…</p>
+    );
+  const kinds = {
+    all: d.jobs,
+    look: d.jobs.filter(needsAttention),
+    off: d.jobs.filter((j) => holds.of(j.name)?.active),
+  };
+  const words = { all: "All", look: "Needs a look", off: "Turned off or paused" };
+  const jobs = kinds[show].filter((j) =>
+    `${j.name} ${j.purpose ?? ""}`.toLowerCase().includes(term.trim().toLowerCase()),
+  );
+  return (
+    <>
+      {q.dataUpdatedAt - Date.parse(d.generatedAt) > 120000 && (
+        <p className="jd-error">
+          This list is over two minutes old. Refresh before acting on its times.{" "}
+          <button type="button" onClick={() => void q.refetch()}>
+            Refresh
+          </button>
+        </p>
+      )}
+      {!d.schedulesEnabled && (
+        <p className="jd-warn">Schedules are off on this server, so no job starts by itself.</p>
+      )}
+      <Summary d={d} />
+      <div className="jd-filters">
+        <div className="jd-chips" role="group" aria-label="Which jobs">
+          {SHOWN.filter((k) => k !== "off" || !holds.missing).map((k) => (
+            <button
+              key={k}
+              type="button"
+              className={show === k ? "jd-chip jd-chip-on" : "jd-chip"}
+              aria-pressed={show === k}
+              onClick={() => {
+                setShow(k);
+              }}
+            >
+              {words[k]} ({k === "off" && !holds.ready ? "…" : kinds[k].length})
+            </button>
+          ))}
+        </div>
+        <input
+          type="search"
+          aria-label="Find a job"
+          placeholder="Find a job"
+          value={term}
+          onChange={(e) => {
+            setTerm(e.target.value);
+          }}
+        />
+        <span className="jd-muted">Updated {istWhen(d.generatedAt)}</span>
+      </div>
+      {holds.error && (
+        <p role="alert" className="jd-error">
+          The switches could not be read, so a job may be off without showing it here.
+        </p>
+      )}
+      {jobs.length === 0 ? (
+        <p className="jd-text">
+          {term.trim() ? "No job matches." : show === "look" ? "No job has a problem now." : "No job is off."}
+        </p>
+      ) : (
+        <ScheduledJobs jobs={jobs} executionOn={d.schedulesEnabled} holds={holds} />
+      )}
+      {d.notes.map((n) => (
+        <p key={n} className="jd-muted">
+          {n}
+        </p>
+      ))}
+    </>
+  );
+}
+
+export function PastRuns() {
+  const q = useJobsDashboard();
+  if (!q.data) return <p className="jd-text">{q.isError ? "Jobs unavailable." : "Loading jobs…"}</p>;
+  return <JobHistoryPanel jobs={q.data.jobs.map((j) => j.name)} />;
+}
+
+export function LongRuns() {
+  const q = useJobsDashboard();
+  if (!q.data) return <p className="jd-text">{q.isError ? "Long runs unavailable." : "Loading…"}</p>;
+  return <Executions items={q.data.executions} />;
 }

@@ -3,8 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { ApiError, getJson } from "@/api/client";
 import { useOwnerAudit } from "@/api/queries";
-import type { ScheduledJobView } from "@/api/schemas";
 import { istWhen } from "./jobs-format";
+import { AuditedSwitch } from "./AuditedSwitch";
 import "./job-controls.css";
 
 const policy = z.object({
@@ -12,13 +12,15 @@ const policy = z.object({
   revision: z.number(),
   until: z.string().nullable(),
   active: z.boolean(),
+  untilTurnedOn: z.boolean(),
   actor: z.string().nullable(),
   reason: z.string().nullable(),
 });
-type Policy = z.infer<typeof policy>;
+export type JobHold = z.infer<typeof policy>;
 const root = "/api/v1/jobs/maintenance";
 const key = ["jobs", "maintenance"] as const;
-function History() {
+/** Who ran, paused or turned a job off, newest first. */
+export function JobActivity() {
   const audit = useOwnerAudit(200);
   const [filter, setFilter] = useState("");
   const entries = audit.data?.filter(
@@ -68,204 +70,73 @@ function History() {
     </section>
   );
 }
-function EditHold({ selected, close }: { selected: Policy; close: () => void }) {
-  const client = useQueryClient();
-  const [reason, setReason] = useState("");
-  const [minutes, setMinutes] = useState(selected.active ? 0 : 15);
-  const save = useMutation({
-    mutationFn: () =>
-      getJson(root + "/" + encodeURIComponent(selected.name), policy, {
-        method: "POST",
-        contentType: "application/json",
-        body: JSON.stringify({ minutes, reason: reason.trim(), revision: selected.revision }),
-      }),
-    onSettled: async () => {
-      await client.invalidateQueries({ queryKey: key });
-    },
-  });
-  return (
-    <form
-      className="jobEdit"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!save.isPending && reason.trim().length >= 3) save.mutate();
-      }}
-    >
-      <strong>
-        {selected.name} · revision {selected.revision}
-      </strong>
-      <p>
-        Only future automatic starts are affected. Current runs continue. Manual runs still follow the global
-        execution switch. Resuming allows the next eligible trigger and does not start a run now.
-      </p>
-      {selected.active && (
-        <p>
-          Paused by {selected.actor} until {selected.until && istWhen(selected.until)} · {selected.reason}
-        </p>
-      )}
-      <div className="jobLine">
-        <label>
-          Automatic starts
-          <select
-            value={minutes}
-            disabled={save.isPending}
-            onChange={(e) => {
-              setMinutes(Number(e.target.value));
-            }}
-          >
-            {selected.active && <option value={0}>Resume</option>}
-            {[15, 60, 240].map((n) => (
-              <option key={n} value={n}>
-                Pause for {n} minutes
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Reason for audit
-          <input
-            required
-            minLength={3}
-            maxLength={240}
-            disabled={save.isPending}
-            value={reason}
-            placeholder="Why is this needed?"
-            onChange={(e) => {
-              setReason(e.target.value);
-            }}
-          />
-        </label>
-        <button
-          type="submit"
-          disabled={reason.trim().length < 3 || save.isPending || save.isSuccess || save.isError}
-        >
-          {save.isPending ? "Saving…" : minutes === 0 ? "Confirm resume" : "Confirm pause"}
-        </button>
-        <button type="button" disabled={save.isPending} onClick={close}>
-          {save.isSuccess ? "Done" : "Close"}
-        </button>
-      </div>
-      {save.isError && <p role="alert">{save.error.message} Close and reopen to use the latest settings.</p>}
-      {save.data && (
-        <p role="status">
-          Saved revision {save.data.revision}.{" "}
-          {save.data.active ? "Automatic starts paused." : "Hold released."}
-        </p>
-      )}
-    </form>
-  );
-}
-export function JobControls({ jobs, issues }: { jobs: ScheduledJobView[]; issues: ScheduledJobView[] }) {
-  const holds = useQuery({
+
+/** Which jobs are off or paused. missing: this server has no switches. */
+// eslint-disable-next-line react-refresh/only-export-components -- read by the switch below
+export function useJobHolds() {
+  const q = useQuery({
     queryKey: key,
     queryFn: ({ signal }) => getJson(root, z.array(policy), { signal }),
     refetchInterval: (query) =>
       query.state.error instanceof ApiError && query.state.error.status === 404 ? false : 15000,
     retry: false,
   });
-  const missing = holds.error instanceof ApiError && holds.error.status === 404;
-  const [edit, setEdit] = useState<Policy | null>(null);
-  const [panel, setPanel] = useState<"attention" | "holds" | "audit" | null>(null);
-  const [filter, setFilter] = useState("");
-  const active = holds.data?.filter((p) => p.active) ?? [];
+  const missing = q.error instanceof ApiError && q.error.status === 404;
+  return {
+    missing,
+    error: q.isError && !missing,
+    ready: q.isSuccess && !q.isError,
+    active: q.data?.filter((p) => p.active) ?? [],
+    of: (name: string) => q.data?.find((p) => p.name === name),
+  };
+}
 
-  const rows = (panel === "attention" ? issues : jobs).filter((j) =>
-    (j.name + " " + (j.purpose ?? "")).toLowerCase().includes(filter.trim().toLowerCase()),
-  );
+const UNTIL_TURNED_ON = -1;
+const OFF_FOR = [
+  { value: UNTIL_TURNED_ON, label: "Until I turn it on again" },
+  { value: 15, label: "15 minutes" },
+  { value: 60, label: "1 hour" },
+  { value: 240, label: "4 hours" },
+];
+
+/** A job's own switch. It governs automatic starts only; Run now still works. */
+export function JobSwitch({
+  name,
+  hold,
+  ready,
+}: {
+  name: string;
+  hold: JobHold | undefined;
+  ready: boolean;
+}) {
+  const client = useQueryClient();
+  const save = useMutation({
+    mutationFn: (change: { minutes: number; reason: string }) =>
+      getJson(root + "/" + encodeURIComponent(name), policy, {
+        method: "POST",
+        contentType: "application/json",
+        body: JSON.stringify({ ...change, revision: hold?.revision ?? 0 }),
+      }),
+    onSettled: () => client.invalidateQueries({ queryKey: key }),
+  });
+  const on = !hold?.active;
   return (
-    <section className="jobTools" aria-label="Operator controls">
-      <div className="jobLine">
-        {(["attention", "holds", "audit"] as const)
-          .filter((p) => !missing || p !== "holds")
-          .map((p) => (
-            <button
-              key={p}
-              aria-pressed={panel === p}
-              onClick={() => {
-                setPanel(panel === p ? null : p);
-                setFilter("");
-                setEdit(null);
-              }}
-            >
-              {p === "attention"
-                ? "Needs attention (" + String(issues.length) + ")"
-                : p === "holds"
-                  ? "Schedule holds (" + (holds.isError || !holds.data ? "—" : String(active.length)) + ")"
-                  : "Job activity"}
-            </button>
-          ))}
-        <button hidden={missing} disabled={holds.isFetching} onClick={() => void holds.refetch()}>
-          Refresh holds
-        </button>
-      </div>
-      {holds.isError && (
-        <p role="alert">
-          {missing
-            ? "Schedule holds are disabled here. Job activity remains available."
-            : "Schedule holds unavailable. Check service access before relying on the listed schedule."}
-        </p>
-      )}
-      {active.map((p) => (
-        <p className="holdNote" key={p.name}>
-          {p.name} · Automatic starts paused until {p.until && istWhen(p.until)} · {p.reason}
-        </p>
-      ))}
-      {panel === "audit" && <History />}
-      {panel && panel !== "audit" && (
-        <>
-          <input
-            aria-label="Find a scheduled job"
-            placeholder="Find a scheduled job"
-            value={filter}
-            onChange={(e) => {
-              setFilter(e.target.value);
-            }}
-          />
-          {edit && (
-            <EditHold
-              key={edit.name}
-              selected={edit}
-              close={() => {
-                setEdit(null);
-              }}
-            />
-          )}
-          {rows.length === 0 && <p>{filter ? "No matching jobs." : "No job has a problem now."}</p>}
-          {rows.map((j) => {
-            const current = holds.data?.find((p) => p.name === j.name) ?? {
-              name: j.name,
-              active: false,
-              revision: 0,
-              reason: null,
-              actor: null,
-              until: null,
-            };
-            return (
-              <div className="jobEntry" key={j.name}>
-                <div>
-                  <strong>{j.name}</strong> · {j.status}
-                  <p>{j.statusDetail || j.purpose}</p>
-                  {panel === "attention" && (
-                    <small>
-                      {j.owed.error ||
-                        "The latest run did not fully succeed, or the job is held up. Job history below has the details."}
-                    </small>
-                  )}
-                </div>
-                <button
-                  hidden={missing}
-                  disabled={!!edit || !holds.data || holds.isError}
-                  onClick={() => {
-                    setEdit(current);
-                  }}
-                >
-                  {current.active ? "Edit or resume" : "Pause schedule"}
-                </button>
-              </div>
-            );
-          })}
-        </>
-      )}
-    </section>
+    <AuditedSwitch
+      name={name}
+      on={on}
+      disabled={!ready}
+      why="The switches could not be read."
+      choices={OFF_FOR}
+      explain={
+        on
+          ? "It will no longer start by itself, and jobs that need its result work with older data. A run in progress continues, and Run now still works."
+          : "It starts again at its next time, not right now."
+      }
+      pending={save.isPending}
+      error={save.error?.message ?? null}
+      onConfirm={(reason, minutes, done) => {
+        save.mutate({ minutes: on ? (minutes ?? UNTIL_TURNED_ON) : 0, reason }, { onSuccess: done });
+      }}
+    />
   );
 }

@@ -98,30 +98,6 @@
     padding: 12px;
   }
 }
-
-.opsSections {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 12px 0 18px;
-  border-bottom: 1px solid #25354b;
-  padding: 0 0 10px;
-  flex-shrink: 0;
-}
-.opsSections button {
-  padding: 10px 14px;
-  color: #b0c3db;
-  border-radius: 9px;
-  font-weight: 550;
-  font-size: 13px;
-}
-.opsSections button[aria-pressed="true"] {
-  background: #153d40;
-  color: #7bf4d0;
-}
-.opsSections button:hover {
-  background: #233a51;
-}
 .jobTools .opsRecord {
   padding: 16px;
   background: #112239;
@@ -158,10 +134,6 @@
 }
 .jobTools .jobLine input[type="checkbox"] {
   min-height: auto;
-}
-.v2-app .oc:has(.opsSections) {
-  display: block;
-  overflow: auto;
 }
 
 .jobTools .jobLine label:has(input[type="checkbox"]) {
@@ -304,19 +276,7 @@
   color: #f6c478;
 }
 
-@media (max-width: 1450px) {
-  .opsSections button {
-    padding: 9px 11px;
-  }
-}
 @media (max-width: 760px) {
-  .opsSections {
-    gap: 4px;
-  }
-  .opsSections button {
-    padding: 8px 9px;
-    font-size: 12px;
-  }
   .workspace .jobLine select {
     width: 100%;
     max-width: 100%;

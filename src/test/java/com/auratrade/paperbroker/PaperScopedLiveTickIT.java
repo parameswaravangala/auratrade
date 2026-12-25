@@ -138,8 +138,7 @@ class PaperScopedLiveTickIT extends PostgresIntegrationTest {
   @Test
   void aFreshInSessionTickFillsTheApprovedLimitBuyAndTheOtherAccountIsUntouched() {
     CLOCK.set(ist(fillDate, 8, 30));
-    assertThat(jobRunner.run(paperJob, JobRunRepository.Trigger.MANUAL))
-        .isEqualTo(JobRunner.Result.RAN);
+    runPaperJob();
     long orderId = proposedOrderId();
 
     // Approve with a limit: the worst acceptable fill (a session limit needs a live trade).
@@ -185,8 +184,7 @@ class PaperScopedLiveTickIT extends PostgresIntegrationTest {
   @ValueSource(ints = {0, 1})
   void oldKeyCannotSuppressACurrentTickAfterRemapping(int delaySeconds) {
     CLOCK.set(ist(fillDate, 8, 30));
-    assertThat(jobRunner.run(paperJob, JobRunRepository.Trigger.MANUAL))
-        .isEqualTo(JobRunner.Result.RAN);
+    runPaperJob();
     long orderId = proposedOrderId();
     CLOCK.set(ist(fillDate, 8, 31));
     paper.decide(
@@ -242,8 +240,7 @@ class PaperScopedLiveTickIT extends PostgresIntegrationTest {
   @Test
   void aDuplicateEventCannotTurnAMissedLimitIntoAFill() {
     CLOCK.set(ist(fillDate, 8, 30));
-    assertThat(jobRunner.run(paperJob, JobRunRepository.Trigger.MANUAL))
-        .isEqualTo(JobRunner.Result.RAN);
+    runPaperJob();
     long orderId = proposedOrderId();
     CLOCK.set(ist(fillDate, 8, 31));
     paper.decide(orderId, true, "owner", "duplicate tick", null, new BigDecimal("106"));
@@ -265,8 +262,7 @@ class PaperScopedLiveTickIT extends PostgresIntegrationTest {
   @ValueSource(booleans = {true, false})
   void endOfDayOpeningFillRequiresCurrentMapping(boolean removeMapping) {
     CLOCK.set(ist(fillDate, 8, 30));
-    assertThat(jobRunner.run(paperJob, JobRunRepository.Trigger.MANUAL))
-        .isEqualTo(JobRunner.Result.RAN);
+    runPaperJob();
     long orderId = proposedOrderId();
     CLOCK.set(ist(fillDate, 8, 31));
     paper.decide(orderId, true, "owner", "pre-open approval without a session limit");
@@ -290,8 +286,7 @@ class PaperScopedLiveTickIT extends PostgresIntegrationTest {
         .param("at", Timestamp.from(ist(fillDate, 19, 30)))
         .update();
     CLOCK.set(ist(fillDate, 20, 15));
-    assertThat(jobRunner.run(paperJob, JobRunRepository.Trigger.MANUAL))
-        .isEqualTo(JobRunner.Result.RAN);
+    runPaperJob();
     assertThat(
             jdbc.sql(
                     "SELECT count(*) FROM paper_equity WHERE account_id = :id AND session_date = :d")
@@ -312,6 +307,24 @@ class PaperScopedLiveTickIT extends PostgresIntegrationTest {
                 .single())
         .isEqualTo("no current provider mapping for this share");
     assertUnchangedLedger();
+  }
+
+  /**
+   * The application's startup catch-up may be running this job for a moment when the first test
+   * starts; a LOCKED result is retried, never taken as a pass.
+   */
+  private void runPaperJob() {
+    JobRunner.Result result = jobRunner.run(paperJob, JobRunRepository.Trigger.MANUAL);
+    for (int attempt = 0; attempt < 40 && result == JobRunner.Result.LOCKED; attempt++) {
+      try {
+        Thread.sleep(250);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        break;
+      }
+      result = jobRunner.run(paperJob, JobRunRepository.Trigger.MANUAL);
+    }
+    assertThat(result).isEqualTo(JobRunner.Result.RAN);
   }
 
   private long proposedOrderId() {
@@ -357,8 +370,7 @@ class PaperScopedLiveTickIT extends PostgresIntegrationTest {
   @Test
   void aTickOutsideTheSessionFillsNothing() {
     CLOCK.set(ist(fillDate, 8, 30));
-    assertThat(jobRunner.run(paperJob, JobRunRepository.Trigger.MANUAL))
-        .isEqualTo(JobRunner.Result.RAN);
+    runPaperJob();
     long orderId = proposedOrderId();
     CLOCK.set(ist(fillDate, 8, 31));
     paper.decide(
