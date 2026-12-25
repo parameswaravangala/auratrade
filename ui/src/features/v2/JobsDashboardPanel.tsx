@@ -1,4 +1,5 @@
 import { JobControls } from "./JobControls";
+import { JobHistoryPanel, RunTable } from "./JobHistoryPanel";
 import { Fragment, useState } from "react";
 import { ChevronDown, ChevronRight, Cog } from "lucide-react";
 import { useCancelBackfillRequest, useCancelExecution, useJobsDashboard, useRunJobNow } from "@/api/queries";
@@ -122,44 +123,7 @@ function RunSummary({ run }: { run: JobRunView }) {
 
 function History({ job }: { job: ScheduledJobView }) {
   if (job.history.length === 0) return <p className="jd-muted">No run recorded.</p>;
-  return (
-    <div className="jd-scroll">
-      <table className="jd-table" aria-label={`Run history of ${job.name}`}>
-        <thead>
-          <tr>
-            <th>Started</th>
-            <th>Outcome</th>
-            <th>Took</th>
-            <th>Window</th>
-            <th>Items</th>
-            <th>Detail</th>
-          </tr>
-        </thead>
-        <tbody>
-          {job.history.map((r) => (
-            <tr key={r.id}>
-              <td>
-                {istWhen(r.startedAt)}
-                <div className="jd-muted">{r.trigger.toLowerCase()}</div>
-              </td>
-              <td className={tone(r.status)}>{r.status}</td>
-              <td>{duration(r.seconds)}</td>
-              <td>
-                {r.windowFrom}
-                {r.windowTo !== r.windowFrom && <> to {r.windowTo}</>}
-              </td>
-              <td>
-                {fmt(r.itemsOk)} ok{r.itemsFailed > 0 && <>, {fmt(r.itemsFailed)} failed</>}
-              </td>
-              <td className="jd-detail" title={r.detail ?? undefined}>
-                {r.detail ? clip(r.detail) : "—"}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
+  return <RunTable runs={job.history} label={`Run history of ${job.name}`} />;
 }
 
 const lastErrorOf = (job: ScheduledJobView) =>
@@ -735,7 +699,7 @@ function Summary({ d }: { d: JobsDashboard }) {
   );
 }
 
-type Tab = "scheduled" | "backfills" | "executions";
+type Tab = "scheduled" | "history" | "backfills" | "executions";
 
 /** Every job in one place (ADR 0080), from GET /api/v1/jobs/dashboard. Display only. */
 export function JobsDashboardPanel() {
@@ -745,6 +709,7 @@ export function JobsDashboardPanel() {
   const tabs: { id: Tab; label: string }[] = d
     ? [
         { id: "scheduled", label: `Scheduled jobs (${d.jobs.length})` },
+        { id: "history", label: "Job history" },
         { id: "backfills", label: `History backfill (${d.backfills.open.length} open)` },
         {
           id: "executions",
@@ -800,6 +765,7 @@ export function JobsDashboardPanel() {
           </div>
           <div className="jd-card" role="tabpanel" aria-label={tabs.find((t) => t.id === tab)?.label}>
             {tab === "scheduled" && <ScheduledJobs jobs={d.jobs} executionOn={d.schedulesEnabled} />}
+            {tab === "history" && <JobHistoryPanel jobs={d.jobs.map((j) => j.name)} />}
             {tab === "backfills" && <Backfills data={d.backfills} />}
             {tab === "executions" && <Executions items={d.executions} />}
           </div>

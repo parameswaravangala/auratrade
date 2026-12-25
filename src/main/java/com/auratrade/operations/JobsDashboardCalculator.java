@@ -185,8 +185,9 @@ final class JobsDashboardCalculator {
           detail = "Last automatic trigger skipped during maintenance.";
         }
         case NOTHING_DUE -> {
-          status = JobStatus.SKIPPED;
-          detail = "Last trigger found nothing due.";
+          // Checking and finding no work is normal: the last run still says how the job is doing.
+          status = latest == null ? JobStatus.NEVER_RAN : JobStatus.valueOf(latest.status().name());
+          detail = "Last check found nothing to do.";
         }
         case LOCKED -> {
           status = JobStatus.WAITING_ON_LOCK;
@@ -393,7 +394,7 @@ final class JobsDashboardCalculator {
         active);
   }
 
-  private static RunView run(Instant now, JobRun r) {
+  static RunView run(Instant now, JobRun r) {
     Instant end = r.finishedAt() != null ? r.finishedAt() : now;
     return new RunView(
         r.id(),

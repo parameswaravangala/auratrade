@@ -86,6 +86,7 @@ import {
   NoContent,
   Watchlist,
   WatchlistRow,
+  JobHistory,
   JobsDashboard,
   OperationsOverview,
   OpsAnswer,
@@ -917,6 +918,38 @@ export function useSetAutonomy() {
 // ---- Jobs dashboard (ADR 0080): one read model, computed in Java ----
 
 export const jobsDashboardKey = ["jobs", "dashboard"] as const;
+
+export type JobHistoryQuery = { job: string; from: string; to: string; outcome: string; limit: number };
+
+/** One job's recorded runs and audited actions between two IST dates (both included). */
+export function useJobHistory(v: JobHistoryQuery) {
+  const query = new URLSearchParams({ from: v.from, to: v.to, limit: String(v.limit) });
+  if (v.outcome) query.set("outcome", v.outcome);
+  return useQuery({
+    queryKey: [...jobsDashboardKey, "history", v],
+    queryFn: ({ signal }) =>
+      getJson(`/api/v1/jobs/${encodeURIComponent(v.job)}/history?${query.toString()}`, JobHistory, {
+        signal,
+      }),
+    enabled: v.job !== "" && v.from !== "" && v.to !== "" && v.from <= v.to,
+    placeholderData: (old) => (old?.history.job === v.job ? old : undefined),
+    refetchInterval: 30_000,
+    retry: false,
+  });
+}
+
+/** Runs a job again for past IST dates. The server says what it did, or why it cannot. */
+export function useRerunJob() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { job: string; from: string; to: string }) =>
+      getJson(`/api/v1/jobs/${encodeURIComponent(v.job)}/rerun`, z.object({ message: z.string() }), {
+        method: "POST",
+        body: JSON.stringify({ from: v.from, to: v.to }),
+      }),
+    onSuccess: () => client.invalidateQueries({ queryKey: jobsDashboardKey }),
+  });
+}
 
 /**
  * Every job in one read model. Polls every 5 s while anything runs (a job, an execution job or an

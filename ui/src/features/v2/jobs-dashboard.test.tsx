@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 import type { JobsDashboard, ScheduledJobView } from "@/api/schemas";
+import { addDays, istDate } from "@/lib/time";
 import { renderApp } from "@/test/render";
 import { server } from "@/test/server";
 import { duration } from "./jobs-format";
@@ -355,4 +356,120 @@ it("requires a reason, sends the displayed revision and displays an active hold"
   await user.click(controls.getByText("Confirm pause"));
   expect(await controls.findByText(/Saved revision 1/)).toBeInTheDocument();
   expect(controls.getByText("Schedule holds (1)")).toBeInTheDocument();
+});
+
+describe("Job history", () => {
+  const today = istDate(new Date());
+  const yesterday = addDays(today, -1);
+  const run = (id: number, status: "SUCCEEDED" | "PARTIAL" | "FAILED", detail: string) => ({
+    id,
+    trigger: "SCHEDULE",
+    windowFrom: yesterday,
+    windowTo: yesterday,
+    status,
+    itemsOk: 5,
+    itemsFailed: 0,
+    detail,
+    startedAt: `${yesterday}T14:00:00Z`,
+    finishedAt: `${yesterday}T14:01:00Z`,
+    seconds: 60,
+  });
+
+  function history() {
+    backend();
+    const asked: URL[] = [];
+    const reruns: unknown[] = [];
+    server.use(
+      http.get("*/api/v1/jobs/:name/history", ({ request, params }) => {
+        const url = new URL(request.url);
+        asked.push(url);
+        const job = String(params.name);
+        const outcome = url.searchParams.get("outcome");
+        const runs = [run(2, "FAILED", "provider refused"), run(1, "SUCCEEDED", "all stored")];
+        const matching = runs.filter((r) => !outcome || r.status === outcome);
+        return HttpResponse.json({
+          history: {
+            job,
+            from: url.searchParams.get("from"),
+            to: url.searchParams.get("to"),
+            summary: {
+              runs: 2,
+              succeeded: 1,
+              partial: 0,
+              failed: 1,
+              running: 0,
+              itemsOk: 10,
+              itemsFailed: 0,
+              typicalSeconds: 60,
+              longestSeconds: 60,
+            },
+            days: [{ day: yesterday, succeeded: 1, partial: 0, failed: 1, running: 0 }],
+            matching: matching.length,
+            runs: matching,
+          },
+          actions: [],
+          rerun:
+            job === "paper-trading"
+              ? { possible: false, maxDays: 0, note: "Not possible for past dates." }
+              : { possible: true, maxDays: 31, note: "Loads them again." },
+        });
+      }),
+      http.post("*/api/v1/jobs/:name/rerun", async ({ request }) => {
+        reruns.push(await request.json());
+        return reruns.length === 1
+          ? HttpResponse.json({ message: "Queued 7 shares." }, { status: 202 })
+          : HttpResponse.json({ status: 409, detail: "Still waiting." }, { status: 409 });
+      }),
+    );
+    return { asked, reruns };
+  }
+
+  async function open(user: ReturnType<typeof userEvent.setup>, job: string) {
+    renderApp("/v2/dashboard");
+    await user.click(await screen.findByRole("tab", { name: "Job history" }));
+    await user.selectOptions(screen.getByLabelText("Job"), job);
+    return screen.findByRole("table", { name: `Runs of ${job}` });
+  }
+
+  it("shows the chosen job for the chosen period and outcome", async () => {
+    const { asked } = history();
+    const user = userEvent.setup();
+    const table = await open(user, "eod-candles");
+    expect(within(table).getByText("provider refused")).toBeInTheDocument();
+    expect(asked.at(-1)?.searchParams.get("from")).toBe(addDays(today, -6));
+    expect(asked.at(-1)?.searchParams.get("to")).toBe(today);
+
+    await user.click(screen.getByRole("button", { name: "30 days" }));
+    await waitFor(() => {
+      expect(asked.at(-1)?.searchParams.get("from")).toBe(addDays(today, -29));
+    });
+    await user.selectOptions(screen.getByLabelText("Outcome"), "SUCCEEDED");
+    await waitFor(() => {
+      expect(screen.queryByText("provider refused")).not.toBeInTheDocument();
+    });
+    expect(screen.getByText("all stored")).toBeInTheDocument();
+  });
+
+  it("runs a job again for past dates only after a second click, and says why it could not", async () => {
+    const { reruns } = history();
+    const user = userEvent.setup();
+    await open(user, "eod-candles");
+    await user.click(screen.getByRole("button", { name: /^Run again for/ }));
+    expect(reruns).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Yes, run it again" }));
+    expect(await screen.findByText("Queued 7 shares.")).toBeInTheDocument();
+    // Today is left to the ordinary run.
+    expect(reruns).toEqual([{ from: addDays(today, -6), to: yesterday }]);
+
+    await user.click(screen.getByRole("button", { name: /^Run again for/ }));
+    await user.click(screen.getByRole("button", { name: "Yes, run it again" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not started: Still waiting.");
+  });
+
+  it("offers no re-run for a job that would know the future", async () => {
+    history();
+    await open(userEvent.setup(), "paper-trading");
+    expect(screen.getByText(/Not possible for past dates\./)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Run again/ })).not.toBeInTheDocument();
+  });
 });

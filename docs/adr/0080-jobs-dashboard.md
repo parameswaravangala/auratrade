@@ -73,3 +73,18 @@ few indexed queries.
 - One more read model to keep in step with new jobs: a job without `purpose()` or `CRON` shows
   "no description" or "no schedule" rather than failing.
 - The in-memory trigger outcomes are per process; with two instances each shows its own.
+
+## Addendum, 24 December 2026: history and re-runs for past dates
+
+- `GET /api/v1/jobs/{name}/history?from&to[&outcome][&limit]` gives one job's recorded runs between
+  two IST dates (both included, at most 366 days), totals and outcomes per day, and the audited
+  actions on it. Totals count every run of the period, whatever outcome or limit is asked for.
+- A trigger that finds nothing to do is normal. The job then keeps the status of its last run, with
+  "Last check found nothing to do"; it is no longer shown as skipped and no longer needs a look.
+- `POST /api/v1/jobs/{name}/rerun` with `{from, to}` repeats a job for past dates, and is audited as
+  `JOB_RERUN_REQUESTED`. Allowed only where the work reads history: missing daily candles and
+  one-minute candles (queued through the ordinary backfill, with its limits and hours) and the
+  regime snapshot (only dates it has already reached, so its cursor cannot jump ahead).
+- Refused for strategy runs, the discovery ranking, paper trading, shadow accounts and the automatic
+  watchlist: repeated today for an old date they would know what happened next, and their records
+  would look like decisions made at the time. Refused for jobs without a date.
