@@ -183,6 +183,58 @@ const longDay = (day: string) =>
     timeZone: "UTC",
   });
 
+/** Run again for past dates, opened beside a job: its own dates, or why this job has none. */
+export function RunAgain({ job, start }: { job: string; start: string | null }) {
+  const yesterday = addDays(istDate(new Date()), -1);
+  const first = start && start < yesterday ? start : yesterday;
+  const [from, setFrom] = useState(first);
+  const [to, setTo] = useState(first);
+  const q = useJobHistory({ job, from: first, to: first, outcome: "", limit: 1 });
+  if (q.isError) return <p className="jd-error">Not available now: {q.error.message}</p>;
+  if (!q.data) return <p className="jd-text">Checking which dates are possible…</p>;
+  const option = q.data.rerun;
+  return (
+    <section aria-label={`Run ${job} for past dates`}>
+      {option.possible && (
+        <>
+          <p className="jd-text">{option.note}</p>
+          <div className="jd-filters">
+            <label>
+              First date
+              <input
+                type="date"
+                value={from}
+                max={yesterday}
+                onChange={(e) => {
+                  setFrom(e.target.value);
+                }}
+              />
+            </label>
+            <label>
+              Last date
+              <input
+                type="date"
+                value={to}
+                max={yesterday}
+                onChange={(e) => {
+                  setTo(e.target.value);
+                }}
+              />
+            </label>
+          </div>
+        </>
+      )}
+      {option.possible && !(from && to) ? (
+        <p className="jd-muted">Choose both dates.</p>
+      ) : from > to ? (
+        <p className="jd-error">The last date is before the first.</p>
+      ) : (
+        <Rerun key={`${from} ${to}`} job={job} from={from} to={to} option={option} />
+      )}
+    </section>
+  );
+}
+
 /** Runs the job again for the chosen past dates, after a second click that repeats them. */
 function Rerun({
   job,
@@ -200,7 +252,7 @@ function Rerun({
   const yesterday = addDays(istDate(new Date()), -1);
   const last = to > yesterday ? yesterday : to;
   const dates = from === last ? longDay(from) : `${longDay(from)} to ${longDay(last)}`;
-  if (!option.possible) return <p className="jd-muted">Run again for these dates: {option.note}</p>;
+  if (!option.possible) return <p className="jd-muted">Run again: {option.note}</p>;
   if (from > yesterday)
     return <p className="jd-muted">To run it again, choose a period that starts before today.</p>;
   if (daysBetween(from, last) >= option.maxDays)

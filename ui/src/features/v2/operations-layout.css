@@ -503,6 +503,10 @@
 .ops .jd-when {
   white-space: nowrap;
 }
+.ops .jd-again {
+  display: block;
+  margin-top: 6px;
+}
 .ops .jd-oneline {
   max-width: none;
   white-space: normal;

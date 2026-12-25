@@ -2,10 +2,11 @@ import { Fragment, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { getJson } from "@/api/client";
-import { useFeedMonitorStatus, useIntelligenceFeeds } from "@/api/queries";
-import type { FeedMonitorStatus } from "@/api/schemas";
+import { useFeedMonitorStatus, useIntelligenceFeeds, useJobsDashboard, useRunJobNow } from "@/api/queries";
+import type { FeedMonitorStatus, ScheduledJobView } from "@/api/schemas";
 import { AuditedSwitch } from "./AuditedSwitch";
-import { fmt, istWhen, relative } from "./jobs-format";
+import { JobSwitch, useJobHolds } from "./JobControls";
+import { fmt, istWhen, relative, statusWords, tone } from "./jobs-format";
 import { minutesSince, useLimits } from "./OperationsRecords";
 
 const LIVE = "live-prices";
@@ -176,10 +177,12 @@ function LivePrices({ status }: { status: FeedMonitorStatus }) {
 function SourceRow({
   feed,
   look,
+  aside,
   check,
 }: {
   feed: Feed;
   look: string | null;
+  aside: boolean;
   check: ReturnType<typeof useIntelligenceFeeds>["action"];
 }) {
   const save = useSourceSetting(feed.id);
@@ -221,6 +224,14 @@ function SourceRow({
         <td>
           {scheduled && !on ? <span className="oc-text-off">Off</span> : plain(feed.health)}
           {look && <div className="oc-text-warn">{look}</div>}
+          {aside && (
+            <div
+              className="oc-muted"
+              title="Kept, but not used: the source does not confirm when an item became public."
+            >
+              {fmt(feed.quarantinedCount)} items set aside
+            </div>
+          )}
         </td>
         <td>{feed.lastSuccess ? relative(feed.lastSuccess) : "never"}</td>
         <td>
@@ -317,6 +328,112 @@ function SourceRow({
   );
 }
 
+const EXCHANGE_JOB = "exchange-rss-poll";
+const EXCHANGE_NAME = "NSE and BSE announcements";
+/** The feeds the exchange job reads. The monitor could read them too, but only one reader should. */
+const EXCHANGE = ["NSE_ANNOUNCEMENTS", "NSE_RESULTS", "NSE_ACTIONS", "BSE_ANNOUNCEMENTS"];
+
+/** The exchange feeds, collected together by one job, with that job's own switch. */
+function ExchangeRow({
+  job,
+  feeds,
+  holds,
+}: {
+  job: ScheduledJobView;
+  feeds: Feed[];
+  holds: ReturnType<typeof useJobHolds>;
+}) {
+  const run = useRunJobNow();
+  const [open, setOpen] = useState(false);
+  const hold = holds.of(job.name);
+  const last = job.lastRun;
+  const good = [last, ...job.history].find((r) => r && r.status !== "FAILED" && r.finishedAt);
+  return (
+    <Fragment>
+      <tr aria-label={`Source ${EXCHANGE_NAME}`}>
+        <td>
+          {holds.missing ? (
+            <span className="oc-muted">—</span>
+          ) : (
+            <JobSwitch name={job.name} hold={hold} ready={holds.ready} />
+          )}
+        </td>
+        <td>
+          <strong>{EXCHANGE_NAME}</strong>
+          <div className="oc-muted">Collected together by the job {job.name}</div>
+        </td>
+        <td>
+          {hold?.active ? (
+            <span className="oc-text-off">Off</span>
+          ) : job.status === "RUNNING" ? (
+            "checking now"
+          ) : last ? (
+            <span className={tone(last.status)}>
+              {last.status === "SUCCEEDED" ? "ok" : statusWords(last.status).toLowerCase()}
+            </span>
+          ) : (
+            "not run yet"
+          )}
+        </td>
+        <td>{good?.finishedAt ? relative(good.finishedAt) : "never"}</td>
+        <td>{job.schedule.words}</td>
+        <td className="ops-actions">
+          <button
+            type="button"
+            className="ops-btn"
+            aria-label={`Check ${EXCHANGE_NAME} now`}
+            disabled={run.isPending || job.status === "RUNNING"}
+            onClick={() => {
+              run.mutate(job.name);
+            }}
+          >
+            Check now
+          </button>
+          <button
+            type="button"
+            className="ops-btn"
+            aria-expanded={open}
+            aria-label={`Details of ${EXCHANGE_NAME}`}
+            onClick={() => {
+              setOpen(!open);
+            }}
+          >
+            Details
+          </button>
+          {run.isError && (
+            <div role="alert" className="oc-text-fail">
+              Not started. {run.error.message}
+            </div>
+          )}
+        </td>
+      </tr>
+      {open && (
+        <tr>
+          <td />
+          <td colSpan={5}>
+            <dl className="ops-facts">
+              <dt>What is read</dt>
+              <dd>{feeds.map((f) => f.name).join(", ")}</dd>
+              <dt>Last run</dt>
+              <dd>{last ? istWhen(last.finishedAt ?? last.startedAt) : "never"}</dd>
+              <dt>Result</dt>
+              <dd>{last?.detail ?? "none"}</dd>
+              <dt>Next run</dt>
+              <dd>
+                {hold?.active && hold.untilTurnedOn
+                  ? "not until turned on"
+                  : job.schedule.nextRun
+                    ? istWhen(job.schedule.nextRun)
+                    : "none planned"}
+              </dd>
+            </dl>
+          </td>
+        </tr>
+      )}
+    </Fragment>
+  );
+}
+
 /** Every source in one list: what it is, whether it works, and its switch (ADR 0094). */
 export function SourceList() {
   const { inventory, action } = useIntelligenceFeeds();
@@ -331,9 +448,26 @@ export function SourceList() {
     if (!f.lastSuccess) return "no success yet";
     if (minutesSince(f.lastSuccess) >= settings.feedHours * 60)
       return `no success for ${String(settings.feedHours)} hours`;
-    return f.quarantinedCount >= settings.quarantine ? `${fmt(f.quarantinedCount)} items set aside` : null;
+    return null;
   };
-  const feeds = inventory.data ?? [];
+  const dashboard = useJobsDashboard();
+  const holds = useJobHolds();
+  const exchangeJob = dashboard.data?.jobs.find((j) => j.name === EXCHANGE_JOB);
+  const all = inventory.data ?? [];
+  const byJob = all.filter((f) => EXCHANGE.includes(f.id) && f.enabled !== true);
+  // Their own switches say "off" while the job collects them, so the job's row stands for them.
+  const feeds = exchangeJob || !dashboard.isSuccess ? all.filter((f) => !byJob.includes(f)) : all;
+  const exchangeLook =
+    !!exchangeJob &&
+    !holds.of(EXCHANGE_JOB)?.active &&
+    exchangeJob.status !== "RUNNING" &&
+    (!exchangeJob.lastRun || exchangeJob.lastRun.status !== "SUCCEEDED");
+  const showExchange =
+    byJob.length > 0 &&
+    (!only || exchangeLook) &&
+    `${EXCHANGE_NAME} ${byJob.map((f) => f.name).join(" ")}`
+      .toLowerCase()
+      .includes(term.trim().toLowerCase());
   const shown = feeds
     .filter(
       (f) => (!only || look(f)) && `${f.name} ${f.id}`.toLowerCase().includes(term.trim().toLowerCase()),
@@ -369,6 +503,7 @@ export function SourceList() {
           onClick={() => {
             void inventory.refetch();
             void market.refetch();
+            void dashboard.refetch();
           }}
         >
           Refresh
@@ -391,6 +526,9 @@ export function SourceList() {
       {limitsError && <p role="alert">Your alert limits could not be read, so the usual ones are used.</p>}
       {inventory.isError && <p role="alert">The list of news and data sources is unavailable.</p>}
       {market.isError && <p role="alert">The live price status is unavailable.</p>}
+      {byJob.length > 0 && dashboard.isError && !dashboard.data && (
+        <p role="alert">The state of the NSE and BSE news is unavailable.</p>
+      )}
       {action.isError && <p role="alert">The check did not start. {action.error.message}</p>}
       <div className="ops-scroll">
         <table className="ops-table" aria-label="Data sources">
@@ -408,14 +546,23 @@ export function SourceList() {
             {market.data && !only && "live prices (upstox)".includes(term.trim().toLowerCase()) && (
               <LivePrices status={market.data} />
             )}
+            {showExchange && exchangeJob && <ExchangeRow job={exchangeJob} feeds={byJob} holds={holds} />}
             {shown.map((f) => (
-              <SourceRow key={f.id} feed={f} look={look(f)} check={action} />
+              <SourceRow
+                key={f.id}
+                feed={f}
+                look={look(f)}
+                aside={f.quarantinedCount >= settings.quarantine}
+                check={action}
+              />
             ))}
           </tbody>
         </table>
       </div>
       {inventory.isPending && <p className="oc-muted">Loading sources…</p>}
-      {only && shown.length === 0 && inventory.data && <p className="oc-muted">No source needs a look.</p>}
+      {only && shown.length === 0 && !(showExchange && exchangeJob) && inventory.data && (
+        <p className="oc-muted">No source needs a look.</p>
+      )}
     </>
   );
 }

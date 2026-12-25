@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
@@ -454,6 +454,55 @@ describe("Job switches", () => {
   });
 });
 
+describe("NSE and BSE news among the data sources", () => {
+  it("shows the job that collects them, with its switch, instead of four switches that say off", async () => {
+    const exchange = job({ name: "exchange-rss-poll", purpose: "Collect NSE and BSE news" });
+    backend({ ...DASHBOARD, jobs: [exchange] });
+    const feed = (id: string, name: string) => ({
+      id,
+      name,
+      type: "EXCHANGE_RSS",
+      region: "India",
+      readiness: "NOT_ALLOWLISTED",
+      health: "DISABLED",
+      controllable: false,
+      enabled: false,
+      intervalMinutes: 30,
+      lastAttempt: null,
+      lastSuccess: null,
+      retryAt: null,
+      lastEventSeen: null,
+      latestAvailableAt: null,
+      observedCount: null,
+      newCount: null,
+      storedCount: 0,
+      quarantinedCount: 0,
+      sourceReference: "https://example.test/feed",
+    });
+    server.use(
+      http.get("*/api/v1/operations/intelligence/feeds", () =>
+        HttpResponse.json([
+          feed("NSE_ANNOUNCEMENTS", "NSE Corporate Announcements"),
+          feed("BSE_ANNOUNCEMENTS", "BSE Corporate Announcements"),
+          feed("OTHER", "Another source"),
+        ]),
+      ),
+      http.get("*/api/v1/jobs/maintenance", () => HttpResponse.json([])),
+    );
+    renderApp("/v2/operations?area=data");
+    const row = await screen.findByRole("row", { name: "Source NSE and BSE announcements" });
+    expect(within(row).getByText("ok")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(within(row).getByRole("switch")).toBeEnabled();
+    });
+    expect(within(row).getByRole("switch")).toBeChecked();
+    expect(screen.queryByRole("row", { name: "Source NSE Corporate Announcements" })).not.toBeInTheDocument();
+    expect(screen.getByRole("row", { name: "Source Another source" })).toBeInTheDocument();
+    await userEvent.setup().click(within(row).getByRole("button", { name: /^Details of/ }));
+    expect(screen.getByText("NSE Corporate Announcements, BSE Corporate Announcements")).toBeInTheDocument();
+  });
+});
+
 describe("Job history", () => {
   const today = istDate(new Date());
   const yesterday = addDays(today, -1);
@@ -561,10 +610,33 @@ describe("Job history", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Not started: Still waiting.");
   });
 
+  it("offers run again beside each job, with its own dates", async () => {
+    const { reruns } = history();
+    const user = userEvent.setup();
+    renderApp("/v2/operations?area=jobs");
+    await user.click(await screen.findByRole("button", { name: "Run again eod-candles" }));
+    const box = await screen.findByRole("region", { name: "Run eod-candles for past dates" });
+    const day = addDays(today, -4);
+    fireEvent.change(within(box).getByLabelText("First date"), { target: { value: day } });
+    fireEvent.change(within(box).getByLabelText("Last date"), { target: { value: addDays(day, -1) } });
+    expect(within(box).getByText("The last date is before the first.")).toBeInTheDocument();
+    fireEvent.change(within(box).getByLabelText("Last date"), { target: { value: day } });
+    await user.click(within(box).getByRole("button", { name: /^Run again for/ }));
+    expect(reruns).toEqual([]);
+    await user.click(within(box).getByRole("button", { name: "Yes, run it again" }));
+    expect(await within(box).findByText("Queued 7 shares.")).toBeInTheDocument();
+    expect(reruns).toEqual([{ from: day, to: day }]);
+
+    await user.click(screen.getByRole("button", { name: "Run again paper-trading" }));
+    const none = await screen.findByRole("region", { name: "Run paper-trading for past dates" });
+    expect(within(none).getByText(/Not possible for past dates\./)).toBeInTheDocument();
+    expect(within(none).queryByLabelText("First date")).not.toBeInTheDocument();
+  });
+
   it("offers no re-run for a job that would know the future", async () => {
     history();
     await open(userEvent.setup(), "paper-trading");
     expect(screen.getByText(/Not possible for past dates\./)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Run again/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Run again for/ })).not.toBeInTheDocument();
   });
 });
