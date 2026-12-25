@@ -257,6 +257,34 @@ describe("Jobs dashboard on Data Health", () => {
     expect(screen.getByText("SCHEDULES ON")).toBeInTheDocument();
   });
 
+  it("asks for a look only at jobs with a problem now, not at one a later run made good", async () => {
+    const run = (id: number, status: "SUCCEEDED" | "PARTIAL" | "FAILED" | "RUNNING") => ({
+      id,
+      trigger: "SCHEDULE",
+      windowFrom: "2026-12-02",
+      windowTo: "2026-12-02",
+      status,
+      itemsOk: 1,
+      itemsFailed: status === "PARTIAL" ? 1 : 0,
+      detail: null,
+      startedAt: "2026-12-02T14:00:00Z",
+      finishedAt: status === "RUNNING" ? null : "2026-12-02T14:01:00Z",
+      seconds: 60,
+    });
+    backend({
+      ...DASHBOARD,
+      jobs: [
+        job({ name: "recovered", history: [run(3, "SUCCEEDED"), run(2, "PARTIAL"), run(1, "FAILED")] }),
+        job({ name: "still-partial", status: "PARTIAL", history: [run(2, "PARTIAL"), run(1, "SUCCEEDED")] }),
+        job({ name: "trying-again", status: "RUNNING", history: [run(2, "RUNNING"), run(1, "FAILED")] }),
+      ],
+    });
+    renderApp("/v2/dashboard");
+    const summary = await screen.findByRole("group", { name: "Jobs summary" });
+    expect(within(summary).getByText("still-partial, trying-again")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Needs attention (2)" })).toBeInTheDocument();
+  });
+
   it("runs a job now and cancels a backfill and an execution job", async () => {
     const posts = backend();
     renderApp("/v2/dashboard");

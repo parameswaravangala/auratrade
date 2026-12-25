@@ -230,9 +230,7 @@ export function JobControls({ jobs, issues }: { jobs: ScheduledJobView[]; issues
               }}
             />
           )}
-          {rows.length === 0 && (
-            <p>{filter ? "No matching jobs." : "No current or recent job issues reported."}</p>
-          )}
+          {rows.length === 0 && <p>{filter ? "No matching jobs." : "No job has a problem now."}</p>}
           {rows.map((j) => {
             const current = holds.data?.find((p) => p.name === j.name) ?? {
               name: j.name,
@@ -250,11 +248,7 @@ export function JobControls({ jobs, issues }: { jobs: ScheduledJobView[]; issues
                   {panel === "attention" && (
                     <small>
                       {j.owed.error ||
-                        (j.history.some(
-                          (r) => r.status === "FAILED" || r.itemsFailed > 0 || r.status === "PARTIAL",
-                        )
-                          ? "Recent run had failures or partial results. Open the scheduled job below for history."
-                          : "Review current job status.")}
+                        "The latest run did not fully succeed, or the job is held up. Job history below has the details."}
                     </small>
                   )}
                 </div>
