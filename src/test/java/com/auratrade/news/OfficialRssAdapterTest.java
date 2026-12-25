@@ -159,6 +159,11 @@ class OfficialRssAdapterTest {
   }
 
   @Test
+  void readsTheEnglishReleasesOfThePressInformationBureau() {
+    assertThat(OfficialRssCollector.endpoint(Publisher.PIB)).contains("Lang=1", "Regid=3");
+  }
+
+  @Test
   void retainsAnUnknownPublicationTimeWithoutSubstitutingReceipt() {
     var item =
         OfficialRssAdapter.parse(

@@ -472,6 +472,28 @@ describe("Operations Center", () => {
     expect(screen.getByText("eod-candles failed in 5 s")).toBeInTheDocument();
   });
 
+  it("leads from a source that stopped answering to its switch", async () => {
+    backend({
+      ...OVERVIEW,
+      alerts: [
+        {
+          level: "WARN",
+          title: "GDELT DOC is not answering",
+          detail: "The site says it gets too many requests. AuraTrade waits and tries again.",
+          source: "sources",
+          at: null,
+        },
+      ],
+    });
+    renderApp("/v2/operations?area=home");
+    const alerts = await screen.findByRole("region", { name: "Needs your attention" });
+    expect(await within(alerts).findByText("GDELT DOC is not answering")).toBeInTheDocument();
+    expect(within(alerts).getByRole("link", { name: "See data sources" })).toHaveAttribute(
+      "href",
+      "/v2/operations?area=data&panel=sources",
+    );
+  });
+
   it("filters alerts and runs the inspected job", async () => {
     const posts = backend();
     renderApp("/v2/operations?area=home");

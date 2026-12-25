@@ -10,7 +10,7 @@ import {
   type OperatorReviewDecision,
   type OperatorReviewDraft,
 } from "@/api/queries";
-import { istWhen, relative } from "./jobs-format";
+import { delay, istWhen, relative } from "./jobs-format";
 
 const LATENCY_STAGE: Record<string, string> = {
   PUBLICATION_TO_DETECTION: "Publication to detection",
@@ -22,7 +22,6 @@ const LATENCY_STAGE: Record<string, string> = {
 export function NewsSpeed() {
   const latency = useIntelligenceLatency();
   const rows = latency.data ?? [];
-  const lag = (value: number | null) => (value === null ? "—" : `${value.toFixed(1)} ms`);
 
   return (
     <>
@@ -41,9 +40,9 @@ export function NewsSpeed() {
               <th>Samples</th>
               <th>Missing</th>
               <th>Invalid</th>
-              <th>P50</th>
-              <th>P95</th>
-              <th>P99</th>
+              <th>Usual</th>
+              <th>1 in 20 is slower than</th>
+              <th>1 in 100 is slower than</th>
             </tr>
           </thead>
           <tbody>
@@ -55,9 +54,9 @@ export function NewsSpeed() {
                 <td>{row.samples}</td>
                 <td>{row.missing}</td>
                 <td>{row.invalid}</td>
-                <td>{lag(row.p50Ms)}</td>
-                <td>{lag(row.p95Ms)}</td>
-                <td>{lag(row.p99Ms)}</td>
+                <td>{delay(row.p50Ms)}</td>
+                <td>{delay(row.p95Ms)}</td>
+                <td>{delay(row.p99Ms)}</td>
               </tr>
             ))}
           </tbody>

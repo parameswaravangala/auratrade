@@ -21,6 +21,13 @@ export function duration(seconds: number | null | undefined): string {
   return `${h} h ${String(m).padStart(2, "0")} min`;
 }
 
+/** A delay measured in milliseconds, in the unit a person would use. */
+export function delay(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined) return "—";
+  if (ms < 1000) return "under 1 s";
+  return ms < 10_000 ? `${(ms / 1000).toFixed(1)} s` : duration(ms / 1000);
+}
+
 /** "19:30 IST" today, "04 Dec 19:30 IST" on another IST day. */
 export function istWhen(iso: string | null | undefined, now: Date = new Date()): string {
   if (!iso) return "—";

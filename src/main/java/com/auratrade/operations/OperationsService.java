@@ -3,6 +3,8 @@ package com.auratrade.operations;
 import com.auratrade.marketdata.CalendarCoverage;
 import com.auratrade.marketdata.TradingCalendar;
 import com.auratrade.marketdata.UpstoxMarketDataFeedClient;
+import com.auratrade.news.FeedMonitoring;
+import com.auratrade.operations.OperationsOverview.Alert;
 import com.auratrade.operations.OperationsOverview.Check;
 import com.auratrade.operations.OperationsOverview.Level;
 import com.auratrade.operations.OperationsOverview.Service;
@@ -100,6 +102,11 @@ public class OperationsService {
             llm.state()));
     services.add(calendarService(coverage));
     services.add(backfillQueue(dashboard));
+    List<Alert> sources = sourceAlerts();
+    checks.add(
+        sources.isEmpty()
+            ? new Check("News and data sources", Level.OK, "no source that is on is failing")
+            : new Check("News and data sources", Level.WARN, sources.size() + " not answering"));
 
     return OperationsCalculator.build(
         new OperationsCalculator.Inputs(
@@ -111,7 +118,35 @@ public class OperationsService {
             checks,
             sampler.resources(),
             calendarWarning(coverage),
-            backfillJob));
+            backfillJob,
+            sources));
+  }
+
+  /**
+   * Sources that are on, whose last try failed and that brought nothing for two of their intervals:
+   * one missed answer is not worth a warning.
+   */
+  private List<Alert> sourceAlerts() {
+    return jdbc.sql(
+            """
+            select feed_id, last_attempt, last_outcome = 'RATE_LIMITED' as limited
+            from intelligence_feed_monitor
+            where enabled and last_attempt is not null and last_outcome <> 'OK'
+              and not (last_outcome = 'RUNNING' and lease_until > now())
+              and (last_success is null
+                   or last_success < now() - 2 * make_interval(mins => interval_minutes))
+            order by feed_id
+            """)
+        .query((rs, row) ->
+            new Alert(
+                Level.WARN,
+                FeedMonitoring.title(rs.getString("feed_id")) + " is not answering",
+                rs.getBoolean("limited")
+                    ? "The site says it gets too many requests. AuraTrade waits and tries again."
+                    : "The last try brought no usable answer. AuraTrade tries again by itself.",
+                "sources",
+                rs.getTimestamp("last_attempt").toInstant()))
+        .list();
   }
 
   public record AnnualCoverage(

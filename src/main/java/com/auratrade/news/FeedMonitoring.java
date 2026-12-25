@@ -122,7 +122,11 @@ public class FeedMonitoring {
       }
     }
     for (var feed : GlobalCollector.Source.values())
-      if (allowed.contains(feed.name())) poll(feed.name(), "system", false);
+      // Slow sites must not hold up the other scheduled work; the lease keeps polls single.
+      if (allowed.contains(feed.name()))
+        Thread.ofVirtual()
+            .name("feed-" + feed.name())
+            .start(() -> poll(feed.name(), "system", false));
   }
 
   private void poll(String feed, String actor, boolean manual) {
@@ -210,6 +214,13 @@ public class FeedMonitoring {
             MospiCpiSource.SOURCE_URL));
     for (var source : GlobalCollector.Source.values()) rows.add(readSource(source.name()));
     return List.copyOf(rows);
+  }
+
+  /** The name people see for a source's stored id. */
+  public static String title(String id) {
+    return isGlobal(id)
+        ? GlobalCollector.Source.valueOf(id).title
+        : Publisher.valueOf(id).sourceName();
   }
 
   public static boolean isGlobal(String id) {

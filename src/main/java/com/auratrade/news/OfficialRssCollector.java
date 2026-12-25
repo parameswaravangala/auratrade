@@ -47,21 +47,24 @@ public class OfficialRssCollector {
     this.gate = gate;
   }
 
+  static String endpoint(Publisher publisher) {
+    return switch (publisher) {
+      case RBI -> "https://www.rbi.org.in/pressreleases_rss.xml";
+      case SEBI -> "https://www.sebi.gov.in/sebirss.xml";
+      // English releases of the Delhi office; the list for Lang=2&Regid=1 is empty.
+      case PIB -> "https://www.pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3&reg=3";
+      case NSE_ANNOUNCEMENTS ->
+          "https://nsearchives.nseindia.com/content/RSS/Online_announcements.xml";
+      case NSE_RESULTS -> "https://nsearchives.nseindia.com/content/RSS/Financial_Results.xml";
+      case NSE_ACTIONS -> "https://nsearchives.nseindia.com/content/RSS/Corporate_action.xml";
+      case BSE_ANNOUNCEMENTS -> "https://www.bseindia.com/data/xml/announcements.aspx";
+    };
+  }
+
   /** Stores a snapshot without treating the time of collection as source availability. */
   public List<IngestResult> collect(Publisher publisher) throws IOException {
     gate.require("Official RSS collection");
-    String endpoint =
-        switch (publisher) {
-          case RBI -> "https://www.rbi.org.in/pressreleases_rss.xml";
-          case SEBI -> "https://www.sebi.gov.in/sebirss.xml";
-          case PIB -> "https://www.pib.gov.in/RssMain.aspx?ModId=6&Lang=2&Regid=1&reg=48";
-          case NSE_ANNOUNCEMENTS ->
-              "https://nsearchives.nseindia.com/content/RSS/Online_announcements.xml";
-          case NSE_RESULTS -> "https://nsearchives.nseindia.com/content/RSS/Financial_Results.xml";
-          case NSE_ACTIONS -> "https://nsearchives.nseindia.com/content/RSS/Corporate_action.xml";
-          case BSE_ANNOUNCEMENTS -> "https://www.bseindia.com/data/xml/announcements.aspx";
-        };
-    var connection = (HttpsURLConnection) URI.create(endpoint).toURL().openConnection();
+    var connection = (HttpsURLConnection) URI.create(endpoint(publisher)).toURL().openConnection();
     connection.setInstanceFollowRedirects(false);
     connection.setConnectTimeout(TIMEOUT_MILLIS);
     connection.setReadTimeout(TIMEOUT_MILLIS);

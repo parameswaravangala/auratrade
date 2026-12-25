@@ -500,6 +500,9 @@
 .ops .jd-jobs {
   min-width: 760px;
 }
+.ops .jd-when {
+  white-space: nowrap;
+}
 .ops .jd-oneline {
   max-width: none;
   white-space: normal;

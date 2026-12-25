@@ -6,7 +6,7 @@ import type { JobsDashboard, ScheduledJobView } from "@/api/schemas";
 import { addDays, istDate } from "@/lib/time";
 import { renderApp } from "@/test/render";
 import { server } from "@/test/server";
-import { duration } from "./jobs-format";
+import { delay, duration } from "./jobs-format";
 
 // Synthetic values only (CLAUDE.md: fixtures are synthetic).
 const notMeasurable = {
@@ -335,9 +335,13 @@ describe("Jobs", () => {
       status: "PENDING",
       pending: 600,
       done: 390,
-      failed: 0,
+      failed: 4,
       candlesStored: 99000,
-      firstFailures: ["SHARE9: OHLC_INCONSISTENT"],
+      firstFailures: [
+        "SHARE1: missing requested daily history | instrument=SHARE1 raw=0",
+        "SHARE2: missing requested daily history | instrument=SHARE2 raw=0",
+        "SHARE3: UPSTOX: HTTP 400 for NSE_EQ|X",
+      ],
     };
     server.use(
       http.get("*/api/v1/owner/market-data/backfills", () => HttpResponse.json([request])),
@@ -350,6 +354,9 @@ describe("Jobs", () => {
     const user = userEvent.setup();
     expect(await screen.findByText(/Number 1 in the queue · finish about/)).toBeInTheDocument();
     expect(await screen.findByRole("progressbar", { name: "Backfill queue" })).toBeInTheDocument();
+    expect(screen.getByText("No price was available for the day: SHARE1, SHARE2")).toBeInTheDocument();
+    expect(screen.getByText("The provider refused the request: SHARE3")).toBeInTheDocument();
+    expect(screen.getByText("and 1 more")).toBeInTheDocument();
     const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
     await user.click(screen.getByRole("button", { name: "Cancel backfill 12" }));
     expect(posts).toEqual([]);
@@ -365,6 +372,10 @@ describe("Jobs", () => {
     expect(duration(250)).toBe("4 min 10 s");
     expect(duration(7500)).toBe("2 h 05 min");
     expect(duration(null)).toBe("—");
+    expect(delay(3.7)).toBe("under 1 s");
+    expect(delay(5093.9)).toBe("5.1 s");
+    expect(delay(890122.8)).toBe("14 min 50 s");
+    expect(delay(null)).toBe("—");
   });
 });
 
