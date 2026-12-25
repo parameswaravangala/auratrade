@@ -619,8 +619,10 @@ function Backfills({ data }: { data: JobsDashboard["backfills"] }) {
 }
 
 const PROBLEM = new Set(["FAILED", "STALE", "PARTIAL", "WAITING_ON_LOCK"]);
+/** A problem now: an older failure that a later run made good is history, not something to act on. */
 function needsAttention(j: ScheduledJobView) {
-  return PROBLEM.has(j.status) || !!j.owed.error || !!lastErrorOf(j) || j.history[0]?.status === "PARTIAL";
+  const latest = j.history.find((r) => r.status !== "RUNNING") ?? j.lastRun;
+  return PROBLEM.has(j.status) || !!j.owed.error || (!!latest && PROBLEM.has(latest.status));
 }
 
 /** Four answers at a glance: what runs now, what needs a look, what is next, how far the backfill is. */
