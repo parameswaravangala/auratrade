@@ -37,6 +37,27 @@ const bring = (id: string) => {
   if (typeof panel?.scrollIntoView === "function") panel.scrollIntoView({ block: "start" });
 };
 
+const SETTLE_MS = 6000;
+const HANDS = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+/** Keeps a panel in view while the ones above it still load and grow, until the reader moves. */
+function keepInView(id: string) {
+  bring(id);
+  const grid = document.getElementById(domId(id))?.parentElement;
+  if (!grid || typeof ResizeObserver === "undefined") return;
+  const watch = new ResizeObserver(() => {
+    bring(id);
+  });
+  const stop = () => {
+    watch.disconnect();
+    clearTimeout(timer);
+    for (const hand of HANDS) window.removeEventListener(hand, stop);
+  };
+  const timer = setTimeout(stop, SETTLE_MS);
+  for (const hand of HANDS) window.addEventListener(hand, stop, { passive: true });
+  watch.observe(grid);
+  return stop;
+}
+
 /** One area: its panels, each of which can be opened, hidden, moved and widened. */
 export function OperationsPanels({
   area,
@@ -52,7 +73,7 @@ export function OperationsPanels({
   // A panel asked for by a link is shown whatever the saved layout says, until it is closed here.
   const [asked, setAsked] = useState(focus);
   useEffect(() => {
-    if (asked) bring(asked);
+    if (asked) return keepInView(asked);
   }, [asked]);
 
   const order = arranged(

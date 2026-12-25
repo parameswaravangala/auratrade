@@ -912,6 +912,27 @@ describe("Source switches", () => {
     return { posts, heads };
   }
 
+  it("does not call a working source a problem because its items are set aside", async () => {
+    sources();
+    server.use(
+      http.get("*/api/v1/operations/intelligence/feeds", () =>
+        HttpResponse.json([
+          feed({
+            enabled: true,
+            lastSuccess: new Date().toISOString(),
+            storedCount: 20,
+            quarantinedCount: 20,
+          }),
+        ]),
+      ),
+    );
+    renderApp("/v2/operations?area=data");
+    const row = await screen.findByRole("row", { name: "Source GDELT" });
+    expect(within(row).getByText("20 items set aside")).toHaveClass("oc-muted");
+    await userEvent.setup().click(screen.getByLabelText("Only those that need a look"));
+    expect(screen.queryByRole("row", { name: "Source GDELT" })).not.toBeInTheDocument();
+  });
+
   it("turns a source on only after the question, on top of its newest version", async () => {
     const { posts } = sources();
     renderApp("/v2/operations?area=data");

@@ -1,5 +1,5 @@
 import { JobSwitch, useJobHolds, type JobHold } from "./JobControls";
-import { JobHistoryPanel, RunTable } from "./JobHistoryPanel";
+import { JobHistoryPanel, RunAgain, RunTable } from "./JobHistoryPanel";
 import { Fragment, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useCancelExecution, useJobsDashboard, useRunJobNow } from "@/api/queries";
@@ -247,6 +247,7 @@ function JobRow({
   holds: ReturnType<typeof useJobHolds>;
 }) {
   const run = useRunJobNow();
+  const [again, setAgain] = useState(false);
   const last = job.lastRun;
   const hold = holds.of(job.name);
   const failedBefore = !!lastErrorOf(job) || !!job.owed.error;
@@ -328,10 +329,28 @@ function JobRow({
           >
             {run.isPending ? "Starting…" : "Run now"}
           </button>
+          <button
+            type="button"
+            className="jd-btn jd-again"
+            aria-expanded={again}
+            aria-label={`Run again ${job.name}`}
+            onClick={() => {
+              setAgain(!again);
+            }}
+          >
+            Run again
+          </button>
           {run.isSuccess && <div className="jd-muted">Started</div>}
           {run.isError && <div className="jd-error">{run.error.message}</div>}
         </td>
       </tr>
+      {again && (
+        <tr className="jd-details-row">
+          <td colSpan={holds.missing ? 6 : 7}>
+            <RunAgain job={job.name} start={job.coveredThrough} />
+          </td>
+        </tr>
+      )}
       {open && (
         <tr className="jd-details-row">
           <td colSpan={holds.missing ? 6 : 7}>

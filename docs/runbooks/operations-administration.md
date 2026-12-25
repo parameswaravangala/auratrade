@@ -5,9 +5,12 @@ Design: ADR 0090 and 0094. Sign in as an owner and open Operations Center. Each 
 ## Turn a job, a source or live prices off or on
 
 - A job: Jobs, All jobs, the switch beside the job. Choose until you turn it on again, or a pause.
-- A news or data source: Data, Data sources.
+- A news or data source: Data, Data sources. NSE and BSE announcements are one row: the job
+  `exchange-rss-poll` reads all four feeds, and its switch is the switch for them.
 - Live prices: Data, Data sources, first row. If the switch is grey, the server's own settings keep them off
   (`auratrade.marketdata.upstox.stream.enabled`).
+- A job again for past dates: Jobs, All jobs, Run again beside the job. Only `eod-candles`, `backfill` and
+  `regime-snapshot` have past dates; the others say why not.
 - Who changed what: Jobs, Who changed what; for sources and live prices Settings, Source changes.
 
 Home, Needs your attention, names a source that is on, whose last try failed and that brought nothing for two of its

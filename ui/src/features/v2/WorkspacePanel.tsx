@@ -39,7 +39,7 @@ const fields: Record<string, [string, number?, number?]> = {
   historyRuns: ["History per job (runs)", 10, 1000],
   deviations: ["Slow threshold (standard deviations)", 1, 6],
   feedHours: ["Hours since last successful feed poll", 1, 8760],
-  quarantine: ["Quarantined records", 1, 1000000],
+  quarantine: ["Show items set aside from (count)", 1, 1000000],
   pipelineMinutes: ["Pipeline duration in minutes", 1, 1440],
   minimumTrades: ["Minimum out-of-sample trades", 0, 1000000],
   longRunMinutes: ["Active job age in minutes", 1, 10080],
