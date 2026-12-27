@@ -29,9 +29,10 @@ export function radarPreview(backend: string): Plugin {
           fail(403);
           return;
         }
+        const cookie = req.headers.cookie;
         const serve = async () => {
           const check = await fetch(backend + "/api/v1/owner/omega-link/status", {
-            headers: { cookie: req.headers.cookie },
+            headers: { cookie },
             redirect: "error",
             signal: AbortSignal.timeout(5000),
           });
