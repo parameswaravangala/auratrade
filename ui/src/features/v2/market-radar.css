@@ -1,0 +1,60 @@
+.omega-market {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--text);
+  padding: 14px;
+  margin: 14px 0;
+  min-width: 0;
+  font-size: 13px;
+}
+.omega-market header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+.omega-market b {
+  font-size: 16px;
+}
+.omega-market p,
+.omega-market header span {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 5px 0;
+}
+.omega-market [role="alert"] {
+  color: var(--text);
+  border-left: 3px solid #db942a;
+  padding-left: 8px;
+}
+.omega-market summary {
+  cursor: pointer;
+  padding: 6px 0;
+}
+.omega-market input {
+  border: 1px solid var(--line);
+  padding: 8px;
+  background: transparent;
+  color: inherit;
+  border-radius: 6px;
+}
+.omega-scroll {
+  overflow: auto;
+  max-height: 330px;
+}
+.omega-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.omega-scroll td,
+.omega-scroll th {
+  border-bottom: 1px solid var(--line);
+  padding: 8px;
+  text-align: left;
+  white-space: nowrap;
+}
+.omega-scroll td:last-child {
+  white-space: normal;
+  min-width: 140px;
+}

@@ -376,7 +376,7 @@ class OmegaTrackBIT extends PostgresIntegrationTest {
             """
             insert into omega_share_news (message_id, place, made_at, received_at, symbol, at,
                 headline, link, source, reason, effect, grave)
-            select message_id, '99', made_at + interval '1 second', received_at, symbol, at,
+            select message_id, '99', made_at, received_at, symbol, at,
                 'Correction, too small to matter: ' || headline, link, source, reason, 'unclear',
                 false
             from omega_share_news where symbol = 'SYN43'

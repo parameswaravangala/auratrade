@@ -1,4 +1,5 @@
 import { CanonicalRecommendationsPanel } from "./CanonicalRecommendationsPanel";
+import { MarketRadar } from "./MarketRadar";
 import { SimulationResearchPanel } from "./SimulationResearchPanel";
 import { useInstrumentInterest } from "@/features/realtime/realtime-context";
 import { RealtimePriceLabel } from "@/features/realtime/RealtimePriceLabel";
@@ -131,6 +132,7 @@ export function OpportunityRadar() {
             Intraday Opportunities
           </Link>
         </nav>
+        <MarketRadar />
         <div className="or-beside-news">
           <div className="or-beside-news-grid">
             <div>
