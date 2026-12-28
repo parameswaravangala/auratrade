@@ -1,3 +1,4 @@
+import { ResearchLab } from "./ResearchLab";
 import { MorningBrief } from "./MorningBrief";
 import { LearningProgress } from "./LearningProgress";
 import { useMemo, useState } from "react";
@@ -148,6 +149,7 @@ export function MarketRadar() {
           )}
         </p>
       )}
+      <ResearchLab value={data.lab} now={Number(now)} />
       <LearningProgress value={data.learning} now={Number(now)} />
     </section>
   );

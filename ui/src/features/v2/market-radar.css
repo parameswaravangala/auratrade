@@ -93,3 +93,19 @@
   top: 0;
   background: var(--surface, Canvas);
 }
+.omega-lab .lab-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  gap: 6px 16px;
+  align-items: start;
+  margin: 12px 0;
+}
+.omega-lab .lab-grid details {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 4px 10px;
+  overflow-wrap: anywhere;
+}
+.omega-lab summary {
+  font-weight: 600;
+}
