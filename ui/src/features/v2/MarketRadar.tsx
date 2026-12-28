@@ -1,3 +1,4 @@
+import { MorningBrief } from "./MorningBrief";
 import { LearningProgress } from "./LearningProgress";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -59,6 +60,7 @@ export function MarketRadar() {
           {data.alerts.join(" · ")}
         </p>
       )}
+      <MorningBrief value={data.learning} now={Number(now)} />
       {data.rows.length > 0 && !stale && (
         <>
           <input
