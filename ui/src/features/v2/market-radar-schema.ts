@@ -27,5 +27,6 @@ export const snapshot = z.object({
       reason: z.string(),
     }),
   ),
+  learning: z.unknown().optional(),
   experiment: z.object({ paired: z.number(), mean_hits: z.record(z.string(), z.number()) }).optional(),
 });

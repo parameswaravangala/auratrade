@@ -1,3 +1,4 @@
+import { LearningProgress } from "./LearningProgress";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { snapshot } from "./market-radar-schema";
@@ -145,6 +146,7 @@ export function MarketRadar() {
           )}
         </p>
       )}
+      <LearningProgress value={data.learning} now={Number(now)} />
     </section>
   );
 }
