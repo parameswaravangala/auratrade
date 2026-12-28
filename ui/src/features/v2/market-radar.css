@@ -58,3 +58,19 @@
   white-space: normal;
   min-width: 140px;
 }
+
+.omega-learning {
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+  padding-top: 14px;
+}
+.omega-learning select {
+  background: var(--surface);
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 5px;
+}
+.omega-learning .omega-scroll td:last-child {
+  min-width: 240px;
+}
