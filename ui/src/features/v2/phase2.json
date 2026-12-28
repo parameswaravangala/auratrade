@@ -1,0 +1,100 @@
+{
+  "start": "2025-04-09",
+  "end": "2026-04-15",
+  "events": 648,
+  "positive": 17,
+  "rows": [
+    {
+      "name": "Primary",
+      "days": 250,
+      "hits": 186,
+      "net": -0.006442086201020057,
+      "changed": 250,
+      "paired": [
+        { "name": "Primary", "hits": 0, "net": 0.0, "interval": [0.0, 0.0] },
+        { "name": "Continuation", "hits": 12, "net": -0.00047724728806802335, "interval": [-0.004, 0.108] },
+        { "name": "Exhaustion", "hits": 18, "net": -0.0004536290855327352, "interval": [0.012, 0.136] },
+        { "name": "Adaptive", "hits": 6, "net": -0.0012860871668032093, "interval": [-0.04, 0.108] }
+      ]
+    },
+    {
+      "name": "Continuation",
+      "days": 250,
+      "hits": 174,
+      "net": -0.0059648389129520335,
+      "changed": 0,
+      "paired": [
+        { "name": "Primary", "hits": -12, "net": 0.00047724728806802335, "interval": [-0.108, 0.004] },
+        { "name": "Continuation", "hits": 0, "net": 0.0, "interval": [0.0, 0.0] },
+        { "name": "Exhaustion", "hits": 6, "net": 2.36182025352882e-5, "interval": [-0.052, 0.1] },
+        { "name": "Adaptive", "hits": -6, "net": -0.0008088398787351857, "interval": [-0.112, 0.064] }
+      ]
+    },
+    {
+      "name": "Exhaustion",
+      "days": 250,
+      "hits": 168,
+      "net": -0.005988457115487322,
+      "changed": 250,
+      "paired": [
+        { "name": "Primary", "hits": -18, "net": 0.0004536290855327352, "interval": [-0.136, -0.012] },
+        { "name": "Continuation", "hits": -6, "net": -2.36182025352882e-5, "interval": [-0.1, 0.052] },
+        { "name": "Exhaustion", "hits": 0, "net": 0.0, "interval": [0.0, 0.0] },
+        { "name": "Adaptive", "hits": -12, "net": -0.000832458081270474, "interval": [-0.108, 0.016] }
+      ]
+    },
+    {
+      "name": "Adaptive",
+      "days": 250,
+      "hits": 180,
+      "net": -0.005155999034216848,
+      "changed": 250,
+      "paired": [
+        { "name": "Primary", "hits": -6, "net": 0.0012860871668032093, "interval": [-0.108, 0.04] },
+        { "name": "Continuation", "hits": 6, "net": 0.0008088398787351857, "interval": [-0.064, 0.112] },
+        { "name": "Exhaustion", "hits": 12, "net": 0.000832458081270474, "interval": [-0.02, 0.108] },
+        { "name": "Adaptive", "hits": 0, "net": 0.0, "interval": [0.0, 0.0] }
+      ]
+    },
+    {
+      "name": "Orders",
+      "days": 250,
+      "hits": 172,
+      "net": -0.006508287993615656,
+      "changed": 218,
+      "paired": [
+        { "name": "Primary", "hits": -14, "net": -6.620179259559801e-5, "interval": [-0.112, -0.004] },
+        { "name": "Continuation", "hits": -2, "net": -0.0005434490806636214, "interval": [-0.036, 0.02] },
+        { "name": "Exhaustion", "hits": 4, "net": -0.0005198308781283332, "interval": [-0.064, 0.1] },
+        { "name": "Adaptive", "hits": -8, "net": -0.001352288959398807, "interval": [-0.12, 0.06] }
+      ]
+    },
+    {
+      "name": "Positions",
+      "days": 250,
+      "hits": 182,
+      "net": -0.005052093748190317,
+      "changed": 218,
+      "paired": [
+        { "name": "Primary", "hits": -4, "net": 0.0013899924528297403, "interval": [-0.08, 0.044] },
+        { "name": "Continuation", "hits": 8, "net": 0.0009127451647617169, "interval": [0.008, 0.064] },
+        { "name": "Exhaustion", "hits": 14, "net": 0.000936363367297005, "interval": [-0.024, 0.136] },
+        { "name": "Adaptive", "hits": 2, "net": 0.00010390528602653108, "interval": [-0.076, 0.092] }
+      ]
+    },
+    {
+      "name": "Combined",
+      "days": 250,
+      "hits": 180,
+      "net": -0.005649379097786824,
+      "changed": 247,
+      "paired": [
+        { "name": "Primary", "hits": -6, "net": 0.0007927071032332328, "interval": [-0.088, 0.032] },
+        { "name": "Continuation", "hits": 6, "net": 0.0003154598151652094, "interval": [-0.012, 0.064] },
+        { "name": "Exhaustion", "hits": 12, "net": 0.00033907801770049757, "interval": [-0.032, 0.132] },
+        { "name": "Adaptive", "hits": 0, "net": -0.0004933800635699764, "interval": [-0.084, 0.092] }
+      ]
+    },
+    { "name": "Auction", "days": 0 }
+  ]
+}

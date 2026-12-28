@@ -800,3 +800,54 @@
   color: CanvasText;
   background: Canvas;
 }
+
+.omega-market .validation-table {
+  width: 100%;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.omega-market .validation-table :is(th, td) {
+  padding: 5px 8px;
+  white-space: nowrap;
+}
+.omega-market .validation-table th:first-child {
+  text-align: left;
+}
+.omega-market .validation-table button,
+.omega-market .validation-link {
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+.omega-market .validation-table button[aria-pressed="true"] {
+  color: var(--accent, #16c7a3);
+  font-weight: 700;
+}
+
+.omega-market .pi .validation-link {
+  align-self: end;
+}
+.omega-market .pi .validation-table :is(th, td, button) {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.omega-market .pi .validation-table th:first-child {
+  min-width: 120px;
+}
+@media (max-width: 610px) {
+  .omega-market .pi .omega-scroll .validation-table {
+    min-width: 0;
+    table-layout: auto;
+  }
+  .omega-market .pi .validation-table :is(td, th):nth-child(3),
+  .omega-market .pi .validation-table :is(td, th):nth-child(5) {
+    display: none;
+  }
+  .omega-market .pi .validation-table :is(td, th) {
+    padding: 4px;
+  }
+}

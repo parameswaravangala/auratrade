@@ -1,0 +1,1622 @@
+[
+  {
+    "day": "2026-09-29",
+    "rebuilt": false,
+    "valid": 1726,
+    "universe": 1791,
+    "market": -0.0007534849362688296,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 6, "ret": -0.007931800000000001 },
+      "Unfiltered": { "hits": 0, "red": 6, "ret": -0.007931800000000001 },
+      "Ensemble": { "hits": 1, "red": 5, "ret": 0.009149299999999999 },
+      "Primary": { "hits": 0, "red": 6, "ret": -0.0028185999999999997 },
+      "Continuation": { "hits": 1, "red": 6, "ret": 0.005804199999999999 },
+      "Exhaustion": { "hits": 0, "red": 8, "ret": -0.024121200000000002 },
+      "Adaptive": { "hits": 0, "red": 6, "ret": -0.0028185999999999997 },
+      "Fixed weights": { "hits": 1, "red": 5, "ret": 0.009149299999999999 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 6, "ret": -0.007931800000000001 },
+      "Unfiltered": { "hits": 0, "red": 6, "ret": -0.007931800000000001 },
+      "Ensemble": { "hits": 1, "red": 5, "ret": 0.0093171 },
+      "Primary": { "hits": 0, "red": 6, "ret": -0.0028185999999999997 },
+      "Continuation": { "hits": 1, "red": 6, "ret": 0.005804199999999999 },
+      "Exhaustion": { "hits": 0, "red": 8, "ret": -0.024121200000000002 },
+      "Adaptive": { "hits": 0, "red": 6, "ret": -0.0028185999999999997 },
+      "Fixed weights": { "hits": 1, "red": 5, "ret": 0.0093171 }
+    }
+  },
+  {
+    "day": "2026-09-30",
+    "rebuilt": false,
+    "valid": 1723,
+    "universe": 1787,
+    "market": -0.0003417132907719094,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 9, "ret": -0.0223117 },
+      "Unfiltered": { "hits": 0, "red": 8, "ret": -0.0221882 },
+      "Ensemble": { "hits": 0, "red": 6, "ret": -0.0049146 },
+      "Primary": { "hits": 0, "red": 9, "ret": -0.0550415 },
+      "Continuation": { "hits": 0, "red": 8, "ret": -0.0218414 },
+      "Exhaustion": { "hits": 0, "red": 9, "ret": -0.0364261 },
+      "Adaptive": { "hits": 0, "red": 10, "ret": -0.053747500000000004 },
+      "Fixed weights": { "hits": 0, "red": 6, "ret": -0.0049146 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 9, "ret": -0.0223117 },
+      "Unfiltered": { "hits": 0, "red": 8, "ret": -0.0221882 },
+      "Ensemble": { "hits": 0, "red": 4, "ret": -0.0009161000000000001 },
+      "Primary": { "hits": 0, "red": 9, "ret": -0.0550415 },
+      "Continuation": { "hits": 0, "red": 8, "ret": -0.0218414 },
+      "Exhaustion": { "hits": 0, "red": 9, "ret": -0.0364261 },
+      "Adaptive": { "hits": 0, "red": 10, "ret": -0.053747500000000004 },
+      "Fixed weights": { "hits": 0, "red": 4, "ret": -0.0009161000000000001 }
+    }
+  },
+  {
+    "day": "2026-10-01",
+    "rebuilt": false,
+    "valid": 1726,
+    "universe": 1785,
+    "market": -0.012922893974507531,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 7, "ret": -0.0253487 },
+      "Unfiltered": { "hits": 0, "red": 7, "ret": -0.0253487 },
+      "Ensemble": { "hits": 0, "red": 6, "ret": -0.0040576 },
+      "Primary": { "hits": 0, "red": 8, "ret": -0.0296147 },
+      "Continuation": { "hits": 0, "red": 8, "ret": -0.0363816 },
+      "Exhaustion": { "hits": 0, "red": 8, "ret": -0.026774799999999998 },
+      "Adaptive": { "hits": 0, "red": 8, "ret": -0.0296147 },
+      "Fixed weights": { "hits": 0, "red": 6, "ret": -0.0040576 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 7, "ret": -0.0253487 },
+      "Unfiltered": { "hits": 0, "red": 7, "ret": -0.0253487 },
+      "Ensemble": { "hits": 0, "red": 8, "ret": -0.0066395 },
+      "Primary": { "hits": 0, "red": 8, "ret": -0.0296147 },
+      "Continuation": { "hits": 0, "red": 8, "ret": -0.0363816 },
+      "Exhaustion": { "hits": 0, "red": 8, "ret": -0.026774799999999998 },
+      "Adaptive": { "hits": 0, "red": 7, "ret": -0.0270701 },
+      "Fixed weights": { "hits": 0, "red": 8, "ret": -0.0066395 }
+    }
+  },
+  {
+    "day": "2026-10-05",
+    "rebuilt": false,
+    "valid": 1726,
+    "universe": 1782,
+    "market": -0.00029850057937427576,
+    "models": {
+      "Hybrid": { "hits": 2, "red": 5, "ret": 0.0192043 },
+      "Unfiltered": { "hits": 1, "red": 5, "ret": 0.007472899999999999 },
+      "Ensemble": { "hits": 1, "red": 7, "ret": 0.0012536000000000003 },
+      "Primary": { "hits": 1, "red": 6, "ret": 0.004341 },
+      "Continuation": { "hits": 1, "red": 5, "ret": 0.0110933 },
+      "Exhaustion": { "hits": 1, "red": 6, "ret": 0.0007511000000000005 },
+      "Adaptive": { "hits": 1, "red": 6, "ret": 0.0025087 },
+      "Fixed weights": { "hits": 1, "red": 7, "ret": 0.0012536000000000003 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 2, "red": 5, "ret": 0.0192043 },
+      "Unfiltered": { "hits": 1, "red": 5, "ret": 0.007472899999999999 },
+      "Ensemble": { "hits": 1, "red": 6, "ret": 0.0046931 },
+      "Primary": { "hits": 1, "red": 6, "ret": 0.004341 },
+      "Continuation": { "hits": 1, "red": 5, "ret": 0.0110933 },
+      "Exhaustion": { "hits": 1, "red": 6, "ret": 0.0007511000000000005 },
+      "Adaptive": { "hits": 1, "red": 6, "ret": 0.0025087 },
+      "Fixed weights": { "hits": 1, "red": 6, "ret": 0.0046931 }
+    }
+  },
+  {
+    "day": "2026-10-06",
+    "rebuilt": false,
+    "valid": 1728,
+    "universe": 1781,
+    "market": 0.015246664351851852,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 4, "ret": 0.0204004 },
+      "Unfiltered": { "hits": 0, "red": 4, "ret": 0.0204004 },
+      "Ensemble": { "hits": 0, "red": 4, "ret": 0.0112605 },
+      "Primary": { "hits": 1, "red": 5, "ret": 0.015456 },
+      "Continuation": { "hits": 1, "red": 3, "ret": 0.0334319 },
+      "Exhaustion": { "hits": 1, "red": 3, "ret": 0.030957000000000002 },
+      "Adaptive": { "hits": 1, "red": 5, "ret": 0.015456 },
+      "Fixed weights": { "hits": 0, "red": 4, "ret": 0.0112605 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 4, "ret": 0.0204004 },
+      "Unfiltered": { "hits": 0, "red": 4, "ret": 0.0204004 },
+      "Ensemble": { "hits": 0, "red": 3, "ret": 0.0123836 },
+      "Primary": { "hits": 1, "red": 5, "ret": 0.015456 },
+      "Continuation": { "hits": 1, "red": 3, "ret": 0.0334319 },
+      "Exhaustion": { "hits": 1, "red": 3, "ret": 0.030957000000000002 },
+      "Adaptive": { "hits": 1, "red": 5, "ret": 0.0180088 },
+      "Fixed weights": { "hits": 0, "red": 3, "ret": 0.0123836 }
+    }
+  },
+  {
+    "day": "2026-10-07",
+    "rebuilt": false,
+    "valid": 1727,
+    "universe": 1778,
+    "market": -5.7038795599305165e-5,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 6, "ret": -0.0013494999999999994 },
+      "Unfiltered": { "hits": 0, "red": 7, "ret": -0.006707499999999999 },
+      "Ensemble": { "hits": 0, "red": 5, "ret": 0.005772800000000001 },
+      "Primary": { "hits": 1, "red": 7, "ret": -0.0025441 },
+      "Continuation": { "hits": 0, "red": 6, "ret": -0.0091211 },
+      "Exhaustion": { "hits": 1, "red": 6, "ret": 0.0036646 },
+      "Adaptive": { "hits": 1, "red": 5, "ret": 0.0152001 },
+      "Fixed weights": { "hits": 0, "red": 5, "ret": 0.005772800000000001 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 6, "ret": -0.0013494999999999994 },
+      "Unfiltered": { "hits": 0, "red": 7, "ret": -0.006707499999999999 },
+      "Ensemble": { "hits": 0, "red": 7, "ret": 0.004253300000000001 },
+      "Primary": { "hits": 1, "red": 7, "ret": -0.0025441 },
+      "Continuation": { "hits": 0, "red": 6, "ret": -0.0091211 },
+      "Exhaustion": { "hits": 1, "red": 6, "ret": 0.0036646 },
+      "Adaptive": { "hits": 1, "red": 5, "ret": 0.0152001 },
+      "Fixed weights": { "hits": 0, "red": 7, "ret": 0.004253300000000001 }
+    }
+  },
+  {
+    "day": "2026-10-08",
+    "rebuilt": false,
+    "valid": 1716,
+    "universe": 1767,
+    "market": -0.026968407342657343,
+    "models": {
+      "Hybrid": { "hits": 1, "red": 9, "ret": -0.0322746 },
+      "Unfiltered": { "hits": 1, "red": 9, "ret": -0.0322746 },
+      "Ensemble": { "hits": 0, "red": 10, "ret": -0.0355268 },
+      "Primary": { "hits": 2, "red": 7, "ret": -0.0088964 },
+      "Continuation": { "hits": 1, "red": 9, "ret": -0.0397242 },
+      "Exhaustion": { "hits": 1, "red": 8, "ret": -0.027886 },
+      "Adaptive": { "hits": 1, "red": 7, "ret": -0.0225139 },
+      "Fixed weights": { "hits": 0, "red": 10, "ret": -0.0355268 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 1, "red": 9, "ret": -0.0322746 },
+      "Unfiltered": { "hits": 1, "red": 9, "ret": -0.0322746 },
+      "Ensemble": { "hits": 0, "red": 9, "ret": -0.0338122 },
+      "Primary": { "hits": 2, "red": 7, "ret": -0.0088964 },
+      "Continuation": { "hits": 1, "red": 9, "ret": -0.0397242 },
+      "Exhaustion": { "hits": 1, "red": 8, "ret": -0.027886 },
+      "Adaptive": { "hits": 1, "red": 7, "ret": -0.0225139 },
+      "Fixed weights": { "hits": 0, "red": 9, "ret": -0.0338122 }
+    }
+  },
+  {
+    "day": "2026-10-09",
+    "rebuilt": false,
+    "valid": 1721,
+    "universe": 1770,
+    "market": 0.004208493317838466,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 7, "ret": -0.0207525 },
+      "Unfiltered": { "hits": 0, "red": 7, "ret": -0.0207525 },
+      "Ensemble": { "hits": 1, "red": 6, "ret": 0.0030007000000000002 },
+      "Primary": { "hits": 0, "red": 7, "ret": -0.0370302 },
+      "Continuation": { "hits": 1, "red": 5, "ret": -0.0059266 },
+      "Exhaustion": { "hits": 0, "red": 6, "ret": -0.0181008 },
+      "Adaptive": { "hits": 0, "red": 6, "ret": -0.014875000000000001 },
+      "Fixed weights": { "hits": 1, "red": 6, "ret": 0.0030007000000000002 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 7, "ret": -0.0207525 },
+      "Unfiltered": { "hits": 0, "red": 7, "ret": -0.0207525 },
+      "Ensemble": { "hits": 1, "red": 6, "ret": 0.0030007000000000002 },
+      "Primary": { "hits": 0, "red": 7, "ret": -0.0370302 },
+      "Continuation": { "hits": 1, "red": 5, "ret": -0.0059266 },
+      "Exhaustion": { "hits": 0, "red": 6, "ret": -0.0181008 },
+      "Adaptive": { "hits": 0, "red": 6, "ret": -0.014875000000000001 },
+      "Fixed weights": { "hits": 1, "red": 6, "ret": 0.0030007000000000002 }
+    }
+  },
+  {
+    "day": "2026-10-12",
+    "rebuilt": false,
+    "valid": 1717,
+    "universe": 1765,
+    "market": 0.004520254513686663,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 5, "ret": -0.0018387999999999996 },
+      "Unfiltered": { "hits": 0, "red": 5, "ret": -0.0018387999999999996 },
+      "Ensemble": { "hits": 0, "red": 2, "ret": 0.0123582 },
+      "Primary": { "hits": 0, "red": 7, "ret": -0.0171672 },
+      "Continuation": { "hits": 0, "red": 6, "ret": -0.0016137000000000002 },
+      "Exhaustion": { "hits": 0, "red": 6, "ret": -0.0062959999999999995 },
+      "Adaptive": { "hits": 0, "red": 7, "ret": -0.012002 },
+      "Fixed weights": { "hits": 0, "red": 2, "ret": 0.0123582 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 5, "ret": -0.0018387999999999996 },
+      "Unfiltered": { "hits": 0, "red": 5, "ret": -0.0018387999999999996 },
+      "Ensemble": { "hits": 0, "red": 3, "ret": 0.0085784 },
+      "Primary": { "hits": 0, "red": 7, "ret": -0.0171672 },
+      "Continuation": { "hits": 0, "red": 6, "ret": -0.0016137000000000002 },
+      "Exhaustion": { "hits": 0, "red": 6, "ret": -0.0062959999999999995 },
+      "Adaptive": { "hits": 0, "red": 6, "ret": -0.0063581 },
+      "Fixed weights": { "hits": 0, "red": 3, "ret": 0.0085784 }
+    }
+  },
+  {
+    "day": "2026-10-13",
+    "rebuilt": false,
+    "valid": 1714,
+    "universe": 1761,
+    "market": 0.004723725787631272,
+    "models": {
+      "Hybrid": { "hits": 3, "red": 5, "ret": 0.0329546 },
+      "Unfiltered": { "hits": 3, "red": 5, "ret": 0.0329546 },
+      "Ensemble": { "hits": 0, "red": 5, "ret": 0.0020029 },
+      "Primary": { "hits": 2, "red": 5, "ret": 0.0234082 },
+      "Continuation": { "hits": 3, "red": 4, "ret": 0.0342055 },
+      "Exhaustion": { "hits": 2, "red": 5, "ret": 0.0227486 },
+      "Adaptive": { "hits": 2, "red": 5, "ret": 0.0177755 },
+      "Fixed weights": { "hits": 0, "red": 5, "ret": 0.0020029 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 3, "red": 5, "ret": 0.0329546 },
+      "Unfiltered": { "hits": 3, "red": 5, "ret": 0.0329546 },
+      "Ensemble": { "hits": 0, "red": 3, "ret": 0.004519500000000001 },
+      "Primary": { "hits": 2, "red": 5, "ret": 0.0234082 },
+      "Continuation": { "hits": 3, "red": 4, "ret": 0.0342055 },
+      "Exhaustion": { "hits": 2, "red": 5, "ret": 0.0227486 },
+      "Adaptive": { "hits": 2, "red": 5, "ret": 0.0177755 },
+      "Fixed weights": { "hits": 0, "red": 3, "ret": 0.004519500000000001 }
+    }
+  },
+  {
+    "day": "2026-10-14",
+    "rebuilt": false,
+    "valid": 1709,
+    "universe": 1756,
+    "market": 0.007458726155646577,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 5, "ret": 0.0026473000000000004 },
+      "Unfiltered": { "hits": 0, "red": 5, "ret": 0.0026473000000000004 },
+      "Ensemble": { "hits": 0, "red": 4, "ret": 0.0053552 },
+      "Primary": { "hits": 0, "red": 5, "ret": 0.0089228 },
+      "Continuation": { "hits": 0, "red": 6, "ret": -0.0013197999999999992 },
+      "Exhaustion": { "hits": 0, "red": 4, "ret": 0.0139439 },
+      "Adaptive": { "hits": 0, "red": 5, "ret": 0.013314600000000001 },
+      "Fixed weights": { "hits": 0, "red": 4, "ret": 0.0053552 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 5, "ret": 0.0026473000000000004 },
+      "Unfiltered": { "hits": 0, "red": 5, "ret": 0.0026473000000000004 },
+      "Ensemble": { "hits": 0, "red": 5, "ret": 0.0032872 },
+      "Primary": { "hits": 0, "red": 5, "ret": 0.0089228 },
+      "Continuation": { "hits": 0, "red": 6, "ret": -0.0013197999999999992 },
+      "Exhaustion": { "hits": 0, "red": 4, "ret": 0.0139439 },
+      "Adaptive": { "hits": 0, "red": 5, "ret": 0.013314600000000001 },
+      "Fixed weights": { "hits": 0, "red": 5, "ret": 0.0032872 }
+    }
+  },
+  {
+    "day": "2026-10-15",
+    "rebuilt": false,
+    "valid": 1707,
+    "universe": 1754,
+    "market": -0.011239972466315173,
+    "models": {
+      "Hybrid": { "hits": 1, "red": 9, "ret": -0.0341315 },
+      "Unfiltered": { "hits": 1, "red": 9, "ret": -0.0341315 },
+      "Ensemble": { "hits": 0, "red": 9, "ret": -0.0144695 },
+      "Primary": { "hits": 1, "red": 7, "ret": -0.0178139 },
+      "Continuation": { "hits": 1, "red": 9, "ret": -0.029971499999999998 },
+      "Exhaustion": { "hits": 2, "red": 7, "ret": -0.0064429 },
+      "Adaptive": { "hits": 1, "red": 7, "ret": -0.0148233 },
+      "Fixed weights": { "hits": 0, "red": 9, "ret": -0.0144695 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 1, "red": 9, "ret": -0.0333139 },
+      "Unfiltered": { "hits": 1, "red": 9, "ret": -0.0333139 },
+      "Ensemble": { "hits": 0, "red": 8, "ret": -0.0173241 },
+      "Primary": { "hits": 1, "red": 7, "ret": -0.0178139 },
+      "Continuation": { "hits": 1, "red": 9, "ret": -0.029971499999999998 },
+      "Exhaustion": { "hits": 2, "red": 7, "ret": -0.0064429 },
+      "Adaptive": { "hits": 1, "red": 7, "ret": -0.0148233 },
+      "Fixed weights": { "hits": 0, "red": 8, "ret": -0.0173241 }
+    }
+  },
+  {
+    "day": "2026-10-16",
+    "rebuilt": false,
+    "valid": 1707,
+    "universe": 1754,
+    "market": 0.003964775043936731,
+    "models": {
+      "Hybrid": { "hits": 1, "red": 6, "ret": 0.006391900000000001 },
+      "Unfiltered": { "hits": 1, "red": 6, "ret": 0.006391900000000001 },
+      "Ensemble": { "hits": 0, "red": 8, "ret": -0.015663200000000002 },
+      "Primary": { "hits": 1, "red": 6, "ret": -0.0016854999999999984 },
+      "Continuation": { "hits": 1, "red": 6, "ret": 0.006391900000000001 },
+      "Exhaustion": { "hits": 1, "red": 5, "ret": -0.005396299999999999 },
+      "Adaptive": { "hits": 1, "red": 7, "ret": -0.011570099999999998 },
+      "Fixed weights": { "hits": 0, "red": 8, "ret": -0.015663200000000002 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 1, "red": 6, "ret": 0.006391900000000001 },
+      "Unfiltered": { "hits": 1, "red": 6, "ret": 0.006391900000000001 },
+      "Ensemble": { "hits": 0, "red": 5, "ret": -0.0053690000000000005 },
+      "Primary": { "hits": 1, "red": 6, "ret": -0.0016854999999999984 },
+      "Continuation": { "hits": 1, "red": 6, "ret": 0.006391900000000001 },
+      "Exhaustion": { "hits": 1, "red": 5, "ret": -0.005396299999999999 },
+      "Adaptive": { "hits": 1, "red": 7, "ret": -0.011570099999999998 },
+      "Fixed weights": { "hits": 0, "red": 5, "ret": -0.0053690000000000005 }
+    }
+  },
+  {
+    "day": "2026-10-19",
+    "rebuilt": false,
+    "valid": 1707,
+    "universe": 1753,
+    "market": -0.01706406092560047,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 6, "ret": -0.0019721999999999986 },
+      "Unfiltered": { "hits": 0, "red": 6, "ret": -0.0019721999999999986 },
+      "Ensemble": { "hits": 0, "red": 6, "ret": -0.0160599 },
+      "Primary": { "hits": 0, "red": 6, "ret": -0.008192699999999999 },
+      "Continuation": { "hits": 0, "red": 6, "ret": 0.005011000000000001 },
+      "Exhaustion": { "hits": 0, "red": 8, "ret": -0.0155965 },
+      "Adaptive": { "hits": 0, "red": 7, "ret": -0.015235299999999998 },
+      "Fixed weights": { "hits": 0, "red": 6, "ret": -0.0160599 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 6, "ret": -0.0019721999999999986 },
+      "Unfiltered": { "hits": 0, "red": 6, "ret": -0.0019721999999999986 },
+      "Ensemble": { "hits": 0, "red": 5, "ret": -0.0157158 },
+      "Primary": { "hits": 0, "red": 6, "ret": -0.008192699999999999 },
+      "Continuation": { "hits": 0, "red": 6, "ret": 0.005011000000000001 },
+      "Exhaustion": { "hits": 0, "red": 8, "ret": -0.0155965 },
+      "Adaptive": { "hits": 0, "red": 7, "ret": -0.015235299999999998 },
+      "Fixed weights": { "hits": 0, "red": 5, "ret": -0.0157158 }
+    }
+  },
+  {
+    "day": "2026-10-21",
+    "rebuilt": false,
+    "valid": 1712,
+    "universe": 1758,
+    "market": -0.026617978387850467,
+    "models": {
+      "Hybrid": { "hits": 1, "red": 7, "ret": -0.0137 },
+      "Unfiltered": { "hits": 1, "red": 6, "ret": -0.0095003 },
+      "Ensemble": { "hits": 0, "red": 9, "ret": -0.0227383 },
+      "Primary": { "hits": 1, "red": 7, "ret": -0.0352758 },
+      "Continuation": { "hits": 1, "red": 6, "ret": -0.024095 },
+      "Exhaustion": { "hits": 0, "red": 9, "ret": -0.0576511 },
+      "Adaptive": { "hits": 0, "red": 9, "ret": -0.053345000000000004 },
+      "Fixed weights": { "hits": 0, "red": 9, "ret": -0.0227383 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 1, "red": 7, "ret": -0.0137 },
+      "Unfiltered": { "hits": 1, "red": 6, "ret": -0.0095003 },
+      "Ensemble": { "hits": 0, "red": 9, "ret": -0.0262807 },
+      "Primary": { "hits": 1, "red": 7, "ret": -0.0352758 },
+      "Continuation": { "hits": 1, "red": 6, "ret": -0.024095 },
+      "Exhaustion": { "hits": 0, "red": 9, "ret": -0.0576511 },
+      "Adaptive": { "hits": 0, "red": 9, "ret": -0.053345000000000004 },
+      "Fixed weights": { "hits": 0, "red": 9, "ret": -0.0262807 }
+    }
+  },
+  {
+    "day": "2026-10-22",
+    "rebuilt": false,
+    "valid": 1710,
+    "universe": 1755,
+    "market": -0.011947469590643274,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 7, "ret": -0.018500799999999998 },
+      "Unfiltered": { "hits": 0, "red": 7, "ret": -0.018500799999999998 },
+      "Ensemble": { "hits": 0, "red": 10, "ret": -0.0474698 },
+      "Primary": { "hits": 0, "red": 6, "ret": -0.0127406 },
+      "Continuation": { "hits": 0, "red": 6, "ret": -0.013213899999999999 },
+      "Exhaustion": { "hits": 0, "red": 7, "ret": -0.0236008 },
+      "Adaptive": { "hits": 0, "red": 7, "ret": -0.0220443 },
+      "Fixed weights": { "hits": 0, "red": 10, "ret": -0.0474698 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 7, "ret": -0.018500799999999998 },
+      "Unfiltered": { "hits": 0, "red": 7, "ret": -0.018500799999999998 },
+      "Ensemble": { "hits": 0, "red": 10, "ret": -0.0430868 },
+      "Primary": { "hits": 0, "red": 6, "ret": -0.0127406 },
+      "Continuation": { "hits": 0, "red": 6, "ret": -0.013213899999999999 },
+      "Exhaustion": { "hits": 0, "red": 7, "ret": -0.0236008 },
+      "Adaptive": { "hits": 0, "red": 7, "ret": -0.0220443 },
+      "Fixed weights": { "hits": 0, "red": 10, "ret": -0.0430868 }
+    }
+  },
+  {
+    "day": "2026-10-23",
+    "rebuilt": false,
+    "valid": 1713,
+    "universe": 1756,
+    "market": -0.02623499299474606,
+    "models": {
+      "Hybrid": { "hits": 1, "red": 7, "ret": -0.0126414 },
+      "Unfiltered": { "hits": 1, "red": 7, "ret": -0.0126414 },
+      "Ensemble": { "hits": 0, "red": 10, "ret": -0.0146841 },
+      "Primary": { "hits": 0, "red": 9, "ret": -0.041254 },
+      "Continuation": { "hits": 1, "red": 7, "ret": -0.013584700000000002 },
+      "Exhaustion": { "hits": 0, "red": 8, "ret": -0.0316445 },
+      "Adaptive": { "hits": 0, "red": 9, "ret": -0.0382021 },
+      "Fixed weights": { "hits": 0, "red": 10, "ret": -0.0146841 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 1, "red": 7, "ret": -0.0126414 },
+      "Unfiltered": { "hits": 1, "red": 7, "ret": -0.0126414 },
+      "Ensemble": { "hits": 0, "red": 10, "ret": -0.0211203 },
+      "Primary": { "hits": 0, "red": 9, "ret": -0.041254 },
+      "Continuation": { "hits": 1, "red": 7, "ret": -0.013584700000000002 },
+      "Exhaustion": { "hits": 0, "red": 8, "ret": -0.0316445 },
+      "Adaptive": { "hits": 0, "red": 9, "ret": -0.0382021 },
+      "Fixed weights": { "hits": 0, "red": 10, "ret": -0.0211203 }
+    }
+  },
+  {
+    "day": "2026-10-26",
+    "rebuilt": false,
+    "valid": 1718,
+    "universe": 1756,
+    "market": 0.005325619906868452,
+    "models": {
+      "Hybrid": { "hits": 2, "red": 3, "ret": 0.0209078 },
+      "Unfiltered": { "hits": 2, "red": 3, "ret": 0.0232532 },
+      "Ensemble": { "hits": 0, "red": 4, "ret": -0.0031855000000000004 },
+      "Primary": { "hits": 2, "red": 4, "ret": 0.0238252 },
+      "Continuation": { "hits": 2, "red": 2, "ret": 0.0334542 },
+      "Exhaustion": { "hits": 2, "red": 5, "ret": -0.0019052999999999993 },
+      "Adaptive": { "hits": 2, "red": 5, "ret": 0.012657100000000001 },
+      "Fixed weights": { "hits": 0, "red": 4, "ret": -0.0031855000000000004 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 2, "red": 3, "ret": 0.0209078 },
+      "Unfiltered": { "hits": 2, "red": 3, "ret": 0.0232532 },
+      "Ensemble": { "hits": 0, "red": 4, "ret": -0.0031855000000000004 },
+      "Primary": { "hits": 2, "red": 4, "ret": 0.0238252 },
+      "Continuation": { "hits": 2, "red": 2, "ret": 0.0334542 },
+      "Exhaustion": { "hits": 2, "red": 5, "ret": -0.0019052999999999993 },
+      "Adaptive": { "hits": 2, "red": 5, "ret": 0.012657100000000001 },
+      "Fixed weights": { "hits": 0, "red": 4, "ret": -0.0031855000000000004 }
+    }
+  },
+  {
+    "day": "2026-10-27",
+    "rebuilt": false,
+    "valid": 1715,
+    "universe": 1754,
+    "market": 0.016813040816326532,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 4, "ret": 0.0199673 },
+      "Unfiltered": { "hits": 0, "red": 4, "ret": 0.017233099999999998 },
+      "Ensemble": { "hits": 0, "red": 4, "ret": 0.0161042 },
+      "Primary": { "hits": 0, "red": 3, "ret": 0.0212861 },
+      "Continuation": { "hits": 0, "red": 2, "ret": 0.0272788 },
+      "Exhaustion": { "hits": 0, "red": 3, "ret": 0.0264886 },
+      "Adaptive": { "hits": 0, "red": 4, "ret": 0.0182821 },
+      "Fixed weights": { "hits": 0, "red": 4, "ret": 0.0161042 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 4, "ret": 0.0199673 },
+      "Unfiltered": { "hits": 0, "red": 4, "ret": 0.017233099999999998 },
+      "Ensemble": { "hits": 0, "red": 5, "ret": 0.0081359 },
+      "Primary": { "hits": 0, "red": 3, "ret": 0.0212861 },
+      "Continuation": { "hits": 0, "red": 2, "ret": 0.0272788 },
+      "Exhaustion": { "hits": 0, "red": 3, "ret": 0.0264886 },
+      "Adaptive": { "hits": 0, "red": 4, "ret": 0.0182821 },
+      "Fixed weights": { "hits": 0, "red": 5, "ret": 0.0081359 }
+    }
+  },
+  {
+    "day": "2026-10-28",
+    "rebuilt": false,
+    "valid": 1713,
+    "universe": 1750,
+    "market": 0.002255363689433742,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 8, "ret": -0.005780999999999999 },
+      "Unfiltered": { "hits": 0, "red": 8, "ret": -0.005120699999999999 },
+      "Ensemble": { "hits": 1, "red": 5, "ret": 0.0134131 },
+      "Primary": { "hits": 0, "red": 7, "ret": 9.340000000000039e-5 },
+      "Continuation": { "hits": 0, "red": 7, "ret": -0.003553699999999999 },
+      "Exhaustion": { "hits": 0, "red": 5, "ret": 0.0100083 },
+      "Adaptive": { "hits": 0, "red": 6, "ret": 0.0071682000000000004 },
+      "Fixed weights": { "hits": 1, "red": 5, "ret": 0.0134131 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 8, "ret": -0.005780999999999999 },
+      "Unfiltered": { "hits": 0, "red": 8, "ret": -0.005120699999999999 },
+      "Ensemble": { "hits": 1, "red": 5, "ret": 0.0121457 },
+      "Primary": { "hits": 0, "red": 7, "ret": 9.340000000000039e-5 },
+      "Continuation": { "hits": 0, "red": 7, "ret": -0.003553699999999999 },
+      "Exhaustion": { "hits": 0, "red": 5, "ret": 0.0100083 },
+      "Adaptive": { "hits": 0, "red": 6, "ret": 0.0071682000000000004 },
+      "Fixed weights": { "hits": 1, "red": 5, "ret": 0.0121457 }
+    }
+  },
+  {
+    "day": "2026-10-29",
+    "rebuilt": false,
+    "valid": 1714,
+    "universe": 1749,
+    "market": 0.0069075087514585765,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 7, "ret": -0.0097198 },
+      "Unfiltered": { "hits": 0, "red": 6, "ret": -0.004653500000000001 },
+      "Ensemble": { "hits": 0, "red": 6, "ret": 0.0015752 },
+      "Primary": { "hits": 0, "red": 6, "ret": 0.0030983999999999994 },
+      "Continuation": { "hits": 0, "red": 6, "ret": -0.007795000000000002 },
+      "Exhaustion": { "hits": 0, "red": 7, "ret": -0.005808500000000001 },
+      "Adaptive": { "hits": 0, "red": 6, "ret": -0.0028022000000000012 },
+      "Fixed weights": { "hits": 0, "red": 6, "ret": 0.0015752 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 7, "ret": -0.012715100000000002 },
+      "Unfiltered": { "hits": 0, "red": 6, "ret": -0.004653500000000001 },
+      "Ensemble": { "hits": 0, "red": 5, "ret": 0.007541 },
+      "Primary": { "hits": 0, "red": 6, "ret": 0.0030983999999999994 },
+      "Continuation": { "hits": 0, "red": 6, "ret": -0.007795000000000002 },
+      "Exhaustion": { "hits": 0, "red": 7, "ret": -0.005808500000000001 },
+      "Adaptive": { "hits": 0, "red": 6, "ret": -0.0028022000000000012 },
+      "Fixed weights": { "hits": 0, "red": 5, "ret": 0.0067909 }
+    }
+  },
+  {
+    "day": "2026-10-30",
+    "rebuilt": false,
+    "valid": 1702,
+    "universe": 1741,
+    "market": -0.0204238178613396,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 9, "ret": -0.0394245 },
+      "Unfiltered": { "hits": 0, "red": 9, "ret": -0.0394245 },
+      "Ensemble": { "hits": 0, "red": 9, "ret": -0.0238207 },
+      "Primary": { "hits": 0, "red": 9, "ret": -0.0327547 },
+      "Continuation": { "hits": 0, "red": 9, "ret": -0.024049 },
+      "Exhaustion": { "hits": 0, "red": 10, "ret": -0.0345115 },
+      "Adaptive": { "hits": 0, "red": 10, "ret": -0.0455649 },
+      "Fixed weights": { "hits": 0, "red": 9, "ret": -0.0255349 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 9, "ret": -0.0394245 },
+      "Unfiltered": { "hits": 0, "red": 9, "ret": -0.0394245 },
+      "Ensemble": { "hits": 0, "red": 7, "ret": -0.0139537 },
+      "Primary": { "hits": 0, "red": 9, "ret": -0.0327547 },
+      "Continuation": { "hits": 0, "red": 9, "ret": -0.024049 },
+      "Exhaustion": { "hits": 0, "red": 10, "ret": -0.0345115 },
+      "Adaptive": { "hits": 0, "red": 10, "ret": -0.0455649 },
+      "Fixed weights": { "hits": 0, "red": 7, "ret": -0.0172432 }
+    }
+  },
+  {
+    "day": "2026-11-02",
+    "rebuilt": false,
+    "valid": 1709,
+    "universe": 1744,
+    "market": 0.016463036278525453,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 4, "ret": 0.014820799999999999 },
+      "Unfiltered": { "hits": 0, "red": 4, "ret": 0.014820799999999999 },
+      "Ensemble": { "hits": 0, "red": 5, "ret": -0.0011281000000000008 },
+      "Primary": { "hits": 1, "red": 4, "ret": 0.0237898 },
+      "Continuation": { "hits": 0, "red": 4, "ret": 0.0153263 },
+      "Exhaustion": { "hits": 0, "red": 5, "ret": 0.011683699999999998 },
+      "Adaptive": { "hits": 0, "red": 5, "ret": 0.009239599999999999 },
+      "Fixed weights": { "hits": 0, "red": 5, "ret": -0.0011281000000000008 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 4, "ret": 0.014820799999999999 },
+      "Unfiltered": { "hits": 0, "red": 4, "ret": 0.014820799999999999 },
+      "Ensemble": { "hits": 0, "red": 3, "ret": 0.0036670999999999987 },
+      "Primary": { "hits": 1, "red": 4, "ret": 0.0237898 },
+      "Continuation": { "hits": 0, "red": 4, "ret": 0.0153263 },
+      "Exhaustion": { "hits": 0, "red": 5, "ret": 0.011683699999999998 },
+      "Adaptive": { "hits": 0, "red": 5, "ret": 0.009239599999999999 },
+      "Fixed weights": { "hits": 0, "red": 3, "ret": 0.006412499999999999 }
+    }
+  },
+  {
+    "day": "2026-11-03",
+    "rebuilt": false,
+    "valid": 1711,
+    "universe": 1744,
+    "market": 0.005264572764465225,
+    "models": {
+      "Hybrid": { "hits": 1, "red": 6, "ret": 0.002788200000000001 },
+      "Unfiltered": { "hits": 1, "red": 7, "ret": -0.009678599999999999 },
+      "Ensemble": { "hits": 0, "red": 3, "ret": 0.0065604999999999995 },
+      "Primary": { "hits": 0, "red": 7, "ret": -0.0210074 },
+      "Continuation": { "hits": 1, "red": 7, "ret": -0.009938399999999998 },
+      "Exhaustion": { "hits": 1, "red": 6, "ret": 0.002071100000000001 },
+      "Adaptive": { "hits": 1, "red": 5, "ret": 0.006910200000000001 },
+      "Fixed weights": { "hits": 0, "red": 3, "ret": 0.0065604999999999995 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 1, "red": 6, "ret": 0.002788200000000001 },
+      "Unfiltered": { "hits": 1, "red": 7, "ret": -0.009938399999999998 },
+      "Ensemble": { "hits": 0, "red": 4, "ret": 0.0023266 },
+      "Primary": { "hits": 0, "red": 7, "ret": -0.0210074 },
+      "Continuation": { "hits": 1, "red": 7, "ret": -0.009938399999999998 },
+      "Exhaustion": { "hits": 1, "red": 6, "ret": 0.002071100000000001 },
+      "Adaptive": { "hits": 1, "red": 5, "ret": 0.006910200000000001 },
+      "Fixed weights": { "hits": 0, "red": 4, "ret": 0.0043041 }
+    }
+  },
+  {
+    "day": "2026-11-04",
+    "rebuilt": false,
+    "valid": 1712,
+    "universe": 1743,
+    "market": 0.021546530373831776,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 6, "ret": 0.0019774999999999992 },
+      "Unfiltered": { "hits": 0, "red": 6, "ret": 0.0019774999999999992 },
+      "Ensemble": { "hits": 0, "red": 4, "ret": 0.0214388 },
+      "Primary": { "hits": 0, "red": 5, "ret": 0.0023275999999999995 },
+      "Continuation": { "hits": 0, "red": 6, "ret": 0.00017629999999999954 },
+      "Exhaustion": { "hits": 1, "red": 6, "ret": 0.0114559 },
+      "Adaptive": { "hits": 0, "red": 5, "ret": 0.0048446999999999995 },
+      "Fixed weights": { "hits": 0, "red": 4, "ret": 0.0227121 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 6, "ret": 0.0019774999999999992 },
+      "Unfiltered": { "hits": 0, "red": 6, "ret": 0.0019774999999999992 },
+      "Ensemble": { "hits": 0, "red": 3, "ret": 0.0225606 },
+      "Primary": { "hits": 0, "red": 5, "ret": 0.0023275999999999995 },
+      "Continuation": { "hits": 0, "red": 6, "ret": 0.00017629999999999954 },
+      "Exhaustion": { "hits": 1, "red": 6, "ret": 0.0114559 },
+      "Adaptive": { "hits": 0, "red": 5, "ret": 0.0048446999999999995 },
+      "Fixed weights": { "hits": 0, "red": 2, "ret": 0.0243051 }
+    }
+  },
+  {
+    "day": "2026-11-05",
+    "rebuilt": false,
+    "valid": 1714,
+    "universe": 1743,
+    "market": 0.011474691948658109,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 4, "ret": 0.0220489 },
+      "Unfiltered": { "hits": 0, "red": 4, "ret": 0.0220489 },
+      "Ensemble": { "hits": 0, "red": 5, "ret": 0.0096304 },
+      "Primary": { "hits": 0, "red": 4, "ret": 0.0160793 },
+      "Continuation": { "hits": 0, "red": 3, "ret": 0.0321663 },
+      "Exhaustion": { "hits": 0, "red": 3, "ret": 0.0145365 },
+      "Adaptive": { "hits": 0, "red": 5, "ret": 0.0062125 },
+      "Fixed weights": { "hits": 0, "red": 4, "ret": 0.0113297 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 4, "ret": 0.0220489 },
+      "Unfiltered": { "hits": 0, "red": 4, "ret": 0.0220489 },
+      "Ensemble": { "hits": 0, "red": 7, "ret": -0.0015370000000000004 },
+      "Primary": { "hits": 0, "red": 4, "ret": 0.0160793 },
+      "Continuation": { "hits": 0, "red": 3, "ret": 0.0321663 },
+      "Exhaustion": { "hits": 0, "red": 3, "ret": 0.0145365 },
+      "Adaptive": { "hits": 0, "red": 5, "ret": 0.0062125 },
+      "Fixed weights": { "hits": 0, "red": 6, "ret": 0.0062656000000000005 }
+    }
+  },
+  {
+    "day": "2026-11-06",
+    "rebuilt": false,
+    "valid": 1716,
+    "universe": 1744,
+    "market": -0.009944617132867133,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 7, "ret": -0.014361500000000001 },
+      "Unfiltered": { "hits": 0, "red": 6, "ret": -0.0123744 },
+      "Ensemble": { "hits": 0, "red": 6, "ret": -0.0047223 },
+      "Primary": { "hits": 0, "red": 8, "ret": -0.016073 },
+      "Continuation": { "hits": 0, "red": 6, "ret": -0.0124815 },
+      "Exhaustion": { "hits": 0, "red": 10, "ret": -0.0235356 },
+      "Adaptive": { "hits": 0, "red": 8, "ret": -0.0172891 },
+      "Fixed weights": { "hits": 0, "red": 6, "ret": -0.0047223 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 7, "ret": -0.014361500000000001 },
+      "Unfiltered": { "hits": 0, "red": 6, "ret": -0.0123744 },
+      "Ensemble": { "hits": 0, "red": 7, "ret": -0.0062073 },
+      "Primary": { "hits": 0, "red": 8, "ret": -0.016073 },
+      "Continuation": { "hits": 0, "red": 6, "ret": -0.0124815 },
+      "Exhaustion": { "hits": 0, "red": 10, "ret": -0.0235356 },
+      "Adaptive": { "hits": 0, "red": 8, "ret": -0.0172891 },
+      "Fixed weights": { "hits": 0, "red": 7, "ret": -0.0062465 }
+    }
+  },
+  {
+    "day": "2026-11-08",
+    "rebuilt": false,
+    "valid": 1714,
+    "universe": 1741,
+    "market": 0.013686757292882146,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 3, "ret": 0.0206169 },
+      "Unfiltered": { "hits": 0, "red": 3, "ret": 0.0206169 },
+      "Ensemble": { "hits": 0, "red": 3, "ret": 0.0087127 },
+      "Primary": { "hits": 0, "red": 3, "ret": 0.0221787 },
+      "Continuation": { "hits": 0, "red": 3, "ret": 0.0213823 },
+      "Exhaustion": { "hits": 0, "red": 2, "ret": 0.0246925 },
+      "Adaptive": { "hits": 0, "red": 3, "ret": 0.0213687 },
+      "Fixed weights": { "hits": 0, "red": 3, "ret": 0.0082563 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 3, "ret": 0.0206169 },
+      "Unfiltered": { "hits": 0, "red": 3, "ret": 0.0206169 },
+      "Ensemble": { "hits": 0, "red": 3, "ret": 0.0091966 },
+      "Primary": { "hits": 0, "red": 3, "ret": 0.0221787 },
+      "Continuation": { "hits": 0, "red": 3, "ret": 0.0213823 },
+      "Exhaustion": { "hits": 0, "red": 2, "ret": 0.0246925 },
+      "Adaptive": { "hits": 0, "red": 3, "ret": 0.0213687 },
+      "Fixed weights": { "hits": 0, "red": 3, "ret": 0.0101889 }
+    }
+  },
+  {
+    "day": "2026-11-09",
+    "rebuilt": false,
+    "valid": 1710,
+    "universe": 1735,
+    "market": -0.0032369672514619883,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 9, "ret": -0.034891 },
+      "Unfiltered": { "hits": 0, "red": 9, "ret": -0.0365411 },
+      "Ensemble": { "hits": 0, "red": 8, "ret": -0.0108037 },
+      "Primary": { "hits": 0, "red": 9, "ret": -0.0336135 },
+      "Continuation": { "hits": 0, "red": 9, "ret": -0.030693 },
+      "Exhaustion": { "hits": 0, "red": 9, "ret": -0.0224537 },
+      "Adaptive": { "hits": 0, "red": 9, "ret": -0.0224537 },
+      "Fixed weights": { "hits": 0, "red": 8, "ret": -0.0108037 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 9, "ret": -0.034891 },
+      "Unfiltered": { "hits": 0, "red": 9, "ret": -0.0365411 },
+      "Ensemble": { "hits": 1, "red": 7, "ret": -0.0012919999999999993 },
+      "Primary": { "hits": 0, "red": 9, "ret": -0.0336135 },
+      "Continuation": { "hits": 0, "red": 9, "ret": -0.030693 },
+      "Exhaustion": { "hits": 0, "red": 9, "ret": -0.0224537 },
+      "Adaptive": { "hits": 0, "red": 9, "ret": -0.0224537 },
+      "Fixed weights": { "hits": 1, "red": 6, "ret": 0.0059293 }
+    }
+  },
+  {
+    "day": "2026-11-11",
+    "rebuilt": false,
+    "valid": 1705,
+    "universe": 1730,
+    "market": 0.013223560117302052,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 6, "ret": 0.007736 },
+      "Unfiltered": { "hits": 0, "red": 6, "ret": 0.007736 },
+      "Ensemble": { "hits": 0, "red": 6, "ret": -0.0010788 },
+      "Primary": { "hits": 0, "red": 7, "ret": -0.00044120000000000053 },
+      "Continuation": { "hits": 0, "red": 4, "ret": 0.0119381 },
+      "Exhaustion": { "hits": 0, "red": 5, "ret": 0.010864 },
+      "Adaptive": { "hits": 0, "red": 6, "ret": 0.003408599999999999 },
+      "Fixed weights": { "hits": 0, "red": 6, "ret": -0.0009559 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 6, "ret": 0.007736 },
+      "Unfiltered": { "hits": 0, "red": 6, "ret": 0.007736 },
+      "Ensemble": { "hits": 0, "red": 5, "ret": 0.0005963999999999999 },
+      "Primary": { "hits": 0, "red": 7, "ret": -0.00044120000000000053 },
+      "Continuation": { "hits": 0, "red": 4, "ret": 0.0119381 },
+      "Exhaustion": { "hits": 0, "red": 5, "ret": 0.010864 },
+      "Adaptive": { "hits": 0, "red": 6, "ret": 0.003408599999999999 },
+      "Fixed weights": { "hits": 0, "red": 4, "ret": 0.0034757 }
+    }
+  },
+  {
+    "day": "2026-11-12",
+    "rebuilt": false,
+    "valid": 1711,
+    "universe": 1735,
+    "market": 0.006488561659848042,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 4, "ret": 0.0048991 },
+      "Unfiltered": { "hits": 0, "red": 4, "ret": 0.0048991 },
+      "Ensemble": { "hits": 0, "red": 6, "ret": -0.0070484 },
+      "Primary": { "hits": 0, "red": 4, "ret": 0.0073806 },
+      "Continuation": { "hits": 0, "red": 4, "ret": 0.0064339 },
+      "Exhaustion": { "hits": 0, "red": 5, "ret": -0.0008442000000000004 },
+      "Adaptive": { "hits": 0, "red": 5, "ret": 0.0048639 },
+      "Fixed weights": { "hits": 0, "red": 6, "ret": -0.0061978 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 4, "ret": 0.0036403000000000004 },
+      "Unfiltered": { "hits": 0, "red": 4, "ret": 0.0036403000000000004 },
+      "Ensemble": { "hits": 0, "red": 7, "ret": -0.0075859000000000005 },
+      "Primary": { "hits": 0, "red": 4, "ret": 0.0073806 },
+      "Continuation": { "hits": 0, "red": 4, "ret": 0.0064339 },
+      "Exhaustion": { "hits": 0, "red": 5, "ret": -0.0008442000000000004 },
+      "Adaptive": { "hits": 0, "red": 5, "ret": 0.0028906 },
+      "Fixed weights": { "hits": 0, "red": 8, "ret": -0.0124013 }
+    }
+  },
+  {
+    "day": "2026-11-13",
+    "rebuilt": false,
+    "valid": 1710,
+    "universe": 1734,
+    "market": -0.003796478947368421,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 4, "ret": -0.004795200000000001 },
+      "Unfiltered": { "hits": 0, "red": 4, "ret": -0.004795200000000001 },
+      "Ensemble": { "hits": 0, "red": 4, "ret": 0.006710899999999999 },
+      "Primary": { "hits": 0, "red": 4, "ret": 0.0003289999999999996 },
+      "Continuation": { "hits": 0, "red": 4, "ret": -0.005064300000000001 },
+      "Exhaustion": { "hits": 0, "red": 6, "ret": -0.0097439 },
+      "Adaptive": { "hits": 0, "red": 5, "ret": -0.0050620000000000005 },
+      "Fixed weights": { "hits": 0, "red": 4, "ret": 0.003540799999999999 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 4, "ret": -0.007069800000000001 },
+      "Unfiltered": { "hits": 0, "red": 4, "ret": -0.007069800000000001 },
+      "Ensemble": { "hits": 0, "red": 5, "ret": 0.0003932999999999992 },
+      "Primary": { "hits": 0, "red": 4, "ret": 0.0003289999999999996 },
+      "Continuation": { "hits": 0, "red": 4, "ret": -0.005064300000000001 },
+      "Exhaustion": { "hits": 0, "red": 6, "ret": -0.0097439 },
+      "Adaptive": { "hits": 0, "red": 5, "ret": -0.0050620000000000005 },
+      "Fixed weights": { "hits": 0, "red": 5, "ret": -0.0006939000000000008 }
+    }
+  },
+  {
+    "day": "2026-11-16",
+    "rebuilt": false,
+    "valid": 1710,
+    "universe": 1734,
+    "market": -0.011872133918128655,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 6, "ret": 0.0015244000000000002 },
+      "Unfiltered": { "hits": 0, "red": 6, "ret": 0.0015244000000000002 },
+      "Ensemble": { "hits": 0, "red": 8, "ret": -0.0101938 },
+      "Primary": { "hits": 0, "red": 8, "ret": -0.015661500000000002 },
+      "Continuation": { "hits": 0, "red": 5, "ret": 0.0064839 },
+      "Exhaustion": { "hits": 0, "red": 8, "ret": -0.013156900000000001 },
+      "Adaptive": { "hits": 0, "red": 8, "ret": -0.0109362 },
+      "Fixed weights": { "hits": 0, "red": 9, "ret": -0.0111246 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 6, "ret": 0.0015244000000000002 },
+      "Unfiltered": { "hits": 0, "red": 6, "ret": 0.0015244000000000002 },
+      "Ensemble": { "hits": 0, "red": 8, "ret": -0.0085831 },
+      "Primary": { "hits": 0, "red": 8, "ret": -0.015661500000000002 },
+      "Continuation": { "hits": 0, "red": 5, "ret": 0.0064839 },
+      "Exhaustion": { "hits": 0, "red": 8, "ret": -0.013156900000000001 },
+      "Adaptive": { "hits": 0, "red": 8, "ret": -0.0109362 },
+      "Fixed weights": { "hits": 0, "red": 8, "ret": -0.0085831 }
+    }
+  },
+  {
+    "day": "2026-11-17",
+    "rebuilt": false,
+    "valid": 1712,
+    "universe": 1736,
+    "market": 0.0011359450934579438,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 6, "ret": -0.0012509 },
+      "Unfiltered": { "hits": 0, "red": 6, "ret": -0.0012509 },
+      "Ensemble": { "hits": 0, "red": 5, "ret": -3.949999999999938e-5 },
+      "Primary": { "hits": 0, "red": 6, "ret": 0.0018950999999999998 },
+      "Continuation": { "hits": 0, "red": 5, "ret": 0.0042187 },
+      "Exhaustion": { "hits": 0, "red": 7, "ret": -0.0033361000000000003 },
+      "Adaptive": { "hits": 0, "red": 7, "ret": -0.0033591000000000003 },
+      "Fixed weights": { "hits": 0, "red": 4, "ret": 0.0015151000000000008 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 6, "ret": -0.0012509 },
+      "Unfiltered": { "hits": 0, "red": 6, "ret": -0.0012509 },
+      "Ensemble": { "hits": 0, "red": 5, "ret": 0.0027781000000000004 },
+      "Primary": { "hits": 0, "red": 6, "ret": 0.0018950999999999998 },
+      "Continuation": { "hits": 0, "red": 5, "ret": 0.0042187 },
+      "Exhaustion": { "hits": 0, "red": 7, "ret": -0.0033361000000000003 },
+      "Adaptive": { "hits": 0, "red": 7, "ret": -0.0033591000000000003 },
+      "Fixed weights": { "hits": 0, "red": 4, "ret": 0.005658300000000001 }
+    }
+  },
+  {
+    "day": "2026-11-18",
+    "rebuilt": false,
+    "valid": 1710,
+    "universe": 1734,
+    "market": -0.009043545614035088,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 5, "ret": -0.012911899999999999 },
+      "Unfiltered": { "hits": 0, "red": 5, "ret": -0.012911899999999999 },
+      "Ensemble": { "hits": 1, "red": 5, "ret": 0.0121716 },
+      "Primary": { "hits": 0, "red": 7, "ret": -0.0218067 },
+      "Continuation": { "hits": 0, "red": 6, "ret": -0.013611 },
+      "Exhaustion": { "hits": 0, "red": 6, "ret": -0.0172584 },
+      "Adaptive": { "hits": 0, "red": 7, "ret": -0.021158200000000002 },
+      "Fixed weights": { "hits": 0, "red": 6, "ret": -0.0036155000000000002 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 5, "ret": -0.012911899999999999 },
+      "Unfiltered": { "hits": 0, "red": 5, "ret": -0.012911899999999999 },
+      "Ensemble": { "hits": 0, "red": 7, "ret": -0.0039969 },
+      "Primary": { "hits": 0, "red": 7, "ret": -0.0218067 },
+      "Continuation": { "hits": 0, "red": 6, "ret": -0.013611 },
+      "Exhaustion": { "hits": 0, "red": 6, "ret": -0.0172584 },
+      "Adaptive": { "hits": 0, "red": 7, "ret": -0.021158200000000002 },
+      "Fixed weights": { "hits": 0, "red": 7, "ret": -0.0030613000000000003 }
+    }
+  },
+  {
+    "day": "2026-11-19",
+    "rebuilt": false,
+    "valid": 1704,
+    "universe": 1727,
+    "market": 0.004724097417840375,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 9, "ret": -0.0271349 },
+      "Unfiltered": { "hits": 0, "red": 9, "ret": -0.0273426 },
+      "Ensemble": { "hits": 0, "red": 5, "ret": 0.0004515000000000002 },
+      "Primary": { "hits": 1, "red": 7, "ret": -0.0130334 },
+      "Continuation": { "hits": 0, "red": 8, "ret": -0.0265671 },
+      "Exhaustion": { "hits": 1, "red": 6, "ret": -0.0049737 },
+      "Adaptive": { "hits": 1, "red": 5, "ret": -0.0006069000000000007 },
+      "Fixed weights": { "hits": 0, "red": 4, "ret": -0.0033547 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 9, "ret": -0.0271349 },
+      "Unfiltered": { "hits": 0, "red": 9, "ret": -0.0273426 },
+      "Ensemble": { "hits": 0, "red": 5, "ret": 0.0004515000000000002 },
+      "Primary": { "hits": 1, "red": 7, "ret": -0.0130334 },
+      "Continuation": { "hits": 0, "red": 8, "ret": -0.0265671 },
+      "Exhaustion": { "hits": 1, "red": 6, "ret": -0.0049737 },
+      "Adaptive": { "hits": 1, "red": 5, "ret": -0.0006069000000000007 },
+      "Fixed weights": { "hits": 0, "red": 4, "ret": -0.0033547 }
+    }
+  },
+  {
+    "day": "2026-11-20",
+    "rebuilt": false,
+    "valid": 1703,
+    "universe": 1726,
+    "market": -0.005954696418085731,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 7, "ret": -0.0183035 },
+      "Unfiltered": { "hits": 0, "red": 7, "ret": -0.0159662 },
+      "Ensemble": { "hits": 0, "red": 4, "ret": -0.0007091000000000003 },
+      "Primary": { "hits": 0, "red": 8, "ret": -0.0203916 },
+      "Continuation": { "hits": 1, "red": 6, "ret": 0.005019900000000001 },
+      "Exhaustion": { "hits": 0, "red": 9, "ret": -0.0278026 },
+      "Adaptive": { "hits": 0, "red": 9, "ret": -0.026277000000000002 },
+      "Fixed weights": { "hits": 0, "red": 5, "ret": -0.0011958000000000003 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 1, "red": 6, "ret": -0.0009934999999999994 },
+      "Unfiltered": { "hits": 1, "red": 6, "ret": 0.0004627000000000005 },
+      "Ensemble": { "hits": 0, "red": 5, "ret": 0.0005584000000000002 },
+      "Primary": { "hits": 0, "red": 8, "ret": -0.0203916 },
+      "Continuation": { "hits": 1, "red": 6, "ret": 0.005019900000000001 },
+      "Exhaustion": { "hits": 0, "red": 9, "ret": -0.0278026 },
+      "Adaptive": { "hits": 0, "red": 9, "ret": -0.0252304 },
+      "Fixed weights": { "hits": 0, "red": 5, "ret": 0.0005584000000000002 }
+    }
+  },
+  {
+    "day": "2026-11-23",
+    "rebuilt": false,
+    "valid": 1699,
+    "universe": 1722,
+    "market": -0.009157710417892878,
+    "models": {
+      "Hybrid": { "hits": 1, "red": 6, "ret": 0.003355200000000001 },
+      "Unfiltered": { "hits": 1, "red": 6, "ret": 0.003355200000000001 },
+      "Ensemble": { "hits": 0, "red": 10, "ret": -0.015471799999999999 },
+      "Primary": { "hits": 1, "red": 6, "ret": 0.0102183 },
+      "Continuation": { "hits": 1, "red": 6, "ret": 0.006422100000000001 },
+      "Exhaustion": { "hits": 1, "red": 6, "ret": 0.0026388000000000006 },
+      "Adaptive": { "hits": 1, "red": 6, "ret": 0.0017305000000000007 },
+      "Fixed weights": { "hits": 0, "red": 9, "ret": -0.0117494 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 1, "red": 6, "ret": 0.003355200000000001 },
+      "Unfiltered": { "hits": 1, "red": 6, "ret": 0.003355200000000001 },
+      "Ensemble": { "hits": 0, "red": 9, "ret": -0.0162208 },
+      "Primary": { "hits": 1, "red": 6, "ret": 0.0102183 },
+      "Continuation": { "hits": 1, "red": 6, "ret": 0.006422100000000001 },
+      "Exhaustion": { "hits": 1, "red": 6, "ret": 0.0026388000000000006 },
+      "Adaptive": { "hits": 1, "red": 6, "ret": 0.0017305000000000007 },
+      "Fixed weights": { "hits": 0, "red": 9, "ret": -0.0162208 }
+    }
+  },
+  {
+    "day": "2026-11-25",
+    "rebuilt": false,
+    "valid": 1698,
+    "universe": 1721,
+    "market": -0.0036696849234393405,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 8, "ret": -0.0279188 },
+      "Unfiltered": { "hits": 0, "red": 7, "ret": -0.018931 },
+      "Ensemble": { "hits": 0, "red": 4, "ret": -0.0081858 },
+      "Primary": { "hits": 0, "red": 9, "ret": -0.027202900000000002 },
+      "Continuation": { "hits": 1, "red": 8, "ret": -0.011388500000000001 },
+      "Exhaustion": { "hits": 1, "red": 7, "ret": -0.014515600000000002 },
+      "Adaptive": { "hits": 0, "red": 10, "ret": -0.0363071 },
+      "Fixed weights": { "hits": 0, "red": 4, "ret": -0.0081858 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 8, "ret": -0.0279188 },
+      "Unfiltered": { "hits": 0, "red": 7, "ret": -0.018931 },
+      "Ensemble": { "hits": 0, "red": 4, "ret": -0.007428199999999999 },
+      "Primary": { "hits": 0, "red": 9, "ret": -0.027202900000000002 },
+      "Continuation": { "hits": 1, "red": 8, "ret": -0.011388500000000001 },
+      "Exhaustion": { "hits": 1, "red": 7, "ret": -0.014515600000000002 },
+      "Adaptive": { "hits": 0, "red": 10, "ret": -0.0363071 },
+      "Fixed weights": { "hits": 0, "red": 4, "ret": -0.007428199999999999 }
+    }
+  },
+  {
+    "day": "2026-11-26",
+    "rebuilt": false,
+    "valid": 1700,
+    "universe": 1722,
+    "market": 0.003494001176470588,
+    "models": {
+      "Hybrid": { "hits": 2, "red": 4, "ret": 0.0194446 },
+      "Unfiltered": { "hits": 2, "red": 3, "ret": 0.0281486 },
+      "Ensemble": { "hits": 0, "red": 4, "ret": 0.0053799 },
+      "Primary": { "hits": 2, "red": 3, "ret": 0.0282109 },
+      "Continuation": { "hits": 2, "red": 4, "ret": 0.0251177 },
+      "Exhaustion": { "hits": 2, "red": 3, "ret": 0.024284399999999998 },
+      "Adaptive": { "hits": 2, "red": 4, "ret": 0.017591799999999998 },
+      "Fixed weights": { "hits": 0, "red": 4, "ret": 0.0053799 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 2, "red": 4, "ret": 0.0194446 },
+      "Unfiltered": { "hits": 2, "red": 3, "ret": 0.0281486 },
+      "Ensemble": { "hits": 0, "red": 3, "ret": 0.0109383 },
+      "Primary": { "hits": 2, "red": 3, "ret": 0.0282109 },
+      "Continuation": { "hits": 2, "red": 4, "ret": 0.0251177 },
+      "Exhaustion": { "hits": 2, "red": 3, "ret": 0.024284399999999998 },
+      "Adaptive": { "hits": 2, "red": 4, "ret": 0.017591799999999998 },
+      "Fixed weights": { "hits": 0, "red": 2, "ret": 0.0095338 }
+    }
+  },
+  {
+    "day": "2026-11-27",
+    "rebuilt": false,
+    "valid": 1696,
+    "universe": 1717,
+    "market": 0.006976875,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 5, "ret": -0.00028889999999999976 },
+      "Unfiltered": { "hits": 0, "red": 5, "ret": 0.002292 },
+      "Ensemble": { "hits": 0, "red": 6, "ret": -0.004429 },
+      "Primary": { "hits": 0, "red": 6, "ret": -0.0197109 },
+      "Continuation": { "hits": 0, "red": 4, "ret": 0.0097373 },
+      "Exhaustion": { "hits": 0, "red": 4, "ret": 0.0001065999999999994 },
+      "Adaptive": { "hits": 0, "red": 5, "ret": -0.004326 },
+      "Fixed weights": { "hits": 0, "red": 6, "ret": -0.004429 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 5, "ret": -0.00028889999999999976 },
+      "Unfiltered": { "hits": 0, "red": 5, "ret": 0.002292 },
+      "Ensemble": { "hits": 0, "red": 6, "ret": -0.004201 },
+      "Primary": { "hits": 0, "red": 6, "ret": -0.0197109 },
+      "Continuation": { "hits": 0, "red": 4, "ret": 0.0097373 },
+      "Exhaustion": { "hits": 0, "red": 4, "ret": 0.0001065999999999994 },
+      "Adaptive": { "hits": 0, "red": 5, "ret": -0.004326 },
+      "Fixed weights": { "hits": 0, "red": 6, "ret": -0.004201 }
+    }
+  },
+  {
+    "day": "2026-11-30",
+    "rebuilt": false,
+    "valid": 1692,
+    "universe": 1711,
+    "market": 0.005970654255319149,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 7, "ret": -0.014899 },
+      "Unfiltered": { "hits": 0, "red": 7, "ret": -0.014899 },
+      "Ensemble": { "hits": 0, "red": 5, "ret": 0.0018625 },
+      "Primary": { "hits": 0, "red": 7, "ret": -0.0116741 },
+      "Continuation": { "hits": 0, "red": 8, "ret": -0.0179754 },
+      "Exhaustion": { "hits": 0, "red": 6, "ret": -0.0059328 },
+      "Adaptive": { "hits": 0, "red": 7, "ret": -0.0116756 },
+      "Fixed weights": { "hits": 0, "red": 5, "ret": 0.0018625 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 7, "ret": -0.014899 },
+      "Unfiltered": { "hits": 0, "red": 7, "ret": -0.014899 },
+      "Ensemble": { "hits": 0, "red": 5, "ret": 0.004337700000000001 },
+      "Primary": { "hits": 0, "red": 7, "ret": -0.0116741 },
+      "Continuation": { "hits": 0, "red": 8, "ret": -0.0179754 },
+      "Exhaustion": { "hits": 0, "red": 6, "ret": -0.0059328 },
+      "Adaptive": { "hits": 0, "red": 7, "ret": -0.0116756 },
+      "Fixed weights": { "hits": 0, "red": 4, "ret": 0.0065659 }
+    }
+  },
+  {
+    "day": "2026-12-01",
+    "rebuilt": false,
+    "valid": 1691,
+    "universe": 1710,
+    "market": 0.007376727380248374,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 7, "ret": -0.011062700000000002 },
+      "Unfiltered": { "hits": 0, "red": 7, "ret": -0.011062700000000002 },
+      "Ensemble": { "hits": 0, "red": 3, "ret": 0.0185736 },
+      "Primary": { "hits": 0, "red": 7, "ret": -0.014546200000000002 },
+      "Continuation": { "hits": 0, "red": 6, "ret": -0.007225500000000001 },
+      "Exhaustion": { "hits": 0, "red": 6, "ret": -0.015911 },
+      "Adaptive": { "hits": 0, "red": 8, "ret": -0.018241200000000003 },
+      "Fixed weights": { "hits": 0, "red": 2, "ret": 0.0200026 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 7, "ret": -0.011062700000000002 },
+      "Unfiltered": { "hits": 0, "red": 7, "ret": -0.011062700000000002 },
+      "Ensemble": { "hits": 1, "red": 2, "ret": 0.0290998 },
+      "Primary": { "hits": 0, "red": 7, "ret": -0.014546200000000002 },
+      "Continuation": { "hits": 0, "red": 6, "ret": -0.007225500000000001 },
+      "Exhaustion": { "hits": 0, "red": 6, "ret": -0.015911 },
+      "Adaptive": { "hits": 0, "red": 8, "ret": -0.018241200000000003 },
+      "Fixed weights": { "hits": 0, "red": 3, "ret": 0.0131821 }
+    }
+  },
+  {
+    "day": "2026-12-02",
+    "rebuilt": false,
+    "valid": 1686,
+    "universe": 1705,
+    "market": -0.004061283511269277,
+    "models": {
+      "Hybrid": { "hits": 1, "red": 6, "ret": 0.008724299999999999 },
+      "Unfiltered": { "hits": 1, "red": 6, "ret": 0.008724299999999999 },
+      "Ensemble": { "hits": 0, "red": 9, "ret": -0.0122651 },
+      "Primary": { "hits": 1, "red": 5, "ret": 0.015034499999999998 },
+      "Continuation": { "hits": 1, "red": 6, "ret": 0.007458799999999999 },
+      "Exhaustion": { "hits": 1, "red": 5, "ret": 0.0208257 },
+      "Adaptive": { "hits": 1, "red": 5, "ret": 0.015034499999999998 },
+      "Fixed weights": { "hits": 0, "red": 9, "ret": -0.0122651 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 1, "red": 6, "ret": 0.007458799999999999 },
+      "Unfiltered": { "hits": 1, "red": 6, "ret": 0.007458799999999999 },
+      "Ensemble": { "hits": 0, "red": 7, "ret": -0.0075505 },
+      "Primary": { "hits": 1, "red": 5, "ret": 0.015034499999999998 },
+      "Continuation": { "hits": 1, "red": 6, "ret": 0.007458799999999999 },
+      "Exhaustion": { "hits": 1, "red": 5, "ret": 0.0208257 },
+      "Adaptive": { "hits": 1, "red": 5, "ret": 0.015034499999999998 },
+      "Fixed weights": { "hits": 0, "red": 7, "ret": -0.0082253 }
+    }
+  },
+  {
+    "day": "2026-12-03",
+    "rebuilt": false,
+    "valid": 1686,
+    "universe": 1705,
+    "market": 0.0006493262158956108,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 6, "ret": -0.00033679999999999973 },
+      "Unfiltered": { "hits": 0, "red": 6, "ret": -0.00033679999999999973 },
+      "Ensemble": { "hits": 0, "red": 5, "ret": 0.0077173 },
+      "Primary": { "hits": 1, "red": 6, "ret": 0.011856899999999998 },
+      "Continuation": { "hits": 0, "red": 6, "ret": 0.0024376 },
+      "Exhaustion": { "hits": 0, "red": 6, "ret": 0.0038667 },
+      "Adaptive": { "hits": 1, "red": 5, "ret": 0.0166264 },
+      "Fixed weights": { "hits": 0, "red": 4, "ret": 0.0149667 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 6, "ret": -0.00033679999999999973 },
+      "Unfiltered": { "hits": 0, "red": 6, "ret": -0.00033679999999999973 },
+      "Ensemble": { "hits": 0, "red": 5, "ret": 0.0077173 },
+      "Primary": { "hits": 1, "red": 6, "ret": 0.011856899999999998 },
+      "Continuation": { "hits": 0, "red": 6, "ret": 0.0024376 },
+      "Exhaustion": { "hits": 0, "red": 6, "ret": 0.0038667 },
+      "Adaptive": { "hits": 1, "red": 5, "ret": 0.0166264 },
+      "Fixed weights": { "hits": 0, "red": 4, "ret": 0.0149667 }
+    }
+  },
+  {
+    "day": "2026-12-04",
+    "rebuilt": false,
+    "valid": 1684,
+    "universe": 1702,
+    "market": -0.001551916864608076,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 7, "ret": -0.0174845 },
+      "Unfiltered": { "hits": 0, "red": 7, "ret": -0.0174845 },
+      "Ensemble": { "hits": 0, "red": 6, "ret": -0.002128 },
+      "Primary": { "hits": 0, "red": 7, "ret": -0.015124400000000001 },
+      "Continuation": { "hits": 0, "red": 8, "ret": -0.0204129 },
+      "Exhaustion": { "hits": 0, "red": 5, "ret": -0.010057700000000001 },
+      "Adaptive": { "hits": 0, "red": 7, "ret": -0.012382500000000001 },
+      "Fixed weights": { "hits": 0, "red": 7, "ret": -0.0108609 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 7, "ret": -0.0174845 },
+      "Unfiltered": { "hits": 0, "red": 7, "ret": -0.0174845 },
+      "Ensemble": { "hits": 0, "red": 6, "ret": -0.006706999999999999 },
+      "Primary": { "hits": 0, "red": 7, "ret": -0.015124400000000001 },
+      "Continuation": { "hits": 0, "red": 8, "ret": -0.0204129 },
+      "Exhaustion": { "hits": 0, "red": 5, "ret": -0.010057700000000001 },
+      "Adaptive": { "hits": 0, "red": 7, "ret": -0.012382500000000001 },
+      "Fixed weights": { "hits": 0, "red": 8, "ret": -0.010591699999999999 }
+    }
+  },
+  {
+    "day": "2026-12-07",
+    "rebuilt": false,
+    "valid": 1675,
+    "universe": 1693,
+    "market": 0.0026933205970149253,
+    "models": {
+      "Hybrid": { "hits": 1, "red": 5, "ret": 0.013787 },
+      "Unfiltered": { "hits": 1, "red": 5, "ret": 0.013787 },
+      "Ensemble": { "hits": 0, "red": 8, "ret": -0.004988900000000001 },
+      "Primary": { "hits": 0, "red": 5, "ret": -0.0039414 },
+      "Continuation": { "hits": 1, "red": 5, "ret": 0.0121556 },
+      "Exhaustion": { "hits": 0, "red": 6, "ret": -0.009269900000000001 },
+      "Adaptive": { "hits": 0, "red": 5, "ret": -0.0005406000000000008 },
+      "Fixed weights": { "hits": 0, "red": 8, "ret": -0.005522900000000001 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 1, "red": 5, "ret": 0.004901299999999999 },
+      "Unfiltered": { "hits": 1, "red": 5, "ret": 0.004901299999999999 },
+      "Ensemble": { "hits": 0, "red": 6, "ret": 0.0014867999999999993 },
+      "Primary": { "hits": 0, "red": 5, "ret": -0.0039414 },
+      "Continuation": { "hits": 1, "red": 5, "ret": 0.0121556 },
+      "Exhaustion": { "hits": 0, "red": 6, "ret": -0.009269900000000001 },
+      "Adaptive": { "hits": 0, "red": 5, "ret": -0.0005406000000000008 },
+      "Fixed weights": { "hits": 0, "red": 7, "ret": -0.0080202 }
+    }
+  },
+  {
+    "day": "2026-12-08",
+    "rebuilt": false,
+    "valid": 1672,
+    "universe": 1690,
+    "market": 0.0028190394736842105,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 9, "ret": -0.0196372 },
+      "Unfiltered": { "hits": 0, "red": 8, "ret": -0.0130697 },
+      "Ensemble": { "hits": 0, "red": 6, "ret": -0.0105486 },
+      "Primary": { "hits": 0, "red": 7, "ret": -0.009506500000000001 },
+      "Continuation": { "hits": 0, "red": 8, "ret": -0.0108058 },
+      "Exhaustion": { "hits": 0, "red": 7, "ret": -0.007131 },
+      "Adaptive": { "hits": 0, "red": 8, "ret": -0.016468 },
+      "Fixed weights": { "hits": 0, "red": 6, "ret": -0.0090804 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 9, "ret": -0.0196372 },
+      "Unfiltered": { "hits": 0, "red": 8, "ret": -0.0130697 },
+      "Ensemble": { "hits": 0, "red": 5, "ret": -0.0074749000000000005 },
+      "Primary": { "hits": 0, "red": 7, "ret": -0.009506500000000001 },
+      "Continuation": { "hits": 0, "red": 8, "ret": -0.0108058 },
+      "Exhaustion": { "hits": 0, "red": 7, "ret": -0.007131 },
+      "Adaptive": { "hits": 0, "red": 8, "ret": -0.016468 },
+      "Fixed weights": { "hits": 0, "red": 5, "ret": -0.0071379 }
+    }
+  },
+  {
+    "day": "2026-12-09",
+    "rebuilt": false,
+    "valid": 1679,
+    "universe": 1696,
+    "market": 0.0007272370458606313,
+    "models": {
+      "Hybrid": { "hits": 1, "red": 7, "ret": -0.0033144000000000008 },
+      "Unfiltered": { "hits": 1, "red": 7, "ret": -0.0033144000000000008 },
+      "Ensemble": { "hits": 0, "red": 5, "ret": 0.0101599 },
+      "Primary": { "hits": 1, "red": 6, "ret": -0.0009540000000000011 },
+      "Continuation": { "hits": 1, "red": 7, "ret": -0.0034333000000000007 },
+      "Exhaustion": { "hits": 1, "red": 8, "ret": -0.0160522 },
+      "Adaptive": { "hits": 1, "red": 6, "ret": -0.0009540000000000011 },
+      "Fixed weights": { "hits": 0, "red": 5, "ret": 0.0101599 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 1, "red": 7, "ret": -0.0033144000000000008 },
+      "Unfiltered": { "hits": 1, "red": 7, "ret": -0.0033144000000000008 },
+      "Ensemble": { "hits": 0, "red": 4, "ret": 0.0186426 },
+      "Primary": { "hits": 1, "red": 6, "ret": -0.0009540000000000011 },
+      "Continuation": { "hits": 1, "red": 7, "ret": -0.0034333000000000007 },
+      "Exhaustion": { "hits": 1, "red": 8, "ret": -0.0160522 },
+      "Adaptive": { "hits": 1, "red": 6, "ret": -0.0009540000000000011 },
+      "Fixed weights": { "hits": 0, "red": 6, "ret": 0.0034256 }
+    }
+  },
+  {
+    "day": "2026-12-10",
+    "rebuilt": false,
+    "valid": 1683,
+    "universe": 1698,
+    "market": -0.004924061200237671,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 8, "ret": -0.0265709 },
+      "Unfiltered": { "hits": 0, "red": 8, "ret": -0.0265709 },
+      "Ensemble": { "hits": 0, "red": 6, "ret": -0.0064194 },
+      "Primary": { "hits": 0, "red": 9, "ret": -0.0366962 },
+      "Continuation": { "hits": 0, "red": 9, "ret": -0.0318672 },
+      "Exhaustion": { "hits": 0, "red": 7, "ret": -0.0236293 },
+      "Adaptive": { "hits": 0, "red": 9, "ret": -0.0366962 },
+      "Fixed weights": { "hits": 0, "red": 6, "ret": -0.008124 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 8, "ret": -0.0265709 },
+      "Unfiltered": { "hits": 0, "red": 8, "ret": -0.0265709 },
+      "Ensemble": { "hits": 0, "red": 7, "ret": -0.0079953 },
+      "Primary": { "hits": 0, "red": 9, "ret": -0.0366962 },
+      "Continuation": { "hits": 0, "red": 9, "ret": -0.0318672 },
+      "Exhaustion": { "hits": 0, "red": 7, "ret": -0.0236293 },
+      "Adaptive": { "hits": 0, "red": 9, "ret": -0.0366962 },
+      "Fixed weights": { "hits": 0, "red": 7, "ret": -0.0097437 }
+    }
+  },
+  {
+    "day": "2026-12-11",
+    "rebuilt": false,
+    "valid": 1682,
+    "universe": 1696,
+    "market": -0.0019180606420927467,
+    "models": {
+      "Hybrid": { "hits": 1, "red": 6, "ret": -0.0012124000000000013 },
+      "Unfiltered": { "hits": 1, "red": 6, "ret": -0.0012124000000000013 },
+      "Ensemble": { "hits": 0, "red": 5, "ret": 0.005263 },
+      "Primary": { "hits": 1, "red": 6, "ret": 0.004829199999999999 },
+      "Continuation": { "hits": 1, "red": 6, "ret": 0.00044189999999999887 },
+      "Exhaustion": { "hits": 1, "red": 7, "ret": 0.005478299999999999 },
+      "Adaptive": { "hits": 1, "red": 7, "ret": 0.0005861999999999984 },
+      "Fixed weights": { "hits": 0, "red": 5, "ret": 0.0071727 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 1, "red": 6, "ret": -0.0012124000000000013 },
+      "Unfiltered": { "hits": 1, "red": 6, "ret": -0.0012124000000000013 },
+      "Ensemble": { "hits": 0, "red": 5, "ret": 0.005796 },
+      "Primary": { "hits": 1, "red": 6, "ret": 0.004829199999999999 },
+      "Continuation": { "hits": 1, "red": 6, "ret": 0.00044189999999999887 },
+      "Exhaustion": { "hits": 1, "red": 7, "ret": 0.005478299999999999 },
+      "Adaptive": { "hits": 1, "red": 7, "ret": 0.0005861999999999984 },
+      "Fixed weights": { "hits": 0, "red": 5, "ret": 0.0071727 }
+    }
+  },
+  {
+    "day": "2026-12-14",
+    "rebuilt": false,
+    "valid": 1681,
+    "universe": 1691,
+    "market": -0.0038773236168947057,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 8, "ret": -0.0187934 },
+      "Unfiltered": { "hits": 0, "red": 8, "ret": -0.0187934 },
+      "Ensemble": { "hits": 0, "red": 4, "ret": 0.009253299999999999 },
+      "Primary": { "hits": 1, "red": 8, "ret": 0.0012276000000000001 },
+      "Continuation": { "hits": 0, "red": 10, "ret": -0.0356404 },
+      "Exhaustion": { "hits": 1, "red": 5, "ret": 0.021572300000000003 },
+      "Adaptive": { "hits": 1, "red": 8, "ret": -0.0027070999999999996 },
+      "Fixed weights": { "hits": 0, "red": 4, "ret": 0.009253299999999999 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 8, "ret": -0.0187934 },
+      "Unfiltered": { "hits": 0, "red": 8, "ret": -0.0187934 },
+      "Ensemble": { "hits": 0, "red": 3, "ret": 0.0151243 },
+      "Primary": { "hits": 1, "red": 8, "ret": 0.0012276000000000001 },
+      "Continuation": { "hits": 0, "red": 10, "ret": -0.0356404 },
+      "Exhaustion": { "hits": 1, "red": 5, "ret": 0.021572300000000003 },
+      "Adaptive": { "hits": 1, "red": 8, "ret": -0.0027070999999999996 },
+      "Fixed weights": { "hits": 0, "red": 2, "ret": 0.016769 }
+    }
+  },
+  {
+    "day": "2026-12-15",
+    "rebuilt": false,
+    "valid": 1675,
+    "universe": 1684,
+    "market": -0.0012976131343283583,
+    "models": {
+      "Hybrid": { "hits": 1, "red": 3, "ret": 0.0157365 },
+      "Unfiltered": { "hits": 1, "red": 3, "ret": 0.0230281 },
+      "Ensemble": { "hits": 0, "red": 6, "ret": -0.0138999 },
+      "Primary": { "hits": 1, "red": 3, "ret": 0.0191645 },
+      "Continuation": { "hits": 1, "red": 2, "ret": 0.0249665 },
+      "Exhaustion": { "hits": 1, "red": 6, "ret": -0.0015435999999999998 },
+      "Adaptive": { "hits": 1, "red": 3, "ret": 0.0112821 },
+      "Fixed weights": { "hits": 0, "red": 5, "ret": -0.0107286 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 1, "red": 3, "ret": 0.0157365 },
+      "Unfiltered": { "hits": 1, "red": 3, "ret": 0.0230281 },
+      "Ensemble": { "hits": 0, "red": 6, "ret": -0.0041151 },
+      "Primary": { "hits": 1, "red": 3, "ret": 0.0191645 },
+      "Continuation": { "hits": 1, "red": 2, "ret": 0.0249665 },
+      "Exhaustion": { "hits": 1, "red": 6, "ret": -0.0015435999999999998 },
+      "Adaptive": { "hits": 1, "red": 3, "ret": 0.0112821 },
+      "Fixed weights": { "hits": 0, "red": 6, "ret": -0.007043 }
+    }
+  },
+  {
+    "day": "2026-12-16",
+    "rebuilt": false,
+    "valid": 1675,
+    "universe": 1682,
+    "market": -0.005924294328358209,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 6, "ret": -0.0049398 },
+      "Unfiltered": { "hits": 0, "red": 4, "ret": 0.0112932 },
+      "Ensemble": { "hits": 0, "red": 6, "ret": -0.0031436000000000003 },
+      "Primary": { "hits": 0, "red": 5, "ret": 0.0083284 },
+      "Continuation": { "hits": 1, "red": 5, "ret": 0.0179853 },
+      "Exhaustion": { "hits": 0, "red": 6, "ret": 0.0014630999999999997 },
+      "Adaptive": { "hits": 0, "red": 6, "ret": 0.0003320999999999997 },
+      "Fixed weights": { "hits": 0, "red": 6, "ret": -0.0033586000000000006 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 5, "ret": -0.0006555 },
+      "Unfiltered": { "hits": 0, "red": 4, "ret": 0.0112932 },
+      "Ensemble": { "hits": 0, "red": 7, "ret": -0.0057293000000000005 },
+      "Primary": { "hits": 0, "red": 5, "ret": 0.0083284 },
+      "Continuation": { "hits": 1, "red": 5, "ret": 0.0179853 },
+      "Exhaustion": { "hits": 0, "red": 6, "ret": 0.0014630999999999997 },
+      "Adaptive": { "hits": 0, "red": 6, "ret": 0.0003320999999999997 },
+      "Fixed weights": { "hits": 0, "red": 7, "ret": -0.0058494 }
+    }
+  },
+  {
+    "day": "2026-12-17",
+    "rebuilt": false,
+    "valid": 1681,
+    "universe": 1685,
+    "market": 0.0027747691850089234,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 4, "ret": 0.010196499999999999 },
+      "Unfiltered": { "hits": 1, "red": 4, "ret": 0.029819099999999998 },
+      "Ensemble": { "hits": 1, "red": 6, "ret": 0.0151408 },
+      "Primary": { "hits": 1, "red": 5, "ret": 0.013778199999999999 },
+      "Continuation": { "hits": 1, "red": 3, "ret": 0.0276218 },
+      "Exhaustion": { "hits": 0, "red": 5, "ret": -0.0028993 },
+      "Adaptive": { "hits": 0, "red": 5, "ret": 0.0017184999999999995 },
+      "Fixed weights": { "hits": 1, "red": 6, "ret": 0.0146025 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 4, "ret": 0.010196499999999999 },
+      "Unfiltered": { "hits": 1, "red": 4, "ret": 0.029819099999999998 },
+      "Ensemble": { "hits": 1, "red": 6, "ret": 0.0151408 },
+      "Primary": { "hits": 1, "red": 5, "ret": 0.013778199999999999 },
+      "Continuation": { "hits": 1, "red": 3, "ret": 0.0276218 },
+      "Exhaustion": { "hits": 0, "red": 5, "ret": -0.0028993 },
+      "Adaptive": { "hits": 0, "red": 5, "ret": 0.0017184999999999995 },
+      "Fixed weights": { "hits": 1, "red": 6, "ret": 0.0146025 }
+    }
+  },
+  {
+    "day": "2026-12-18",
+    "rebuilt": false,
+    "valid": 1682,
+    "universe": 1684,
+    "market": 0.0010839577883472056,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 9, "ret": -0.0289268 },
+      "Unfiltered": { "hits": 1, "red": 8, "ret": -0.0184758 },
+      "Ensemble": { "hits": 0, "red": 9, "ret": -0.009709 },
+      "Primary": { "hits": 1, "red": 8, "ret": -0.0197962 },
+      "Continuation": { "hits": 1, "red": 7, "ret": -0.0116023 },
+      "Exhaustion": { "hits": 0, "red": 7, "ret": -0.0183 },
+      "Adaptive": { "hits": 0, "red": 9, "ret": -0.0318362 },
+      "Fixed weights": { "hits": 0, "red": 10, "ret": -0.011417 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 8, "ret": -0.0261088 },
+      "Unfiltered": { "hits": 1, "red": 8, "ret": -0.0184758 },
+      "Ensemble": { "hits": 0, "red": 6, "ret": -0.0045227 },
+      "Primary": { "hits": 1, "red": 8, "ret": -0.0197962 },
+      "Continuation": { "hits": 1, "red": 7, "ret": -0.0116023 },
+      "Exhaustion": { "hits": 0, "red": 7, "ret": -0.0183 },
+      "Adaptive": { "hits": 0, "red": 9, "ret": -0.0318362 },
+      "Fixed weights": { "hits": 0, "red": 8, "ret": -0.0078794 }
+    }
+  },
+  {
+    "day": "2026-12-21",
+    "rebuilt": false,
+    "valid": 1685,
+    "universe": 1685,
+    "market": -0.008631106824925816,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 8, "ret": -0.022362 },
+      "Unfiltered": { "hits": 1, "red": 7, "ret": -0.006057899999999999 },
+      "Ensemble": { "hits": 1, "red": 8, "ret": -0.003132399999999999 },
+      "Primary": { "hits": 1, "red": 7, "ret": -0.0176464 },
+      "Continuation": { "hits": 1, "red": 7, "ret": -0.012044899999999999 },
+      "Exhaustion": { "hits": 0, "red": 7, "ret": -0.0239271 },
+      "Adaptive": { "hits": 0, "red": 7, "ret": -0.028853399999999998 },
+      "Fixed weights": { "hits": 1, "red": 8, "ret": -0.003132399999999999 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 8, "ret": -0.022362 },
+      "Unfiltered": { "hits": 1, "red": 7, "ret": -0.006057899999999999 },
+      "Ensemble": { "hits": 1, "red": 7, "ret": 0.0012973000000000001 },
+      "Primary": { "hits": 1, "red": 7, "ret": -0.0176464 },
+      "Continuation": { "hits": 1, "red": 7, "ret": -0.012044899999999999 },
+      "Exhaustion": { "hits": 0, "red": 7, "ret": -0.0239271 },
+      "Adaptive": { "hits": 0, "red": 7, "ret": -0.028853399999999998 },
+      "Fixed weights": { "hits": 0, "red": 8, "ret": -0.0156672 }
+    }
+  },
+  {
+    "day": "2026-12-22",
+    "rebuilt": false,
+    "valid": 1681,
+    "universe": 1681,
+    "market": -0.01157861035098156,
+    "models": {
+      "Hybrid": { "hits": 1, "red": 8, "ret": -0.0075726 },
+      "Unfiltered": { "hits": 2, "red": 7, "ret": 0.00023200000000000044 },
+      "Ensemble": { "hits": 0, "red": 9, "ret": -0.0183111 },
+      "Primary": { "hits": 2, "red": 5, "ret": 0.0042754 },
+      "Continuation": { "hits": 2, "red": 7, "ret": -0.0007946999999999997 },
+      "Exhaustion": { "hits": 1, "red": 7, "ret": -0.0006724000000000001 },
+      "Adaptive": { "hits": 1, "red": 6, "ret": 0.0016446 },
+      "Fixed weights": { "hits": 0, "red": 9, "ret": -0.0150198 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 1, "red": 8, "ret": -0.0060793 },
+      "Unfiltered": { "hits": 2, "red": 7, "ret": 0.00023200000000000044 },
+      "Ensemble": { "hits": 0, "red": 9, "ret": -0.0183111 },
+      "Primary": { "hits": 2, "red": 5, "ret": 0.0042754 },
+      "Continuation": { "hits": 2, "red": 7, "ret": -0.0007946999999999997 },
+      "Exhaustion": { "hits": 1, "red": 7, "ret": -0.0006724000000000001 },
+      "Adaptive": { "hits": 1, "red": 6, "ret": 0.0016446 },
+      "Fixed weights": { "hits": 0, "red": 9, "ret": -0.0150198 }
+    }
+  },
+  {
+    "day": "2026-12-23",
+    "rebuilt": true,
+    "valid": 1678,
+    "universe": 1678,
+    "market": 0.0036551877234803336,
+    "models": {
+      "Hybrid": { "hits": 1, "red": 5, "ret": 0.0131371 },
+      "Unfiltered": { "hits": 1, "red": 3, "ret": 0.027336 },
+      "Ensemble": { "hits": 0, "red": 5, "ret": -0.0255325 },
+      "Primary": { "hits": 0, "red": 5, "ret": -0.0101313 },
+      "Continuation": { "hits": 1, "red": 5, "ret": 0.0148483 },
+      "Exhaustion": { "hits": 0, "red": 6, "ret": -0.0156591 },
+      "Adaptive": { "hits": 0, "red": 6, "ret": -0.018597 },
+      "Fixed weights": { "hits": 0, "red": 6, "ret": -0.0317256 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 1, "red": 5, "ret": 0.0131371 },
+      "Unfiltered": { "hits": 1, "red": 4, "ret": 0.0201463 },
+      "Ensemble": { "hits": 0, "red": 5, "ret": -0.014774 },
+      "Primary": { "hits": 0, "red": 5, "ret": -0.0101313 },
+      "Continuation": { "hits": 1, "red": 5, "ret": 0.0148483 },
+      "Exhaustion": { "hits": 0, "red": 6, "ret": -0.0156591 },
+      "Adaptive": { "hits": 0, "red": 6, "ret": -0.018597 },
+      "Fixed weights": { "hits": 0, "red": 5, "ret": -0.0156805 }
+    }
+  },
+  {
+    "day": "2026-12-24",
+    "rebuilt": false,
+    "valid": 1686,
+    "universe": 1687,
+    "market": -0.0035200349940688017,
+    "models": {
+      "Hybrid": { "hits": 0, "red": 8, "ret": -0.03708 },
+      "Unfiltered": { "hits": 1, "red": 7, "ret": -0.010725 },
+      "Ensemble": { "hits": 0, "red": 4, "ret": -0.0069812 },
+      "Primary": { "hits": 1, "red": 6, "ret": -0.0155882 },
+      "Continuation": { "hits": 1, "red": 8, "ret": -0.0260979 },
+      "Exhaustion": { "hits": 0, "red": 7, "ret": -0.0370445 },
+      "Adaptive": { "hits": 0, "red": 7, "ret": -0.0425287 },
+      "Fixed weights": { "hits": 0, "red": 3, "ret": 0.00018249999999999948 }
+    },
+    "sectorProxy": {
+      "Hybrid": { "hits": 0, "red": 8, "ret": -0.03708 },
+      "Unfiltered": { "hits": 1, "red": 7, "ret": -0.010725 },
+      "Ensemble": { "hits": 0, "red": 5, "ret": -0.009264600000000001 },
+      "Primary": { "hits": 1, "red": 6, "ret": -0.0155882 },
+      "Continuation": { "hits": 1, "red": 8, "ret": -0.0260979 },
+      "Exhaustion": { "hits": 0, "red": 7, "ret": -0.0345674 },
+      "Adaptive": { "hits": 0, "red": 7, "ret": -0.0425287 },
+      "Fixed weights": { "hits": 0, "red": 4, "ret": -0.0011349000000000003 }
+    }
+  }
+]
