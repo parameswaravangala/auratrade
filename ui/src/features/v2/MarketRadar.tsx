@@ -1,5 +1,7 @@
+import { Backtest } from "./Backtest";
 import { PredictionIntelligence } from "./PredictionIntelligence";
 import {
+  History,
   Brain,
   Newspaper,
   ListOrdered,
@@ -27,6 +29,7 @@ const views = [
   ["Movers", Activity],
   ["Scorecard", Columns3],
   ["Intelligence", Brain],
+  ["Backtest", History],
   ["Research", FlaskConical],
   ["Learning", GraduationCap],
 ] as const;
@@ -285,6 +288,7 @@ export function MarketRadar() {
           {section === "Intelligence" && (
             <PredictionIntelligence value={data.intelligence} comparison={data.scorecard} now={Number(now)} />
           )}
+          {section === "Backtest" && <Backtest />}
           {section === "Research" && <ResearchLab value={data.lab} now={Number(now)} />}
         </div>
       </div>
