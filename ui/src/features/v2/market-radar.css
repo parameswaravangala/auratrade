@@ -109,3 +109,30 @@
 .omega-lab summary {
   font-weight: 600;
 }
+.omega-scorecard .omega-scroll {
+  max-height: 510px;
+}
+.omega-scorecard .omega-scroll td:last-child {
+  min-width: 104px;
+}
+.omega-scorecard button {
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  padding: 6px 9px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.omega-scorecard button[aria-pressed="true"] {
+  background: #17483e;
+  color: white;
+}
+.omega-scorecard button:hover {
+  text-decoration: underline;
+}
+.omega-scorecard .pair-analysis {
+  border-left: 3px solid #398777;
+  padding-left: 12px;
+  margin-top: 12px;
+}

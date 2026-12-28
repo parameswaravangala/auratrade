@@ -1,3 +1,4 @@
+import { ComparisonScorecard } from "./ComparisonScorecard";
 import { ResearchLab } from "./ResearchLab";
 import { MorningBrief } from "./MorningBrief";
 import { LearningProgress } from "./LearningProgress";
@@ -149,6 +150,7 @@ export function MarketRadar() {
           )}
         </p>
       )}
+      <ComparisonScorecard value={data.scorecard} now={Number(now)} />
       <ResearchLab value={data.lab} now={Number(now)} />
       <LearningProgress value={data.learning} now={Number(now)} />
     </section>
