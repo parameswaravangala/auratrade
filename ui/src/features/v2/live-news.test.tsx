@@ -66,7 +66,7 @@ describe("Live news", () => {
       },
       world,
     ]);
-    renderApp("/v2/opportunities");
+    renderApp("/v2/opportunities?horizon=news");
     const p = within(await screen.findByRole("region", { name: "Live news" }));
     expect(await p.findByRole("link", { name: "Synthetic order won" })).toHaveAttribute(
       "rel",
@@ -130,7 +130,7 @@ describe("Live news", () => {
         shares: [{ ...share, listed: true, action: "BUY", advice: "Good news, and one of OMEGA's picks." }],
       },
     ]);
-    renderApp("/v2/opportunities");
+    renderApp("/v2/opportunities?horizon=news");
     const p = within(await screen.findByRole("region", { name: "Live news" }));
     expect(await p.findByText("Wait")).toBeVisible();
     expect(p.getByText(/no live price to check/)).toBeVisible();
@@ -146,7 +146,7 @@ describe("Live news", () => {
       }),
     );
     use([story, { ...world, shownAt: minutes(60) }]);
-    renderApp("/v2/opportunities");
+    renderApp("/v2/opportunities?horizon=news");
     const p = within(await screen.findByRole("region", { name: "Live news" }));
     expect(await p.findByText(/· Displayed .* IST$/)).toBeVisible();
     await waitFor(() => {
@@ -156,7 +156,7 @@ describe("Live news", () => {
 
   it("says so when nothing has been received", async () => {
     use([], null);
-    renderApp("/v2/opportunities");
+    renderApp("/v2/opportunities?horizon=news");
     const p = within(await screen.findByRole("region", { name: "Live news" }));
     expect(await p.findByText("No news has been received from OMEGA yet.")).toBeVisible();
   });

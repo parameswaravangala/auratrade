@@ -3,7 +3,7 @@ import { NotificationBell } from "@/features/auth/NotificationBell";
 import { UserMenu } from "@/features/auth/UserMenu";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
-import { Search, Sun, Menu, X, Moon } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, Search, Sun, Menu, X, Moon } from "lucide-react";
 import { Toaster } from "sonner";
 import { useInstrumentIds, useMe, useMarketOverview } from "@/api/queries";
 import { useInstrumentInterest, useRealtimePrice } from "@/features/realtime/realtime-context";
@@ -17,6 +17,7 @@ import { workspaceNavigation } from "./navigation";
 import { CommandPalette } from "@/components/CommandPalette";
 import "./intelligence-center-v2.css";
 import "./workspace.css";
+import "./compact-workspace.css";
 
 const TICKER = ["NIFTY", "BANKNIFTY", "INDIA VIX"];
 
@@ -91,6 +92,7 @@ export function V2Layout() {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const owner = useMe().data?.role === "OWNER";
   const items = workspaceNavigation(owner);
+  const [compact, setCompact] = useState(false);
   const [drawer, setDrawer] = useState(false);
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
@@ -125,7 +127,7 @@ export function V2Layout() {
   };
   return (
     <RealtimeProvider>
-      <div className={"v2-app" + (light ? " ic-light" : "")}>
+      <div className={"v2-app" + (light ? " ic-light" : "") + (compact ? " compact-nav" : "")}>
         {drawer && (
           <button
             className="veil"
@@ -155,6 +157,8 @@ export function V2Layout() {
                     return (
                       <Link
                         key={to}
+                        title={label}
+                        aria-label={label}
                         to={to}
                         className={"ic-navitem" + (active ? " v2-nav-active" : "")}
                         aria-current={active ? "page" : undefined}
@@ -172,6 +176,17 @@ export function V2Layout() {
           </nav>
         </aside>
         <header className="ic-topbar">
+          <button
+            className="rail-toggle"
+            aria-label={compact ? "Expand sidebar" : "Collapse sidebar"}
+            title={compact ? "Expand sidebar" : "Collapse sidebar"}
+            aria-expanded={!compact}
+            onClick={() => {
+              setCompact(!compact);
+            }}
+          >
+            {compact ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}
+          </button>
           <button
             className="drawerToggle"
             aria-label="Navigation menu"

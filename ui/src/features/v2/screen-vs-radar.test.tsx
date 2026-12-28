@@ -4,7 +4,7 @@ import { renderApp } from "@/test/render";
 
 describe("Screen vs Radar", () => {
   it("shows the screen's picks next to the Radar's top shares, each with its place in the other", async () => {
-    renderApp("/v2/opportunities");
+    renderApp("/v2/opportunities?horizon=swing");
 
     const picks = await screen.findByRole("table", { name: "Screen picks" });
     expect(within(picks).getByText("ACME").closest("tr")).toHaveTextContent("#2 (95.5)");

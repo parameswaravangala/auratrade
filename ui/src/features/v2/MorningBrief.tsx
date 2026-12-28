@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { z } from "zod";
 const str = z.string(),
   num = z.number(),
@@ -68,7 +69,8 @@ function Evidence({ info }: { info: z.infer<typeof brief> }) {
         {info.sources.join(", ")}
       </p>
       <p>
-        {current} of 13 global instruments updated within 15 minutes of this snapshot · {info.headwinds.join(" · ")}
+        {current} of 13 global instruments updated within 15 minutes of this snapshot ·{" "}
+        {info.headwinds.join(" · ")}
       </p>
       {info.warnings.length > 0 && <p role="alert">{info.warnings.join(" · ")}</p>}
       <details>
@@ -89,7 +91,8 @@ function Evidence({ info }: { info: z.infer<typeof brief> }) {
             {w.trade && w.change != null && (
               <>
                 {" "}
-                · Trade or candle close {stamp(w.trade)} · {(w.change * 100).toFixed(2)}% {w.live ? "" : "(stale)"}
+                · Trade or candle close {stamp(w.trade)} · {(w.change * 100).toFixed(2)}%{" "}
+                {w.live ? "" : "(stale)"}
               </>
             )}
           </p>
@@ -98,7 +101,16 @@ function Evidence({ info }: { info: z.infer<typeof brief> }) {
     </>
   );
 }
-export function MorningBrief({ value, now }: { value: unknown; now: number }) {
+export function MorningBrief({
+  value,
+  now,
+  view,
+}: {
+  value: unknown;
+  now: number;
+  view?: "Briefing" | "Rankings";
+}) {
+  const [list, setList] = useState("primary");
   const parsed = payload.safeParse(value);
   const date = new Date(now + 19800000).toISOString();
   if (date.slice(11, 16) < "06:00") return <p>Overnight intelligence due at 06:00 IST</p>;
@@ -113,84 +125,212 @@ export function MorningBrief({ value, now }: { value: unknown; now: number }) {
   const age = now - Date.parse(p.at);
   return (
     <section className="omega-learning" aria-label="Morning intelligence">
-      <header>
-        <b>06:00 IST · Overnight intelligence</b>
-        <span>
-          {six.day} · {Date.parse(created) - Date.parse(six.asof) > 120000 ? "Reconstructed" : "Saved"}{" "}
-          {stamp(created)} IST
-        </span>
-      </header>
-      {(age > 180000 || age < 0) && <p role="alert">Stale snapshot · {stamp(p.at)} IST</p>}
-      <Evidence info={six} />
-      <details>
-        <summary>
-          Updates through {stamp(latest.asof)} IST · {latest.stories - six.stories} additional stories
-        </summary>
-        <Evidence info={latest} />
-        {["scout", "context", "global"].map((k) => {
-          const c = checks[k];
-          const late = !c || now - Date.parse(c.at) > (k === "context" ? 2700000 : 900000);
-          return (
-            <p key={k}>
-              {k} ·{" "}
-              {c ? stamp(c.at) + " IST · " + String(c.issues) + " collection issues" : "No check recorded"}
-              {late && (k !== "global" || date.slice(11, 16) < "09:00") ? " · Check overdue" : ""}
-            </p>
-          );
-        })}
-      </details>
-      <details open={!!p.board}>
-        <summary>Top 10 by ranking · {p.plan}</summary>
-        <p>
-          Primary is official. The other rankings are paper experiments. Select any stock for its ranking
-          evidence.
-        </p>
-        <p>
-          Primary inputs · {p.officialAt ? stamp(p.officialAt) + " IST" : "Awaiting forecast"} · Paper inputs
-          · {p.paperAt ? stamp(p.paperAt) + " IST" : "Awaiting confirmed plan"}
-        </p>
-        {[...(p.officialWarnings ?? []), ...(p.paperWarnings ?? [])].map((w, i) => (
-          <p key={i} role="alert">
-            {w}
-          </p>
-        ))}
-        {p.board && (
-          <div className="omega-scroll omega-picks">
-            <table>
-              <thead>
-                <tr>
-                  <th>#</th>
-                  {labels.map((k) => (
-                    <th key={k}>{k.slice(0, 1).toUpperCase() + k.slice(1)}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {Array.from({ length: 10 }, (_, i) => (
-                  <tr key={i}>
-                    <th>{i + 1}</th>
-                    {labels.map((k) => {
-                      const pick = p.board?.[k]?.[i];
-                      return (
-                        <td key={k}>
-                          {pick ? (
-                            <details>
-                              <summary>{pick.symbol}</summary>
-                              <p>{pick.reason}</p>
-                            </details>
-                          ) : (
-                            "—"
-                          )}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      {(age > 180000 || age < 0) && <p role="alert">Stale morning snapshot · {stamp(p.at)} IST</p>}
+      {view !== "Rankings" && (
+        <>
+          <header>
+            <b>Morning briefing</b>
+            <span>Through {stamp(latest.asof)} IST</span>
+          </header>
+          {latest.warnings.length > 0 && <p role="alert">{latest.warnings.join(" · ")}</p>}
+          <div className="od-stats">
+            <div>
+              <span>Stories</span>
+              <strong>{latest.stories.toLocaleString("en-IN")}</strong>
+              <small>+{latest.stories - six.stories} since 06:00</small>
+            </div>
+            <div>
+              <span>Company signals</span>
+              <strong>
+                <span className="od-up">{latest.positive}</span> /{" "}
+                <span className="od-down">{latest.negative}</span>
+              </strong>
+              <small>Positive / adverse</small>
+            </div>
+            <div>
+              <span>Global markets</span>
+              <strong>
+                {Object.values(latest.world).filter((w) => w.live).length} <small>of 13</small>
+              </strong>
+              <small>Updated in 15 min</small>
+            </div>
           </div>
-        )}
-      </details>
+          <div className="od-columns">
+            <div>
+              <h3>Latest filings</h3>
+              {latest.examples.length === 0 && <p>No linked company signals yet.</p>}
+              {latest.examples.slice(0, 3).map((x) => (
+                <details key={x.symbol} name="brief-filings">
+                  <summary>
+                    <span className={x.shift != null && x.shift > 0 ? "od-up" : "od-down"}>{x.symbol}</span>{" "}
+                    <span>
+                      {x.shift != null && x.shift > 0 ? "Positive" : "Adverse"} · {x.source}
+                    </span>
+                  </summary>
+                  <p>{x.headline}</p>
+                  <p>Received {stamp(x.seen)} IST</p>
+                </details>
+              ))}
+            </div>
+            <div>
+              <h3>
+                Institutional flows <small>{latest.prior}</small>
+              </h3>
+              {(
+                [
+                  ["Foreign", latest.fii],
+                  ["Domestic", latest.dii],
+                ] as const
+              ).map(([label, v]) => (
+                <div key={label} className="od-flow">
+                  <span>{label}</span>
+                  <strong className={v === null ? "" : v >= 0 ? "od-up" : "od-down"}>
+                    {v == null ? "Unavailable" : (v > 0 ? "+" : "") + v.toLocaleString("en-IN") + " cr"}
+                  </strong>
+                  <div>
+                    {v != null && (
+                      <i
+                        style={{
+                          width:
+                            String(
+                              (100 * Math.abs(v)) /
+                                Math.max(1, Math.abs(latest.fii ?? 0), Math.abs(latest.dii ?? 0)),
+                            ) + "%",
+                          background: v >= 0 ? "var(--mint)" : "var(--od-red)",
+                        }}
+                      />
+                    )}
+                  </div>
+                </div>
+              ))}
+              <p>Net purchases in ₹ crore. Negative values indicate selling.</p>
+            </div>
+          </div>
+          <details name="brief-detail">
+            <summary>
+              06:00 IST · Overnight intelligence{" "}
+              <small>
+                {Date.parse(created) - Date.parse(six.asof) > 120000 ? "Reconstructed" : "Saved"}{" "}
+                {stamp(created)} IST
+              </small>
+            </summary>
+            <Evidence info={six} />
+          </details>
+          <details name="brief-detail">
+            <summary>
+              Updates through {stamp(latest.asof)} IST · {latest.stories - six.stories} additional stories
+            </summary>
+            <Evidence info={latest} />
+            {["scout", "context", "global"].map((k) => {
+              const c = checks[k];
+              const late = !c || now - Date.parse(c.at) > (k === "context" ? 2700000 : 900000);
+              return (
+                <p key={k}>
+                  {k} ·{" "}
+                  {c
+                    ? stamp(c.at) + " IST · " + String(c.issues) + " collection issues"
+                    : "No check recorded"}
+                  {late && (k !== "global" || date.slice(11, 16) < "09:00") ? " · Check overdue" : ""}
+                </p>
+              );
+            })}
+          </details>
+        </>
+      )}
+      {view !== "Briefing" && (
+        <>
+          <header>
+            <b>Top 10 by ranking</b>
+            <span>{p.plan === "Not frozen" ? "Paper lists pending" : p.plan}</span>
+          </header>
+          {!p.board && (
+            <div className="od-wait">
+              <strong>
+                {date.slice(11, 16) < "09:00"
+                  ? "Waiting for confirmed rankings"
+                  : "No confirmed rankings available"}
+              </strong>
+              <p>
+                Primary starts at 08:30 IST. Paper lists are saved from 08:51 until 09:00 IST on trading days.
+              </p>
+            </div>
+          )}
+          <p>Primary is official. The other lists are experiments. Select a stock to see why it ranked.</p>
+          <details className="input-checks">
+            <summary>
+              Forecast inputs {p.officialAt && "· " + stamp(p.officialAt) + " IST"}{" "}
+              {(p.officialWarnings?.length ?? 0) + (p.paperWarnings?.length ?? 0) > 0
+                ? " · Data warnings"
+                : ""}
+            </summary>
+            <p>
+              Primary · {p.officialAt ? stamp(p.officialAt) + " IST" : "Pending"}
+              <br />
+              Paper · {p.paperAt ? stamp(p.paperAt) + " IST" : "Pending"}
+            </p>
+            {[...new Set([...(p.officialWarnings ?? []), ...(p.paperWarnings ?? [])])].map((w) => (
+              <p key={w} role="alert">
+                {w}
+              </p>
+            ))}
+          </details>
+          {p.board && (
+            <label className="od-mobile">
+              Ranking{" "}
+              <select
+                value={list}
+                onChange={(e) => {
+                  setList(e.target.value);
+                }}
+              >
+                {labels.map((k) => (
+                  <option key={k} value={k}>
+                    {k.slice(0, 1).toUpperCase() + k.slice(1)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {p.board && (
+            <div className="omega-scroll omega-picks">
+              <table>
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    {labels.map((k) => (
+                      <th key={k} data-current={k === list}>
+                        {k.slice(0, 1).toUpperCase() + k.slice(1)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {Array.from({ length: 10 }, (_, i) => (
+                    <tr key={i}>
+                      <th>{i + 1}</th>
+                      {labels.map((k) => {
+                        const pick = p.board?.[k]?.[i];
+                        return (
+                          <td key={k} data-current={k === list}>
+                            {pick ? (
+                              <details name="rank-reason">
+                                <summary>{pick.symbol}</summary>
+                                <p>{pick.reason}</p>
+                              </details>
+                            ) : (
+                              "—"
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
     </section>
   );
 }

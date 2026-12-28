@@ -75,7 +75,7 @@ export function ResearchLab({ value, now }: { value: unknown; now: number }) {
         Experiments leave the four morning rankings unchanged.
       </p>
       <div className="lab-grid">
-        <details>
+        <details name="lab-section">
           <summary>
             Catalysts · {p.sized} of {p.eventCount} sized
           </summary>
@@ -95,7 +95,7 @@ export function ResearchLab({ value, now }: { value: unknown; now: number }) {
             </p>
           ))}
         </details>
-        <details>
+        <details name="lab-section">
           <summary>Accumulation · {p.accumulated} candidates</summary>
           <p>
             Two rising closes below 5% each. Both volumes reached at least 1.3× the preceding four-session
@@ -107,7 +107,7 @@ export function ResearchLab({ value, now }: { value: unknown; now: number }) {
             </p>
           ))}
         </details>
-        <details>
+        <details name="lab-section">
           <summary>Sector rotation · {p.rotating} laggards</summary>
           <p>
             At least five other peers, 60% rising, mean gain ≥1% and accelerating. Leading groups by change in
@@ -124,7 +124,7 @@ export function ResearchLab({ value, now }: { value: unknown; now: number }) {
             </p>
           ))}
         </details>
-        <details>
+        <details name="lab-section">
           <summary>News impact · {Object.keys(p.news).length} categories</summary>
           <p>
             Daily excess close returns by event. Adjustments start with five observed sessions per category.
@@ -135,7 +135,7 @@ export function ResearchLab({ value, now }: { value: unknown; now: number }) {
             </p>
           ))}
         </details>
-        <details>
+        <details name="lab-section">
           <summary>Historical patterns · {p.matches} matches</summary>
           <p>
             Five similar prior sessions for each stock using volatility, returns, momentum and volume.
@@ -147,7 +147,7 @@ export function ResearchLab({ value, now }: { value: unknown; now: number }) {
             </p>
           ))}
         </details>
-        <details>
+        <details name="lab-section">
           <summary>Market regime · {p.regime}</summary>
           <p>
             Based on breadth and absolute moves at the previous close. {p.regimeDays} comparable sessions.
@@ -159,7 +159,7 @@ export function ResearchLab({ value, now }: { value: unknown; now: number }) {
             </p>
           ))}
         </details>
-        <details>
+        <details name="lab-section">
           <summary>Intraday alerts · {p.alertCount} observed</summary>
           <p>
             First 30 qualifying observations from the radar’s top 50. Requires 90% coverage, gains of 2% from
@@ -172,7 +172,7 @@ export function ResearchLab({ value, now }: { value: unknown; now: number }) {
             </p>
           ))}
         </details>
-        <details>
+        <details name="lab-section">
           <summary>Hypothesis testing · {p.sessions} reviews</summary>
           <p>
             After three recurring differences between misses and incorrect picks, test up to two factor
@@ -182,7 +182,7 @@ export function ResearchLab({ value, now }: { value: unknown; now: number }) {
           <p>Next candidate · {rule(p.nextRule)}</p>
         </details>
       </div>
-      <details>
+      <details name="lab-section">
         <summary>Paper rankings and performance</summary>
         <p>
           Totals cover active days only. Better / worse compares hits against Primary on the same days. No

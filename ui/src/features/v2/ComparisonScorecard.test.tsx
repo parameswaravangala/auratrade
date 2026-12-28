@@ -43,7 +43,9 @@ it("shows incremental hits, observation times and a daily close", () => {
   fireEvent.click(screen.getByRole("button", { name: "Intraday alerts vs Adaptive" }));
   expect(screen.getByText("49.0 min later")).toBeTruthy();
   expect(screen.getByText("5.0 min earlier")).toBeTruthy();
-  fireEvent.change(screen.getByRole("combobox"), { target: { value: "2026-12-24" } });
+  fireEvent.change(screen.getByRole("combobox", { name: "Session" }), {
+    target: { value: "2026-12-24" },
+  });
   expect(screen.getByText("EOD analysis")).toBeVisible();
 });
 it("renders all 32 comparisons when available and hides stale data on rollover", () => {

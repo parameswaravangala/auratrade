@@ -10,7 +10,7 @@ const guides: Record<string, [string, string, (typeof V2_NAVIGATION)[number]["to
   ],
   opportunities: [
     "Explore setups",
-    "Choose a trading horizon. Filter by strategy or symbol and open a result to inspect its plan. Ranks apply within a strategy.",
+    "Choose Swing or Intraday to review strategy plans. News & holdings tracks company updates. Owners can open Omega for the morning lists, live movers and daily scorecard.",
     "/v2/scanner",
   ],
   scanner: [

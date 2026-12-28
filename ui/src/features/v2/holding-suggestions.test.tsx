@@ -31,7 +31,7 @@ const panel = async (body: object) => {
       }),
     ),
   );
-  renderApp("/v2/opportunities");
+  renderApp("/v2/opportunities?horizon=news");
   return within(await screen.findByRole("region", { name: "Your holdings" }));
 };
 

@@ -89,7 +89,7 @@ describe("V2 opportunity radar", () => {
       }),
       http.get("*/dev/selection", () => HttpResponse.json({ message: "down" }, { status: 503 })),
     );
-    renderApp("/v2/opportunities");
+    renderApp("/v2/opportunities?horizon=swing");
 
     const summary = await screen.findByRole("region", { name: "Discovery summary" });
     expect(await within(summary).findByText("480")).toBeInTheDocument();
@@ -118,7 +118,7 @@ describe("V2 opportunity radar", () => {
       http.get("*/dev/selection", () => HttpResponse.json({ message: "down" }, { status: 503 })),
       http.get("*/api/v1/opportunities/intraday", () => HttpResponse.json([])),
     );
-    renderApp("/v2/opportunities");
+    renderApp("/v2/opportunities?horizon=swing");
 
     await user.click(await screen.findByLabelText(/Pullback continuation \(1\)/));
     const map = screen.getByRole("group", { name: "Opportunity map" });

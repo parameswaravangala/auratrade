@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import { snapshot } from "./market-radar-schema";
 import { MarketRadar } from "./MarketRadar";
@@ -23,6 +23,18 @@ describe("market radar", () => {
   it("shows observed gainers without a forecast", () => {
     render(<MarketRadar />);
     expect(screen.getByText("SYNTH")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Partial coverage");
+  });
+  it("can change and collapse the visible workspace without losing the search", () => {
+    render(<MarketRadar />);
+    const search = screen.getByRole("textbox");
+    fireEvent.change(search, { target: { value: "SYN" } });
+    fireEvent.click(screen.getByRole("button", { name: "Rankings" }));
+    expect(screen.queryByText("SYNTH")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Movers" }));
+    expect(screen.getByRole("textbox")).toHaveValue("SYN");
+    fireEvent.click(screen.getByRole("button", { name: /Omega/ }));
+    expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.getByRole("alert")).toHaveTextContent("Partial coverage");
   });
   it("does not show stale quotes", () => {

@@ -7,6 +7,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "reac
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Activity, ChevronRight, Filter, Radar, RefreshCw, ShieldAlert, Target, Zap } from "lucide-react";
 import {
+  useMe,
   useCalendarCoverage,
   useDiscovery,
   useFeedMonitorStatus,
@@ -103,50 +104,57 @@ const mapSize = (c: Candidate) => 16 + clamp(c.volumeRatio20d ?? 1, 0, 3) * 8;
 const signedPct = (v: number) => `${v > 0 ? "+" : ""}${Math.round(v * 100)}%`;
 
 export function OpportunityRadar() {
-  const { horizon = "swing" } = route.useSearch();
+  const owner = useMe().data?.role === "OWNER";
+  const selected = route.useSearch().horizon ?? (owner ? "omega" : "swing");
+  const horizon = selected === "omega" && !owner ? "swing" : selected;
+  const options = [
+    ...(owner ? [{ key: "omega" as const, label: "Omega", name: "Omega research" }] : []),
+    { key: "swing", label: "Swing", name: "Swing Opportunities" },
+    { key: "intraday", label: "Intraday", name: "Intraday Opportunities" },
+    { key: "news", label: "News & holdings", name: "News & holdings" },
+  ] as const;
   return (
-    <div className="or-main">
-      <main className="or-content">
-        <div className="or-heading">
-          <div className="or-heading-icon">
-            <Radar size={25} />
-          </div>
-          <div>
-            <h1>Opportunity Radar</h1>
-            <p>Strategy recommendations, trade plans and lifecycle intelligence</p>
-          </div>
+    <div className="or-main radar-workspace">
+      <main className="or-content" key={horizon}>
+        <div className="radar-title">
+          <h1>
+            <Radar aria-hidden size={23} /> Opportunity Radar
+          </h1>
+          <nav aria-label="Radar views">
+            {options.map((o) => (
+              <Link
+                key={o.key}
+                to="/v2/opportunities"
+                search={{ horizon: o.key }}
+                aria-label={o.name}
+                aria-current={horizon === o.key ? "page" : undefined}
+              >
+                {o.label}
+              </Link>
+            ))}
+          </nav>
         </div>
-        <nav className="or-horizons" aria-label="Trading horizon">
-          <Link
-            to="/v2/opportunities"
-            search={{ horizon: "swing" }}
-            aria-current={horizon === "swing" ? "page" : undefined}
-          >
-            Swing Opportunities
-          </Link>
-          <Link
-            to="/v2/opportunities"
-            search={{ horizon: "intraday" }}
-            aria-current={horizon === "intraday" ? "page" : undefined}
-          >
-            Intraday Opportunities
-          </Link>
-        </nav>
-        <MarketRadar />
-        <div className="or-beside-news">
-          <div className="or-beside-news-grid">
-            <div>
-              <HoldingSuggestionsPanel />
-              <OmegaNewsPicksPanel />
+        {horizon === "omega" ? (
+          <MarketRadar />
+        ) : horizon === "news" ? (
+          <div className="or-beside-news">
+            <div className="or-beside-news-grid">
+              <div>
+                <HoldingSuggestionsPanel />
+                <OmegaNewsPicksPanel />
+              </div>
+              <LiveNewsPanel />
             </div>
-            <LiveNewsPanel />
           </div>
-        </div>
-        <CanonicalRecommendationsPanel key={horizon} style={horizon === "swing" ? "SWING" : "INTRADAY"} />
-        <details className="rw-discovery">
-          <summary>Explore discovery candidates and raw research signals</summary>
-          {horizon === "swing" ? <SwingRadar /> : <IntradayRadar />}
-        </details>
+        ) : (
+          <>
+            <CanonicalRecommendationsPanel key={horizon} style={horizon === "swing" ? "SWING" : "INTRADAY"} />
+            <details className="rw-discovery">
+              <summary>Explore discovery candidates and raw research signals</summary>
+              {horizon === "swing" ? <SwingRadar /> : <IntradayRadar />}
+            </details>
+          </>
+        )}
       </main>
     </div>
   );

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { z } from "zod";
 const str = z.string(),
   n = z.number(),
@@ -139,13 +139,15 @@ function Pair({ d, left, right }: { d: Day; left: string; right: string }) {
               return (
                 <tr key={s}>
                   <th>{s}</th>
-                  <td>{pct(gain)}</td>
-                  <td>{x ? clock(x) : "—"}</td>
-                  <td>{y ? clock(y) : "—"}</td>
-                  <td>{lead(x, y)}</td>
-                  <td>{scan ? clock(scan.at) + " · " + pct(scan.gain) : "—"}</td>
-                  <td>{lead(x, scan?.at)}</td>
-                  <td>{alert && gain != null ? pct((1 + gain) / (1 + alert.gain) - 1) : "—"}</td>
+                  <td data-label="Gain">{pct(gain)}</td>
+                  <td data-label={title(left)}>{x ? clock(x) : "—"}</td>
+                  <td data-label={title(right)}>{y ? clock(y) : "—"}</td>
+                  <td data-label="vs ranking">{lead(x, y)}</td>
+                  <td data-label="Radar top 10">{scan ? clock(scan.at) + " · " + pct(scan.gain) : "—"}</td>
+                  <td data-label="vs radar">{lead(x, scan?.at)}</td>
+                  <td data-label="After alert">
+                    {alert && gain != null ? pct((1 + gain) / (1 + alert.gain) - 1) : "—"}
+                  </td>
                 </tr>
               );
             })}
@@ -167,22 +169,48 @@ function Overview({ d }: { d: Day }) {
     return signal && scan && signal.at < scan.at;
   });
   const outside = d.top.filter((s) => !baseline.includes(s) && !extra.includes(s) && d.alerts[s]);
+  const alerts = stats(d, "intraday");
   return (
-    <div className="pair-analysis">
+    <details className="score-overview">
+      <summary>
+        {ready ? "Four lists · " + String(baseline.length) + "/10 leaders" : "Lists pending"} · Alerts ·{" "}
+        {alerts?.hits.length ?? 0} leaders in {alerts?.names.length ?? 0} alerts
+      </summary>
+      <div className="od-stats od-returns">
+        {columns.map((k) => {
+          const v = stats(d, k);
+          return (
+            <div key={k}>
+              <span>{title(k)}</span>
+              <strong className={(v?.avg ?? 0) < 0 ? "od-down" : "od-up"}>{pct(v?.avg)}</strong>
+              <small>
+                {v ? v.names.filter((s) => (d.gains[s] ?? 0) > 0).length : 0}/{v?.count ?? 0} up
+              </small>
+            </div>
+          );
+        })}
+      </div>
+      <p>
+        Mean change from the previous close across quoted picks. Mean since alert · {pct(alerts?.avg)} (
+        {alerts?.count ?? 0} priced).
+      </p>
       {ready && (
         <p>
-          The four rankings together found <strong>{baseline.length}/10</strong> leaders. Additional leaders
-          from research lists · {show(extra)}. Found only by intraday alerts · {show(outside)}.
+          Extra leaders from research · {show(extra)}
+          <br />
+          Found only by alerts · {show(outside)}
         </p>
       )}
       <p>
-        Alert before the first saved radar top-ten appearance · {show(earlier)}. Alerts use radar scans, so
-        the comparison measures only the time to top-ten entry.
+        {earlier.length} alerts before the first recorded top-ten appearance · {show(earlier)}. Timing is
+        measured against radar top-ten entry.
       </p>
-    </div>
+    </details>
   );
 }
 export function ComparisonScorecard({ value, now }: { value: unknown; now: number }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [compare, setCompare] = useState("primary");
   const [date, setDate] = useState("");
   const [chosen, choose] = useState({ left: "", right: "" });
   const res = schema.safeParse(value);
@@ -225,7 +253,14 @@ export function ComparisonScorecard({ value, now }: { value: unknown; now: numbe
             <strong>
               {d.phase === "Final" ? "EOD analysis" : d.phase === "Live" ? "Live · provisional" : d.phase}
             </strong>{" "}
-            · {clock(d.at)} IST · {d.valid}/{d.expected} eligible prices · {d.scans} recorded radar scans
+            · {clock(d.at)} IST{" "}
+            {d.expected > 0 && (
+              <>
+                {" "}
+                · {d.valid}/{d.expected} eligible prices
+              </>
+            )}{" "}
+            {d.scans > 0 && <> · {d.scans} recorded radar scans</>}
           </p>
           {scored && <Overview d={d} />}
           {!date &&
@@ -235,17 +270,32 @@ export function ComparisonScorecard({ value, now }: { value: unknown; now: numbe
             )}
           <p>
             {scored
-              ? "Each cell shows capability hits versus ranking hits. Select a cell for stocks and timing."
+              ? "Select a score to compare hits and detection times."
               : "Comparisons start with a confirmed ranking and at least 90% eligible quote coverage."}{" "}
-            Alerts are observations with a variable number of stocks.
+            Alerts are observations.
           </p>
-          <div className="omega-scroll">
+          <label className="od-mobile">
+            Compare with{" "}
+            <select
+              value={compare}
+              onChange={(e) => {
+                setCompare(e.target.value);
+              }}
+            >
+              {columns.map((k) => (
+                <option value={k} key={k}>
+                  {title(k)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="omega-scroll od-matrix">
             <table>
               <thead>
                 <tr>
                   <th>Capability</th>
                   {columns.map((k) => (
-                    <th key={k}>
+                    <th key={k} data-current={k === compare}>
                       {title(k)}
                       <p>{d.ranks[k] ? clock(d.ranks[k].at) : "Unconfirmed"}</p>
                     </th>
@@ -270,16 +320,24 @@ export function ComparisonScorecard({ value, now }: { value: unknown; now: numbe
                       </th>
                       {columns.map((c) => {
                         const b = stats(d, c);
-                        if (!scored || !a || !b) return <td key={c}>—</td>;
+                        if (!scored || !a || !b)
+                          return (
+                            <td key={c} data-current={c === compare}>
+                              —
+                            </td>
+                          );
                         const delta = a.hits.length - b.hits.length;
                         return (
-                          <td key={c}>
+                          <td key={c} data-current={c === compare}>
                             <button
                               type="button"
                               aria-label={label + " vs " + title(c)}
-                              aria-pressed={left === k && right === c}
+                              data-delta={delta > 0 ? "up" : delta < 0 ? "down" : "even"}
+                              aria-haspopup="dialog"
                               onClick={() => {
                                 choose({ left: k, right: c });
+                                if (dialog.current?.showModal) dialog.current.showModal();
+                                else dialog.current?.setAttribute("open", "");
                               }}
                             >
                               {a.hits.length} vs {b.hits.length}{" "}
@@ -303,7 +361,14 @@ export function ComparisonScorecard({ value, now }: { value: unknown; now: numbe
               ? "Official closing leaders"
               : "Automatic refresh · provisional until reconciliation"}
           </p>
-          {scored && <Pair d={d} left={left} right={right} />}
+          {scored && (
+            <dialog ref={dialog} aria-label="Stock comparison" className="od-dialog">
+              <form method="dialog">
+                <button type="submit">Close</button>
+              </form>
+              <Pair d={d} left={left} right={right} />
+            </dialog>
+          )}
         </>
       )}
     </section>

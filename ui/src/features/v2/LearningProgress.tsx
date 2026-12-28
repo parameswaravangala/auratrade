@@ -110,7 +110,7 @@ export function LearningProgress({ value, now }: { value: unknown; now: number }
             </>
           )}
           {r.details.length > 0 && (
-            <details open>
+            <details name="learning-review">
               <summary>What worked and what missed</summary>
               <p>
                 Observed signals cannot prove a cause. First radar appearance uses saved top tens only. A dash
@@ -177,7 +177,7 @@ export function LearningProgress({ value, now }: { value: unknown; now: number }
           )}
         </>
       )}
-      <details>
+      <details name="learning-review">
         <summary>
           Learning memory · {Object.values(p.weights).filter((w) => w.shift !== 0).length} active adjustments
         </summary>
@@ -209,7 +209,7 @@ export function LearningProgress({ value, now }: { value: unknown; now: number }
           </table>
         </div>
       </details>
-      <details>
+      <details name="learning-review">
         <summary>Compare paper rankings</summary>
         <p>
           Better and worse count days with more or fewer hits than the official list. Changes show the

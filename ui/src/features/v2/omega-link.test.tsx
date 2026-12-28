@@ -35,7 +35,7 @@ const ROW = {
 };
 
 async function panel() {
-  renderApp("/v2/opportunities");
+  renderApp("/v2/opportunities?horizon=swing");
   return screen.findByRole("region", { name: "Omega recommendations" });
 }
 

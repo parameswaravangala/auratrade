@@ -40,7 +40,7 @@ const panel = async (body: object) => {
       HttpResponse.json({ activation: null, forecasts: [], ...body }),
     ),
   );
-  renderApp("/v2/opportunities");
+  renderApp("/v2/opportunities?horizon=news");
   return within(await screen.findByRole("region", { name: "OMEGA recommendations" }));
 };
 
