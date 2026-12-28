@@ -3,6 +3,7 @@ import { z } from "zod";
 const str = z.string(),
   n = z.number(),
   t = z.iso.datetime();
+const signals = z.record(str, z.object({ at: t, gain: n.gt(-1) }));
 const snapshot = z.object({
   day: str,
   phase: str,
@@ -15,7 +16,10 @@ const snapshot = z.object({
   scans: n,
   ranks: z.record(str, z.object({ names: str.array().length(10), at: t })),
   reasons: z.record(str, str),
-  alerts: z.record(str, z.object({ at: t, gain: n })),
+  alerts: signals,
+  quality: z
+    .object({ baseline: z.record(str, str.array()), replay: z.boolean(), priority: signals, watch: signals })
+    .nullish(),
   gains: z.record(str, n),
   first: z.record(str, z.object({ at: t, gain: n, rank: n })),
 });
@@ -157,6 +161,109 @@ function Pair({ d, left, right }: { d: Day; left: string; right: string }) {
     </div>
   );
 }
+function Quality({ d, history }: { d: Day; history: Day[] }) {
+  const q = d.quality;
+  if (!q) return null;
+  const lists = columns.flatMap((k) => d.ranks[k]?.names ?? []);
+  const base = Object.values(q.baseline).flat();
+  const leaders = (names: string[]) => d.top.filter((s) => names.includes(s));
+  const closed = [d, ...history.filter((x) => x.day < d.day)].filter(
+    (x) => x.phase === "Final" && x.top.length === 10 && x.quality && !x.quality.replay,
+  );
+  const progress = closed.reduce(
+    (acc, x) => {
+      if (!x.quality) return acc;
+      const original = new Set(Object.values(x.quality.baseline).flat());
+      const updated = new Set(columns.flatMap((k) => x.ranks[k]?.names ?? []));
+      acc.extra += x.top.filter((s) => updated.has(s)).length - x.top.filter((s) => original.has(s)).length;
+      acc.raw += Object.keys(x.alerts).length;
+      acc.kept += Object.keys(x.quality.priority).length;
+      acc.before += x.top.filter((s) => x.alerts[s]).length;
+      acc.after += x.top.filter((s) => x.quality?.priority[s]).length;
+      return acc;
+    },
+    { extra: 0, raw: 0, kept: 0, before: 0, after: 0 },
+  );
+  const priority = Object.keys(q.priority);
+  const lost = leaders(Object.keys(d.alerts)).filter((s) => !q.priority[s]);
+  return (
+    <details className="score-overview">
+      <summary>
+        Signal quality · {new Set(lists).size} distinct picks across {lists.length} slots · {priority.length}{" "}
+        confirmed {q.replay ? "(replay)" : ""}
+      </summary>
+      <p>
+        {closed.length ? (
+          <>
+            Across {closed.length} completed paper sessions · net change in morning leaders {progress.extra} ·
+            original alerts {progress.before}/{progress.raw} leaders vs confirmed {progress.after}/
+            {progress.kept}. Replays excluded.
+          </>
+        ) : (
+          "Waiting for the first forward close. Replays excluded from progress."
+        )}
+      </p>
+      {base.length > 0 && (
+        <p>
+          Original → diversified lists · {new Set(base).size} → {new Set(lists).size} distinct picks ·{" "}
+          {leaders(base).length} → {leaders(lists).length} leaders. Primary stays fixed. Up to three
+          overlapping picks per alternative can change.
+        </p>
+      )}
+      <p>
+        {q.replay
+          ? "Scan replay · rules evaluated retrospectively. No revised morning picks."
+          : "Paper signals · scan times in IST."}{" "}
+        Watch requires rising prices since open, unusual volume and estimated turnover ≥ ₹20 lakh.
+        Confirmation requires two consecutive qualifying scans, increasing volume and a gain of 2–9% that held
+        or rose.
+      </p>
+      {(
+        [
+          ["Original alerts", d.alerts],
+          ["Early watch", q.watch],
+          ["Confirmed", q.priority],
+        ] as const
+      ).map(([label, signals]) => {
+        const entries = Object.entries(signals).sort(([, a], [, b]) => b.at.localeCompare(a.at));
+        const names = entries.map(([s]) => s);
+        const hits = leaders(names);
+        const changes = entries.flatMap(([s, x]) => {
+          const gain = d.gains[s];
+          return gain == null ? [] : [(1 + gain) / (1 + x.gain) - 1];
+        });
+        const early = entries
+          .filter(([s, x]) => hits.includes(s) && d.first[s] && x.at < d.first[s].at)
+          .map(([s]) => s);
+        return (
+          <details key={label}>
+            <summary>
+              {label} · {hits.length} leaders in {names.length} signals · {names.length - hits.length} outside
+              top ten
+            </summary>
+            <p>
+              {early.length} before radar top ten · {show(early)}
+              <br />
+              No further gain · {changes.filter((x) => x <= 0).length}/{changes.length} priced · mean after
+              signal {pct(mean(changes))}
+            </p>
+            {entries.map(([s, x]) => (
+              <p key={s}>
+                <strong>{s}</strong> · {clock(x.at)} IST · {pct(x.gain)} at signal ·{" "}
+                {d.gains[s] != null ? pct((1 + d.gains[s]) / (1 + x.gain) - 1) : "—"} since{" "}
+                {hits.includes(s) ? "· Top ten" : ""}
+              </p>
+            ))}
+          </details>
+        );
+      })}
+      <p>
+        Original leaders without confirmation · {show(lost)}. Watch and confirmation use the first qualifying
+        scan times in the stored top 50. Original alerts use delivery to the alert log.
+      </p>
+    </details>
+  );
+}
 function Overview({ d }: { d: Day }) {
   const ready = columns.every((k) => d.ranks[k]);
   const baseline = d.top.filter((s) => columns.some((k) => when(d, k, s)));
@@ -263,6 +370,7 @@ export function ComparisonScorecard({ value, now }: { value: unknown; now: numbe
             {d.scans > 0 && <> · {d.scans} recorded radar scans</>}
           </p>
           {scored && <Overview d={d} />}
+          {scored && <Quality d={d} history={history} />}
           {!date &&
             d.phase !== "Final" &&
             (now - Date.parse(d.at) > 180000 || now - Date.parse(d.through) > 180000) && (

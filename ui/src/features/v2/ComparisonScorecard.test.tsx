@@ -81,3 +81,34 @@ it("does not score thin coverage", () => {
   expect(screen.getByRole("alert")).toBeTruthy();
   expect(screen.queryByRole("button")).toBeNull();
 });
+
+it("distinguishes replay from delivered alerts and exposes missed leaders", () => {
+  const quality = { baseline: {}, replay: true, watch: current.alerts, priority: {} };
+  render(<ComparisonScorecard now={now} value={{ ...value, current: { ...current, quality } }} />);
+  fireEvent.click(screen.getByText(/Signal quality/));
+  expect(screen.getByText(/Scan replay/)).toBeVisible();
+  expect(screen.getByText(/Original leaders without confirmation · A/)).toBeVisible();
+  expect(screen.getByText(/Confirmed · 0 leaders in 0 signals/)).toBeVisible();
+});
+
+it("compares forward closes without counting replays", () => {
+  const quality = {
+    baseline: { primary: rank.names },
+    replay: false,
+    watch: current.alerts,
+    priority: current.alerts,
+  };
+  const final = { ...current, phase: "Final", quality };
+  render(
+    <ComparisonScorecard
+      now={now}
+      value={{
+        ...value,
+        current: final,
+        history: [{ ...final, day: "2026-12-24", quality: { ...quality, replay: true } }],
+      }}
+    />,
+  );
+  fireEvent.click(screen.getByText(/Signal quality/));
+  expect(screen.getByText(/Across 1 completed paper sessions/)).toBeVisible();
+});
