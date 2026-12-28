@@ -74,3 +74,22 @@
 .omega-learning .omega-scroll td:last-child {
   min-width: 240px;
 }
+
+.omega-picks {
+  max-height: 520px;
+}
+.omega-picks table td {
+  min-width: 158px;
+  width: 24%;
+  vertical-align: top;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.omega-picks summary {
+  font-weight: 600;
+}
+.omega-picks thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface, Canvas);
+}
