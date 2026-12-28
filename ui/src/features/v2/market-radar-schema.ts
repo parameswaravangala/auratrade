@@ -27,6 +27,7 @@ export const snapshot = z.object({
       reason: z.string(),
     }),
   ),
+  intelligence: z.unknown().optional(),
   scorecard: z.unknown().optional(),
   lab: z.unknown().optional(),
   learning: z.unknown().optional(),

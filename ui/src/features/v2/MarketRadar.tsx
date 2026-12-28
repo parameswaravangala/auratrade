@@ -1,4 +1,6 @@
+import { PredictionIntelligence } from "./PredictionIntelligence";
 import {
+  Brain,
   Newspaper,
   ListOrdered,
   Activity,
@@ -24,6 +26,7 @@ const views = [
   ["Rankings", ListOrdered],
   ["Movers", Activity],
   ["Scorecard", Columns3],
+  ["Intelligence", Brain],
   ["Research", FlaskConical],
   ["Learning", GraduationCap],
 ] as const;
@@ -279,6 +282,9 @@ export function MarketRadar() {
             </>
           )}
           {section === "Scorecard" && <ComparisonScorecard value={data.scorecard} now={Number(now)} />}
+          {section === "Intelligence" && (
+            <PredictionIntelligence value={data.intelligence} comparison={data.scorecard} now={Number(now)} />
+          )}
           {section === "Research" && <ResearchLab value={data.lab} now={Number(now)} />}
         </div>
       </div>
