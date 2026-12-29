@@ -1,4 +1,5 @@
 import { SignalRank } from "./SignalRank";
+import { PredictionProgress } from "./PredictionProgress";
 import { EarlySignals } from "./EarlySignals";
 import { Backtest } from "./Backtest";
 import { PredictionIntelligence } from "./PredictionIntelligence";
@@ -157,6 +158,9 @@ export function MarketRadar() {
           ))}
         </nav>
         <div className="od-body" data-view={section} key={section}>
+          {(section === "Scorecard" || section === "Intelligence") && (
+            <PredictionProgress value={data.signalRank} now={Number(now)} />
+          )}
           {section === "Rankings" && <SignalRank value={data.signalRank} now={Number(now)} />}
           {(section === "Briefing" || section === "Rankings") && (
             <MorningBrief view={section} value={data.learning} now={Number(now)} />
@@ -287,7 +291,14 @@ export function MarketRadar() {
               )}
             </>
           )}
-          {section === "Scorecard" && <ComparisonScorecard value={data.scorecard} now={Number(now)} />}
+          {section === "Scorecard" && (
+            <ComparisonScorecard
+              signalRank={data.signalRank}
+              learning={data.learning}
+              value={data.scorecard}
+              now={Number(now)}
+            />
+          )}
           {section === "Intelligence" && (
             <>
               <EarlySignals value={data.pulse} now={Number(now)} />

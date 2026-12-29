@@ -1,3 +1,4 @@
+import { FiveCard } from "./FiveCard";
 import { useRef, useState } from "react";
 import { z } from "zod";
 const str = z.string(),
@@ -29,6 +30,7 @@ const schema = z.object({
   history: snapshot.array(),
 });
 type Day = z.infer<typeof snapshot>;
+export type ScoreDay = Day;
 const columns = ["primary", "continuation", "exhaustion", "adaptive"];
 const rows: Record<string, string> = {
   catalyst: "Catalyst size",
@@ -315,7 +317,17 @@ function Overview({ d }: { d: Day }) {
     </details>
   );
 }
-export function ComparisonScorecard({ value, now }: { value: unknown; now: number }) {
+export function ComparisonScorecard({
+  value,
+  now,
+  signalRank,
+  learning,
+}: {
+  value: unknown;
+  now: number;
+  signalRank?: unknown;
+  learning?: unknown;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [compare, setCompare] = useState("primary");
   const [date, setDate] = useState("");
@@ -369,6 +381,14 @@ export function ComparisonScorecard({ value, now }: { value: unknown; now: numbe
             )}{" "}
             {d.scans > 0 && <> · {d.scans} recorded radar scans</>}
           </p>
+          <FiveCard
+            sessions={current ? [current, ...history] : history}
+            day={d}
+            value={signalRank}
+            progress={learning}
+            now={now}
+            key={d.day}
+          />
           {scored && <Overview d={d} />}
           {scored && <Quality d={d} history={history} />}
           {!date &&

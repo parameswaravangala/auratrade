@@ -1,0 +1,52 @@
+.prediction-progress {
+  padding: 12px;
+  border: 1px solid currentColor;
+  border-radius: 12px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.prediction-progress header,
+.pp-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pp-stats {
+  margin-block: 10px;
+}
+.pp-stats span {
+  flex: 1 1 115px;
+  padding: 8px;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  border-radius: 8px;
+}
+.pp-stats b {
+  display: block;
+}
+.pp-warn {
+  border-inline-start: 3px solid #dd8d20;
+}
+.prediction-progress summary {
+  padding-block: 6px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.prediction-progress details details {
+  padding-inline-start: 12px;
+  border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+}
+.prediction-progress ol {
+  columns: 2 150px;
+  margin-block: 4px;
+}
+.prediction-progress li {
+  break-inside: avoid;
+}
+.prediction-progress li strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

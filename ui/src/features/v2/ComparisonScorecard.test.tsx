@@ -112,3 +112,46 @@ it("compares forward closes without counting replays", () => {
   fireEvent.click(screen.getByText(/Signal quality/));
   expect(screen.getByText(/Across 1 completed paper sessions/)).toBeVisible();
 });
+
+it("shows a confirmed fifth list, cutoff misses, and factor progress only on its own date", () => {
+  const signalRank = {
+    day,
+    updated: at,
+    status: "Frozen",
+    cards: {
+      [day]: {
+        signal: { at: day + "T04:15:05Z", scan: day + "T04:14:33Z", names: ["J", "C"] },
+        means: { signal: [0.012, 2] },
+        leaders: { A: { swapped: [], primary: 1, why: "Below score cutoff", volume: [at, 0.024] } },
+        learning: { at, warmup: 5, factors: { rotation: [0, 1, 5, 0.01] } },
+      },
+    },
+  };
+  render(
+    <ComparisonScorecard
+      value={{ ...value, current: { ...current, phase: "Final", at: day + "T12:00:00Z" } }}
+      now={now + 36000000}
+      signalRank={signalRank}
+    />,
+  );
+  expect(screen.getAllByText("2/2")[0]).toBeVisible();
+  expect(screen.getByText(/Only in the 09:45 list · J/)).toBeVisible();
+  fireEvent.click(screen.getByText(/Detection times and missed/));
+  fireEvent.click(screen.getByText(/^A · 10.00%/));
+  expect(screen.getByText(/Below score cutoff/)).toBeVisible();
+  fireEvent.click(screen.getByText(/Daily learning/));
+  expect(screen.getByText(/rank shift 0 → 1/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Session"), { target: { value: "2026-12-24" } });
+  expect(screen.queryByText("2/2")).toBeNull();
+});
+it("does not score provisional signal picks", () => {
+  render(
+    <ComparisonScorecard
+      value={value}
+      now={now}
+      signalRank={{ day, updated: at, status: "Provisional", rows: [{ symbol: "J" }], cards: {} }}
+    />,
+  );
+  expect(screen.getByText("Pending")).toBeVisible();
+  expect(screen.queryByText(/Only in the 09:45 list/)).toBeNull();
+});

@@ -58,7 +58,8 @@ export function EarlySignals({ value, now }: { value: unknown; now: number }) {
                 {x.published && x.seen && (
                   <>
                     {" "}
-                    · published {new Date(x.published).toLocaleString("en-IN", {
+                    · published{" "}
+                    {new Date(x.published).toLocaleString("en-IN", {
                       timeZone: "Asia/Kolkata",
                     })}{" "}
                     · received {new Date(x.seen).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST
