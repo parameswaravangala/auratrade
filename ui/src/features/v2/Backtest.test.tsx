@@ -46,3 +46,24 @@ it("compares four controls and leaves missing depth unscored", () => {
   expect(screen.queryByRole("table")).toBeNull();
   expect(screen.getByText(/Auction unscored/)).toBeVisible();
 });
+
+it("distinguishes one and two session deal lags", () => {
+  render(<Backtest />);
+  fireEvent.click(screen.getByRole("button", { name: /Phase 2/ }));
+  fireEvent.click(screen.getByText(/Stock-specific deals/));
+  expect(screen.getByText(/Primary · 186 → 186 hits/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Deal timing"), { target: { value: "2" } });
+  expect(screen.getByText(/Primary · 186 → 184 hits/)).toBeVisible();
+});
+
+it("separates full-market alerts, eligible volume and filings", () => {
+  render(<Backtest />);
+  fireEvent.click(screen.getByRole("button", { name: /Phase 4/ }));
+  expect(screen.getByText(/5 closing leaders from 266/)).toBeVisible();
+  expect(screen.getByText("INDTONER")).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Signal study"), { target: { value: "6" } });
+  expect(screen.queryByText("INDTONER")).toBeNull();
+  expect(screen.getByText(/4 closing leaders from 251/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Signal study"), { target: { value: "0" } });
+  expect(screen.getByText(/12 closing leaders from 304/)).toBeVisible();
+});

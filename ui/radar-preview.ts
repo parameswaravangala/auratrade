@@ -1,3 +1,4 @@
+import { dirname, join } from "node:path";
 import { readFile } from "node:fs/promises";
 import type { Plugin } from "vite";
 
@@ -46,8 +47,18 @@ export function radarPreview(backend: string): Plugin {
             fail(503);
             return;
           }
+          const radar = JSON.parse(payload) as { day?: string; signalRank?: unknown };
+          try {
+            const text = await readFile(join(dirname(file), "signal-rank.json"), "utf8");
+            if (text.length < 100000) {
+              const rank = JSON.parse(text) as { day?: string; rows?: unknown };
+              if (rank.day && rank.day === radar.day && Array.isArray(rank.rows)) radar.signalRank = rank;
+            }
+          } catch {
+            // An unavailable paper study must not interrupt the authenticated market feed.
+          }
           res.setHeader("Content-Type", "application/json; charset=utf-8");
-          res.end(payload);
+          res.end(JSON.stringify(radar));
         };
         void serve().catch(() => {
           fail(503);

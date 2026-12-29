@@ -1,3 +1,5 @@
+import { RankStudy } from "./SignalRank";
+import { SignalReplay } from "./SignalReplay";
 import { PhaseTwo } from "./PhaseTwo";
 import { Validation } from "./Validation";
 import { useState } from "react";
@@ -23,6 +25,24 @@ export function Backtest() {
   const [older, setOlder] = useState(false);
   const [expanded, expand] = useState(false);
   const [phase, showPhase] = useState(false);
+  const [signals, showSignals] = useState(false);
+  const [ranking, showRanking] = useState(false);
+  if (ranking)
+    return (
+      <RankStudy
+        back={() => {
+          showRanking(false);
+        }}
+      />
+    );
+  if (signals)
+    return (
+      <SignalReplay
+        back={() => {
+          showSignals(false);
+        }}
+      />
+    );
   if (phase)
     return (
       <PhaseTwo
@@ -82,6 +102,24 @@ export function Backtest() {
         {impact} vs unfiltered. Paper experiment only.
       </p>
       <div className="pi-controls">
+        <button
+          type="button"
+          className="validation-link"
+          onClick={() => {
+            showRanking(true);
+          }}
+        >
+          Signal ranking
+        </button>
+        <button
+          type="button"
+          className="validation-link"
+          onClick={() => {
+            showSignals(true);
+          }}
+        >
+          Phase 4 · early signals
+        </button>
         <button
           className="validation-link"
           type="button"

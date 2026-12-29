@@ -1,0 +1,113 @@
+{
+  "start": "2025-04-09",
+  "end": "2026-04-15",
+  "trades": 23602,
+  "matched": 1618,
+  "missing": [],
+  "rows": [
+    {
+      "model": "Primary",
+      "lag": 1,
+      "days": 250,
+      "changes": 112,
+      "before": 186,
+      "after": 186,
+      "added": 2,
+      "lost": 2,
+      "net": -0.006157153393842157,
+      "original": -0.006442086201020057,
+      "interval": [-0.016, 0.016]
+    },
+    {
+      "model": "Primary",
+      "lag": 2,
+      "days": 250,
+      "changes": 120,
+      "before": 186,
+      "after": 184,
+      "added": 2,
+      "lost": 4,
+      "net": -0.0062949857744281105,
+      "original": -0.006442086201020057,
+      "interval": [-0.028, 0.012]
+    },
+    {
+      "model": "Continuation",
+      "lag": 1,
+      "days": 250,
+      "changes": 116,
+      "before": 174,
+      "after": 176,
+      "added": 2,
+      "lost": 0,
+      "net": -0.005472213169284444,
+      "original": -0.0059648389129520335,
+      "interval": [0.0, 0.024]
+    },
+    {
+      "model": "Continuation",
+      "lag": 2,
+      "days": 250,
+      "changes": 119,
+      "before": 174,
+      "after": 175,
+      "added": 2,
+      "lost": 1,
+      "net": -0.005595791200566599,
+      "original": -0.0059648389129520335,
+      "interval": [-0.008, 0.02]
+    },
+    {
+      "model": "Exhaustion",
+      "lag": 1,
+      "days": 250,
+      "changes": 109,
+      "before": 168,
+      "after": 165,
+      "added": 2,
+      "lost": 5,
+      "net": -0.005801719307169833,
+      "original": -0.005988457115487322,
+      "interval": [-0.032, 0.004]
+    },
+    {
+      "model": "Exhaustion",
+      "lag": 2,
+      "days": 250,
+      "changes": 119,
+      "before": 168,
+      "after": 168,
+      "added": 2,
+      "lost": 2,
+      "net": -0.00593773681076627,
+      "original": -0.005988457115487322,
+      "interval": [-0.016, 0.016]
+    },
+    {
+      "model": "Adaptive",
+      "lag": 1,
+      "days": 250,
+      "changes": 112,
+      "before": 180,
+      "after": 181,
+      "added": 2,
+      "lost": 1,
+      "net": -0.004827843232931944,
+      "original": -0.005155999034216848,
+      "interval": [-0.008, 0.02]
+    },
+    {
+      "model": "Adaptive",
+      "lag": 2,
+      "days": 250,
+      "changes": 120,
+      "before": 180,
+      "after": 181,
+      "added": 2,
+      "lost": 1,
+      "net": -0.005044355466281936,
+      "original": -0.005155999034216848,
+      "interval": [-0.008, 0.02]
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+import deals from "./deals.json";
 import { useState } from "react";
 import data from "./phase2.json";
 
@@ -11,6 +12,7 @@ const notes: Record<string, string> = {
   Auction: "Adds a 09:12 IST update to slot 8 using sustained buy imbalance.",
 };
 export function PhaseTwo({ back }: { back: () => void }) {
+  const [lag, setLag] = useState(1);
   const [model, setModel] = useState("Combined");
   const selected = data.rows.find((r) => r.name === model);
   const book = data.rows.find((r) => r.name === "Auction");
@@ -43,6 +45,42 @@ export function PhaseTwo({ back }: { back: () => void }) {
         </strong>{" "}
         {notes[model]}
       </p>
+      <details>
+        <summary>Stock-specific deals · all four rankings</summary>
+        <div className="pi-controls">
+          <label>
+            Deal timing
+            <select
+              value={lag}
+              onChange={(e) => {
+                setLag(Number(e.target.value));
+              }}
+            >
+              <option value={1}>Prior session</option>
+              <option value={2}>Two sessions earlier</option>
+            </select>
+          </label>
+        </div>
+        <p>
+          Separate test · slot 10 takes the largest positive net purchase among eligible names outside the
+          first nine. {deals.matched} of {deals.trades} NSE bulk and block records matched fund, ETF, pension
+          or insurance names. Client names are a proxy. Publication times were unavailable.
+        </p>
+        {deals.rows
+          .filter((r) => r.lag === lag)
+          .map((r) => (
+            <details key={r.model}>
+              <summary>
+                {r.model} · {r.before} → {r.after} hits
+              </summary>
+              <p>
+                {r.days} sessions · {r.changes} swaps · {r.added} gained, {r.lost} lost. Mean net{" "}
+                {pct(r.original)} → {pct(r.net)}. 95% interval for extra daily hits {r.interval.join(" to ")}.
+              </p>
+            </details>
+          ))}
+        <p>All intervals include zero. No ranking change is supported.</p>
+      </details>
       {selected?.paired ? (
         <>
           <p>
