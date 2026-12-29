@@ -1,0 +1,206 @@
+{
+  "five": {
+    "start": "2026-09-29",
+    "end": "2026-12-22",
+    "days": 57,
+    "rows": [
+      {
+        "name": "Primary",
+        "hits": 28,
+        "slots": 570,
+        "covered": 60,
+        "matched": 2,
+        "interval": [-0.3158, 0.0526],
+        "priced": 60,
+        "remaining": 0.0025111507529931095
+      },
+      {
+        "name": "Continuation",
+        "hits": 31,
+        "slots": 570,
+        "covered": 65,
+        "matched": 3,
+        "interval": [-0.386, 0.0175],
+        "priced": 65,
+        "remaining": 0.004759590625813158
+      },
+      {
+        "name": "Exhaustion",
+        "hits": 24,
+        "slots": 570,
+        "covered": 64,
+        "matched": 2,
+        "interval": [-0.2456, 0.1053],
+        "priced": 64,
+        "remaining": 0.0025342255369171906
+      },
+      {
+        "name": "Adaptive",
+        "hits": 22,
+        "slots": 570,
+        "covered": 64,
+        "matched": 2,
+        "interval": [-0.193, 0.1228],
+        "priced": 64,
+        "remaining": 0.0027542213531793133
+      },
+      {
+        "name": "Matched Primary",
+        "hits": 5,
+        "slots": 570,
+        "covered": 570,
+        "matched": 5,
+        "interval": [0.1404, 0.386],
+        "priced": 570,
+        "remaining": -0.001702158781020804
+      },
+      {
+        "name": "Matched Continuation",
+        "hits": 8,
+        "slots": 570,
+        "covered": 570,
+        "matched": 8,
+        "interval": [0.0877, 0.3333],
+        "priced": 570,
+        "remaining": -0.0006834233017933225
+      },
+      {
+        "name": "Matched Exhaustion",
+        "hits": 4,
+        "slots": 570,
+        "covered": 570,
+        "matched": 4,
+        "interval": [0.1579, 0.4035],
+        "priced": 570,
+        "remaining": -0.0014994853143392606
+      },
+      {
+        "name": "Matched Adaptive",
+        "hits": 5,
+        "slots": 570,
+        "covered": 570,
+        "matched": 5,
+        "interval": [0.1228, 0.4035],
+        "priced": 570,
+        "remaining": -0.00192086920641389
+      },
+      {
+        "name": "First ten",
+        "hits": 11,
+        "slots": 570,
+        "covered": 570,
+        "matched": 11,
+        "interval": [0.0351, 0.2807],
+        "priced": 570,
+        "remaining": 0.0008115098633471572
+      },
+      {
+        "name": "No sector",
+        "hits": 20,
+        "slots": 570,
+        "covered": 570,
+        "matched": 20,
+        "interval": [-0.0526, 0.0526],
+        "priced": 570,
+        "remaining": -0.0002672340952956305
+      },
+      {
+        "name": "Ranked",
+        "hits": 20,
+        "slots": 570,
+        "covered": 570,
+        "matched": 20,
+        "interval": [0, 0],
+        "priced": 570,
+        "remaining": -0.00013840760970097027
+      }
+    ],
+    "reachable": 73,
+    "extra": 19,
+    "coverage": 496,
+    "candidates": 3835,
+    "signalDays": 57
+  },
+  "one": {
+    "start": "2026-12-28",
+    "end": "2026-12-28",
+    "days": 1,
+    "rows": [
+      {
+        "name": "Primary",
+        "hits": 0,
+        "slots": 10,
+        "covered": 10,
+        "matched": 0,
+        "interval": [],
+        "priced": 10,
+        "remaining": -0.017224763584408654
+      },
+      {
+        "name": "Continuation",
+        "hits": 0,
+        "slots": 10,
+        "covered": 10,
+        "matched": 0,
+        "interval": [],
+        "priced": 10,
+        "remaining": -0.01158626909366679
+      },
+      {
+        "name": "Exhaustion",
+        "hits": 0,
+        "slots": 10,
+        "covered": 10,
+        "matched": 0,
+        "interval": [],
+        "priced": 10,
+        "remaining": -0.013438813587311627
+      },
+      {
+        "name": "Adaptive",
+        "hits": 0,
+        "slots": 10,
+        "covered": 10,
+        "matched": 0,
+        "interval": [],
+        "priced": 10,
+        "remaining": -0.013438813587311627
+      },
+      {
+        "name": "First ten",
+        "hits": 0,
+        "slots": 10,
+        "covered": 10,
+        "matched": 0,
+        "interval": [],
+        "priced": 10,
+        "remaining": 0.0026673744990625913
+      },
+      {
+        "name": "No sector",
+        "hits": 2,
+        "slots": 10,
+        "covered": 10,
+        "matched": 2,
+        "interval": [],
+        "priced": 10,
+        "remaining": -0.009180708612449661
+      },
+      {
+        "name": "Ranked",
+        "hits": 2,
+        "slots": 10,
+        "covered": 10,
+        "matched": 2,
+        "interval": [],
+        "priced": 10,
+        "remaining": -0.010326787655191993
+      }
+    ],
+    "reachable": 9,
+    "extra": 2,
+    "coverage": 1655,
+    "candidates": 195,
+    "signalDays": 1
+  }
+}
