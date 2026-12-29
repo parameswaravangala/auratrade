@@ -1,0 +1,25 @@
+.momentum {
+  margin-block: 8px;
+}
+.momentum-scroll {
+  overflow: auto;
+  max-width: 100%;
+}
+.momentum-scroll table {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+  border-collapse: collapse;
+}
+.momentum-scroll td,
+.momentum-scroll th {
+  text-align: right;
+  padding: 6px;
+  white-space: nowrap;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+}
+.momentum-scroll th:first-child {
+  text-align: left;
+}
+.momentum-scroll tbody tr:nth-last-child(2) {
+  background: color-mix(in srgb, #0ba78f 14%, transparent);
+}
