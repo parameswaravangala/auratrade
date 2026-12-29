@@ -28,6 +28,7 @@ export const snapshot = z.object({
     }),
   ),
   signalRank: z.unknown().optional(),
+  momentum: z.unknown().optional(),
   pulse: z.unknown().optional(),
   intelligence: z.unknown().optional(),
   scorecard: z.unknown().optional(),

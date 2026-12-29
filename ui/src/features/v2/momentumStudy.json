@@ -1,0 +1,93 @@
+{
+  "start": "2025-04-09",
+  "end": "2026-04-15",
+  "days": 250,
+  "coverage": 106.3,
+  "available": 69,
+  "rows": [
+    {
+      "name": "Primary",
+      "hits": 24,
+      "calls": 2500,
+      "active": 250,
+      "priced": 2500,
+      "declines": 1375,
+      "horizons": [0.012, -0.016, -0.033, -0.045, -0.064],
+      "samples": [2500, 2500, 2490, 2490, 2500]
+    },
+    {
+      "name": "Continuation",
+      "hits": 21,
+      "calls": 2500,
+      "active": 250,
+      "priced": 2500,
+      "declines": 1380,
+      "horizons": [0.011, -0.029, -0.032, -0.042, -0.082],
+      "samples": [2500, 2500, 2490, 2490, 2500]
+    },
+    {
+      "name": "Exhaustion",
+      "hits": 23,
+      "calls": 2500,
+      "active": 250,
+      "priced": 2500,
+      "declines": 1378,
+      "horizons": [0.012, -0.017, -0.023, -0.033, -0.103],
+      "samples": [2500, 2500, 2490, 2490, 2500]
+    },
+    {
+      "name": "Adaptive",
+      "hits": 24,
+      "calls": 2500,
+      "active": 250,
+      "priced": 2500,
+      "declines": 1384,
+      "horizons": [0.008, -0.022, -0.037, -0.048, -0.07],
+      "samples": [2500, 2500, 2490, 2490, 2500]
+    },
+    {
+      "name": "Signal",
+      "hits": 26,
+      "calls": 2054,
+      "active": 246,
+      "priced": 2054,
+      "declines": 1109,
+      "horizons": [0.008, 0.007, 0.009, -0.007, -0.07],
+      "samples": [2054, 2054, 2044, 2044, 2054]
+    },
+    {
+      "name": "Momentum",
+      "hits": 10,
+      "calls": 1229,
+      "active": 239,
+      "priced": 1229,
+      "declines": 667,
+      "horizons": [0.012, -0.004, 0.008, -0.013, -0.094],
+      "samples": [990, 1093, 1162, 1207, 1229]
+    },
+    {
+      "name": "Unguarded",
+      "hits": 10,
+      "calls": 1246,
+      "active": 240,
+      "priced": 1246,
+      "declines": 670,
+      "horizons": [0.011, -0.004, 0.01, -0.011, -0.084],
+      "samples": [1006, 1112, 1180, 1225, 1246]
+    }
+  ],
+  "blockedDays": 6,
+  "misses": {
+    "weak breadth": 69,
+    "quiet breakout": 400,
+    "Accelerating": 72,
+    "Confirmed": 115,
+    "late burst": 7
+  },
+  "newsStart": "2025-04-08",
+  "earlyHits": 24,
+  "earlyCalls": 3031,
+  "earlyLosses": 1702,
+  "earlyPriced": 3031,
+  "lead": 10.6
+}
