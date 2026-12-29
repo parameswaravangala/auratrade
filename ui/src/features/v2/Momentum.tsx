@@ -139,7 +139,7 @@ export function Momentum({
             </thead>
             <tbody>
               {study.rows.map((r) => (
-                <tr key={r.name}>
+                <tr key={r.name} data-featured={r.name === "Momentum"}>
                   <th>{r.name}</th>
                   <td>{r.hits}</td>
                   <td>{r.calls}</td>

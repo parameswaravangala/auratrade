@@ -20,6 +20,6 @@
 .momentum-scroll th:first-child {
   text-align: left;
 }
-.momentum-scroll tbody tr:nth-last-child(2) {
+.momentum-scroll tbody tr[data-featured="true"] {
   background: color-mix(in srgb, #0ba78f 14%, transparent);
 }
