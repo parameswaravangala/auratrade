@@ -1,0 +1,46 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { expect, it } from "vitest";
+import { ProfitStudy } from "./Profit";
+it("distinguishes missing fills from losses and keeps the regime policy visible", () => {
+  const base = {
+    name: "Gain",
+    window: "Final 200",
+    hold: 0,
+    days: 200,
+    complete: 191,
+    active: 191,
+    calls: 2000,
+    priced: 1990,
+    missing: 10,
+    skipped: 0,
+    hits: 200,
+    wins: 900,
+    gross: 0.3,
+    net: -0.2,
+    ci: null,
+    daily: null,
+    factor: null,
+    drawdown: null,
+    utilisation: null,
+    withoutBest: null,
+  };
+  render(
+    <ProfitStudy
+      data={{
+        start: "start",
+        end: "end",
+        split: "split",
+        screen: { paired: 0, passed: false, certified: false, tests: { net: false }, lift: null },
+        rows: [base, { ...base, name: "Regime policy", hold: -1, net: null }],
+        groups: [],
+        costs: [],
+        controls: [],
+        paired: [],
+      }}
+    />,
+  );
+  expect(screen.getByText("-0.200%")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Hold"), { target: { value: "120" } });
+  expect(screen.queryByText("-0.200%")).toBeNull();
+  expect(screen.getByText("Regime policy")).toBeTruthy();
+});
