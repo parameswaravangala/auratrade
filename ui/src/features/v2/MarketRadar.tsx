@@ -1,5 +1,6 @@
 import { SignalRank } from "./SignalRank";
 import { Momentum } from "./Momentum";
+import { PhaseSix } from "./PhaseSix";
 import { PhaseFive } from "./PhaseFive";
 import { PhaseFour } from "./PhaseFour";
 import { PhaseThree } from "./PhaseThree";
@@ -164,6 +165,7 @@ export function MarketRadar() {
         <div className="od-body" data-view={section} key={section}>
           {(section === "Intelligence" || section === "Backtest" || section === "Scorecard") && (
             <>
+              <PhaseSix backtest={section === "Backtest"} now={Number(now)} />
               <PhaseFive backtest={section === "Backtest"} now={Number(now)} />
               {section === "Backtest" && <PhaseFour />}
               <PhaseThree value={data.phase3} now={Number(now)} expanded={section === "Backtest"} />
