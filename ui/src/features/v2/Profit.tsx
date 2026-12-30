@@ -340,6 +340,7 @@ export function Profit({ backtest, now }: { backtest: boolean; now: number }) {
     a = l.data;
   return (
     <section className="p5">
+      {backtest && <HorizonPanel />}
       <details open={backtest}>
         <summary>Profitability · {backtest ? "1,000 sessions" : "forward paper evidence"}</summary>
         {backtest ? (
@@ -393,5 +394,117 @@ export function Profit({ backtest, now }: { backtest: boolean; now: number }) {
         )}
       </details>
     </section>
+  );
+}
+
+const horizonRows = z.array(
+  z.object({
+    name: s,
+    calls: n,
+    hits: n,
+    active: n,
+    priced: n,
+    missing: n,
+    net: maybe,
+    daily: maybe,
+    ci: interval,
+  }),
+);
+const horizon = z.object({ start: s, end: s, rows: horizonRows, walk: horizonRows, blocks: z.array(s) });
+function HorizonPanel() {
+  const q = useFile("horizon", horizon);
+  return (
+    <details>
+      <summary>09:20 discovery and exits · paper research</summary>
+      {q.data ? <HorizonStudy data={q.data} /> : <p>{q.isError ? "Replay unavailable" : "Loading…"}</p>}
+    </details>
+  );
+}
+export function HorizonStudy({ data }: { data: z.infer<typeof horizon> }) {
+  const [walk, setWalk] = useState(false);
+  const [all, setAll] = useState(false);
+  const rows = walk ? data.walk : data.rows;
+  return (
+    <>
+      <p>
+        <strong>Adaptive exits blocked</strong> · Final 200 · {data.blocks.join(" · ")}
+      </p>
+      <label>
+        Replay period{" "}
+        <select value={walk ? "walk" : "final"} onChange={(e) => setWalk(e.target.value === "walk")}>
+          <option value="final">
+            Frozen 200 · {data.start} to {data.end}
+          </option>
+          <option value="walk">Earlier 600 · refit every 50 sessions</option>
+        </select>
+      </label>
+      <label>
+        <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
+        All rankings
+      </label>
+      <div style={{ overflowX: "auto", maxHeight: "45vh" }}>
+        <table>
+          {heads([
+            "Model",
+            "Leaders / calls",
+            "Active days¹",
+            "Priced",
+            "Missing",
+            "Net on priced",
+            "Daily 95% range¹",
+          ])}
+          <tbody>
+            {rows
+              .filter(
+                (r) =>
+                  all ||
+                  [
+                    "Discovery",
+                    "Before breakout",
+                    "Ungated",
+                    "Gated close",
+                    "Adaptive",
+                    "Common exits",
+                    "Gain",
+                    "CatBoost",
+                  ].includes(r.name),
+              )
+              .map((r) => (
+                <tr key={r.name}>
+                  <td>{r.name}</td>
+                  <td>
+                    {r.hits}/{r.calls}
+                  </td>
+                  <td>{r.active}</td>
+                  <td>{r.priced}</td>
+                  <td>{r.missing}</td>
+                  <td>
+                    {pct(r.net)}
+                    {r.missing > 0 ? " partial" : ""}
+                  </td>
+                  <td>{ci(r.ci)}</td>
+                </tr>
+              ))}
+          </tbody>
+        </table>
+      </div>
+      <p>
+        ¹ Only complete sessions count. The interval estimates mean daily return on ₹100,000 including idle
+        days. Missing prices can bias results.
+      </p>
+      <details>
+        <summary>How to read the replay</summary>
+        <p>
+          200 training sessions precede the 800 scored sessions. These historical dates have been studied
+          before. Leader hits count closing top-ten stocks, regardless of trade outcome.
+        </p>
+        <p>
+          Before breakout limits opening moves to under 2% in either direction. Gated close, Adaptive and
+          Common exits use the same entries. Adaptive chooses 5, 15, 30, 60 minutes or close at entry. Common
+          exits excludes 30 and 60 minutes because some archives lack those prices. This comparison was added
+          after inspecting coverage.
+        </p>
+      </details>
+    </>
   );
 }

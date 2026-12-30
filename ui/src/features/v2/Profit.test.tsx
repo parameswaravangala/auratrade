@@ -44,3 +44,26 @@ it("distinguishes missing fills from losses and keeps the regime policy visible"
   expect(screen.queryByText("-0.200%")).toBeNull();
   expect(screen.getByText("Regime policy")).toBeTruthy();
 });
+
+import { HorizonStudy } from "./Profit";
+it("labels partial replay returns and separates the frozen period", () => {
+  const row = {
+    name: "Adaptive",
+    calls: 10,
+    hits: 1,
+    active: 0,
+    priced: 9,
+    missing: 1,
+    net: 0.7,
+    daily: null,
+    ci: null,
+  };
+  render(
+    <HorizonStudy
+      data={{ start: "A", end: "B", rows: [row], walk: [{ ...row, net: -1 }], blocks: ["Missing fills"] }}
+    />,
+  );
+  expect(screen.getByText("0.700% partial")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText(/Replay period/), { target: { value: "walk" } });
+  expect(screen.getByText("-1.000% partial")).toBeTruthy();
+});
