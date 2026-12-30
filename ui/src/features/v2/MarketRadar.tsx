@@ -1,5 +1,6 @@
 import { SignalRank } from "./SignalRank";
 import { Momentum } from "./Momentum";
+import { Discovery } from "./Discovery";
 import { Dual } from "./Dual";
 import { Execution } from "./Execution";
 import { Specialists } from "./Specialists";
@@ -168,6 +169,7 @@ export function MarketRadar() {
         <div className="od-body" data-view={section} key={section}>
           {(section === "Intelligence" || section === "Backtest" || section === "Scorecard") && (
             <>
+              <Discovery backtest={section === "Backtest"} now={Number(now)} />
               <Dual backtest={section === "Backtest"} now={Number(now)} />
               <Execution backtest={section === "Backtest"} now={Number(now)} />
               <Specialists backtest={section === "Backtest"} now={Number(now)} />
