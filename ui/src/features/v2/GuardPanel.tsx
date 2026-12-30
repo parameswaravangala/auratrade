@@ -1,0 +1,211 @@
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { z } from "zod";
+const n = z.number(),
+  s = z.string(),
+  opt = n.nullable();
+const row = z.object({
+  name: s,
+  days: n,
+  active: n,
+  calls: n,
+  trades: n,
+  wins: n,
+  accuracy: opt,
+  positive: opt,
+  net: n,
+  roi: opt,
+  stress: n,
+  median: opt,
+  medianDay: opt,
+  factor: opt,
+  predicted: opt,
+  brier: opt,
+  weekly: opt,
+  monthly: opt,
+  drawdown: n,
+  failed: z.array(s),
+  removed: z.array(s),
+  blocks: z.array(n),
+});
+const study = z.object({
+  start: s,
+  end: s,
+  candidates: n,
+  common: z.array(s),
+  windows: z.record(s, z.array(row)),
+});
+const live = z.object({
+  at: s,
+  first: s,
+  status: s,
+  eligible: n,
+  picks: z.array(z.object({ symbol: s, prob: n, loss: n, cash: n, rev: n, down: n, adverse: n })),
+  last: z.object({ day: s, net: n, priced: n, calls: n }).nullable(),
+});
+function useReport<T>(name: string, schema: z.ZodType<T>) {
+  return useQuery({
+    queryKey: ["guard", name],
+    retry: false,
+    refetchInterval: name === "live" ? 15000 : 300000,
+    queryFn: async ({ signal }) => {
+      const r = await fetch("/guard-" + name + ".json", { signal, cache: "no-store" });
+      if (!r.ok) throw Error("Unavailable");
+      return schema.parse(await r.json());
+    },
+  });
+}
+const pct = (v: number | null) => (v == null ? "—" : v.toFixed(2) + "%");
+const money = (v: number | null) =>
+  v == null ? "—" : "₹" + v.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+export function Comparison({ data }: { data: z.infer<typeof study> }) {
+  const [period, setPeriod] = useState("Own best 3 excluded");
+  const rows = data.windows[period] ?? [];
+  const sized = rows.find((r) => r.name === "Sized + exit");
+  const all = data.windows["All sessions"]?.find((r) => r.name === "Sized + exit");
+  return (
+    <>
+      {sized && all && (
+        <p role="status">
+          <strong>{all.failed.length ? "Not certified" : "Research checks passed"} · sized + exit</strong> ·{" "}
+          {money(sized.net)} in this view · {all.trades} priced trades in {all.active} active days across the
+          full study. {all.failed.join(" · ")}
+        </p>
+      )}
+      <label>
+        Comparison{" "}
+        <select
+          value={period}
+          onChange={(e) => {
+            setPeriod(e.target.value);
+          }}
+        >
+          {Object.keys(data.windows).map((k) => (
+            <option key={k}>{k}</option>
+          ))}
+        </select>
+      </label>
+      <p>
+        {data.start} – {data.end} · {data.candidates.toLocaleString()} eligible stock observations ·{" "}
+        {rows[0]?.days} sessions shown
+      </p>
+      {period === "Guarded best 3 excluded" && <p>Removed for every model · {data.common.join(", ")}</p>}
+      <div className="p5-table" style={{ overflow: "auto" }}>
+        <table>
+          <thead>
+            <tr>
+              {[
+                "Strategy",
+                "Net",
+                "On capital",
+                "Win rate",
+                "Priced / calls",
+                "Active days",
+                "Positive days",
+                "Extra 20 bp",
+                "Drawdown",
+              ].map((h) => (
+                <th key={h}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.name} data-featured={r.name === "Sized + exit" || r.name === "Frozen Guarded"}>
+                <td>{r.name}</td>
+                <td>{money(r.net)}</td>
+                <td>{pct(r.roi)}</td>
+                <td>
+                  {r.wins}/{r.trades} · {pct(r.accuracy)}
+                </td>
+                <td>
+                  {r.trades}/{r.calls}
+                </td>
+                <td>{r.active}</td>
+                <td>{pct(r.positive)}</td>
+                <td>{money(r.stress)}</td>
+                <td>{money(r.drawdown)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p>
+        Win rate counts profitable fills after estimated costs. Return uses cumulative entry capital.
+        Exclusions remove whole sessions by net rupees. Both confirmation tests enter at 09:21.
+      </p>
+      <details>
+        <summary>Reliability and failed checks</summary>
+        <p>
+          The final 200 used frozen weights. Research choices were revised after viewing this archive. Forward
+          validation is still required.
+        </p>
+        {rows.map((r) => (
+          <details key={r.name}>
+            <summary>
+              {r.name} · {r.failed.length} full-study checks failed
+            </summary>
+            <p>
+              Selected period · predicted win {pct(r.predicted)} · Brier {r.brier?.toFixed(3) ?? "—"} · profit
+              factor {r.factor?.toFixed(2) ?? "—"} · median trade {money(r.median)} · median active day{" "}
+              {money(r.medianDay)} · positive weeks {pct(r.weekly)} · positive months {pct(r.monthly)}
+            </p>
+            <p>
+              Full study · best days {r.removed.join(", ")} · stressed net per 200 sessions{" "}
+              {r.blocks.map(money).join(" / ")}
+            </p>
+            <p>{r.failed.join(" · ")}</p>
+          </details>
+        ))}
+      </details>
+    </>
+  );
+}
+function Study() {
+  const q = useReport("study", study);
+  return q.data ? (
+    <Comparison data={q.data} />
+  ) : (
+    <p>{q.isError ? "Comparison unavailable" : "Loading comparison…"}</p>
+  );
+}
+export function Forward({ data, now }: { data: z.infer<typeof live>; now: number }) {
+  const age = now - Date.parse(data.at);
+  if (!Number.isFinite(age) || age > 100000 || age < -5000) return <p role="status">Stale paper observer</p>;
+  return (
+    <>
+      <p>
+        {data.status} · tracking from {data.first} · {data.eligible} eligible
+      </p>
+      {data.picks.map((p) => (
+        <p key={p.symbol}>
+          {p.symbol} · {money(p.cash)} limit · win {pct(100 * p.prob)} · independent loss {pct(100 * p.loss)}{" "}
+          · reversal {pct(100 * p.rev)} · expected downside {pct(p.down)} · sampled adverse move{" "}
+          {pct(p.adverse)}
+        </p>
+      ))}
+      {data.last && (
+        <p>
+          Latest review {data.last.day} · {data.last.priced}/{data.last.calls} priced · {money(data.last.net)}{" "}
+          net
+        </p>
+      )}
+    </>
+  );
+}
+function Monitor({ now }: { now: number }) {
+  const q = useReport("live", live);
+  return q.data ? (
+    <Forward data={q.data} now={now} />
+  ) : (
+    <p>{q.isError ? "Paper observer unavailable" : "Loading observer…"}</p>
+  );
+}
+export function GuardPanel({ backtest, now }: { backtest: boolean; now: number }) {
+  return (
+    <details open>
+      <summary>09:18 Guarded comparison · paper only</summary>
+      {backtest ? <Study /> : <Monitor now={now} />}
+    </details>
+  );
+}

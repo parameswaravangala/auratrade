@@ -1,3 +1,4 @@
+import { GuardPanel } from "./GuardPanel";
 import { GapPanel } from "./GapPanel";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -341,6 +342,7 @@ export function Profit({ backtest, now }: { backtest: boolean; now: number }) {
     a = l.data;
   return (
     <section className="p5">
+      <GuardPanel backtest={backtest} now={now} />
       <GapPanel backtest={backtest} now={now} />
       {backtest && <HorizonPanel />}
       <details open={backtest}>
