@@ -1,0 +1,57 @@
+.p5 {
+  margin-block: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+.p5 summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: 6px;
+}
+.p5 details details {
+  margin-inline-start: 8px;
+}
+.p5 p,
+.p5 li {
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.p5-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 8px;
+}
+.p5 label {
+  font-size: 13px;
+}
+.p5 select {
+  background: Canvas;
+  color: CanvasText;
+  border: 1px solid currentColor;
+  padding: 4px;
+  border-radius: 5px;
+}
+.p5-table {
+  max-height: min(46vh, 440px);
+  font-size: 13px;
+}
+.p5-table thead th {
+  position: sticky;
+  top: 0;
+  background: Canvas;
+  color: CanvasText;
+  z-index: 1;
+}
+.p5-table tbody th {
+  text-align: left;
+  position: sticky;
+  left: 0;
+  background: Canvas;
+  color: CanvasText;
+}
+.p5-table tr[data-featured="true"] th {
+  border-left: 3px solid #0ba78f;
+}
