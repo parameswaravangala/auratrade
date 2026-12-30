@@ -1,3 +1,4 @@
+import { GapPanel } from "./GapPanel";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
@@ -340,6 +341,7 @@ export function Profit({ backtest, now }: { backtest: boolean; now: number }) {
     a = l.data;
   return (
     <section className="p5">
+      <GapPanel backtest={backtest} now={now} />
       {backtest && <HorizonPanel />}
       <details open={backtest}>
         <summary>Profitability · {backtest ? "1,000 sessions" : "forward paper evidence"}</summary>
