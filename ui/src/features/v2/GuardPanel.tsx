@@ -1,3 +1,4 @@
+import { OrdinaryPanel } from "./OrdinaryPanel";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { z } from "zod";
@@ -52,11 +53,13 @@ function useReport<T>(name: string, schema: z.ZodType<T>) {
     refetchInterval: name.endsWith("live") ? 15000 : 300000,
     queryFn: async ({ signal }) => {
       const r = await fetch(
-        name === "opportunity-live"
-          ? "/opportunity-live.json"
-          : name === "opportunity"
-            ? "/opportunity-study.json"
-            : "/guard-" + name + ".json",
+        name === "ordinary-live"
+          ? "/ordinary-live.json"
+          : name === "opportunity-live"
+            ? "/opportunity-live.json"
+            : name === "opportunity"
+              ? "/opportunity-study.json"
+              : "/guard-" + name + ".json",
         {
           signal,
           cache: "no-store",
@@ -314,6 +317,19 @@ export function Forward({ data, now }: { data: z.infer<typeof live>; now: number
     </>
   );
 }
+function OrdinaryMonitor({ now }: { now: number }) {
+  const q = useReport("ordinary-live", live);
+  return (
+    <details open>
+      <summary>09:25 and 09:35 · ordinary-day paper checks</summary>
+      {q.data ? (
+        <Forward data={q.data} now={now} />
+      ) : (
+        <p>{q.isError ? "Ordinary-day observer unavailable" : "Loading observer…"}</p>
+      )}
+    </details>
+  );
+}
 function ExtraMonitor({ now }: { now: number }) {
   const q = useReport("opportunity-live", live);
   return (
@@ -341,6 +357,7 @@ export function GuardPanel({ backtest, now }: { backtest: boolean; now: number }
       <summary>09:18 Guarded comparison · paper only</summary>
       {backtest ? (
         <>
+          <OrdinaryPanel />
           <Expansion />
           <Study />
         </>
@@ -348,6 +365,7 @@ export function GuardPanel({ backtest, now }: { backtest: boolean; now: number }
         <>
           <Monitor now={now} />
           <ExtraMonitor now={now} />
+          <OrdinaryMonitor now={now} />
         </>
       )}
     </details>
