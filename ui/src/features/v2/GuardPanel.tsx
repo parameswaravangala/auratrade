@@ -33,6 +33,8 @@ const study = z.object({
   end: s,
   candidates: n,
   common: z.array(s),
+  additionalDays: z.array(z.object({ day: s, wins: n, calls: n, net: n })).optional(),
+  sizedDates: z.array(s).optional(),
   windows: z.record(s, z.array(row)),
 });
 const live = z.object({
@@ -47,9 +49,19 @@ function useReport<T>(name: string, schema: z.ZodType<T>) {
   return useQuery({
     queryKey: ["guard", name],
     retry: false,
-    refetchInterval: name === "live" ? 15000 : 300000,
+    refetchInterval: name.endsWith("live") ? 15000 : 300000,
     queryFn: async ({ signal }) => {
-      const r = await fetch("/guard-" + name + ".json", { signal, cache: "no-store" });
+      const r = await fetch(
+        name === "opportunity-live"
+          ? "/opportunity-live.json"
+          : name === "opportunity"
+            ? "/opportunity-study.json"
+            : "/guard-" + name + ".json",
+        {
+          signal,
+          cache: "no-store",
+        },
+      );
       if (!r.ok) throw Error("Unavailable");
       return schema.parse(await r.json());
     },
@@ -65,7 +77,7 @@ export function Comparison({ data }: { data: z.infer<typeof study> }) {
   const all = data.windows["All sessions"]?.find((r) => r.name === "Sized + exit");
   return (
     <>
-      {sized && all && (
+      {!data.sizedDates && sized && all && (
         <p role="status">
           <strong>{all.failed.length ? "Not certified" : "Research checks passed"} · sized + exit</strong> ·{" "}
           {money(sized.net)} in this view · {all.trades} priced trades in {all.active} active days across the
@@ -90,6 +102,7 @@ export function Comparison({ data }: { data: z.infer<typeof study> }) {
         {rows[0]?.days} sessions shown
       </p>
       {period === "Guarded best 3 excluded" && <p>Removed for every model · {data.common.join(", ")}</p>}
+      {period === "Sized best 3 excluded" && <p>Removed for every model · {data.sizedDates?.join(", ")}</p>}
       <div className="p5-table" style={{ overflow: "auto" }}>
         <table>
           <thead>
@@ -132,7 +145,8 @@ export function Comparison({ data }: { data: z.infer<typeof study> }) {
       </div>
       <p>
         Win rate counts profitable fills after estimated costs. Return uses cumulative entry capital.
-        Exclusions remove whole sessions by net rupees. Both confirmation tests enter at 09:21.
+        Exclusions remove whole sessions by net rupees.{" "}
+        {!data.sizedDates && "Both confirmation tests enter at 09:21."}
       </p>
       <details>
         <summary>Reliability and failed checks</summary>
@@ -159,6 +173,113 @@ export function Comparison({ data }: { data: z.infer<typeof study> }) {
         ))}
       </details>
     </>
+  );
+}
+export function Opportunities({ data }: { data: z.infer<typeof study> }) {
+  const full = data.windows["All sessions"] ?? [];
+  const base = full.find((r) => r.name === "Sized + exit");
+  const focus = full.find((r) => r.name === "Pooled market context");
+  const trimmed = data.windows["Own best 3 excluded"]?.find((r) => r.name === "Pooled market context");
+  const retained = data.additionalDays?.filter((d) => !focus?.removed.includes(d.day));
+  const increment = retained?.reduce((sum, d) => sum + d.net, 0) ?? 0;
+  const extra = full.filter((r) => r.name !== "Sized + exit" && r.name !== "Frozen Guarded");
+  if (!base || !extra.length) return <p>Opportunity comparison incomplete</p>;
+  return (
+    <>
+      {focus && trimmed && (
+        <>
+          <p>
+            <strong>
+              Pooled market context · {focus.wins - base.wins} additional wins in {focus.trades - base.trades}{" "}
+              extra fills
+            </strong>{" "}
+            · {money(trimmed.net)} after removing the three best days · {money(trimmed.stress)} with another
+            20 bp of costs on the remaining trades.
+          </p>
+          {retained && (
+            <p>
+              Same dates for both portfolios · excluding the expanded model’s best three leaves{" "}
+              {money(trimmed.net - increment)} for Sized + exit and {money(trimmed.net)} with the expansion.
+              Extra wins remaining · {retained.reduce((sum, d) => sum + d.wins, 0)}. Net change ·{" "}
+              {money(increment)}.
+            </p>
+          )}
+          <details>
+            <summary>Where the extra trades came from · {data.additionalDays?.length} days</summary>
+            <p>
+              On idle mornings, this model compares opening breadth and volume with prior sessions and pools
+              up to five separate calibration periods. All additions remain paper only.
+            </p>
+            {data.additionalDays?.map((d) => (
+              <p key={d.day}>
+                {d.day} · {d.wins}/{d.calls} profitable · {money(d.net)}
+              </p>
+            ))}
+            <p>
+              Best dates removed from the combined result · {focus.removed.join(", ")}. Failed full-study
+              checks · {focus.failed.join(", ")}
+            </p>
+          </details>
+        </>
+      )}
+      <p role="status">
+        {extra.every((r) => r.failed.length > 0) ? "No expansion certified" : "Review research checks"} · Each
+        model keeps every sized trade and can only add positions on idle days. The same risk limits apply.
+      </p>
+      <div className="p5-table" style={{ overflow: "auto" }}>
+        <table>
+          <thead>
+            <tr>
+              {[
+                "Independent test",
+                "Extra wins / fills",
+                "Extra net",
+                "Net excluding own best 3",
+                "Extra net at +20 bp",
+              ].map((h) => (
+                <th key={h}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {extra.map((r) => (
+              <tr key={r.name}>
+                <td>{r.name}</td>
+                <td>
+                  {r.wins - base.wins} / {r.trades - base.trades}
+                </td>
+                <td>{money(r.net - base.net)}</td>
+                <td>
+                  {money(data.windows["Own best 3 excluded"]?.find((a) => a.name === r.name)?.net ?? null)}
+                </td>
+                <td>{money(r.stress - base.stress)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p>
+        Extra results use all 1,000 dates against Sized + exit. The exclusion column shows combined net. Tests
+        may overlap, so their wins cannot be added together.
+      </p>
+      <details>
+        <summary>Compare dates, risk and accuracy</summary>
+        <Comparison data={data} />
+      </details>
+    </>
+  );
+}
+function Expansion() {
+  const q = useReport("opportunity", study);
+  return (
+    <details open>
+      <summary>Additional 09:18 opportunities · paper research</summary>
+      {q.data ? (
+        <Opportunities data={q.data} />
+      ) : (
+        <p>{q.isError ? "Opportunity report unavailable" : "Loading opportunities…"}</p>
+      )}
+    </details>
   );
 }
 function Study() {
@@ -193,6 +314,19 @@ export function Forward({ data, now }: { data: z.infer<typeof live>; now: number
     </>
   );
 }
+function ExtraMonitor({ now }: { now: number }) {
+  const q = useReport("opportunity-live", live);
+  return (
+    <details>
+      <summary>Extra opportunities on idle days · paper only</summary>
+      {q.data ? (
+        <Forward data={q.data} now={now} />
+      ) : (
+        <p>{q.isError ? "Additional observer unavailable" : "Loading observer…"}</p>
+      )}
+    </details>
+  );
+}
 function Monitor({ now }: { now: number }) {
   const q = useReport("live", live);
   return q.data ? (
@@ -205,7 +339,17 @@ export function GuardPanel({ backtest, now }: { backtest: boolean; now: number }
   return (
     <details open>
       <summary>09:18 Guarded comparison · paper only</summary>
-      {backtest ? <Study /> : <Monitor now={now} />}
+      {backtest ? (
+        <>
+          <Expansion />
+          <Study />
+        </>
+      ) : (
+        <>
+          <Monitor now={now} />
+          <ExtraMonitor now={now} />
+        </>
+      )}
     </details>
   );
 }
