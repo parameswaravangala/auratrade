@@ -1,3 +1,4 @@
+import { RecheckPanel } from "./RecheckPanel";
 import { OrdinaryPanel } from "./OrdinaryPanel";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -53,13 +54,15 @@ function useReport<T>(name: string, schema: z.ZodType<T>) {
     refetchInterval: name.endsWith("live") ? 15000 : 300000,
     queryFn: async ({ signal }) => {
       const r = await fetch(
-        name === "ordinary-live"
-          ? "/ordinary-live.json"
-          : name === "opportunity-live"
-            ? "/opportunity-live.json"
-            : name === "opportunity"
-              ? "/opportunity-study.json"
-              : "/guard-" + name + ".json",
+        name === "recheck-live"
+          ? "/recheck-live.json"
+          : name === "ordinary-live"
+            ? "/ordinary-live.json"
+            : name === "opportunity-live"
+              ? "/opportunity-live.json"
+              : name === "opportunity"
+                ? "/opportunity-study.json"
+                : "/guard-" + name + ".json",
         {
           signal,
           cache: "no-store",
@@ -317,6 +320,19 @@ export function Forward({ data, now }: { data: z.infer<typeof live>; now: number
     </>
   );
 }
+function RecheckMonitor({ now }: { now: number }) {
+  const q = useReport("recheck-live", live);
+  return (
+    <details open>
+      <summary>After 09:35 · paper observer</summary>
+      {q.data ? (
+        <Forward data={q.data} now={now} />
+      ) : (
+        <p>{q.isError ? "Later observer unavailable" : "Loading later checks…"}</p>
+      )}
+    </details>
+  );
+}
 function OrdinaryMonitor({ now }: { now: number }) {
   const q = useReport("ordinary-live", live);
   return (
@@ -357,6 +373,7 @@ export function GuardPanel({ backtest, now }: { backtest: boolean; now: number }
       <summary>09:18 Guarded comparison · paper only</summary>
       {backtest ? (
         <>
+          <RecheckPanel />
           <OrdinaryPanel />
           <Expansion />
           <Study />
@@ -366,6 +383,7 @@ export function GuardPanel({ backtest, now }: { backtest: boolean; now: number }
           <Monitor now={now} />
           <ExtraMonitor now={now} />
           <OrdinaryMonitor now={now} />
+          <RecheckMonitor now={now} />
         </>
       )}
     </details>
