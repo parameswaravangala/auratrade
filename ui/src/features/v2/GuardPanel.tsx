@@ -180,6 +180,8 @@ export function Opportunities({ data }: { data: z.infer<typeof study> }) {
   const base = full.find((r) => r.name === "Sized + exit");
   const focus = full.find((r) => r.name === "Pooled market context");
   const trimmed = data.windows["Own best 3 excluded"]?.find((r) => r.name === "Pooled market context");
+  const retained = data.additionalDays?.filter((d) => !focus?.removed.includes(d.day));
+  const increment = retained?.reduce((sum, d) => sum + d.net, 0) ?? 0;
   const extra = full.filter((r) => r.name !== "Sized + exit" && r.name !== "Frozen Guarded");
   if (!base || !extra.length) return <p>Opportunity comparison incomplete</p>;
   return (
@@ -194,6 +196,14 @@ export function Opportunities({ data }: { data: z.infer<typeof study> }) {
             · {money(trimmed.net)} after removing the three best days · {money(trimmed.stress)} with another
             20 bp of costs on the remaining trades.
           </p>
+          {retained && (
+            <p>
+              Same dates for both portfolios · excluding the expanded model’s best three leaves{" "}
+              {money(trimmed.net - increment)} for Sized + exit and {money(trimmed.net)} with the expansion.
+              Extra wins remaining · {retained.reduce((sum, d) => sum + d.wins, 0)}. Net change ·{" "}
+              {money(increment)}.
+            </p>
+          )}
           <details>
             <summary>Where the extra trades came from · {data.additionalDays?.length} days</summary>
             <p>

@@ -81,3 +81,27 @@ it("hides stale decisions", () => {
   expect(screen.queryByText(/XYZ/)).toBeNull();
   expect(screen.getByRole("status")).toBeTruthy();
 });
+
+it("compares the same removed sessions for both portfolios", () => {
+  const focus = { ...row, name: "Pooled market context", trades: 4, wins: 2, net: 91 };
+  render(
+    <Opportunities
+      data={{
+        start: "a",
+        end: "b",
+        candidates: 100,
+        common: [],
+        sizedDates: ["other"],
+        additionalDays: [
+          { day: "day1", net: 100, calls: 1, wins: 1 },
+          { day: "day2", net: -8, calls: 1, wins: 0 },
+        ],
+        windows: { "All sessions": [row, focus], "Own best 3 excluded": [row, { ...focus, net: 2 }] },
+      }}
+    />,
+  );
+  const summary = screen.getByText(/Same dates/).textContent;
+  expect(summary).toContain("₹10 for Sized");
+  expect(summary).toContain("remaining · 0");
+  expect(summary).toContain("₹-8");
+});
