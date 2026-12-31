@@ -1,31 +1,53 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import { expect, it } from "vitest";
-import { Comparison, Forward } from "./GuardPanel";
+import { Comparison, Forward, Opportunities } from "./GuardPanel";
+
+const row = {
+  name: "Sized + exit",
+  days: 997,
+  active: 2,
+  calls: 2,
+  trades: 2,
+  wins: 1,
+  accuracy: 50,
+  positive: 50,
+  net: -1,
+  roi: -0.5,
+  stress: -3,
+  drawdown: 3,
+  median: null,
+  medianDay: null,
+  factor: null,
+  predicted: null,
+  brier: null,
+  weekly: null,
+  monthly: null,
+  failed: ["Sample"],
+  blocks: [-1],
+  removed: ["day1"],
+};
+it("reports incremental rather than combined winners", () => {
+  const candidate = { ...row, name: "Specialist", wins: 3, trades: 5, net: 76 };
+  render(
+    <Opportunities
+      data={{
+        start: "a",
+        end: "b",
+        candidates: 100,
+        common: [],
+        sizedDates: ["shared"],
+        windows: {
+          "All sessions": [row, candidate],
+          "Own best 3 excluded": [row, { ...candidate, net: -41 }],
+        },
+      }}
+    />,
+  );
+  expect(screen.getByText("2 / 3")).toBeTruthy();
+  expect(screen.getByText("₹77")).toBeTruthy();
+  expect(screen.getByRole("status").textContent).toMatch(/No expansion certified/);
+});
 it("separates own exclusions and shared dates", () => {
-  const row = {
-    name: "Sized + exit",
-    days: 997,
-    active: 2,
-    calls: 2,
-    trades: 2,
-    wins: 1,
-    accuracy: 50,
-    positive: 50,
-    net: -1,
-    roi: -0.5,
-    stress: -3,
-    drawdown: 3,
-    median: null,
-    medianDay: null,
-    factor: null,
-    predicted: null,
-    brier: null,
-    weekly: null,
-    monthly: null,
-    failed: ["Sample"],
-    blocks: [-1],
-    removed: ["day1"],
-  };
   render(
     <Comparison
       data={{
